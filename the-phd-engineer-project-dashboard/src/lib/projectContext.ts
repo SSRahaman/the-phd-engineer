@@ -2,7 +2,7 @@ import { DOC_RULE } from "@/lib/docs/rules";
 import { benchRule, withStandingRules } from "@/lib/standingRules";
 import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
-import { getBoardView, openWork, projectWork, type OpenWork } from "@/lib/boardWork";
+import { getBoardView, noAppLine, openWork, projectWork, type OpenWork } from "@/lib/boardWork";
 import { servedProject } from "./projectIndex";
 import { connectedRefs, groupPeers, type ConnectedRef } from "@/lib/connections";
 import { recommendSkills } from "@/lib/stackSkills";
@@ -119,6 +119,8 @@ export async function projectContext(id:string, app:string|null = null, { list =
     recentLog,
     memory,
     openWork: work.open.map((c) => ({ id: c.id, ref: c.ref, kind: c.kind, title: c.title, lane: c.lane, priority: c.priority, appRef: c.appRef ?? null, tags: c.tags, boardId: c.boardId })),
+    // Only for one app. >>> RULE: without an app nothing new is in here, or every linked computer loads its copy again.
+    cardsWithoutApp: noAppLine(work.noApp),
     roadmap,
     // What the most recent device said about the repo — a snapshot with its age, not a live read.
     git: latest ? { deviceName: latest.deviceName, at: latest.at, repo: repoIn(latest, app, project.frappeApp) } : null,

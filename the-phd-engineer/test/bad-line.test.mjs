@@ -248,7 +248,7 @@ test("the copy names what is in progress first, and inside an app of a bench tha
   const card = (n, lane, appRef = "sales_app") => ({ ref: `card${n}`, kind: "task", title: `Card ${n}`, lane, priority: null, appRef });
   fake.context = {
     sop: [{ id: "s1", text: "Read the card." }],
-    openWork: [...Array.from({ length: 20 }, (_, i) => card(i + 1, "To do")), card(30, "To do", "stock_app"), card(40, "Working on it")],
+    openWork: [...Array.from({ length: 20 }, (_, i) => card(i + 1, "To do")), card(30, "To do", "stock_app"), card(40, "Working on it"), card(50, "To do", null), card(51, "Testing", null)],
     memory: [{ content: "The bench runs Python 3.14." }],
     apps: [{ name: "sales_app", sop: [{ id: "s1", text: "Read the card." }, { id: "s2", text: "<p>Run bench migrate after a changed DocType.</p>" }], memory: Array.from({ length: 9 }, (_, i) => ({ content: `Sales note ${i}` })) }],
   };
@@ -259,6 +259,9 @@ test("the copy names what is in progress first, and inside an app of a bench tha
   assert.doesNotMatch(bench, /bench migrate/);
   assert.match(app, /## Rules of sales_app only.*\n- Run bench migrate after a changed DocType\.\n\n/);
   assert.match(app, /- … 9 more/, "21 cards: the one of the other app is not among them");
+  assert.match(app, /\n- 2 open cards are about the bench itself, or nobody chose their app yet: #card51, #card50\n/, "those without an app are named (#card1658)");
+  assert.match(brief("new_app"), /## Open cards\n- 2 open cards are about the bench itself/, "also in an app without a card of its own");
+  assert.doesNotMatch(bench, /nobody chose/, "in the bench folder they are in the list");
   assert.match(app, /- Sales note 0\n- The bench runs Python/);
 });
 

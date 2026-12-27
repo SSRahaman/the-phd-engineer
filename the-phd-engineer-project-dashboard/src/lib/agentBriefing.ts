@@ -10,7 +10,7 @@ import { usedSkills } from "./skills/used";
 import { getDocStore, getStore } from "./store";
 import { AGENT_STATE } from "./store/collections";
 import { ACCEPTED } from "./boardLanes";
-import { projectWork } from "./boardWork";
+import { inHandFirst, noAppLine, projectWork } from "./boardWork";
 import { connectedRefs } from "./connections";
 import { memoryInForce, newestNotes } from "./projectMemory";
 import { sopInForce } from "./projectSop";
@@ -373,15 +373,14 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   if (newest.length) parts.push(...newest.map((b) => `\n${b}`));
   else if (feedback.length) parts.push(`\n## Recent feedback from the person\n${acceptedTogether(feedback).slice(0, BRIEF_NOTES).map((f) => feedbackLine(f, 300)).join("\n")}`);
 
-  if (work?.open.length) {
-    // In-progress lanes first: what is being worked on matters more than the backlog.
-    const rank = (lane: string) => (/work|progress|doing/i.test(lane) ? 0 : /test|review|uat/i.test(lane) ? 1 : 2);
-    const cards = [...work.open].sort((a, b) => rank(a.lane) - rank(b.lane)).slice(0, 15);
-    parts.push(
-      `\n## Open cards (${work.open.length}: ${work.bugs} bug${work.bugs === 1 ? "" : "s"}, ${work.tasks} task${work.tasks === 1 ? "" : "s"})\n` +
-      cards.map((c) => `- #${c.ref ?? c.id} [${c.kind ?? "card"}${c.priority ? `, ${c.priority}` : ""}] (${c.lane}) ${oneLine(c.title, 100)}`).join("\n") +
-      (work.open.length > cards.length ? `\n- … ${work.open.length - cards.length} more — phd_get_board` : ""),
-    );
+  if (work?.open.length || work?.noApp.length) {
+    const cards = inHandFirst(work.open).slice(0, 15), others = noAppLine(work.noApp);
+    parts.push([
+      `\n## Open cards (${work.open.length}: ${work.bugs} bug${work.bugs === 1 ? "" : "s"}, ${work.tasks} task${work.tasks === 1 ? "" : "s"})`,
+      ...cards.map((c) => `- #${c.ref ?? c.id} [${c.kind ?? "card"}${c.priority ? `, ${c.priority}` : ""}] (${c.lane}) ${oneLine(c.title, 100)}`),
+      ...(work.open.length > cards.length ? [`- … ${work.open.length - cards.length} more — phd_get_board`] : []),
+      ...(others ? [`- ${others}`] : []),
+    ].join("\n"));
   }
 
   const memoryBlock = (max: number): string => {

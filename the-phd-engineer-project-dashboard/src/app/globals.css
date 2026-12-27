@@ -660,6 +660,8 @@ button.row-title { text-align: left; }
 .add-card-open { justify-content: flex-start; color: var(--muted); }
 .card-meta .mono { font-size: var(--text-xs); }
 .add-card { display: grid; gap: var(--s-2); padding: var(--s-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+/* Kind and App share a line where the lane is wide enough. In a narrow lane each fills its own. */
+.add-card-bench > .phd-select { flex-grow: 1; }
 
 .history { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
 .history > li { padding: var(--s-3) 0; }

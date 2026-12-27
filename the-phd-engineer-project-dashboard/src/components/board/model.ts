@@ -18,8 +18,8 @@ export const LANE_STEP = 50;
 export type KindFilter = "all" | CardKind;
 
 /*
-  Filter value for "nobody filed this under an app yet" — how you FIND what was missed and fix it
-  in the card's drawer. It can never collide with a real app: app names are format-checked
+  Filter value for the cards that name no app: what concerns the bench itself, and what nobody filed under an app
+  yet. This is how you FIND the second kind and fix it in the card's drawer. It can never collide with a real app: app names are format-checked
   `^[a-z][a-z0-9_]*$` on write, so they cannot start with a bracket.
 */
 export const NO_APP = "(none)";

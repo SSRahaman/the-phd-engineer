@@ -6,6 +6,7 @@ import type { BoardColumn, Card, CardInfo, CardMove } from "@/lib/store/types";
 import { ACCEPTED, doneLane, backlogLane } from "@/lib/boardLanes";
 import { fmtDateTime } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
+import { appOptions } from "../AppScope";
 import { ConfirmButton } from "../ConfirmButton";
 import { Dropdown } from "../Dropdown";
 import { RichEditor } from "../RichEditor";
@@ -250,8 +251,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
             <Field label="App">
               <Dropdown value={card.appRef ?? ""} onChange={(v) => void patch({ app: v }, "The app")}
                 options={[
-                  { value: "", label: "The bench itself" },
-                  ...apps.map((a) => ({ value: a, label: a })),
+                  ...appOptions(apps),
                   ...(card.appRef && !apps.includes(card.appRef) ? [{ value: card.appRef, label: `${card.appRef} (not in this bench)` }] : []),
                 ]} />
             </Field>

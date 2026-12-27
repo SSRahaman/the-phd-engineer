@@ -78,5 +78,5 @@ export function contextForModel(ctx: Context, room = MAX_RESULT_CHARS) {
   // >>> The most needed first: should a project's rules alone be too long, the cut takes the end.
   const { documentationInstruction, sop, workPrompt: prompt, ...others } = parts;
   const { humanFeedback, openWork, ...records } = lists;
-  return { documentationInstruction, leftOut, humanFeedback, sop, workPrompt: prompt, openWork, ...others, ...records };
+  return { documentationInstruction, leftOut, humanFeedback, sop, workPrompt: prompt, openWork, cardsWithoutApp: ctx.cardsWithoutApp, ...others, ...records };
 }
