@@ -89,6 +89,8 @@ A project that is deleted forever takes everything that was kept for it along: i
 
 ## Decide how long to keep deleted items
 
+Only an owner of the dashboard can change these numbers. Anyone else sees them.
+
 1. Open [Settings → Files](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=files). Write down the current values before you change them.
 2. In **Unused attachments, days**, enter how long to keep pasted files [that nothing uses](#delete-pasted-files-that-nothing-uses). Enter `0` to keep them.
 3. In **Bin, days**, enter how long deleted items stay available to restore. Enter `0` to keep them until you empty the Bin.

@@ -352,7 +352,7 @@ To put a picture in a text, drop it into the editor, paste it or choose **Insert
 
 - If a card or note still shows a file, you see where before you confirm. If you go on, the picture is missing there.
 - Assets and Drive files go to the **Bin** first, so you can bring them back. Pasted pictures do not. They are deleted for good.
-- Pasted pictures that nothing uses are also removed by themselves after a while. Choose how long under **Settings → Files**.`,
+- Pasted pictures that nothing uses are also removed by themselves, after 30 days. The owner can change the number of days under **Settings → Files**.`,
   },
   {
     id: "sharing",

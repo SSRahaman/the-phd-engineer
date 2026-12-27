@@ -197,7 +197,7 @@ The project's files have to be on this computer. If they are missing, first clon
 | Get the latest on another computer | Run `phd pull`. |
 | Remove a file | Open the project's **Files** and delete it. An asset goes to the **Bin** first, and so does a file in **Drive**. A file that you replace with a newer one of the same name goes there too. A pasted file is deleted for good. |
 | Undo a delete | Open the **Bin** and restore it. |
-| Tidy unused files | They are cleaned up automatically after 30 days. Change this in **Settings → Files**. |
+| Tidy unused files | They are cleaned up automatically after 30 days. The owner can change this in **Settings → Files**. |
 
 ### Read the board
 
