@@ -1,14 +1,15 @@
 import type {
   Abbr, Board, BoardColumn, Card, Cheatsheet, Doc, DriveNode, MemoryEntry, Note, Project, RoadmapItem, SopStep,
 } from "@/lib/store/types";
-import type { SearchItem, SearchKind } from "./rank";
+import type { SearchItem } from "./rank";
 import { cut, plain } from "./text";
+import { words } from "./words";
 
 /**
  * Stored things → search items. One function per kind; all of them pure (rows in, items out), so
  * every rule here is tested without a store.
  *
- * >>> RULE: `plain()` is the ONLY way stored text enters an item. Titles and bodies are written by
+ * >>> RULE: `plain()` is the ONLY way stored text enters an item, for a body through `words()`. Titles and bodies are written by
  * people, by Claude and by synced machines; some hold HTML (a document note), some hold control
  * characters. Nothing here hands a raw stored string on.
  * >>> RULE: `url` is built HERE from ids, never taken from a stored field. An address that came out
@@ -26,7 +27,7 @@ export const TITLE_READ = 300;
 const EXTRA_MAX = 300;
 
 const enc = encodeURIComponent;
-const text = (raw: unknown, max = BODY_MAX): string => plain(raw, max);
+const text = (raw: unknown): string => words(raw, BODY_MAX);
 const title = (raw: unknown, fallback: string): string => plain(raw, TITLE_READ) || fallback;
 const ref = (raw: unknown): string | null => {
   const s = plain(raw, 40).replace(/^#/, "");
@@ -41,17 +42,17 @@ function body(main: unknown, ...extras: unknown[]): string {
 const tagText = (tags: unknown): string =>
   Array.isArray(tags) ? tags.filter((t): t is string => typeof t === "string").slice(0, 20).map((t) => `#${t}`).join(" ") : "";
 /** The first line that has any text — what a list shows for a thing that has no title of its own. */
-function firstLine(raw: unknown): string {
+function firstLine(raw: unknown, read = plain): string {
   const s = typeof raw === "string" ? raw.slice(0, 2000) : "";
   for (const line of s.split(/\r?\n/)) {
-    const t = plain(line.replace(/^#{1,6}\s+/, ""), TITLE_READ);
+    const t = read(line.replace(/^#{1,6}\s+/, ""), TITLE_READ);
     if (t) return t;
   }
   return "";
 }
 /** A title taken from the text itself, and a body only when the text says more than the title. */
 function titled(raw: unknown, fallback: string): { title: string; body: string } {
-  const t = firstLine(raw);
+  const t = firstLine(raw, words);
   const all = text(raw);
   return { title: t || fallback, body: all === t ? "" : all };
 }
@@ -203,11 +204,3 @@ export function fitBodies(items: SearchItem[], budget: number, floor = 200): { i
   const each = Math.max(floor, Math.floor(budget / Math.max(items.length, 1)));
   return { items: items.map((it) => (it.body.length > each ? { ...it, body: cut(it.body, each) } : it)), shortened: true };
 }
-
-/** The kinds, with the words a person reads for each (one and many). The palette and `phd_search` share them. */
-export const KIND_LABEL: Record<SearchKind, [one: string, many: string]> = {
-  project: ["Project", "Projects"], board: ["Board", "Boards"], card: ["Card", "Cards"], note: ["Note", "Notes"],
-  doc: ["Doc", "Docs"], memory: ["Memory", "Memory"], roadmap: ["Roadmap item", "Roadmap"], sop: ["SOP step", "SOP"],
-  cheatsheet: ["Cheat sheet", "Cheat sheets"], abbreviation: ["Abbreviation", "Abbreviations"], file: ["File", "Files"],
-  session: ["Session", "Sessions"], device: ["Device", "Devices"], skill: ["Skill", "Skills"],
-};

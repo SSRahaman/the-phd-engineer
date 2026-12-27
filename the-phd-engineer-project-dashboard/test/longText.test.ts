@@ -19,6 +19,7 @@ import { elements, replaceElements, stripTags, withoutEndSlashes } from "../src/
 import { inferBenchFromApp } from "../src/lib/projectPaths";
 import { sanitizeHtml } from "../src/lib/sanitize";
 import { plain } from "../src/lib/search/text";
+import { words } from "../src/lib/search/words";
 import { checkSkillMd, looksSecret, missingLinks } from "../src/lib/skills/content";
 import { globMatcher } from "../src/lib/skills/read";
 
@@ -64,6 +65,13 @@ const COSTLY: Costly[] = [
   ["a page's pictures: open addresses", (t) => rewriteScreenshots({ content: t, kind: "dev" }, [], () => ""), (n) => run("![a](b", n)],
   ["a page's uploads", (t) => mapUploads(t, () => ""), (n) => run("![a", n)],
   ["a text for the search", (t) => plain(t, 80_000), (n) => run("<!--a", n)],
+  // `words` reads six times its limit at most, so each of these is read whole.
+  ["a body for the search: quotes", (t) => words(t, 80_000), (n) => run("> ", n)],
+  ["a body for the search: a line of dashes and a letter", (t) => words(t, 80_000), (n) => `${run("-", n)}a`],
+  ["a body for the search: bars", (t) => words(t, 80_000), (n) => run("|", n)],
+  ["a body for the search: open links", (t) => words(t, 80_000), (n) => run("[a](", n), 100_000],
+  ["a body for the search: open signs", (t) => words(t, 80_000), (n) => run("**a _b ", n)],
+  ["a body for the search: empty lines", (t) => words(t, 80_000), (n) => run("\n ", n)],
   ["a folder's name", inferBenchFromApp, (n) => `${run("/", n)} `],
   ["the address a request names as its origin", (t) => csrfOk(new Headers({ origin: t }), ["https://a.example"]), (n) => `${run("/", n)}x`],
 ];

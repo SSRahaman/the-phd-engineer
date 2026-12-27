@@ -17,6 +17,14 @@ export function isSearchKind(v: unknown): v is SearchKind {
   return typeof v === "string" && (SEARCH_KINDS as readonly string[]).includes(v);
 }
 
+/** The kinds, with the words a person reads for each (one and many). The palette and `phd_search` share them. */
+export const KIND_LABEL: Record<SearchKind, [one: string, many: string]> = {
+  project: ["Project", "Projects"], board: ["Board", "Boards"], card: ["Card", "Cards"], note: ["Note", "Notes"],
+  doc: ["Doc", "Docs"], memory: ["Memory", "Memory"], roadmap: ["Roadmap item", "Roadmap"], sop: ["SOP step", "SOP"],
+  cheatsheet: ["Cheat sheet", "Cheat sheets"], abbreviation: ["Abbreviation", "Abbreviations"], file: ["File", "Files"],
+  session: ["Session", "Sessions"], device: ["Device", "Devices"], skill: ["Skill", "Skills"],
+};
+
 /** One searchable thing, as a source hands it over (sources.ts). All text is plain text. */
 export interface SearchItem {
   kind: SearchKind;

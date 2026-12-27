@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  abbreviationItems, boardItems, cardItems, cheatsheetItems, deviceItems, docItems, fileItems, fitBodies, KIND_LABEL,
+  abbreviationItems, boardItems, cardItems, cheatsheetItems, deviceItems, docItems, fileItems, fitBodies,
   memoryItems, noteItems, projectItems, roadmapItems, sessionItems, skillItems, sopItems, BODY_MAX,
 } from "../src/lib/search/sources";
 import { answer, readParams, LIMIT_DEFAULT, LIMIT_MAX, REACH_MAX, type SearchParams } from "../src/lib/search/answer";
-import { prepare, SEARCH_KINDS, type SearchItem, type SearchKind } from "../src/lib/search/rank";
+import { KIND_LABEL, prepare, SEARCH_KINDS, type SearchItem, type SearchKind } from "../src/lib/search/rank";
+import { words } from "../src/lib/search/words";
 import type { Board, BoardColumn, Card, MemoryEntry, Note, Project } from "../src/lib/store/types";
 
 /*
@@ -53,6 +54,28 @@ const everyItem = (): SearchItem[] => [
   ...deviceItems([{ id: "dev-1", name: "laptop", hostname: "host.local", platform: "darwin", lastSeenAt: T }]),
   ...skillItems([{ name: "code-review", title: "Code review", description: "Use when reviewing a change.", tags: ["review"], updatedAt: T }]),
 ];
+
+test("the line below a result has the words of the page, not the signs of its Markdown", () => {
+  const md = ["# Opening hours", "", "| Day | Time |", "|:---|---|", "| Monday | 9 to 17 \\| 18 |", "", "- [ ] **Ask** the *shop*", "+ done with `phd link`", "1. first", "",
+    "> quoted", "", "```bash", "npm test", "```", "", "---", "[Our page](https://example.com/a) and [the next one](02-board.md#top), ![a plan](/api/uploads/a.png \"big\")"].join("\n");
+  assert.equal(noteItems([note({ content: md, tags: [] })])[0].body,
+    "Opening hours Day Time Monday 9 to 17 | 18 Ask the shop done with phd link 1. first quoted npm test Our page (https://example.com/a) and the next one, a plan");
+  const same = "2 * 3 * 4, snake_case, src/*.ts, `src/**/*.ts`, #card12, a < b and c > d, x | y, Tom &amp; Jerry\n\n5* hotel";
+  assert.equal(words(same), "2 * 3 * 4, snake_case, src/*.ts, src/**/*.ts, #card12, a < b and c > d, x | y, Tom & Jerry 5* hotel");
+  assert.equal(words("<p>**kept** and # kept</p>"), "**kept** and # kept", "HTML has no such signs");
+  // A step or a memory has no title of its own; a card has one, and the board shows it as typed.
+  assert.deepEqual([sopItems([{ id: "s", projectId: "p1", position: 0, text: "**Run** `npm test`", dirRef: null, skillRef: null, appRef: null, createdAt: T }])].flat().map((i) => [i.title, i.body]), [["Run npm test", ""]]);
+  assert.equal(memoryItems([memory("m", "**Friday.** We deploy.\n\n- *not* today")])[0].body, "Friday. We deploy. not today");
+  assert.equal(cardItems([card("c", "col1", { title: "Use `phd link` **once**" })], [column("col1", "b1")], [board("b1", "p1")])[0].title, "Use `phd link` **once**");
+});
+
+test("a body is read further when its signs fill the first part", () => {
+  const wide = `| a |${" ".repeat(9000)}|\n|---|\n| the last cell |`;
+  assert.equal(words(wide, 4000), "a the last cell");
+  assert.equal(words("**word** ".repeat(3000), 4000).length, 4000);
+  assert.equal(words("x".repeat(30_000), 100).length, 100);
+  for (const v of [null, undefined, 7, ""]) assert.equal(words(v), "");
+});
 
 test("every kind becomes an item, and every address is a path into this app", () => {
   const items = everyItem();

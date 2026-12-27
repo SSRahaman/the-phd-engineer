@@ -47,7 +47,9 @@ the right size for this app).
 
 All text is searched as plain text (`plain()` in `text.ts`): tags removed, entities decoded once,
 control characters and direction overrides removed, white space collapsed. The first 4,000
-characters of a body are searched; a title is searched whole.
+characters of a body are searched; a title is searched whole. A body loses the signs of Markdown too (`words()` in
+`words.ts`), so the line below a result reads as the page does. The words of a link stay, and an address on the web
+stays behind them.
 
 **Deliberately not searched** (each has a reason, none is an oversight):
 

@@ -1,5 +1,4 @@
-import { isSearchKind, type SearchKind } from "@/lib/search/rank";
-import { KIND_LABEL } from "@/lib/search/sources";
+import { isSearchKind, KIND_LABEL, type SearchKind } from "@/lib/search/rank";
 import { fold } from "@/lib/search/text";
 
 /**

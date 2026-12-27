@@ -7,14 +7,15 @@ is `docs/designs/search.md`; this README is the map.
 | File | What it holds |
 |---|---|
 | `text.ts` | `fold()` (case and accents removed, per character), `foldWithMap()` (the way back from a match to the original characters), `plain()` (stored content as safe plain text), `parseQuery()` (a bounded query) |
-| `rank.ts` | The kinds, `prepare()` (fold once, when the text is read), `score()` and `rank()`: the five ranking rules and their weights |
+| `words.ts` | `words()`: a body as the page shows it, without the signs of Markdown. Titles keep theirs, because a board and a list show them as typed |
+| `rank.ts` | The kinds with the words for them, `prepare()` (fold once, when the text is read), `score()` and `rank()`: the five ranking rules and their weights |
 | `snippet.ts` | `snippet()` (the text around the first match) and `highlight()` (a title with its matches): text plus ranges, never markup |
 | `sources.ts` | One function per kind: stored rows in, searchable items out (title, body, ref, the path it opens at). `fitBodies()` bounds one kind's memory |
 | `corpus.ts` | The held text (server only): one bounded read per kind, kept two minutes, dropped when the live feed says that kind changed. `SEARCH_CAPS`, `sourcesDroppedBy()`, `searchCorpus()` |
 | `answer.ts` | `readParams()` (the route's parameters, refused by NAME, never echoed) and `answer()` (rank, page, excerpts, counts) |
 | `forModel.ts` | `searchForModel()`: the answer as Claude reads it from the `phd_search` tool. One line per hit with its ref or id and a link on this server, then which tool reads each kind |
 
-`text.ts`, `rank.ts`, `snippet.ts`, `sources.ts`, `answer.ts` and `forModel.ts` are pure: no store, no network,
+`text.ts`, `words.ts`, `rank.ts`, `snippet.ts`, `sources.ts`, `answer.ts` and `forModel.ts` are pure: no store, no network,
 no clock. `test/searchRank.test.ts` holds every ranking rule, and each was broken once on
 purpose to see a test fail (57 of 57). `test/searchSources.test.ts` (pure) and
 `test/searchApi.test.ts` (the real route over the in-memory store) hold the rest, the same way
@@ -32,7 +33,8 @@ Claude's tool and the palette go through the same three calls.
 - **An excerpt is `{ text, ranges }`.** Whoever shows it renders text and wraps the ranges
   itself. Never build HTML from an excerpt on the server.
 - **`plain()` is the only way stored content enters search.** It removes tags, control
-  characters and direction overrides, and it reads at most six times its limit.
+  characters and direction overrides, and it reads at most six times its limit. A body goes through
+  `words()`, which takes the signs of Markdown out first and then calls `plain()`.
 - **The query is bounded once, in `parseQuery()`**: 200 characters, 8 words, 64 characters a
   word. The cost of a search is then (items) x (words), both capped.
 - **The order is total.** Score, then newest, then title, kind, id. A new tie-break goes at the
@@ -63,5 +65,5 @@ Claude's tool and the palette go through the same three calls.
 **The palette** (Ctrl K) is not in this folder: it is part of the shell, in
 `src/components/shell/` (`paletteModel.ts` decides, `CommandPalette.tsx` draws). It asks
 `GET /api/search` and reads the answer with `readAnswer()`. It imports three things from here:
-`isSearchKind`, `KIND_LABEL` and `fold`. Keep those three free of anything that cannot run in a
-browser.
+`isSearchKind`, `KIND_LABEL` and `fold`, from `rank.ts` and `text.ts`. Every page of the app loads those two
+files, so what only the server needs stays out of them.
