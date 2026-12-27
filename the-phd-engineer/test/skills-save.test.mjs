@@ -484,6 +484,16 @@ test("a text is written back to what is published while the changed one waits: t
   assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Edited") });
 });
 
+test("a file whose change waits is missing here: the next save carries the change along and says that once, and nothing of a full install is \"in the cloud\" (#card1561)", async () => {
+  await installed();
+  await save({ files: list({ "references/guide.md": "guide two\n" }) });
+  rmSync(path.join(folder, "references"), { recursive: true });
+  const r = await save({ files: list({ "SKILL.md": md("# Edited") }) });
+  assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Edited"), "references/guide.md": "guide two\n" });
+  assert.match(r.text, /^Not on this computer, and still in the version sent: references\/guide\.md$/m);
+  assert.doesNotMatch(r.text, /in the cloud|Also sent/);
+});
+
 test("a refused save says what was brought here before it stopped, and that nothing else happened (#card1561)", async () => {
   await installed();
   publishV(2, { ...V1, "references/guide.md": "guide two\n" });

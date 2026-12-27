@@ -329,14 +329,16 @@ function nextVersion(c, { own, leaving, changed }) {
   for (const key of waits?.brought ?? []) next.set(key, waits.files.get(key));
   for (const key of [...(waits?.out ?? []), ...asKeys(leaving)]) next.delete(key);
   for (const [key, f] of here) if (!stays.has(key)) next.set(key, { ...f, path: next.get(key)?.path ?? f.path });
-  const files = [...next.values()], isChange = asKeys(changed);
-  const news = [...next].filter(([key, f]) => f.sha256 !== theirs.get(key)?.sha256 && !(theirs.has(key) && isChange.has(key)));
+  const files = [...next.values()], isChange = asKeys(changed), before = pub ? theirs : waits?.files ?? c.seen;
   const was = waits?.files ?? new Map(), named = (keys) => keys.map((key) => (was.get(key) ?? next.get(key) ?? theirs.get(key)).path);
-  return { files, digest: manifestDigest(name, files), guide: next.get(skillPathKey("SKILL.md")), changed,
+  // beside the edits of this folder: a change that waits and is not here, or the person's file for one in the cloud
+  const news = [...next].filter(([key]) => !isChange.has(key) && !sameIn(next, theirs, key)), inPlace = news.filter(([key]) => theirs.has(key));
+  return { files, digest: manifestDigest(name, files), guide: next.get(skillPathKey("SKILL.md")),
+    changed: [...changed, ...inPlace.map(([, f]) => f.path)],
     undone: named((waits?.changes ?? []).filter((key) => sameIn(next, theirs, key))),
     unlikeWaiting: named([...new Set([...was.keys(), ...next.keys()])].filter((key) => !sameIn(was, next, key))),
-    added: news.filter(([key]) => pub || !(waits?.files ?? c.seen)?.has(key)).map(([, f]) => f.path),
-    replaced: news.filter(([key]) => theirs.has(key)).map(([, f]) => f.path),
+    added: news.filter(([key]) => !before?.has(key)).map(([, f]) => f.path),
+    replaced: inPlace.filter(([key]) => here.has(key)).map(([, f]) => f.path),
     removed: [...theirs].filter(([key]) => !next.has(key)).map(([, f]) => f.path) };
 }
 

@@ -227,7 +227,7 @@ function sentWords(r, command, asked) {
   const stays = [...(r.own?.length ? [`Not sent, because the skill does not have them: ${some(r.own)}. The person can send them with \`phd skills sync ${r.name} --add\``] : []),
     ...(r.stillWaits ? [`${r.stillWaits.label}, sent from this computer before, still waits for the owner, and it is different: ${some(r.stillWaits.paths)}. If it should not be published, the owner presses Reject on the Skills page.`] : [])];
   if (r.outcome === "sent") {
-    const notAsked = (paths) => paths.filter((p) => !asked.has(skillPathKey(p))), also = notAsked([...r.changed, ...r.added]), out = notAsked(r.removed), undone = notAsked(r.undone?.paths ?? []);
+    const notAsked = (paths) => paths.filter((p) => !asked.has(skillPathKey(p))), also = notAsked([...r.changed, ...r.added]).filter((p) => !r.gone.includes(p)), out = notAsked(r.removed), undone = notAsked(r.undone?.paths ?? []);
     return [`Sent to the library as ${r.label}. ${r.published ? "It is published." : "It waits for the owner, who publishes it on the Skills page of the dashboard."}`,
       ...(r.replaced.length ? [`In place of the library's own file, which this small install left in the cloud: ${some(r.replaced)}. The old one stays in the skill's history.`] : []),
       ...(also.length ? [`Also sent, changed here before this call: ${some(also)}`] : []), ...stays,

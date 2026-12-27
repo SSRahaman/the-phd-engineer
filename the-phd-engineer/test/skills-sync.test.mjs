@@ -688,7 +688,8 @@ test("a file whose change waits is missing here when somebody else's version com
   assert.match(r.stdout, /not here, and still in the version that waits: references\/guide\.md/);
   assert.ok(!("references/guide.md" in here()), "as the answer says");
   r = await sync("field-notes");
-  assert.match(r.stdout, /sent v4/);
+  assert.match(r.stdout, /sent v4\s+1 changed/, "a file of the skill with other bytes, wherever they come from");
+  assert.doesNotMatch(r.stdout, /in the cloud/, "nothing of a full install is");
   assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Theirs"), "references/guide.md": "mine\n" }, "both changes");
 });
 
