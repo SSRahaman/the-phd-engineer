@@ -34,7 +34,7 @@ A pasted file that is called unused can be deleted for good, by a person or by t
 
 ## Cost and memory
 
-- The search runs when Files is opened, when the reader comes back to the open page (at most every 30 seconds), when a file has not been looked up yet, and before a delete. The daily clean-up runs it when a pasted file is old enough to be removed. **No open page runs it on a timer.** Every time it reads all rows again.
+- The search runs when Files is opened, when the reader comes back to the open page (at most every 30 seconds), when a file has not been looked up yet, when the page learns that what it shows is out of date, and before a delete. The daily clean-up runs it when a pasted file is old enough to be removed. **No open page runs it on a timer.** Every time it reads all rows again.
 - It reads five tables and eight stored texts at a time (`READS_AT_ONCE`, `TEXTS_AT_ONCE`). What is read is in memory while it is searched, and the server has 512 MB. With pages of 20 KB it holds 17 MB at most, with pages of 100 KB 45 MB. One table after another it was 13 and 41 MB.
 - Without a pasted file in the list nothing is searched.
 

@@ -10,7 +10,8 @@ import { withPlaces, type FileInfoList, type FilePlaces, type ListedFile, type S
   A file that came in later may stand in a text the search had already passed. It is "not known yet", and
   never "not used": that word lets a person delete a file for good.
   >>> RULE: one search at a time, and only when it is needed: the reader opens the page or comes back to it
-  after a while, or a file has not been looked up. It reads every row of the workspace.
+  after a while, a file has not been looked up, or the page has learned that what it shows is out of date.
+  It reads every row of the workspace.
 
   >>> WHY this is not inside the component: these rules can only be tested without React (test/filesFeed.test.ts).
 */

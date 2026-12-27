@@ -153,7 +153,7 @@ export function forgetUsage(): void {
   kept). Several are read side by side (`READS_AT_ONCE`, `TEXTS_AT_ONCE`), and no more than that is
   in memory at a time. It runs once a day (housekeeping, and only when some file is old enough to be
   removed), before a delete of a file that exists (not when the remembered answer already shows every
-  named file in use), and each time someone opens Files.
+  named file in use), and each time someone opens Files or comes back to it.
   >>> RESTRICTION: a file reference past the first MAX_TEXT_BYTES of a text file does not count
   as a use. A Drive file can be up to 32 MB, read once per scan; a markdown file that shows a
   pasted image tens of megabytes in is not a case worth that.
