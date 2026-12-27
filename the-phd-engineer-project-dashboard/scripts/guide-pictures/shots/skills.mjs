@@ -22,6 +22,14 @@ async function addVersion(app, name, files, { note, token } = {}) {
   await app.post(`/api/skills/uploads/${uploadId}/commit`, undefined, { token });
 }
 
+/** The three published skills of the shop. The pictures of the Prompt tab (claude.mjs) name them too. */
+export async function shopSkills(app) {
+  await addVersion(app, CHECKOUT[0], { "SKILL.md": guide(...CHECKOUT, "# Checkout rules\n\nShow the total before the customer pays.") }, { note: "The first rules" });
+  await addVersion(app, CHECKOUT[0], { "SKILL.md": guide(...CHECKOUT, "# Checkout rules\n\nShow the total before the customer pays.\n\nAsk for the postcode first.") }, { note: "Ask for the postcode first" });
+  await addVersion(app, PAGE_WRITING[0], { "SKILL.md": guide(...PAGE_WRITING, "# Page writing\n\nWrite short sentences.") });
+  await addVersion(app, PHOTOS[0], { "SKILL.md": guide(...PHOTOS, "# Photo sizes\n\nThe shop front is 1600 pixels wide.") });
+}
+
 /** The same folder on this computer, for the window that asks for one. It is gone when the pictures are taken. */
 function notesFolder() {
   const dir = mkdtempSync(path.join(tmpdir(), "phd-pictures-")), root = path.join(dir, "Website notes");
@@ -42,10 +50,7 @@ async function pick(s, w) {
 
 const skills = {
   async prepare(app, w) {
-    await addVersion(app, CHECKOUT[0], { "SKILL.md": guide(...CHECKOUT, "# Checkout rules\n\nShow the total before the customer pays.") }, { note: "The first rules" });
-    await addVersion(app, CHECKOUT[0], { "SKILL.md": guide(...CHECKOUT, "# Checkout rules\n\nShow the total before the customer pays.\n\nAsk for the postcode first.") }, { note: "Ask for the postcode first" });
-    await addVersion(app, PAGE_WRITING[0], { "SKILL.md": guide(...PAGE_WRITING, "# Page writing\n\nWrite short sentences.") });
-    await addVersion(app, PHOTOS[0], { "SKILL.md": guide(...PHOTOS, "# Photo sizes\n\nThe shop front is 1600 pixels wide.") });
+    await shopSkills(app);
     const fromClaude = { token: w.computers.home.token };
     return {
       folder: notesFolder(),

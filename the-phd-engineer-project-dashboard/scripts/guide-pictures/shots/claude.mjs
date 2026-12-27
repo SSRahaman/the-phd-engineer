@@ -2,6 +2,8 @@
   Claude's rules, conversations and log: the pictures of the sections "Your rules, and how Claude remembers them", "Read and continue
   conversations" and "For Claude", and of the user pages 06 and 07.
 */
+import { shopSkills } from "./skills.mjs";
+
 const RULES = ["Read the card first. Ask me when something is not clear.", "Explain your plan in plain words and wait for my approval.", "Never delete a file without asking me."];
 const NEW_RULE = "Run the tests before you say it is finished.";
 
@@ -11,12 +13,14 @@ async function shortRules(app, project) {
   for (const text of RULES) await app.post(`/api/projects/${project.id}/sop`, { text });
 }
 
-/** A conversation that was some hours ago. The ones of the workspace go on now, and a time like "1 min ago" is another one in the next run. */
+/** A conversation that was some hours ago. The ones of the workspace go on now, and a time like "1 min ago" is another one in the next run.
+    `turns`: `["user" | "claude", words, the skills Claude used]`. */
 async function earlier(app, computer, project, folder, hours, id, turns) {
   const at = Date.now() - hours * 3_600_000 - turns.length * 60_000;
-  const chunk = turns.map(([who, words], i) => `${JSON.stringify({
+  const skill = (name) => ({ type: "tool_use", id: `use-${name}`, name: "Skill", input: { skill: name } });
+  const chunk = turns.map(([who, words, skills = []], i) => `${JSON.stringify({
     timestamp: new Date(at + i * 60_000).toISOString(), sessionId: id, cwd: folder, uuid: `${id}-${i}`, type: who === "user" ? "user" : "assistant",
-    message: who === "user" ? { role: "user", content: words } : { role: "assistant", content: [{ type: "text", text: words }] },
+    message: who === "user" ? { role: "user", content: words } : { role: "assistant", content: [...skills.map(skill), { type: "text", text: words }] },
   })}\n`).join("");
   await app.post("/api/claude/sync", { deviceId: computer.id, sessionId: id, projectId: project.id, offset: 0, chunk }, { token: computer.token });
 }
@@ -38,7 +42,8 @@ async function conversations(app, { site, computers: { home, office } }) {
   await app.patch(`/api/claude/sessions/${BUTTON}`, { name: "Contact button review", starred: true });
   await earlier(app, office, site, atOffice, 26, MAP, [
     ["user", "Find out why the link to the map is broken."],
-    ["claude", "The address of the map changed. I put the new one in and tried it on a phone."],
+    // "my-old-notes" is in nobody's library, so the Prompt tab says why it is not in the prompt.
+    ["claude", "The address of the map changed. I put the new one in and tried it on a phone.", ["checkout-rules", "page-writing", "my-old-notes", "photo-sizes"]],
   ]);
   await earlier(app, home, site, atHome, 50, PHOTOS, [
     ["user", "Make the photos on the home page load faster."],
@@ -54,17 +59,48 @@ async function log(app, { site }) {
   await say("ai", "Added a table with the opening hours to the page Contact, because they stood only at the very end of the page. Sunday says Closed.");
   await say("ai", "Moved #card4 to UAT. To check it, open the page Contact and look at Sunday.");
 }
+
+/** What `phd index` and `phd git` report from the Office Mac. The branch on the made-up GitHub (outside.mjs) ends with this commit. */
+const HEAD = "4f1c2b7a9d3e5f60718293a4b5c6d7e8f9012345", REPO = "https://github.com/demo-work/website";
+async function reports(app, { site, computers: { office } }) {
+  const root = "/Users/alex/Projects/website", from = { token: office.token }, size = 640_000, files = 31;
+  const languages = [{ name: "TypeScript", bytes: 125_000, files: 13 }, { name: "Python", bytes: 55_000, files: 6 }, { name: "CSS", bytes: 20_000, files: 4 }];
+  await app.patch(`/api/projects/${site.id}`, { repoUrl: REPO });
+  await app.put(`/api/projects/${site.id}/index`, { deviceId: office.id, root, index: { sizeBytes: size, fileCount: files, dirTree: { name: "website", path: "", size, files, languages } } }, from);
+  const lastCommit = { hash: "9b27e4c1".repeat(5), short: "9b27e4c1", subject: "Add a Contact button", author: "alex", date: new Date(Date.now() - 86_400_000).toISOString() };
+  await app.put(`/api/projects/${site.id}/git/snapshot`, { deviceId: office.id, repos: [{
+    root, isRepo: true, remoteUrl: REPO, branch: "main", upstream: "origin/main", trackedBranch: "main", upstreamHash: HEAD, statusKnown: true, comparisonKnown: true,
+    ahead: 1, behind: 0, fetchedAt: new Date().toISOString(), lastCommit, log: [lastCommit],
+    committedDiff: { count: 1, files: [{ code: "A", path: "src/ContactButton.tsx" }] }, changed: [{ code: "M", path: "styles/button.css" }],
+  }] }, from);
+}
+
+/** A Frappe bench with three apps of the shop. */
+async function bench(app, { computers: { home } }) {
+  const project = await app.post("/api/projects", { name: "Practice bench", framework: "frappe", description: "The Frappe apps of the shop." });
+  const stock = (name, version) => ({ name, version, branch: "version-16", core: true }), own = (name, version) => ({ name, version, branch: "main", core: false });
+  const apps = [stock("frappe", "16.2.0"), stock("erpnext", "16.1.0"), own("hr_app", "0.4.0"), own("sales_app", "1.8.0"), own("stock_app", "1.2.0")];
+  await app.put(`/api/projects/${project.id}/facets/frappe`, { deviceId: home.id, data: { bench: "/Users/alex/Work/practice-bench", sites: ["practice.localhost"], apps } }, { token: home.token });
+  await app.patch(`/api/projects/${project.id}`, { frappeApp: "sales_app" });
+  return project;
+}
+
 /** What is added while the pictures are taken is "just now" in one run and "1 min ago" in the next. */
 const TIME = ["just now|\\d+ min ago", "2 min ago"];
 
-const sop = (w) => `/projects/${w.site.id}?tab=sop`;
+const sop = (w) => `/projects/${w.site.id}?tab=sop`, prompt = (w) => `/projects/${w.site.id}?tab=prompt`, code = (project, view) => `/projects/${project.id}?tab=code&sub=${view}`;
+const REQUEST = "Look at the “Add a Contact button” card on the My website board. Tell me where the button should go and how you would test it on a phone and a laptop. Wait for my approval before editing any files.";
+const panel = (heading) => ({ css: `section[aria-labelledby=${heading}]` });
 
 const claude = {
   async prepare(app, w) {
     await shortRules(app, w.site);
     await conversations(app, w);
     await log(app, w);
-    return { addRule: () => app.post(`/api/projects/${w.site.id}/sop`, { text: NEW_RULE }) };
+    await shopSkills(app);
+    await app.post(`/api/projects/${w.site.id}/skills`, { name: "photo-sizes", shown: false });
+    await reports(app, w);
+    return { bench: await bench(app, w), addRule: () => app.post(`/api/projects/${w.site.id}/sop`, { text: NEW_RULE }) };
   },
   shots: [
     {
@@ -98,6 +134,37 @@ const claude = {
       name: "claude-log", open: (w) => `/projects/${w.site.id}?tab=activity`, size: [1040, 800],
       marks: [{ target: "Activity" }],
       crop: { of: [{ css: "h1" }, "Share project", { css: "ol.list" }], by: 14 },
+      rewrite: [TIME],
+    },
+    {
+      // A little wider than the others: here the line of hints above the box ends inside the box.
+      name: "prompt-request", open: prompt, size: [1100, 2800],
+      act: async (s) => { await s.type({ css: "section[aria-labelledby=prompt-request] textarea" }, REQUEST); await s.until({ text: "Saved to dashboard" }); },
+      marks: [{ target: { css: "section[aria-labelledby=prompt-request] textarea" }, number: 2, side: "right", gap: -2 }, { target: { text: "Saved to dashboard" } }],
+      crop: { of: panel("prompt-request"), by: 14 },
+    },
+    {
+      name: "prompt-skills", open: prompt, size: [1040, 2800],
+      marks: [{ target: "Remove page-writing", number: 2 }, { target: "Add back photo-sizes", number: 3 }],
+      crop: { of: panel("prompt-skills"), by: 14 },
+    },
+    {
+      name: "frappe-apps", open: (w) => code(w.bench, "frappe"), size: [1040, 900],
+      marks: [{ target: "Frappe", number: 1, side: "right" }, { target: { control: "Set as project app", nth: 1 }, number: 2 }],
+      crop: { of: [{ css: ".subtabs" }, panel("frappe-apps")], by: 14 },
+      rewrite: [TIME],
+    },
+    {
+      name: "languages", open: (w) => code(w.site, "languages"), size: [1040, 900],
+      marks: [{ target: "Languages", number: 1, side: "right" }, { target: "Show GitHub", number: 3 }],
+      crop: { of: [{ css: ".subtabs" }, panel("languages-heading")], by: 14 },
+      rewrite: [TIME],
+    },
+    {
+      name: "git-report", open: (w) => code(w.site, "git"), size: [1040, 1100],
+      act: async (s) => { await s.click("Check GitHub"); await s.until({ starts: "Compared with" }); await s.click({ starts: "Committed differences" }); await s.click({ starts: "Changed files" }); },
+      marks: [{ target: "Check GitHub", number: 4, side: "right" }, { target: { starts: "Committed differences" }, number: 5 }, { target: { starts: "Changed files" }, number: 6 }],
+      crop: { of: { css: "section[aria-label='Office Mac']" }, by: 14 },
       rewrite: [TIME],
     },
   ],
