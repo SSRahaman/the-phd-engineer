@@ -18,7 +18,7 @@ It needs Chrome, Chromium, Edge or Brave on the computer (`PHD_BROWSER` names an
 | `shots/*.mjs` | The pictures, in groups. A group has an app and a browser of its own, so the groups run side by side |
 | `stage.mjs` | The browser window: opens, clicks, types, and draws the numbers beside the buttons |
 | `workspace.mjs` | The made-up workspace: projects, cards, computers, conversations |
-| `app.mjs`, `outside.mjs` | Starts the app with data in memory and a made-up owner. A made-up GitHub answers in place of the real one |
+| `app.mjs`, `outside.mjs` | Starts the app with data in memory, files in a temporary folder and a made-up owner. A made-up GitHub answers in place of the real one |
 | `terminal.mjs`, `terminal/*.txt` | A window of Terminal. Its words are what the command really printed in a test run |
 
 ## Add or change a picture
