@@ -61,11 +61,13 @@ export function benchRule(p: RuledProject, inApp?: string | null): string | null
 /**
  * The same rule in one short line: the digest that comes with every prompt holds 900 characters.
  * `inApp`: null in the bench folder itself. Left out, nobody knows where the session is, and no app is named.
+ * >>> WHY "of the bench": a session can run in the folder of the app, also when the app is the whole project. Read from there,
+ * the path alone named a folder inside the app (#card1658).
  */
 export function benchReminder(p: RuledProject, inApp?: string | null): string | null {
   if (!hasFramework(p.framework, "frappe")) return null;
   const app = inApp === undefined ? null : memoryApp(p, inApp);
-  return `Keep app memory in \`apps/${app ?? "<app>"}/.claude\` (create it if missing).`;
+  return `Keep app memory in \`apps/${app ?? "<app>"}/.claude\` of the bench (create it if missing).`;
 }
 
 export const standingRules = (p: RuledProject, inApp?: string | null): string[] =>

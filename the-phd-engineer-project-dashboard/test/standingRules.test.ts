@@ -55,6 +55,7 @@ test("in an app of the bench both rules name that app, and in a stock app none",
   for (const told of [benchReminder(bench, "hr_tools")!, benchRule(bench, "hr_tools")!]) assert.doesNotMatch(told, /sales_app/, "the project app counts in the bench folder only");
   for (const none of [null, "", " "]) assert.match(benchReminder(bench, none)!, /apps\/sales_app\/\.claude/, "in the bench folder itself");
   assert.match(benchReminder(bench)!, /apps\/<app>\/\.claude/, "nobody knows where the session is, so no app is named");
+  assert.match(benchReminder(bench, "hr_tools")!, /`apps\/hr_tools\/\.claude` of the bench/, "in the folder of the app itself the path alone is a folder inside it");
 
   // Claude never writes in one, and a name that is no app gets no path.
   for (const app of ["frappe", "erpnext", "../other"]) for (const told of [benchReminder(bench, app)!, benchRule(bench, app)!]) {

@@ -7,7 +7,7 @@ On a Frappe bench, `apps/<app>/.claude` holds in-depth memory of one app and the
 | Part | Where | What it does |
 | --- | --- | --- |
 | The rule | `src/lib/standingRules.ts` in the dashboard, `benchRule` | Says where memory lives, when to read it, how to create it and what to cover. It names the app somebody works in, and the project app in the bench folder |
-| The reminder | `benchReminder` in the same file | One line in the digest that comes with every prompt. It names the same app |
+| The reminder | `benchReminder` in the same file | One line in the digest that comes with every prompt. It names the same app, and says that the path begins at the bench: a session can run in the folder of the app itself |
 | The check | `lib/benchMemory.mjs` in the agent, `missingMemory` | Looks for `.claude/memory/MEMORY.md` in the app and in the bench at session start and on `phd link` |
 | The notes | Claude, in the session | Reads the code, writes the memory and commits it in the app’s repository |
 
