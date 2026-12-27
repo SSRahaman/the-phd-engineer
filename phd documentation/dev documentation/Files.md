@@ -53,7 +53,7 @@ The bytes are stored first, under a name that nothing has: `drive/<random id>` f
 - **A reader can hold an older row.** `readDriveFile` looks at the row again when the bytes it names are gone. The search for used pictures does so too: without the words of a text, a picture in it would count as unused.
 - **A text in the Bin still uses its pictures.** Restore brings it back, so the search reads the texts of the Drive that are in the Bin too, one read of the file store for each. Without that, a pasted picture that only the replaced version shows was deleted after 30 days.
 - **Restore** gives a file the next free name when its own is taken, and answers it (`as`). A file whose folder is in the Bin is refused with a sentence. A file whose folder was deleted for good comes back at the top of the Drive (`atTop`).
-- **Deleting for good** asks who else names the bytes (`unreferenced`): every row, and the entries of the Bin that can. For an asset these are all of its project, so the nightly run asks once for up to 100 files. For a file of the Drive they are the ones about the same file or about its folder.
+- **Deleting for good** asks who else names the bytes (`unreferenced`): every row, and the entries of the Bin that can. For an asset these are all of its project, so the nightly run asks once for up to 100 files. For a file of the Drive they are the ones about the same file or about a folder above it.
 - **Files from before keep their older storage names,** and everything reads them as before. The next version gets a new one.
 - **An asset deleted before 27 Dec 2026 can have lost its bytes already,** to a file that was uploaded under its name afterwards. Restore refuses it with a sentence. It would come back with the newer file in it.
 
