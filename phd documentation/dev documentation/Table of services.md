@@ -16,10 +16,12 @@ Somebody with one product has several repositories, and often several GitHub acc
 | Repository | The address saved with the account. Without an account it is the project's own address or the one from the last Git report. For an app it is the Git report, then the list of the bench: `bench get-app` calls the address `upstream`, and an older `phd` reports such an app without one |
 | Folder, branch, changed files, last report | The newest Git report of any computer (`phd git`) |
 | Open cards | The list the server keeps, without UAT and Done. Never by reading every card ([Database reads](Database%20reads.md)) |
-| Another account | A computer says which login name its folder asks Git for (`account` in the Git report). When it is not the chosen one, the row names the computer, the folder and the command that mends it |
+| Another account | A computer says which login name its folder asks Git for (`account` in the Git report). When it is not the chosen one, the row names the computer, the folder and the two commands that mend it: `phd git account LOGIN`, and `phd git`, because the row shows what was sent. Only for a folder in the very repository of the row: a copy (a fork) is pushed with an account of its own |
 | A project of its own | The folder of the app is linked to another project on a computer that sent the bench |
 
-A row says what to do when something is missing. "No computer has sent this folder yet. Run `phd git` there."
+A row says what to do when something is missing. "No computer has sent this folder yet. Run `phd git` there." A bench in a group whose project app nobody has chosen says so (`needsApp`, the same question as in **Code → Git**): its computers send the apps, and none of them is the project yet.
+
+An account works on github.com and on GitLab. In a row with a repository elsewhere there is nothing to choose, and it says so.
 
 ## The account of an app
 
@@ -42,7 +44,14 @@ Keep these rules when you change it:
 
 - **Repository and account are saved together**, for the address that stood in the question. The rows change when a computer reports, so the question keeps the address it began with.
 - **A report never moves an account**, and neither does the name of an app. An app that no computer has sent and that has no account gets none. `__proto__` and `../x` are no names of apps.
-- **The project app has its account in the project's own two fields.** The form on Overview, the Git tab, `phd link` and the release before read those. It gets an entry of its own only when it is in another repository than the project, as in a bench that is a repository itself.
+- **The project app has its account in the project's own two fields.** The form on Overview, the Git tab, `phd link` and the release before read those. It gets an entry of its own only when it is in another repository than the project.
+- **The two fields belong to the app that is in their repository** (`pairHolder` in `src/lib/services.ts`), and to nobody when none is:
+  - **Set as project app** moves no account. The fields stay with the first app, and the new project app stands in its own repository, without an account, until an owner chooses one.
+  - A bench can be a repository itself, as `phd link --all` makes it. Then the fields are the bench's, and every app has its own entry or none.
+  - Until the new project app has an entry, the Git tab still shows the repository of the two fields for it.
+  - A copy (a fork) of the project's repository has the same name as a rule. So the fields stay with the project app while somebody works in one.
+- **An app has one choice.** When an owner chooses or takes away and the two fields are the app's, an entry from before goes. Else the older one would come back.
+- **An app is looked for in every report**, and in the list of the bench when no report has its address (`reportedRepo`). The newest computer can have the bench without this app, and its pull requests are not those of the project app then.
 - **A deleted account is taken from every app that used it**, and no other one takes its place. When the release before deleted it, the choice is still there, and the row says **Account deleted**.
 - **A renewed account must still reach every app that uses it.** Else the old one stays ([GitHub credential health](GitHub%20credential%20health.md)).
 - **Only the login name leaves the server.** Ids, the names in the vault and keys go to an owner alone, from `/api/settings/forge`.
@@ -53,6 +62,6 @@ The table turns into one block for each service when it has less than 860px. It 
 
 ## Tests
 
-- `test/appAccounts.test.ts` tries the ways around the rules: a report with another address, another app's name, a member, a key, a guest, an account of another server, a deleted account, a project from before.
+- `test/appAccounts.test.ts` tries the ways around the rules: a report with another address, another app's name, a computer without the app, a member, a key, a guest, an account of another server, a deleted account, a project from before.
 - `test/services.test.ts` holds what the rows say, `test/pageReads.test.ts` what they read.
 - `test/storeSuite.ts` saves, changes and deletes accounts of apps on all databases, also while the release before saves the same project. `test/backupRestore.test.ts` takes them through a backup.

@@ -2,8 +2,9 @@ import { getStore } from "@/lib/store";
 import { normalizeRepoUrl, withoutSecrets } from "@/lib/repoUrl";
 import { forgeInfo, createPR, mergePR, repoApiOrigin } from "@/lib/forge";
 import { ENV_TOKEN_NEEDS_ADMIN, forgeRepo, mayChangePrs, tokenForProject } from "@/lib/forgeAuth";
-import { appAccount } from "@/lib/appAccounts";
+import { savedRepo } from "@/lib/appAccounts";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
+import { needsApp, reportedRepo } from "@/lib/services";
 import { tell } from "@/lib/live";
 import { json, fail, guard, readJson, actorOf } from "@/lib/api";
 
@@ -29,15 +30,14 @@ export async function GET(req: Request, ctx: Ctx) {
   if (!p) return fail("project not found", 404);
   const snaps = await listGitSnapshots(id);
   const devices = snaps.map((s) => ({ deviceId: s.deviceId, deviceName: s.deviceName, at: s.at, repo: repoIn(s, app, p.frappeApp) })).filter((d) => d.repo);
-  const saved = appAccount(p, app || p.frappeApp)?.repoUrl ?? p.repoUrl;
+  const saved = savedRepo(p, app);
   const declared = normalizeRepoUrl(saved);
-  // A bench reported its apps, and nobody has said which one the project is.
-  const needsApp = !app && !p.frappeApp && !devices.length && snaps.length > 0;
+  const choose = needsApp(p, app, snaps);
   return json({
     repo: { repoUrl: withoutSecrets(saved), host: declared.host ?? devices[0]?.repo?.host ?? null, webUrl: declared.webUrl ?? devices[0]?.repo?.webUrl ?? null },
     devices,
-    needsApp: needsApp || undefined,
-    how: devices.length ? undefined : needsApp ? "This bench has no project app yet. A person chooses it in the dashboard under Code → Frappe. Until then, name an app with ?app=." : "No device has reported yet. Run `phd link` in the project folder, then `phd git` (the Claude Code hooks keep it current after that).",
+    needsApp: choose || undefined,
+    how: devices.length ? undefined : choose ? "This bench has no project app yet. A person chooses it in the dashboard under Code → Frappe. Until then, name an app with ?app=." : "No device has reported yet. Run `phd link` in the project folder, then `phd git` (the Claude Code hooks keep it current after that).",
   });
 }
 
@@ -61,7 +61,7 @@ export async function POST(req: Request, ctx: Ctx) {
     return fail("unknown action — this endpoint opens and merges pull requests. fetch / pull / push / commit / checkout run in your terminal, on the machine that has the code.");
   }
   const app = typeof body.app === "string" ? body.app : null;   // a JSON body may carry any type here
-  const latest = repoIn((await listGitSnapshots(id))[0], app, p.frappeApp);
+  const latest = await reportedRepo(p, app);
   // The account and its repository come together, for this app or else for the project (see `forgeRepo`).
   const repo = forgeRepo(p, latest, app);
   if (repo.refused) return json({ ok: false, error: repo.refused }, 400);

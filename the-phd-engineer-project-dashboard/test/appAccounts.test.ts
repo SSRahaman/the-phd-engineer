@@ -20,7 +20,7 @@ const { signPrincipal, readPrincipal, PRINCIPAL_HEADER } = await import("../src/
 const { getStore, resetStores } = await import("../src/lib/store");
 const { tokenTail } = await import("../src/lib/secret");
 const { registerDevice } = await import("../src/lib/devices");
-const { listGitSnapshots } = await import("../src/lib/deviceData");
+const { listGitSnapshots, saveFacet } = await import("../src/lib/deviceData");
 const { sealForgeToken } = await import("../src/lib/forgeAuth");
 const { listAudit } = await import("../src/lib/auth/audit");
 const accountRoute = await import("../src/app/api/projects/[id]/git/account/route");
@@ -324,6 +324,79 @@ test("the account of the project app is the project's own, so the form, the Git 
   assert.deepEqual((await project(id)).appAccounts, {});
 });
 
+test("when another app is the project app now, the first one still changes its account and gives it back", async () => {
+  const id = await bench("sales_app");
+  const work = await account("demo-work", "ghp_MOVED_1"), other = await account("demo-two", "ghp_MOVED_2"), school = await account("demo-school", "ghp_MOVED_3");
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: work.id });
+  await projectRoute.PATCH(req(`/api/projects/${id}`, MEMBER, "PATCH", { frappeApp: "school_app" }), ctx(id));
+  await choose(id, { app: "school_app", repoUrl: SCHOOL, forgeCredentialId: school.id });
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: other.id });
+  let p = await project(id);
+  const entry = { school_app: { repoUrl: SCHOOL, forgeCredentialId: school.id } };
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, other.id, entry], "the replaced account is left nowhere");
+  answerWith();
+  for (const app of ["sales_app", "school_app", null]) await pulls(id, app);
+  assert.deepEqual([used("ghp_MOVED_1").length, used("ghp_MOVED_2").length, used("ghp_MOVED_3").length], [0, 1, 2]);
+  assert.equal((await choose(id, { app: "sales_app", forgeCredentialId: null })).status, 200);
+  p = await project(id);
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, null, entry]);
+});
+
+test("without a project app, the app in the project's repository changes the project's account and gives it back", async () => {
+  const id = await bench();
+  const work = await account("demo-work", "ghp_NOAPP_1"), other = await account("demo-two", "ghp_NOAPP_2");
+  const login = async () => ((await (await servicesRoute.GET(req(`/api/projects/${id}/services?of=apps`, READER), ctx(id))).json()) as { rows: { name: string; account: { login: string | null } }[] }).rows.find((r) => r.name === "sales_app")!.account.login;
+  await (await getStore()).updateProject(id, { repoUrl: SALES, forgeCredentialId: work.id });
+  assert.equal(await login(), "demo-work");
+  assert.equal((await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: other.id })).status, 200);
+  assert.equal(await login(), "demo-two");
+  assert.equal((await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: null })).status, 200);
+  assert.equal(await login(), null, "the account of before does not come back");
+  const p = await project(id);
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, null, {}]);
+});
+
+test("an account that was chosen before the project had a repository is taken away at once, and no second one is under it", async () => {
+  const id = await bench();
+  const work = await account("demo-work", "ghp_TWICE_1"), other = await account("demo-two", "ghp_TWICE_2");
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: work.id });
+  await projectRoute.PATCH(req(`/api/projects/${id}`, MEMBER, "PATCH", { frappeApp: "sales_app" }), ctx(id));
+  // `phd link` saves the repository and the account of the project by itself.
+  await (await getStore()).updateProject(id, { repoUrl: SALES, forgeCredentialId: work.id });
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: other.id });
+  let p = await project(id);
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, other.id, {}], "the form on Overview shows the same choice");
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: null });
+  p = await project(id);
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, null, {}]);
+});
+
+test("a computer that has the bench without an app does not bring another app's pull requests", async () => {
+  const id = await bench("sales_app"), store = await getStore();
+  const own = await account("demo-work", "ghp_ABSENT");
+  await store.updateProject(id, { repoUrl: SALES, forgeCredentialId: own.id });
+  // The newest report comes from a computer that has no school_app.
+  await report(id, MEMBER_LAPTOP, "dev-member-laptop", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: SALES }]);
+  assert.equal((await listGitSnapshots(id))[0].deviceId, "dev-member-laptop");
+  const refused = async () => {
+    answerWith();
+    const { forge } = await pulls(id, "school_app", MEMBER);
+    assert.equal(forge.configured, false);
+    assert.match(forge.hint ?? "", /another repository, github\.com\/demo-school\/school_app/);
+    assert.match(await why(await act(id, { app: "school_app", action: "pr-merge", number: 12 })), /another repository/);
+    assert.deepEqual(sent, [], "number 12 of sales_app is not merged for school_app");
+  };
+  await refused();
+  const state = async (app: string) => ((await (await gitRoute.GET(req(`/api/projects/${id}/git?app=${app}`, MEMBER), ctx(id))).json()) as { repo: { repoUrl: string | null; webUrl: string | null } }).repo;
+  assert.deepEqual([await state("school_app"), await state("sales_app")], [{ repoUrl: null, host: "github", webUrl: SCHOOL }, { repoUrl: SALES, host: "github", webUrl: SALES }], "phd_git_status names the repository of the app it was asked for");
+  // An agent before 0.3.7 sends no address that is called `upstream`. The list of the bench has it.
+  await report(id, OWNER_LAPTOP, "dev-owner-laptop", [{ app: "sales_app", root: "/bench/apps/sales_app", branch: "main", remoteUrl: SALES }, { app: "school_app", root: "/bench/apps/school_app", branch: "develop" }]);
+  await saveFacet(id, "frappe", { data: { bench: "/bench", apps: [{ name: "sales_app", remoteUrl: SALES }, { name: "school_app", remoteUrl: SCHOOL }] } });
+  await refused();
+  answerWith();
+  assert.equal((await pulls(id, "sales_app", MEMBER)).forge.configured, true);
+});
+
 test("what an owner saves in the project's form later wins over an entry for the same repository", async () => {
   const id = await bench();
   const work = await account("demo-work", "ghp_FORM_1"), other = await account("demo-two", "ghp_FORM_2");
@@ -511,6 +584,8 @@ test("the account a folder asks for is stored only when it looks like a login na
     ["demo-work", "demo-work"], [" demo.two_3 ", "demo.two_3"], [undefined, null], [null, null], ["", null], [7, null], [["demo-work"], null], [{ login: "demo-work" }, null],
     ["a".repeat(101), null], ["ghp_abcdefghijklmnopqrstuvwxyz0123456789", null], ["github_pat_11ABCDEFG0abcdefghij", null], ["gho_abcdefghijklmnop", null], ["glpat-abcdefghijklmnop", null],
     ["0123456789abcdef0123456789abcdef01234567", null], ["demo:secret", null], ["demo@example.com", null], ["https://github.com/demo", null], ["demo work", null], ["<b>demo</b>", null], ["x-access-token", null], ["oauth2", null],
+    // Names that only begin like a key, and keys of other servers.
+    ["glenn-smith", "glenn-smith"], ["global-shop", "global-shop"], ["ghost-writer", "ghost-writer"], ["ATBBabcdefghijklmnopqrstuv", null], ["ATATT3xFfGF0abcdefghijkl", null], ["gldt-abcdefghijklmnop", null], ["ghs_abcdefghijklmnop", null],
   ];
   assert.equal((await report(id, MEMBER_LAPTOP, "dev-member-laptop", said.map(([account], i) => ({ app: `app_${i}`, root: "/x", branch: "main", account })))).status, 200);
   const snap = (await listGitSnapshots(id)).find((s) => s.deviceId === "dev-member-laptop")!;

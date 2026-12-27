@@ -14,6 +14,7 @@ const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
 const { gitSnapshots } = await import("../src/lib/store/collections");
 const { sealForgeToken } = await import("../src/lib/forgeAuth");
 const { saveFacet, saveGitSnapshot } = await import("../src/lib/deviceData");
+const { agentAccounts } = await import("../src/lib/services");
 const route = await import("../src/app/api/projects/[id]/services/route");
 type Services = import("../src/lib/services").Services & { canChoose: boolean };
 type Row = Services["rows"][number];
@@ -48,7 +49,7 @@ test("a group has one row for each project, with what its newest computer said",
   const { of, rows, canChoose } = await read(website.id);
   assert.deepEqual([of, canChoose, rows.map((r) => [r.name, r.own])], ["group", true, [["Shop backend", false], ["Shop website", true]]]);
   assert.deepEqual(rows[0], {
-    projectId: backend.id, app: null, name: "Shop backend", ref: backend.ref, role: "backend", own: false, stock: false, version: null, project: null,
+    projectId: backend.id, app: null, name: "Shop backend", ref: backend.ref, role: "backend", own: false, stock: false, version: null, project: null, needsApp: false,
     folder: "/shop/backend", webUrl: "https://github.com/demo-work/backend", account: { state: "chosen", login: "demo-work" }, isRepo: true,
     branch: "orders", changed: 3, openCards: 3, reported: { by: "Laptop", at: "2026-12-27T10:00:00.000Z" }, others: [{ computer: "Laptop", folder: "/shop/backend", login: "Demo-Private" }],
   });
@@ -68,6 +69,9 @@ test("a computer is named only when it surely uses another account", async () =>
   await report(p.id, "Three", "2026-12-27T10:00:03.000Z", [{ ...same, account: "demo-private" }]);
   // As an agent before this field stored its report.
   await (await getDocStore()).set(gitSnapshots(p.id), "Four", { deviceId: "Four", deviceName: "Four", at: "2026-12-27T10:00:04.000Z", repos: [{ app: null, isRepo: true, root: "/b", branch: "main", changed: [], changedCount: 0, webUrl: same.remoteUrl }] });
+  // Somebody works in a copy (a fork) of their own, with their own account, as it has to be. Of the last one nobody knows the address.
+  await report(p.id, "Five", "2026-12-27T10:00:05.000Z", [{ ...same, remoteUrl: "https://github.com/demo-private/app", account: "demo-private" }]);
+  await report(p.id, "Six", "2026-12-27T10:00:06.000Z", [{ ...same, remoteUrl: undefined, account: "demo-private" }]);
   const others = async () => (await read(p.id)).rows[0].others;
   assert.deepEqual(await others(), [{ computer: "Three", folder: "/a", login: "demo-private" }]);
   await store.updateProject(p.id, { forgeCredentialId: (await account(null)).id });
@@ -117,22 +121,91 @@ test("the project app stands in the repository its computer reported when the be
   const p = await project("Bench with a repository", { repoUrl: "https://github.com/demo-work/whole-bench" });
   await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app" });
   await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: "https://github.com/demo-work/sales_app" }]);
-  assert.equal((await read(p.id, "apps")).rows[0].webUrl, "https://github.com/demo-work/sales_app");
+  const row = async (of: string) => (await read(p.id, of)).rows.map((r) => [r.webUrl, r.account.login])[0];
+  assert.deepEqual(await row("apps"), ["https://github.com/demo-work/sales_app", null]);
+  // The account of the bench's repository is not the one of the app, and an owner can choose one for the app.
+  await store.updateProject(p.id, { forgeCredentialId: (await account("demo-bench")).id });
+  assert.deepEqual([await row("apps"), await row("group")], [["https://github.com/demo-work/sales_app", null], ["https://github.com/demo-work/sales_app", null]]);
+  const bench = { repository: "github.com/demo-work/whole-bench", account: "demo-bench" };
+  assert.deepEqual(await agentAccounts(p.id), { project: bench, apps: { sales_app: { repository: "github.com/demo-work/sales_app", account: null } } }, "the folder of the bench keeps its own");
+  await store.setAppAccount(p.id, "sales_app", { repoUrl: "https://github.com/demo-work/sales_app", forgeCredentialId: (await account("demo-work")).id });
+  assert.deepEqual([await row("apps"), await row("group")], [["https://github.com/demo-work/sales_app", "demo-work"], ["https://github.com/demo-work/sales_app", "demo-work"]]);
+});
+
+test("a computer that works in a copy with another name leaves the project app its account", async () => {
+  const p = await project("Bench with a renamed copy", { repoUrl: "https://github.com/demo-work/sales-app", forgeCredentialId: (await account("demo-work")).id });
+  await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app" });
+  await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: "https://github.com/demo-private/my-copy", account: "demo-private" }]);
+  const row = async () => (await read(p.id, "apps")).rows.map((r) => [r.webUrl, r.account.login, r.others]);
+  assert.deepEqual(await row(), [["https://github.com/demo-work/sales-app", "demo-work", []]]);
+  await store.updateProject(p.id, { forgeCredentialId: null });
+  assert.deepEqual(await row(), [["https://github.com/demo-work/sales-app", null, []]], "an owner is asked for an account on the saved repository, as in the Git tab, and not on the copy");
+});
+
+test("a bench without a project app says so in the table of a group, and names the computer that sent it", async () => {
+  const work = await account("demo-work"), p = await project("Bench of a group", { rootPath: "/bench" }), site = await project("Site of a group");
+  const group = await store.createGroup({ name: "Bench and site" });
+  await store.updateProject(p.id, { framework: "frappe", groupId: group.id });
+  await store.updateProject(site.id, { groupId: group.id });
+  const row = async () => only((await read(site.id)).rows.find((r) => r.projectId === p.id)!, "needsApp", "reported", "webUrl", "account");
+  const nothing = { needsApp: false, reported: null, webUrl: null, account: { state: "none", login: null } };
+  assert.deepEqual(await row(), nothing, "no computer has sent it");
+  await report(p.id, "Laptop", "2026-12-27T09:00:00.000Z", []);
+  assert.deepEqual(await row(), nothing, "a report without any app is no reason to choose one");
+  const at = "2026-12-27T10:00:00.000Z", sales = "https://github.com/demo-work/sales_app";
+  await report(p.id, "Laptop", at, [{ app: "sales_app", root: "/bench/apps/sales_app", branch: "main", remoteUrl: sales }, { app: "school_app", root: "/bench/apps/school_app", branch: "main", remoteUrl: "https://github.com/demo-school/school_app" }]);
+  assert.deepEqual(await row(), { needsApp: true, reported: { by: "Laptop", at }, webUrl: null, account: { state: "none", login: null } });
+  await store.updateProject(p.id, { repoUrl: sales, forgeCredentialId: work.id });
+  assert.deepEqual(await row(), { needsApp: true, reported: { by: "Laptop", at }, webUrl: sales, account: { state: "chosen", login: "demo-work" } });
+  await store.updateProject(p.id, { frappeApp: "sales_app" });
+  assert.deepEqual(await row(), { needsApp: false, reported: { by: "Laptop", at }, webUrl: sales, account: { state: "chosen", login: "demo-work" } });
+});
+
+test("an account stays with the app it was chosen for when another app becomes the project app", async () => {
+  const work = await account("demo-work"), at = (app: string, owner = "demo-work") => `https://github.com/${owner}/${app}`;
+  const p = await project("Bench with two apps", { repoUrl: at("sales_app"), forgeCredentialId: work.id });
+  await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app" });
+  const repos = (sales = at("sales_app")) => [["sales_app", sales], ["notes_app", at("notes_app")]].map(([app, remoteUrl]) => ({ app, root: `/bench/apps/${app}`, branch: "main", remoteUrl }));
+  await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", repos());
+  const rows = async (of = "apps") => (await read(p.id, of)).rows.map((r) => [r.name, r.own, r.webUrl, r.account.login]);
+  const before = [["sales_app", true, at("sales_app"), "demo-work"], ["notes_app", false, at("notes_app"), null]];
+  assert.deepEqual(await rows(), before);
+
+  await store.updateProject(p.id, { frappeApp: "notes_app" });
+  const after = [["notes_app", true, at("notes_app"), null], ["sales_app", false, at("sales_app"), "demo-work"]];
+  assert.deepEqual(await rows(), after);
+  assert.deepEqual(await rows("group"), [[p.name, true, at("notes_app"), null]], "in the table of a group, the bench is its project app");
+  const notes = { repository: "github.com/demo-work/notes_app", account: null };
+  assert.deepEqual(await agentAccounts(p.id), { project: notes, apps: { notes_app: notes, sales_app: { repository: "github.com/demo-work/sales_app", account: "demo-work" } } }, "a computer hears the same");
+  // An older agent reports no address that is called `upstream`. The list of the bench has it.
+  await report(p.id, "Laptop", "2026-12-27T11:00:00.000Z", repos().map((r) => ({ ...r, remoteUrl: undefined })));
+  await saveFacet(p.id, "frappe", { data: { bench: "/bench", apps: repos().map(({ app: name, remoteUrl }) => ({ name, remoteUrl })) } });
+  assert.deepEqual(await rows(), after);
+  // An owner chooses an account for the new one too.
+  await store.setAppAccount(p.id, "notes_app", { repoUrl: at("notes_app"), forgeCredentialId: (await account("demo-notes")).id });
+  assert.deepEqual(await rows(), [["notes_app", true, at("notes_app"), "demo-notes"], after[1]]);
+  await store.setAppAccount(p.id, "notes_app", null);
+
+  // Somebody works in a copy of the repository of their own. No other app is in the project's one, so the account is still its.
+  await store.updateProject(p.id, { frappeApp: "sales_app" });
+  await report(p.id, "Laptop", "2026-12-27T12:00:00.000Z", repos(at("sales_app", "demo-private")));
+  assert.deepEqual(await rows(), before);
 });
 
 test("an app with an address that is not called origin has a repository, and one with a project of its own names it", async () => {
   const docs = await getDocStore(), p = await project("Bench of a newcomer", { rootPath: "/bench" }), alone = await project("School alone"), gone = await project("Deleted alone");
   await store.updateProject(p.id, { framework: "frappe" });
   // `bench get-app` names the address `upstream`: the list of the bench has it, and the Git report of an older agent does not.
-  await saveFacet(p.id, "frappe", { data: { bench: "/bench", apps: [{ name: "school_app", remoteUrl: "https://github.com/demo-school/school_app" }, { name: "sales_app" }, { name: "notes_app" }] } });
+  await saveFacet(p.id, "frappe", { data: { bench: "/bench", apps: [{ name: "school_app", remoteUrl: "https://github.com/demo-school/school_app" }, { name: "sales_app" }, { name: "notes_app", remoteUrl: "https://github.com/demo-work/before_the_move" }] } });
   await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", ["school_app", "sales_app", "notes_app"].map((app) => ({ app, root: `/bench/apps/${app}`, branch: "main" })));
   await docs.set("devices", "Laptop", { name: "Laptop", paths: { [p.id]: "/bench", [alone.id]: "/Bench/apps/school_app/", [gone.id]: "/bench/apps/sales_app" } });
   // Somebody linked an app's folder to the bench's own project, as a second computer can do. That is no project of its own.
-  await report(p.id, "Office Mac", "2026-12-27T09:00:00.000Z", [{ app: "notes_app", root: "/work/notes_app", branch: "main" }]);
+  // Its Git reports know the addresses that the list lacks or has wrong.
+  await report(p.id, "Office Mac", "2026-12-27T09:00:00.000Z", ["notes_app", "sales_app"].map((app) => ({ app, root: `/work/${app}`, branch: "main", remoteUrl: `https://github.com/demo-work/${app}` })));
   await docs.set("devices", "Office-Mac", { name: "Office Mac", paths: { [p.id]: "/work/notes_app" } });
   await store.deleteProject(gone.id);
   const rows = (await read(p.id, "apps")).rows;
-  assert.deepEqual(rows.map((r) => [r.name, r.webUrl, r.project]), [["notes_app", null, null], ["sales_app", null, null], ["school_app", "https://github.com/demo-school/school_app", { id: alone.id, name: "School alone" }]]);
+  assert.deepEqual(rows.map((r) => [r.name, r.webUrl, r.project]), [["notes_app", "https://github.com/demo-work/notes_app", null], ["sales_app", "https://github.com/demo-work/sales_app", null], ["school_app", "https://github.com/demo-school/school_app", { id: alone.id, name: "School alone" }]]);
 });
 
 test("a bench in a group can take part as one app, and the rows of a group skip a deleted project", async () => {
@@ -153,7 +226,10 @@ test("a bench in a group can take part as one app, and the rows of a group skip 
 test("a project that is in no group is one row, and one that is not there is not found", async () => {
   const p = await project("Alone");
   await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [{ root: "/alone", isRepo: false }]);
-  assert.deepEqual((await read(p.id)).rows.map((r) => [r.name, r.own, r.isRepo, r.webUrl, r.reported?.by]), [["Alone", true, false, null, "Laptop"]]);
+  const row = async () => (await read(p.id)).rows.map((r) => [r.name, r.own, r.isRepo, r.webUrl, r.reported?.by]);
+  assert.deepEqual(await row(), [["Alone", true, false, null, "Laptop"]]);
+  await report(p.id, "Laptop", "2026-12-27T11:00:00.000Z", [{ root: "/alone", branch: "main", remoteUrl: "https://github.com/demo-work/alone" }]);
+  assert.deepEqual(await row(), [["Alone", true, true, "https://github.com/demo-work/alone", "Laptop"]], "nobody saved an address, so it is the one the computer sent");
   const res = await route.GET(new Request("http://localhost/api/projects/nobody/services", { headers: { "sec-fetch-site": "same-origin" } }), { params: Promise.resolve({ id: "nobody" }) });
   assert.equal(res.status, 404);
 });

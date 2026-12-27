@@ -2,8 +2,8 @@ import { firebaseGithubClient } from "@/lib/auth/providers";
 import { getStore } from "@/lib/store";
 import { forgeInfo, listPRs, repoApiOrigin } from "@/lib/forge";
 import { tokenForProject, credentialsWithOrigin, forgeRepo, mayChangePrs } from "@/lib/forgeAuth";
-import { listGitSnapshots, repoIn } from "@/lib/deviceData";
-import { appAccount } from "@/lib/appAccounts";
+import { savedRepo } from "@/lib/appAccounts";
+import { reportedRepo } from "@/lib/services";
 import { json, fail, guard } from "@/lib/api";
 import { withoutSecrets } from "@/lib/repoUrl";
 
@@ -25,7 +25,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);
 
-  const latest = repoIn((await listGitSnapshots(id))[0], app, p.frappeApp);
+  const latest = await reportedRepo(p, app);
   const repo = forgeRepo(p, latest, app);
   const info = forgeInfo(repo.host, repo.webUrl);
   const target = repoApiOrigin(info.host, repo.webUrl);
@@ -59,7 +59,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const forge = {
     githubClient: admin && target === "https://api.github.com" && info.owner && info.repo ? firebaseGithubClient() ?? undefined : undefined,
     host: info.host, owner: info.owner, repo: info.repo, webUrl: repo.webUrl,
-    repoUrl: withoutSecrets(appAccount(p, app || p.frappeApp)?.repoUrl ?? p.repoUrl), currentBranch: latest?.branch ?? null,
+    repoUrl: withoutSecrets(savedRepo(p, app)), currentBranch: latest?.branch ?? null,
     configured, canAct, tokenSource: auth ? source : null, tokenLabel: !auth ? null : source !== "credential" ? "environment token" : admin ? label : assigned?.label,
     assigned, availableCredentials,
     hint: repo.refused ? repo.refused

@@ -3,7 +3,7 @@ import { fail, json, person, readJson, withBody } from "@/lib/api";
 import { getFrappeFacet, listGitSnapshots } from "@/lib/deviceData";
 import { assignmentError, auditAccount, forgeRepo } from "@/lib/forgeAuth";
 import { normalizeRepoUrl, repoSlug, withoutSecrets } from "@/lib/repoUrl";
-import { benchApps } from "@/lib/services";
+import { benchApps, pairHolder } from "@/lib/services";
 import { getStore } from "@/lib/store";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -18,6 +18,8 @@ type Ctx = { params: Promise<{ id: string }> };
  * >>> WHY the project app without an entry of its own keeps its account in the project's own fields: the form on Overview,
  * the Git tab, `phd link` and the release before this one read those, and all of them have to show the same choice. An app
  * in another repository than the project's gets an entry, so that a bench with a repository of its own keeps its address.
+ * `pairHolder` says whose those fields are: after "Set as project app" on a second app still the first one's, and nobody's in a
+ * bench that is a repository itself.
  */
 export async function PUT(req: Request, ctx: Ctx) {
   const who = await person(req, "admin"); if (who instanceof Response) return who;
@@ -32,21 +34,25 @@ export async function PUT(req: Request, ctx: Ctx) {
     const repoUrl = typeof b?.repoUrl === "string" ? withoutSecrets(b.repoUrl) : null;
 
     const name = app ?? p.frappeApp, entry = appAccount(p, name);
-    if (app && app !== p.frappeApp && !entry) {
-      const known = benchApps(p, await getFrappeFacet(id), await listGitSnapshots(id)).find((a) => a.name === app);
+    let holder = p.frappeApp;
+    if (app && app !== p.frappeApp) {
+      const apps = benchApps(p, await getFrappeFacet(id), await listGitSnapshots(id)), known = apps.find((a) => a.name === app);
       if (!known) return fail(`No computer has sent an app with the name ${app}. Run \`phd index\` in the bench folder first.`, 404);
-      if (known.stock) return fail(`${app} is an app of Frappe itself. It is only read, so it needs no account.`);
-      if (!account && forgeRepo(p, normalizeRepoUrl(known.webUrl), app).forgeCredentialId) {
-        return fail(`${app} is in the repository of the project and uses its account. Change it for ${p.frappeApp ?? "the project"}.`);
+      if (known.stock && account) return fail(`${app} is an app of Frappe itself. It is only read, so it needs no account.`);
+      holder = pairHolder(p, apps);
+      if (!account && !entry && app !== holder && forgeRepo(p, normalizeRepoUrl(known.webUrl), app).forgeCredentialId) {
+        return fail(`${app} is in the repository of the project and uses its account. Change it for ${holder ?? "the project"}.`);
       }
     }
     if (account) {
       const error = await assignmentError(account, repoUrl);
       if (error) return fail(error);
     }
-    const own = !name || (name === p.frappeApp && !entry && (!p.repoUrl || !repoUrl || repoSlug(p.repoUrl) === repoSlug(repoUrl)));
-    const saved = own ? await store.updateProject(id, account ? { repoUrl, forgeCredentialId: account } : { forgeCredentialId: null })
+    const own = !name || (name === holder && (!p.repoUrl || repoSlug(p.repoUrl) === repoSlug(repoUrl ?? entry?.repoUrl ?? p.repoUrl)));
+    let saved = own ? await store.updateProject(id, account ? { repoUrl, forgeCredentialId: account } : { forgeCredentialId: null })
       : await store.setAppAccount(id, name, account && repoUrl ? { repoUrl, forgeCredentialId: account } : null);
+    // An app has one choice. An entry from before it was in the project's fields would win over this one, as in the project's form.
+    if (saved && own && entry) saved = await store.setAppAccount(id, name!, null);
     if (!saved) return fail("project not found", 404);
     await auditAccount(req, who, account && repoUrl ? { repoUrl, forgeCredentialId: account } : null, name ? `${p.name}, ${name}` : p.name);
     return json({ ok: true });
