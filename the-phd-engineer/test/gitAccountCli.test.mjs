@@ -183,6 +183,27 @@ test("what is not a login name is refused, and what cannot be set is said", asyn
   assert.match(r.stdout, /has no address on GitHub or GitLab yet[\s\S]*git remote add origin "https:\/\/demo-work@github\.com\/<owner>\/<repository>\.git"[\s\S]*Nothing was changed/);
 });
 
+test("in a terminal the command asks for the name and the address that this folder does not have yet, and only then", async () => {
+  const dir = backend(), env = { ...box.env, NODE_OPTIONS: "--import=data:text/javascript,process.stdin.isTTY=process.stdout.isTTY=true" };
+  const typed = (input, ...args) => runCli(["git", "account", ...args], { env, cwd: dir, input });
+  let r = await typed("sam@office.example\n", "demo-work", "--name", "Sam Office");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Return keeps what stands in brackets\.\n\n.*E-mail \[sam@private\.example\]: /);
+  assert.doesNotMatch(r.stdout, / Name \[/);
+  assert.deepEqual(["name", "email"].map((what) => git(dir, box.env, "config", "--local", `user.${what}`)), ["Sam Office", "sam@office.example"]);
+  r = await typed("", "demo-shop");
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /in brackets/);
+
+  // Return: the general settings go on, and nothing is written here
+  git(dir, box.env, "config", "--unset", "user.email");
+  r = await typed("\n", "demo-work");
+  assert.match(r.stdout, /e-mail +sam@private\.example {2}\(from the general settings of Git on this computer\)/);
+  assert.throws(() => git(dir, box.env, "config", "--local", "user.email"));
+  // without a terminal there is nobody to ask
+  assert.doesNotMatch((await phd(dir, "git", "account", "demo-work")).stdout, /in brackets/);
+});
+
 test("phd git account --all: one line for each service, one for each own app of a bench, and one question for each project", async () => {
   backend(); repo(path.join(top, "mobile app"), "https://demo-shop@github.com/demo-shop/app.git", "p_app"); repo(path.join(top, "libs", "deep", "tools"));
   repo(path.join(top, "node_modules", "x")); mkdirSync(path.join(top, "docs"));
