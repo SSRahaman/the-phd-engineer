@@ -155,7 +155,7 @@ export async function main(args, { say = console.log, ask = askWord, askPassphra
     say(`\nIt goes into\n\n  ${to.database.name}\n  ${to.files.name}`);
     const has = holds(await to.database.look(), await to.files.counts());
     if (has) {
-      say(`\nThis dashboard has: ${has}.\nAll of it is replaced by the backup. Nothing is merged. What was there is kept in another place.`);
+      say(`\nThis dashboard has: ${has}.\nThe backup takes the place of all of it. Nothing is merged. What is there now is kept beside it.`);
       if (!given.replace) {
         if (!given.ask && (!typed || given.onStdin)) { say(`\nNothing was changed. Add --replace${onKit ? "-data" : ""} to say yes without typing.`); return 2; }
         const answer = await ask(`\nType the word ${WORD} to go on: `);

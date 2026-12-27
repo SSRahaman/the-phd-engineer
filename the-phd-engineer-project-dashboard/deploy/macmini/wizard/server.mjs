@@ -26,7 +26,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { buildPlan, commandLine, TYPED_SECRETS } from "./flags.mjs";
+import { buildPlan, commandLine, PASSPHRASE, TYPED_SECRETS } from "./flags.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -160,7 +160,7 @@ function onLine(line) {
   const m = SECRET_REQUEST.exec(line);
   if (m && run?.child) {
     const name = m[1];
-    const value = TYPED_SECRETS.includes(name) ? (run.secrets[name] ?? "") : "";
+    const value = (name === PASSPHRASE || TYPED_SECRETS.includes(name)) ? (run.secrets[name] ?? "") : "";
     delete run.secrets[name];
     run.child.stdin.write(`${value}\n`);
     line = `${line}: ${value ? "sent" : "not given here"}`;

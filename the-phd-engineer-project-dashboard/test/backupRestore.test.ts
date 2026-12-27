@@ -117,7 +117,7 @@ test("a dashboard with data is replaced after a clear yes only, and what it had 
   const untouched = await everything(env);
   const { code, out } = await start(env, RESTORE, both(), PASSPHRASE);
   assert.equal(code, 2, out);
-  assert.match(out, /This dashboard has: 1 project, 0 cards, 0 documentation pages, 0 Claude sessions, 1 person, 2 files \(\d+ B\)\.\nAll of it is replaced by the backup\. Nothing is merged\.[^]*Nothing was changed\. Add --replace/);
+  assert.match(out, /This dashboard has: 1 project, 0 cards, 0 documentation pages, 0 Claude sessions, 1 person, 2 files \(\d+ B\)\.\nThe backup takes the place of all of it\. Nothing is merged\.[^]*Nothing was changed\. Add --replace/);
   assert.deepEqual(await everything(env), untouched, "without a yes nothing changes");
 
   const yes = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);

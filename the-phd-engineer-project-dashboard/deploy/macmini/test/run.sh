@@ -967,6 +967,35 @@ if command -v script >/dev/null 2>&1; then
   # What is typed is shown by the terminal itself, except the passphrase.
   grep -qF "$WORDS" "$WORK/home/Library/Logs/PhDEngineer/"* && fail "the typed passphrase is in a log" || pass "the typed passphrase is in no log"
 fi
+# Through the wizard: the passphrase goes from the page to setup.sh when setup.sh asks, and nowhere else.
+: > "$ST/opened"; rm -rf "$ST/opened-files"; : > "$ST/calls.log"
+( export PHD_MACMINI_ROOT="$RR" PHD_WIZARD_IDLE_SECONDS=900; exec /bin/bash "$APPD/deploy/macmini/Setup PhD Engineer.command" ) > "$WORK/out-rswiz.txt" 2>&1 < /dev/null &
+WPID=$!
+for _ in $(seq 1 150); do [ -s "$ST/opened" ] && break; sleep 0.2; done
+URL="$(sed -n 's/.*url=\([^"]*\)".*/\1/p' "$ST/opened-files"/*.html | sed 's/&amp;/\&/g')"
+WB="$(printf '%s' "$URL" | sed -n 's#^\(http://127.0.0.1:[0-9]*\)/.*#\1#p')"; WKEYT="${URL##*t=}"
+( umask 077; printf '%s\n' "$WKEYT" > "$WORK/wiz-key"; printf '%s\n' "$WORDS" > "$WORK/wiz-secrets" )
+python3 -I - "$BK" "$CR" "$WORDS" "$WORK" <<'PY'
+import json, sys
+bk, cr, words, work = sys.argv[1:5]
+form = {"start_with": "backup", "restore_from": bk, "restore_credentials": cr, "restore_passphrase": words, "db": "sqlite", "objects": "fs", "proxy": "tunnel", "domain": "rs.example.test", "secrets": "keychain"}
+json.dump({"form": form}, open(work + "/rs-no.json", "w"))
+json.dump({"form": dict(form, replace_data="Replace"), "dryRun": True}, open(work + "/rs-dry.json", "w"))
+json.dump({"form": dict(form, replace_data="Replace")}, open(work + "/rs-run.json", "w"))
+PY
+[ "$(post "$WORK/rs-no.json" /api/run)" = 422 ] && grep -q '"replace_data"' "$WORK/wiz-body" && pass "wizard: an installed Mac needs the typed word before anything runs" || fail "wizard without the word: $(cat "$WORK/wiz-body")"
+kept="$(ls -d "$PR"/data/replaced-* | wc -l | tr -d ' ')"
+[ "$(post "$WORK/rs-dry.json" /api/run)" = 202 ] || fail "wizard: the preview did not start"
+r="$(python3 -I "$WORK/wiz-poll.py" "$WB" "$WORK/wiz-key" "$WORK/rs-dry.txt" "$WORK/wiz-secrets")"
+case "$r" in *'"code": 0'*) grep -q "This backup is complete" "$WORK/rs-dry.txt" && [ "$(ls -d "$PR"/data/replaced-* | wc -l | tr -d ' ')" = "$kept" ] && pass "wizard: the preview reads the backup and changes nothing" || fail "preview output";; *) fail "wizard preview: $r $(tail -8 "$WORK/rs-dry.txt")";; esac
+[ "$(post "$WORK/rs-run.json" /api/run)" = 202 ] || fail "wizard: the run did not start"
+r="$(python3 -I "$WORK/wiz-poll.py" "$WB" "$WORK/wiz-key" "$WORK/rs-run.txt" "$WORK/wiz-secrets")"
+case "$r" in *'"code": 0'*) grep -q "The backup is loaded" "$WORK/rs-run.txt" && [ "$(ls -d "$PR"/data/replaced-* | wc -l | tr -d ' ')" = $((kept + 1)) ] && pass "wizard: the backup is loaded" || fail "wizard restore output";; *) fail "wizard restore: $r $(tail -20 "$WORK/rs-run.txt")";; esac
+case "$r" in *'"seen": []'*) pass "wizard: the passphrase was in no process's arguments";; *) fail "wizard passphrase: $r";; esac
+grep -q "secret wanted: PHD_RESTORE_PASSPHRASE (from the setup wizard): sent" "$WORK/rs-run.txt" && ! grep -rqF "$WORDS" "$WORK/rs-run.txt" "$WORK/out-rswiz.txt" "$ST/calls.log" "$WORK/home/Library/Logs" "$PR" \
+  && pass "wizard: it was sent when setup.sh asked, and written nowhere" || fail "wizard passphrase request"
+for _ in $(seq 1 120); do kill -0 "$WPID" 2>/dev/null || break; sleep 0.25; done
+kill -0 "$WPID" 2>/dev/null && { fail "the wizard did not close after the restore"; kill "$WPID" 2>/dev/null || true; }
 mv "$PR/current/restore" "$PR/current/away"
 restore_run rsold "" --restore-from "$BK" --replace-data
 [ "$RC" != 0 ] && grep -q "setup.sh update  first" "$WORK/out-rsold.txt" && pass "a dashboard from before this step says: update first" || fail "old release (exit $RC)"

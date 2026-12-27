@@ -17,6 +17,8 @@ export const TYPED_SECRETS = [
   "AWS_SECRET_ACCESS_KEY",
   "CLOUDFLARE_TUNNEL_TOKEN",
 ];
+/** Typed here too, but never stored: setup.sh asks for it once, to open the credentials file of a backup (step_restore_check). */
+export const PASSPHRASE = "PHD_RESTORE_PASSPHRASE";
 
 // The same patterns as setup.sh and lib/secrets.sh.
 const HOST = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
@@ -54,10 +56,35 @@ export function buildPlan(form, facts) {
     secrets[name] = v;
   };
 
+  // ── a downloaded backup (setup.sh validate_restore). Without a folder the name is one in Downloads.
+  const restores = f("start_with") === "backup";
+  if (restores) {
+    const at = (name) => (name.includes("/") ? name : `~/Downloads/${name}`);
+    const from = f("restore_from"), locked = f("restore_credentials");
+    const usable = (file) => /^(~|\/)[^\r\n\0]*\/[^/\r\n\0]+$|^\/[^/\r\n\0]+$/.test(at(file));
+    if (!from || !usable(from)) bad("restore_from", "Enter where the backup is, such as ~/Downloads/phd-backup-2026-12-27.tar.gz.");
+    else args.push("--restore-from", at(from));
+    if (locked && !usable(locked)) bad("restore_credentials", "Enter where the credentials file is, or leave this empty.");
+    else if (locked) {
+      args.push("--restore-credentials", at(locked));
+      const passphrase = typeof form.restore_passphrase === "string" ? form.restore_passphrase : "";
+      if (!passphrase || /[\r\n\0]/.test(passphrase)) bad("restore_passphrase", "Type the passphrase that you chose for the credentials file.");
+      else secrets[PASSPHRASE] = passphrase;
+      const take = ["google", "github", "emails"].filter((k) => f(`restore_${k}`) === "on");
+      if (take.length) args.push("--restore-settings", take.join(","));
+    }
+    // An installed Mac has data, and the person at this page is the only one who can say that it may go.
+    if (previous.DB) {
+      if (f("replace_data").toLowerCase() !== "replace") bad("replace_data", "This Mac has a dashboard already. Type the word replace, or start without a backup.");
+      else args.push("--replace-data");
+    }
+  }
+
   // ── sign-in. Email and password is on at first in the app (the owner can switch ways in on and off in
   //    Access → Sign-in); Google and GitHub are added by a client id.
   for (const p of ["google", "github"]) {
     if (f(`${p}_on`) !== "on") continue;
+    if (restores && f("restore_credentials") && f(`restore_${p}`) === "on") { bad(`${p}_client_id`, "This sign-in comes from the credentials file. Turn it off here, or there."); continue; }
     const id = f(`${p}_client_id`);
     if (!id) bad(`${p}_client_id`, "Paste the client id, or turn this sign-in off.");
     else if (!TOKEN.test(id)) bad(`${p}_client_id`, "A client id holds only letters, digits and . _ @ , : / + -");

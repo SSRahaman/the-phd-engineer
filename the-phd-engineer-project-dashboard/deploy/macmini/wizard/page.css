@@ -64,6 +64,8 @@ code, .mono { font-family: var(--font-mono); font-size: var(--text-sm); }
 .group > legend { margin-bottom: var(--s-2); padding: 0; }
 .field { display: flex; flex-direction: column; gap: var(--s-1); }
 .sub { border-left: 2px solid var(--line); padding-left: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
+.fields { display: flex; flex-direction: column; gap: var(--s-3); }
+.fields > p { margin: 0; }
 .choice, .check { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
 .choice:hover, .check:hover { background: var(--hover); }
 .choice:has(input:checked) { border-color: var(--accent); }
