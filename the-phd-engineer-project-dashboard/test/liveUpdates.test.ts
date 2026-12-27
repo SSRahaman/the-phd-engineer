@@ -292,16 +292,22 @@ test("coming back after the sign-in has ended: the page says so at once and does
 test("a request of the page that is refused says that the sign-in has ended", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 37_000_000 });
   const { listen, refused, signInEnded } = await import("../src/lib/liveConnection");
-  FakeSource.made.length = 0;
-  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), false);
-  refused();
-  assert.equal(signInEnded(), true);
-  t.mock.timers.tick(60_000);
-  assert.equal(asked(), 0, "nothing is asked until the person comes back");
-  t.mock.timers.tick(1_000); focus();
-  answers(FakeSource.made[0]);
-  assert.deepEqual([signInEnded(), heard], [false, [true]]);
-  leave();
+  for (const live of [false, true]) {
+    FakeSource.made.length = 0;
+    const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), live);
+    if (live) FakeSource.made[0].onopen!();   // opened before the sign-in ended, and the server lets it stand
+    const before = asked();
+    heard.length = 0;
+    refused();
+    assert.equal(signInEnded(), true);
+    t.mock.timers.tick(60_000);
+    assert.equal(asked(), before, "nothing is asked until the person comes back");
+    t.mock.timers.tick(1_000); focus();
+    assert.equal(asked(), before + 1, `live ${live}: signed in again in another window, and this one was never hidden`);
+    answers(FakeSource.made.at(-1)!);
+    assert.deepEqual([signInEnded(), heard], [false, [true]]);
+    leave();
+  }
 });
 
 test("on: the page connects at once, lets go while hidden and reconnects when shown", async () => {

@@ -162,6 +162,7 @@ async function sayWhy(often: boolean) {
  */
 export function refused(): void {
   clearTimeout(nextTry); nextTry = undefined;      // looking again signs nobody in
+  if (standing) close();                           // on: a line from before stands on, and the next return must ask
   lost = ended = true;
   away = false;
   changed();
