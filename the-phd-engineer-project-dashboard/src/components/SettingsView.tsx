@@ -60,7 +60,7 @@ function Tabbed() {
       <div className="tab-panel" role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`}>
         {tab === "general" && <General />}
         {tab === "git" && <ForgeVault />}
-        {tab === "files" && <Retention />}
+        {tab === "files" && <Retention owner={owner} />}
         {tab === "backup" && owner && <BackupTab />}
         {tab === "cloud" && !hidden && <CloudPanel status={cloud.data} failed={cloud.failed} onStatus={cloud.setData} />}
         {tab === "resources" && <ResourcesTab />}
@@ -94,7 +94,8 @@ interface FilesAnswer {
 const MOST_DAYS = 3650;
 const isDays = (typed: string): boolean => /^\d{1,4}$/.test(typed.trim()) && Number(typed) <= MOST_DAYS;
 
-function Retention() {
+/** A member sees the numbers. The server takes them from an owner only, and said so after everything was filled in. */
+function Retention({ owner }: { owner: boolean }) {
   const { data, failed, reload } = useFetched<FilesAnswer>("/api/files/settings");
   const [draft, setDraft] = useState<Partial<{ attachments: string; bin: string }> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -127,13 +128,14 @@ function Retention() {
       {failed && <LoadFailed what="The file settings" {...failed} />}
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Unused attachments, days" hint="Pasted files that nothing uses are removed after this long. 0 keeps them." error={wrong(shown.attachments)}>
-          <input className="input w-short" inputMode="numeric" maxLength={4} value={shown.attachments} onChange={(e) => setDraft({ ...draft, attachments: e.target.value })} />
+          <input className="input w-short" disabled={!owner} inputMode="numeric" maxLength={4} value={shown.attachments} onChange={(e) => setDraft({ ...draft, attachments: e.target.value })} />
         </Field>
         <Field label="Bin, days" hint="Deleted things stay restorable this long. 0 keeps them until you empty the bin." error={wrong(shown.bin)}>
-          <input className="input w-short" inputMode="numeric" maxLength={4} value={shown.bin} onChange={(e) => setDraft({ ...draft, bin: e.target.value })} />
+          <input className="input w-short" disabled={!owner} inputMode="numeric" maxLength={4} value={shown.bin} onChange={(e) => setDraft({ ...draft, bin: e.target.value })} />
         </Field>
         <div className="cluster">
-          <button type="submit" className="btn btn-primary" disabled={busy || draft === null}>Save</button>
+          {owner ? <button type="submit" className="btn btn-primary" disabled={busy || draft === null}>Save</button>
+            : <span className="muted">Only an owner can change how long files are kept.</span>}
           {data.lastRun && (
             <span className="meta">
               Last clean-up <RelativeTime iso={data.lastRun.at} />: {plural(data.lastRun.attachments?.deleted ?? 0, "attachment")} removed, {plural(data.lastRun.bin?.purged ?? 0, "bin item")} purged
