@@ -1156,7 +1156,7 @@ export class RowStore implements DataStore {
   // ── boards ───────────────────────────────────────────────────────────────────
   /**
    * Newest first. The first one is "the project's board", for the Board tab and for Claude.
-   * >>> RULE: not by `updated_at`: every move of a card writes it, so with two boards that place would change hands all day.
+   * >>> RULE: not by `updated_at`: every change of a card writes it, so with two boards that place would change hands all day.
    */
   async listBoards(projectId?: string) {
     return sortRows(await this.d.find("boards", projectId ? { project_id: projectId } : undefined), ["created_at", "desc"]).map(toBoard);
