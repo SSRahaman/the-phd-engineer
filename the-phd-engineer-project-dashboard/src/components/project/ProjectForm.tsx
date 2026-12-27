@@ -78,7 +78,8 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
       draft.wait();
       if (answer?.code === "changed") onSaved();        // reads the page again, so the form can show the other text
       const status = res?.status ?? 0, plain = failure("The project was not saved.", { ok: false, status, data: null, error: null });
-      setError(status === 401 || status === 403 ? plain                      // the server's own words for these are for programs
+      // The server's words for a sign-in that ended are for programs. Its 403 has a reason a person needs: only an admin may move a repository with an account.
+      setError(status === 401 ? plain
         : status === 409 && answer?.code !== "changed" ? "Another project already has that name. Choose a different one."
           : answer?.error || plain);
       return;
