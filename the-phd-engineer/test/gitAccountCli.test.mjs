@@ -83,7 +83,7 @@ test("phd git account shows what Git uses here and what the project uses; with a
   assert.match(r.stdout, /account +demo-work\n +project +demo-work, the same\n +name +Sam Office/);
   assert.doesNotMatch(r.stdout, /To use/);
   r = await phd(dir, "git", "account", "sam-private");
-  assert.match(r.stdout, /! The dashboard has demo-work for this project\. If sam-private is right, an owner chooses it there\./);
+  assert.match(r.stdout, /! The dashboard has demo-work for this project\. If sam-private is right, an owner\n +chooses it there, under Overview, Edit\./);
 });
 
 test("phd git account without a sign-in, without a link, and with a dashboard that does not know the question", async () => {
@@ -169,7 +169,18 @@ test("what is not a login name is refused, and what cannot be set is said", asyn
     assert.equal(r.code, 1, args.join(" "));
     assert.match(r.stderr, words);
   }
+  for (const word of ["--help", "-h", "help"]) {
+    const r = await phd(dir, "git", "account", word);
+    assert.deepEqual([r.code, r.stderr], [0, ""], word);
+    assert.match(r.stdout, /phd git account <login name>[\s\S]*phd git account --all/);
+  }
   assert.deepEqual(account(dir), was);
+  // one letter wrong, and `phd git` sent its report as if the account had been set
+  fake.reset();
+  const typo = await phd(dir, "git", "acount", "demo-work");
+  assert.equal(typo.code, 1);
+  assert.match(typo.stderr, /phd git takes no word but account\n +fix: phd git account/);
+  assert.equal(requests().length, 0);
   assert.match((await phd(top, "git", "account")).stderr, /has no Git repository of its own[\s\S]*phd git account --all/);
 
   const ssh = repo(path.join(top, "tools"), "git@github.com:demo-work/tools.git");
@@ -312,6 +323,16 @@ test("in a terminal the command asks for the name and the address that this fold
   }
   // without a terminal there is nobody to ask
   assert.doesNotMatch((await phd(dir, "git", "account", "demo-work")).stdout, /in brackets/);
+});
+
+test("a Git that does not answer in time is named, and nothing is changed", async () => {
+  const dir = backend(), bin = path.join(box.root, "slow"), real = process.env.PATH.split(path.delimiter).map((p) => path.join(p, "git")).find(existsSync), was = account(dir);
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *get-regexp*) sleep 7;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const runs = await Promise.all([[], ["demo-work"], ["--all"]].map((args) => runCli(["git", "account", ...args], { cwd: dir, env: { ...box.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } })));
+  for (const r of runs.slice(0, 2)) assert.deepEqual([r.code, r.stdout, r.stderr], [1, "", "\n  ✗ Git did not answer in time. Nothing was changed\n    fix: run the command again. When it happens again, try git status in this folder\n\n"]);
+  assert.match(runs[2].stdout, /this folder +Git did not answer in time/);
+  assert.deepEqual(account(dir), was);
 });
 
 test("phd git account --all: one line for each service, one for each own app of a bench, and one question for each project", async () => {

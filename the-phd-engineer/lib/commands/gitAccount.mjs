@@ -18,6 +18,7 @@ import { benchContext, scanBench } from "../index/frappe.mjs";
 import { IGNORE } from "../index/walk.mjs";
 import { ago, b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { home } from "../paths.mjs";
+import { liveLine } from "../progress.mjs";
 import { activeLink } from "../project.mjs";
 import { readState } from "../state.mjs";
 import { ask, interactive } from "./context.mjs";
@@ -27,8 +28,21 @@ const HOW = 'phd git account <login name> --name "Your Name" --email you@example
 const row = (label, value) => say(`    ${label.padEnd(13)}${value}`);
 const command = (login) => b(`phd git account ${login}`);
 
+const HELP = `
+  ${b("phd git account")}: which GitHub or GitLab account Git uses in this folder
+
+    phd git account                   show it, and the one that the project uses
+    phd git account <login name>      use this account here. In a terminal it asks for the name and the e-mail
+                                      address on your commits, or give them: --name "Your Name" --email you@example.com
+    phd git account --all             one line for every service or app in this folder
+
+  The login name is what stands behind github.com/ in the address of your profile.
+  Only this folder is changed, never the general settings of Git. phd never asks for a password or a key.
+`;
+
 export async function gitAccount(argv, ctx) {
-  const args = parseArgs(argv, { string: ["name", "email"], boolean: ["all"] });
+  const args = parseArgs(argv, { string: ["name", "email"], boolean: ["all", "help"] });
+  if (args.help || ["-h", "help"].includes(args._[0])) return say(HELP);      // "help" would else be taken for a login name
   const { login, name, email } = typed(args);
   if (args.all) {
     if (login || name || email) throw new Fail("--all only shows the accounts. Each folder gets its own", { fix: `Open the folder of one service or app, then: ${HOW}` });
@@ -70,7 +84,10 @@ async function ofProject({ env, cwd }, dir, asked = { answers: new Map() }) {
   const id = link.project;
   const kept = () => { asked.silent = true; const last = knownAccounts(readState(env), id); return last && { ...last, old: ago(last.at) }; };
   if (!asked.answers.has(id)) asked.answers.set(id, asked.silent ? kept() : askAccounts({ api: clientFor(cfg, env, { timeoutMs: 8000 }), env, projectId: id }).catch(kept));
+  const line = liveLine();
+  line.show("  asking the dashboard…");
   const accounts = await asked.answers.get(id), app = appIn(link, dir);
+  line.clear();
   if (!accounts?.answered) return null;
   return { app, name: app ?? readState(env).projects[id]?.name ?? null, chosen: chosenFor(accounts, app), old: accounts.old ?? null };
 }
@@ -94,8 +111,16 @@ const which = (read) => (read.remotes.length > 1 && read.remote ? dim(`  (the ad
 const holdsOthers = async (root) => (await benchContext(root))?.app === null || repositoriesBelow(root).length > 0;
 const OTHERS = `The services or apps in this folder have accounts of their own: ${b("phd git account --all")}`;
 
+const LATE = "Git did not answer in time";
+/** What Git does in this folder. A busy computer or a network disk can take longer than phd waits. */
+async function readHere(root) {
+  const read = await readAccount(root);
+  if (!read) throw new Fail(`${LATE}. Nothing was changed`, { fix: "run the command again. When it happens again, try git status in this folder" });
+  return read;
+}
+
 async function show(ctx, root) {
-  const read = await readAccount(root), project = await ofProject(ctx, root), a = read.addresses[0], chosen = project?.chosen;
+  const read = await readHere(root), project = await ofProject(ctx, root), a = read.addresses[0], chosen = project?.chosen;
   say(`\n  ${b(printable(project?.name ?? path.basename(root)))}  ${dim(root)}\n`);
   if (a?.repository) row("repository", `${a.repository}${which(read)}`);
   row("account", accountWords(a));
@@ -114,7 +139,7 @@ async function show(ctx, root) {
 
 /** `inside`: the folder of the repository that the person is in, "" in its top folder. What is changed is the repository, so it is named then. */
 async function set(ctx, root, inside, { login, name, email }) {
-  const read = await readAccount(root), a = read.addresses[0];
+  const read = await readHere(root), a = read.addresses[0];
   if (login && a?.kind === "key") throw new Fail(`${keyWords(read)}. phd did not change anything`, { fix: `${replaceKey(read, login)}\n       Then delete that key on ${a.host}, and run the command again` });
   if (login && interactive()) ({ name, email } = await missing(root, read, { name, email }));
   const { now, set: done } = await setAccount(root, { login, name, email });
@@ -131,7 +156,7 @@ async function set(ctx, root, inside, { login, name, email }) {
   if (!done) return say("");
   if (now.login !== read.login) say(`  Do the first push with this account yourself, in a terminal${now.guessed ? `: ${b(pushThere(now))}` : "."}\n${await aboutPassword(root, now.login, now.addresses[0])}`);
   const project = await ofProject(ctx, root);      // asked after the change, so that the hooks know it before the next push
-  if (otherAccount(now, project?.chosen)) say(`\n  ${warn("!")} The dashboard has ${b(project.chosen.account)} for ${printable(project.name ?? "this project")}. If ${now.login} is right, an owner chooses it there.`);
+  if (otherAccount(now, project?.chosen)) say(`\n  ${warn("!")} The dashboard has ${b(project.chosen.account)} for ${printable(project.name ?? "this project")}. If ${now.login} is right, an owner\n    chooses it there, under ${project.app ? "Code, Frappe" : "Overview, Edit"}.`);
   say("");
 }
 
@@ -219,7 +244,7 @@ async function showAll(ctx) {
   const asked = { answers: new Map() };
   const rows = await fewAtATime(folders.slice(0, MOST_FOLDERS), async (dir) => {
     const read = await readAccount(dir), project = await ofProject(ctx, dir, asked), a = read?.addresses[0], chosen = project?.chosen;
-    const short = !read ? "no repository" : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? "not set" : "no address";
+    const short = !read ? LATE : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? "not set" : "no address";
     return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key" };
   });
   const wide = (what) => Math.max(...rows.map((r) => r[what].length)) + 3;
