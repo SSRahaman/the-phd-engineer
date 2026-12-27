@@ -67,7 +67,7 @@ test("every kind becomes an item, and every address is a path into this app", ()
   assert.equal(url("board"), "/boards/b1");
   assert.equal(url("card"), "/boards/b1?card=c1");
   assert.equal(url("note"), "/projects/p1?tab=knowledge&sub=notes");
-  assert.equal(url("doc"), "/projects/p1?tab=knowledge&sub=docs");
+  assert.equal(url("doc"), "/projects/p1?tab=knowledge&sub=docs&page=d1", "the page itself, not the list it is in");
   assert.equal(url("memory"), "/projects/p1?tab=knowledge&sub=memory");
   assert.equal(url("roadmap"), "/projects/p1?tab=knowledge&sub=roadmap");
   assert.equal(url("sop"), "/projects/p1?tab=sop");

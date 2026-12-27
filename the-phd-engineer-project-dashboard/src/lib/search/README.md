@@ -38,6 +38,8 @@ Claude's tool and the palette go through the same three calls.
 - **The order is total.** Score, then newest, then title, kind, id. A new tie-break goes at the
   end, or paging reshuffles.
 
+- **A link leads to the thing itself** where it has an address of its own: a card, a page of documentation, a
+  conversation, a skill. The others lead to the list they are in.
 - **A link is built from ids, never from content.** `sources.ts` encodes every id it puts in a
   path. A repository address or a URL inside a note is searchable text and nothing more.
 - **A new kind**: add it to `rank.ts` (the kinds), write its function in `sources.ts`, give it a

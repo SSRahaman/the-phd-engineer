@@ -102,7 +102,7 @@ export function noteItems(rows: readonly Note[]): SearchItem[] {
 export function docItems(rows: readonly Doc[]): SearchItem[] {
   return rows.map((d) => ({
     kind: "doc", id: d.id, ref: null, title: title(d.title, "Untitled doc"), body: body(d.content),
-    projectId: d.projectId, url: projectTab(d.projectId, "knowledge", "docs"), updatedAt: d.updatedAt ?? null,
+    projectId: d.projectId, url: `${projectTab(d.projectId, "knowledge", "docs")}&page=${enc(d.id)}`, updatedAt: d.updatedAt ?? null,
   }));
 }
 
