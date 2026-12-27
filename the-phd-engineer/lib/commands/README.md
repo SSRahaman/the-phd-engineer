@@ -5,13 +5,14 @@ Thin: parse flags, call the lib modules, print. No protocol logic lives here.
 | file | commands |
 |---|---|
 | `login.mjs` | `phd login`, `phd logout` |
-| `link.mjs` | `phd link`. The link is for a whole repository, so `keepLink` stops a folder inside one from moving it to another project |
+| `link.mjs` | `phd link`. The link is for a whole repository, so `keepLink` stops a folder inside one from moving it to another project. `tieFolder()` has the steps for one folder: the link, the state of Git, the pages and the rules. `phd link --all` uses it too |
+| `linkAll.mjs` | `phd link --all [--check] [--yes]`: looks (`look`), shows the plan (`show`), asks, carries it out folder by folder (`carryOut`) and says what comes next. **RULE:** nothing is written before the answer. **RULE:** each step leaves a sign by which the next run knows that it is done, so a run that is cut off is finished by the same command |
 | `push.mjs` | `phd index`, `phd git`, `phd sync` |
 | `pull.mjs` | `phd pull` (alias `phd resume`) |
 | `docs.mjs` | `phd context` and `phd docs` (one command, two names): `sync [--delete]`, `status`, `pull [--accept-cloud]`, `show`, `start` and `stop` (background sync, `lib/receiver.mjs`), `watch` (its loop; in a terminal it is your own run). `syncByHand()` shows the steps, answers Ctrl+C, names the files a lost connection left undone and is what `phd link` uses for its first download |
 | `skills.mjs` | `phd skills` (`list`, `install`, `update [--check]`, `remove`, `status`, `sync` (download the marked skills), `sync <name>… [--check] [--note] [--add] [--delete]` (one skill, both ways: `lib/skillsSync.mjs`; only with a name is anything sent), `auto [on\|off]`, `push <folder> [--name] [--note] [--check]`, `fetch <name> [<path>…]`; `--project`, `--lite` / `--full`, `--force`). `remove` remembers the name in the config (`skillsDeclined`) so the automatic install never brings it back; `install` forgets it. |
 | `setup.mjs` | `phd setup` (`--update`, `--remove`, `--stdio`, `--no-mcp`, `--no-skill`, `--no-design`, `--refresh-families`) |
 | `status.mjs` | `phd status`, `phd doctor` |
-| `context.mjs` | shared: signed-in client, the linked folder, a terminal question |
+| `context.mjs` | shared: signed-in client, the linked folder, a terminal question (`ask`; with `ended`, Ctrl+C and Ctrl+D are an answer too) |
 
 `phd hook` and `phd mcp` go straight to `../hooks.mjs` / `../mcp.mjs`.

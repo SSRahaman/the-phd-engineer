@@ -29,10 +29,72 @@ The two folders are compared by their number on the disk, not by name. A Mac ope
 
 ## Several services of one product
 
-The user chapter `13-several-services.md` has the steps for a master folder with several services, and for bench apps with different GitHub accounts. They rest on two rules of the dashboard.
+The user chapter `13-several-services.md` has the steps for a master folder with several services, and for bench apps with different GitHub accounts. `phd link --all` does the linking and connecting in one go (below). Both rest on two rules of the dashboard.
 
 - **One project has one repository and one GitHub account.** With an account assigned, only the project's own address is used (`forgeRepo` in `src/lib/forgeAuth.ts`). A second app of a bench in another repository gets no pull requests there, and the answer says why.
 - **Connected projects are one group.** Each member is told about all the others (`src/lib/connections.ts`). An app of a bench has its own connections under **Code → Frappe**.
+
+## Everything in one go: `phd link --all`
+
+A master folder and its services, or a bench, linked by one command (#card1610). `lib/services.mjs` looks and plans, `lib/masterRepo.mjs` writes the repository of the master folder, `lib/commands/linkAll.mjs` shows the plan, asks and carries it out.
+
+### Which folder and which services
+
+- In a bench it is always the bench, wherever in it the command runs. Else it is the top folder of the repository, or the folder itself when there is none.
+- A service is a folder with a Git repository of its own, at most three folders below. `node_modules`, folders that begin with a dot and what is inside a service are not looked at.
+- Left out and named: a folder that holds a program and has no repository, a second clone, a worktree or a copy of a service (`copy`), a bench inside the folder, a link to a repository somewhere else (no link is followed), a repository that Git does not open.
+- One repository for everything is one project. The dashboard shows one repository for each project, so a project for each folder of it would show nothing.
+
+### Which project a folder gets
+
+`planFolders` goes through these in order. The first one that fits wins, and a project is given to one folder only.
+
+1. What the person typed.
+2. The project in the folder's own `.phd.json`.
+3. The project with the same Git address, whatever it is called.
+4. The project that was made for this folder (`rootPath`).
+5. The project with the same name.
+6. A new project: the name of the product and the name of the service. A service whose name begins with the name of the product keeps it as it is.
+
+Number 4 and 5 do not count when the folder and the project both have a Git address and the two differ: that project is about another repository.
+
+A project that another folder of this computer is linked to is not taken. The plan says so instead.
+
+> **Why not `POST /api/agent/resolve`.** It answers with the project of the nearest linked folder above. For a new service in a master folder that is linked already, that is the project of the master folder, and all services would end up in it. `phd link --all` reads the list of projects once and compares here.
+
+### Nothing before the answer, and a run that is cut off
+
+Up to the answer the command reads files and sends `GET`. Registering the computer is a write, so it waits as well.
+
+A run can end at any moment: Ctrl+C, a closed laptop, a line that drops. The same command does the rest. Each step leaves a sign by which the next run knows it (`leftFor`):
+
+| Step | Its sign |
+| --- | --- |
+| The project was made | Found again by its address, its folder or its name |
+| The folder is linked, and the dashboard knows it | `.phd.json`, and `posted` in `state.json` |
+| The pages and the rules came | The copy of the project for this folder, and the mark that `applySop` leaves |
+| The state of Git and the code index went up | `gitPushedAt` and `indexedAt` in `state.json` |
+| The projects are connected | The group on each project. An empty group with the name of the product is taken again |
+
+A new step needs such a sign too. Without one, a second run does it again and never says "Everything is linked already".
+
+What a person set stays. The group, the role and the project app are sent with `was`, what they held when the plan was made. If somebody chose one meanwhile, the server answers 409 `changed` and theirs stays.
+
+### The repository of the master folder
+
+`git init` runs only when there is no repository, and nothing is committed.
+
+- **`.gitignore` is complete before `git init`.** The next thing somebody types may be `git add -A`.
+- **In a bench everything is left out**, and only the files of PhD Engineer are let in. `sites` holds the passwords of the databases, and `bench drop-site` moves a removed site with its password to `archived`. A list of folders to leave out forgets one sooner or later.
+- In a master folder each service has a line, and so has a folder without a repository: it can hold an `.env`. Files with keys are left out by name, with the list that the code map never reads.
+- A file that is there is only added to, never through a link. In a bench that has a repository, `.gitignore` is not touched. If that repository would keep a password, the plan names the file and says what to do.
+- **`.ignore` beside it.** The search of Claude Code and of VS Code leaves out what `.gitignore` leaves out. Claude in the master folder would find not one line of the services. Ripgrep reads `.ignore` first, and Git does not know the file. The `.gitignore` inside each service still counts.
+
+### What else follows from it
+
+- The code index of the master folder leaves out each folder that is linked to a project of its own (`pushIndex`). Else every service would be there twice.
+- A bench stays one project. If it has one app of its own, that becomes the project app. With several, the person is asked. An app that has a project of its own keeps it, and is not connected with the bench.
+- The name of a project keeps the letters of every script (`slugify` in `src/app/api/projects/route.ts`). Before, two names in Bengali letters both had an empty short form, and the second one was refused as taken.
 
 ## A Frappe project is a bench or one app
 
@@ -48,6 +110,8 @@ The user chapter `13-several-services.md` has the steps for a master folder with
 - `repoIn` in `src/lib/deviceData.ts` finds the project's own repository by the app's name, then the one without a name. It never takes the first one: on a bench whose project app nobody had chosen, that was Frappe's own repository with its pull requests. Such a bench now shows none and says where to choose the app (`needsApp` in the answer of `GET /api/projects/ID/git`).
 
 ## Tests
+
+`the-phd-engineer/test/linkAll.test.mjs` covers `phd link --all`. "a run that is cut off at any moment …" ends the run before and after every single write, and lets the next run finish it. `test/projectNames.test.ts` in the dashboard covers the names.
 
 `the-phd-engineer/test/cli.test.mjs`: "inside a repository, phd link never moves all of it to another project" covers two folders of one repository, a folder two levels down, a refresh, a folder that gets its own repository, and the move on purpose. "login → link → …" covers the first link from a folder inside, and "a Frappe bench …" the bench.
 
