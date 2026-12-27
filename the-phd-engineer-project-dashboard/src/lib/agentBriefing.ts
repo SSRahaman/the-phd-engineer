@@ -10,6 +10,7 @@ import { listSkills } from "./skills/service";
 import { usedSkills } from "./skills/used";
 import { getDocStore, getStore } from "./store";
 import { AGENT_STATE } from "./store/collections";
+import { appsForBrief, withNews } from "./appApi";
 import { ACCEPTED } from "./boardLanes";
 import { inHandFirst, noAppLine, projectWork } from "./boardWork";
 import { connectedRefs } from "./connections";
@@ -341,14 +342,14 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   const reading = projectWork(store, projectId, app).catch(() => null);
   let notes: Promise<HumanFeedback[]> | null = null;
   const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, ALL_NOTES, w?.boards)));
-  const [sop, memory, work, news, refs, sessions, skills, usedHere, git] = await Promise.all([
+  const [sop, memory, work, news, connected, sessions, skills, usedHere, git] = await Promise.all([
     // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
     // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.
     place.then((p) => sopInForce(store, p)),
     place.then((p) => memoryInForce(store, p)).catch(() => ({ own: [], shared: [] })),
     reading,
     newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, readFeedback),
-    connectedRefs(project, app).catch(() => []),
+    connectedRefs(project, app).catch(() => []).then((refs) => withNews(projectId, refs)),
     listSessions({ projectId, limit: 6 }).catch(() => []),
     // Published skills only — what a read-only caller sees. A skill that still waits for the owner is never named to a model.
     listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
@@ -394,6 +395,14 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
     ].join("\n"));
   }
 
+  // >>> WHY before the memory, which takes all the room that is left: behind it, a project with many notes never told Claude
+  // what it is connected to, nor that a function it calls is gone (#card1670).
+  const { refs } = connected;
+  if (refs.length) {
+    const line = (r: (typeof refs)[number]) => `- ${r.name}${r.ref ? ` (${r.ref})` : ""}${r.role ? ` — ${oneLine(r.role, 60)}` : ""}${r.note ? `: ${oneLine(r.note, 120)}` : ""}`;
+    parts.push([`\n## Connected projects (say so when a change here needs one there)`, ...refs.slice(0, 8).map(line), ...appsForBrief(project, app, connected)].join("\n"));
+  }
+
   const memoryBlock = (max: number): string => {
     const notes = newestNotes(memory, max);
     const list = (of: typeof notes.own) => of.map((m) => `- ${oneLine(m.content, 240)}`).join("\n");
@@ -420,10 +429,6 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
       `\n## Recent Claude Code sessions on this project\n` +
       others.map((s) => `- ${s.deviceName ?? "another device"}, ${ago(s.lastActivityAt)}: ${oneLine(s.title, 90) || "(untitled)"} — phd_get_session ${s.id}`).join("\n"),
     );
-  }
-
-  if (refs.length) {
-    parts.push(`\n## Connected projects (say so when a change here needs one there)\n${refs.slice(0, 8).map((r) => `- ${r.name}${r.ref ? ` (${r.ref})` : ""}${r.role ? ` — ${oneLine(r.role, 60)}` : ""}${r.note ? `: ${oneLine(r.note, 120)}` : ""}`).join("\n")}`);
   }
 
   let text = parts.join("\n");

@@ -110,6 +110,7 @@ async function fill(id: string) {
   const saved = await draftRoute.PUT(new Request("http://localhost/draft", { method: "PUT", headers: PAGE, body: JSON.stringify({ text: "not sent yet", revision: null }) }), { params: Promise.resolve({ id }) });
   assert.equal(saved.status, 200);
   await docs.set(registry.projectFacets(id), "frappe", { apps: [{ name: "shop" }], projectId: id });
+  for (const facet of ["appApis", "api.shop-main", "apiNews"]) await docs.set(registry.projectFacets(id), facet, { projectId: id });   // what an app offers (#card1670)
   // Two drafts from before a draft said which project it is for: another person's, and one for an app.
   await docs.set(registry.PROMPT_DRAFTS, draftKey("user", "u_ann", id, ""), { text: `Ann's words for ${id}`, revision: "r1" });
   await docs.set(registry.PROMPT_DRAFTS, draftKey("user", "u_ann", id, "shop"), { text: `Ann's words for ${id}`, revision: "r1" });
@@ -232,6 +233,7 @@ test("no address stores anything for a project that was deleted for good", async
     "POST docs": [{ title: "Late", content: "late" }, 201, 404],
     "POST docs/sync": [{ deviceId: DEVICE }, 403, 403],   // only from a computer that is linked to it
     "PUT docs/sync": [{ deviceId: DEVICE }, 403, 403],
+    "PUT app-api": [{ data: { app: "shop", functions: [], docTypes: [] } }, 200, 404],
     "PUT facets/[name]": [{ data: { apps: [] } }, 200, 404],
     "PUT features": [{ docs: { api: { purpose: "late" } } }, 200, 404],
     "POST folders": [{ path: "late" }, 201, 404],

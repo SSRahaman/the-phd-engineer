@@ -81,7 +81,7 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
   time outside the years 0000-9999 is no time. Its ISO form starts with a sign, so it neither
   compares nor sorts like a date.
 */
-const isoOrNull = (v: unknown): string | null => {
+export const isoOrNull = (v: unknown): string | null => {
   const s = clip(v, 40);
   if (!s || Number.isNaN(Date.parse(s))) return null;
   const iso = new Date(s).toISOString();

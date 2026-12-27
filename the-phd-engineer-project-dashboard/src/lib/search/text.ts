@@ -136,9 +136,11 @@ export function plain(raw: unknown, max = 4000): string {
       return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : " ";
     });
   }
-  s = s.replace(UNSAFE, " ").replace(/\s+/g, " ").trim();
-  return cut(s, max);
+  return oneLine(s, max);
 }
+
+/** Text that never was markup (a name in a program, a line of its description) as one line, at most `max` units: what `plain` does last. */
+export const oneLine = (s: string, max: number): string => cut(s.replace(UNSAFE, " ").replace(/\s+/g, " ").trim(), max);
 
 /** The first `max` units of `s`, never ending on half of a surrogate pair. */
 export function cut(s: string, max: number): string {
