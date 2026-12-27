@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { FileText, FolderInput, FolderPlus, Plus, Star, Trash2, Upload, X } from "lucide-react";
+import { assetFolder } from "@/lib/assetKey";
 import { assetFileName } from "@/lib/fileName";
 import { humanBytes } from "@/lib/fmt";
 import { AppScopePicker, useBenchApps } from "./AppScope";
@@ -78,7 +79,8 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
     if (a.id === logoAssetId) onChanged();
   }
   async function setLogo(id: string | null) { if (await send(`${base}/logo`, "POST", { assetId: id })) onChanged(); }
-  async function addFolder(path: string) { if (await send(`${base}/folders`, "POST", { path })) { folders.reload(); setFolder(path); } }
+  // The name that the server gives it ("My pictures" is "Mypictures"): under the typed one the folder looked empty, and an upload asked nothing.
+  async function addFolder(path: string) { if (await send(`${base}/folders`, "POST", { path })) { folders.reload(); setFolder(assetFolder(path.slice(0, 120))); } }
   async function assign(scope: string, key: string, assetId: string) {
     if (assetId && await send(`${base}/icons`, "POST", { scope, key, assetId })) icons.reload();
   }
