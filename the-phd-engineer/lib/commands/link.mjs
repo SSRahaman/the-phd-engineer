@@ -14,7 +14,7 @@ import { pushGit } from "../push.mjs";
 import { setupDocs } from "../documentation.mjs";
 import { startReceiver } from "../receiver.mjs";
 import { syncByHand } from "./docs.mjs";
-import { repoRoot, remoteOf } from "../git.mjs";
+import { isWorktreeOf, repoRoot, remoteOf } from "../git.mjs";
 import { benchContext, isBench } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
@@ -201,6 +201,8 @@ export async function link(argv, ctx) {
     }
   }
 
+  // Claude Code makes its worktrees in the folder itself. With a project of its own, the next merge would take the whole repository there
+  if (project.id === above?.project && await isWorktreeOf(root, above.root)) return say(`\n  This folder is a second working copy (git worktree) of ${printable(above.root)}, which is linked to ${label(project)}. There is nothing to do here.\n`);
   await keepAround(env, above, project);
   await tieFolder({ api, cfg, env, root, project, remoteUrl }, (step, x) => {
     if (step === "linked") {

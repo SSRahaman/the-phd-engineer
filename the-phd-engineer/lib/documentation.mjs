@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { readConfigFile, readJsonFile, writeJsonFile } from "./config.mjs";
-import { commonGitDir, documentationGit, remoteOf } from "./git.mjs";
+import { documentationGit, isWorktreeOf, remoteOf } from "./git.mjs";
 import { lockDir, configDir } from "./paths.mjs";
 import { applySop } from "./sop.mjs";
 import { readState } from "./state.mjs";
@@ -224,9 +224,12 @@ function compare({local, large, remote, known, remove, accept}) {
 async function takesBack(root,other,env) {
   if (!fs.existsSync(other)) return true;
   if (readState(env).links?.[other]?.byHand) return false;
-  const own = await commonGitDir(root);
-  try { return own === fs.realpathSync(path.join(root,".git")) && own === await commonGitDir(other); } catch { return false; }
+  return isWorktreeOf(other,root);
 }
+/** Why the pages do not come from this folder, and what to do. */
+const notTheFolder = async (root,other) => await isWorktreeOf(root,other)
+  ? `This is a second working copy (git worktree) of ${printable(other)}, and the pages of the project come from there. Merge this branch, then run phd docs sync there.`
+  : "Another folder is linked on this device. Check Devices before relinking.";
 
 /** Three-way comparison against the last common version, keyed by device AND checkout.
  * receive only downloads unambiguous changes. A pull with --accept-cloud explicitly
@@ -286,7 +289,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     heard = Date.now();
     let summary = await getManifest();
     if (summary.registeredRoot && summary.registeredRoot !== root) {
-      if (!await takesBack(root,summary.registeredRoot,env)) throw new Error("Another folder is linked on this device. Check Devices before relinking.");
+      if (!await takesBack(root,summary.registeredRoot,env)) throw new Error(await notTheFolder(root,summary.registeredRoot));
       const remoteUrl = await remoteOf(root);
       await ask(o => api.post("/api/agent/link",{deviceId,projectId,path:root,remoteUrl},o));
     }

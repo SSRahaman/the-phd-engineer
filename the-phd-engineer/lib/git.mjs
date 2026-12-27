@@ -238,6 +238,12 @@ export async function commonGitDir(root) {
   try { return dir ? realpathSync(path.resolve(root, dir)) : null; } catch { return null; }
 }
 
+/** Is `dir` a second working copy (`git worktree`) of the repository whose own folder is `own`? */
+export async function isWorktreeOf(dir, own) {
+  const shared = await commonGitDir(own);
+  try { return !!shared && shared === realpathSync(path.join(own, ".git")) && shared === await commonGitDir(dir) && realpathSync(dir) !== realpathSync(own); } catch { return false; }
+}
+
 /**
  * Is there a repository in this very folder, whether Git opens it or not? Git refuses one that belongs to another user of this computer, as
  * often in Docker, and one with a broken file.

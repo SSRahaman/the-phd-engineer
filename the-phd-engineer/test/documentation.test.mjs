@@ -73,7 +73,7 @@ test("the folder of the project takes its place back from a worktree, and from a
   t.place(tree);                                  // Claude started in the worktree, so Devices names that folder now
   assert.equal((await t.sync({auto:true})).status,"Synced");
   assert.deepEqual(t.linked,[t.root]);
-  await assert.rejects(t.sync({root:tree}),/Another folder is linked/);
+  await assert.rejects(t.sync({root:tree}),{message:`This is a second working copy (git worktree) of ${t.root}, and the pages of the project come from there. Merge this branch, then run phd docs sync there.`});
   t.place(clone);                                 // which of two clones it is, a person decides
   await assert.rejects(t.sync(),/Another folder is linked/);
   assert.equal(t.linked.length,1);
@@ -102,6 +102,14 @@ test("a worktree that a person linked keeps the place, and one that only a sessi
     await phd(own,"link");                        // and the last word of the person counts
     await session(tree);
     assert.equal(place(),own);
+    // where Claude Code makes them, in the folder itself, there is nothing to link, and never a reason for a second project
+    const inside=path.join(own,".claude/worktrees/fix");
+    git(own,box.env,"worktree","add","-q","-b","fix",inside);
+    const before=fs.readFileSync(path.join(inside,".phd.json"),"utf8");
+    for (const args of [[],["--project","Work"]])
+      assert.match((await phd(inside,"link",...args)).stdout,/This folder is a second working copy \(git worktree\) of .*work, which is linked to Work #proj\d+\. There is nothing to do here\./);
+    assert.equal(place(),own);
+    assert.equal(fs.readFileSync(path.join(inside,".phd.json"),"utf8"),before);
   } finally { await fake.close(); }
 });
 
