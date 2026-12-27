@@ -227,10 +227,11 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (!text) return context(event, "", line);
     // >>> The notes are about THIS disk, so the dashboard cannot send them. The brief gives way to them, never the other way round.
     // The one about memory points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
+    // >>> RULE: they get the time that is left. Git can be slow, and waiting for it once cost the whole brief (#card1612).
     const notes = (await Promise.all([
       accountNote({ api, env, root, app, projectId, project: brief.project }),
       text.includes("Memory on this bench") && missingMemory(root, app ?? brief.project?.frappeApp ?? null).then(memoryNote),
-    ].map((n) => Promise.resolve(n).catch((e) => debug("note:", e?.message))))).filter(Boolean).join("\n\n");
+    ].map((n) => within(Promise.resolve(n).catch((e) => debug("note:", e?.message)), deadline - Date.now())))).filter(Boolean).join("\n\n");
     return context(event, notes ? `${clamp(text, CONTEXT_CAP - notes.length - 2)}\n\n${notes}` : clamp(text, CONTEXT_CAP), line);
   }
 

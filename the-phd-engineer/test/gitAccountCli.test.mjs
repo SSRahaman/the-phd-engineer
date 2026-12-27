@@ -336,8 +336,8 @@ test("phd status and phd doctor name the two accounts only when they differ, and
 
 // ---------------------------------------------------------------- the brief
 
-const start = async (cwd, project = cwd) => {
-  const r = await runCli(["hook", "SessionStart"], { env: { ...box.env, CLAUDE_PROJECT_DIR: project }, cwd, input: JSON.stringify({ session_id: SESSION_A, cwd, hook_event_name: "SessionStart", source: "startup" }) });
+const start = async (cwd, project = cwd, env = {}) => {
+  const r = await runCli(["hook", "SessionStart"], { env: { ...box.env, CLAUDE_PROJECT_DIR: project, ...env }, cwd, input: JSON.stringify({ session_id: SESSION_A, cwd, hook_event_name: "SessionStart", source: "startup" }) });
   assert.deepEqual([r.code, r.stderr], [0, ""]);
   return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
 };
@@ -369,6 +369,16 @@ test("the brief names both accounts once when they differ, and says nothing when
   text = await start(dir);
   fake.sop.pop();
   assert.ok(text.length <= 9900 && text.endsWith(LINE));
+});
+
+test("a slow Git costs the line about the account and never the brief", async () => {
+  const dir = backend(), bin = path.join(box.root, "slow"), real = process.env.PATH.split(path.delimiter).map((p) => path.join(p, "git")).find(existsSync);
+  const whole = await start(dir);
+  // as on a computer that is busy, or a folder on a network disk: what the line needs takes longer than there is time
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *get-regexp*) sleep 3;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const text = await start(dir, dir, { PATH: `${bin}${path.delimiter}${process.env.PATH}`, PHD_HOOK_BUDGET_MS: "1500" });
+  assert.equal(`${text}\n\n${LINE}`, whole);
 });
 
 test("in a bench the line names the app, also when the session was opened in the bench itself", async () => {
