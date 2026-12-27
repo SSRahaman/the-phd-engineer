@@ -137,7 +137,7 @@ function Credentials() {
         {saved && (
           <div className="note stack-sm" role="status">
             <p><span className="mono">{saved.name}</span> holds {plural(saved.holds.gitSignIns, "git sign-in")}, {plural(saved.holds.passwords, "password")} and {plural(saved.holds.settings, "setting")}. The command above checks this file too, and asks for the passphrase.</p>
-            {saved.unreadable.length > 0 && <p>Not in it: {saved.unreadable.join(", ")}. The dashboard cannot open this token any more. Add the account again under Git credentials.</p>}
+            {saved.unreadable.length > 0 && <p>Not in it: {saved.unreadable.join(", ")}. The dashboard cannot open {saved.unreadable.length > 1 ? "these tokens any more. Add the accounts" : "this token any more. Add the account"} again under Git credentials.</p>}
           </div>
         )}
       </div>
