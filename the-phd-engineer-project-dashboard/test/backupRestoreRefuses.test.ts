@@ -19,7 +19,7 @@ delete process.env.PHD_AUTH;
 const { main } = await import("../scripts/backup-restore.mjs");
 const { COMPLETE, FORMAT, INDEX, PART, SUMMARY } = await import("../src/lib/backup/format");
 const { TAR_END, tarHeader, tarPadding } = await import("../src/lib/backup/tar");
-const { inspect } = await import("../src/lib/backup/restore");
+const { inspect, restore } = await import("../src/lib/backup/restore");
 const { places } = await import("../src/lib/backup/target");
 after(() => rm(dir, { recursive: true, force: true }));
 
@@ -129,4 +129,26 @@ test("on this Mac's own disk the command names the pair and writes nothing", { s
     assert.match(text, /takes for one and the same[^]*Nothing was changed\.$/, what);
   }
   nothingWritten();
+});
+
+test("a row or a file that does not arrive stops the restore, and the dashboard keeps what it had", async () => {
+  const cards = (...ids: string[]): [string, string] => ["data/rows/cards/000001.ndjson", ids.map((id) => `${JSON.stringify({ id, title: id })}\n`).join("")];
+  assert.equal((await load([cards("old"), ["objects/drive/old.txt", "old"]])).code, 0);
+  const real = places(), all = () => readdirSync(process.env.PHD_DATA_DIR!, { recursive: true }).sort(), had = all();
+  const open = async function* () { yield pack([cards("new", "newer"), ["objects/drive/new.txt", "new"]]); };
+  const { database, files } = real;
+  const losesARow = { files, database: { ...database, build: async () => {
+    const db = await database.build(), write = db.rows.writeAll.bind(db.rows);
+    db.rows.writeAll = (table, rows) => write(table, rows.slice(1));
+    return db;
+  } } };
+  const cutsAFile = { database, files: { ...files, start: async (mark: string) => {
+    const begun = await files.start(mark);
+    return { ...begun, put: async (key: string, body: AsyncIterable<Uint8Array>) => (await begun.put(key, body)) - 1 };
+  } } };
+  for (const [to, says] of [[losesARow, /^Not everything arrived: table cards has 1 of 2\.$/], [cutsAFile, /new\.txt was not stored whole/]] as const) {
+    await assert.rejects(restore(open, to, await inspect(open, real), null), (e: Error) => says.test(e.message) || assert.fail(e.message));
+    assert.equal((await real.database.look())?.rows.cards, 1, "the old card");
+    assert.deepEqual(all(), had, "nothing of the new data is left");
+  }
 });
