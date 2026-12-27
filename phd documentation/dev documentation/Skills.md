@@ -109,5 +109,15 @@ A second person then read that work and found these (27 December 2026).
 | `phd skills update NAME --force` did not bring back a file whose removal waits | The rule that keeps such a file away did not know `--force` | "until the owner has decided" in `skills-library` |
 | "Put back, missing here" of a file that stayed in the cloud, and a check that named an update and a removal the real run did not do | A missing file had become a large one, and nobody asked the update what it wrote | "has become a large one" in `skills-sync` |
 | On Linux a file renamed by hand from `guide.md` to `Guide.md` got a second one beside it, and every later sync stopped | The update looked for a file only under the name it had written | "changed by hand" in `skills-library` |
+| On Linux `phd skills update NAME --force` removed and renamed files, and then stopped at a link | Before it moves anything, an update looks at every target. It looked under the new name only | "stops even --force" in `skills-library` |
 
-**How it was checked:** WALKS random walks of 14 steps each, with a person, Claude, a colleague and an owner who publishes, turns down and goes back. Full and small installs, files renamed in capital letters, on a disk that ignores capital letters and on one that knows them. In some of them the dashboard's answer got lost now and then.
+**How it was checked:** 1,900 random walks of 14 steps each, with a person, Claude, a colleague and an owner who publishes, turns down and goes back. Full and small installs, files renamed in capital letters, on a disk that ignores capital letters and on one that knows them. In some of them the dashboard's answer got lost now and then. After each step: nothing the person wrote is lost, nothing private is sent, no file leaves or comes back unnamed, and a check names what the run then does. The walks are not in the repository.
+
+Linux knows capital letters in names, and a Mac does not. To run the tests on a Mac as on Linux, make a disk image:
+
+```sh
+hdiutil create -size 400m -fs "Case-sensitive APFS" -volname case /tmp/case.dmg
+mkdir -p /tmp/case && hdiutil attach -nobrowse -mountpoint /tmp/case /tmp/case.dmg
+cd the-phd-engineer && TMPDIR=/tmp/case/ node --test test/skills-*.test.mjs
+hdiutil detach /tmp/case
+```
