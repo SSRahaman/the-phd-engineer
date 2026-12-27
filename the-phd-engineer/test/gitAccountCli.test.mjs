@@ -601,6 +601,18 @@ test("in a bench the line names the app, also when the session was opened in the
   assert.match(await start(bench), /a push from apps\/sales_app to github\.com\/demo-work\/sales_app goes out as sam-private, but sales_app uses demo-work\./);
 });
 
+test("a new app of a bench is never sent to the repository of the project app", async () => {
+  link(bench, "p_bench"); mkdirSync(path.join(bench, "sites")); writeFileSync(path.join(bench, "sites", "apps.txt"), "sales_app\nstock_app\n");
+  const fresh = repo(path.join(bench, "apps", "stock_app"));      // as `bench new-app` leaves it, before the dashboard has heard of it
+  let r = await phd(fresh, "git", "account", "demo-work");
+  assert.match(r.stdout, /git remote add origin \S*https:\/\/demo-work@github\.com\//, "the way to GitHub is shown");
+  assert.doesNotMatch(r.stdout, /sales_app/);
+  // before a computer has sent the apps, nobody can tell a new one from the project app
+  fake.accounts.p_bench.apps = {};
+  r = await phd(repo(path.join(bench, "apps", "sales_app")), "git", "account", "demo-work");
+  assert.match(r.stdout, /https:\/\/demo-work@github\.com\/demo-work\/sales_app/);
+});
+
 test("a session start asks for the accounts of the project and its services once a day, and again when the choice has changed", async () => {
   const app = repo(path.join(top, "mobile app"), "https://demo-shop@github.com/demo-shop/app.git", "p_app"), dir = backend();
   repo(top, null, "p_master");

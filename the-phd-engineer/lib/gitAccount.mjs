@@ -282,8 +282,15 @@ export function knownAccounts(state, projectId, within = GOOD_FOR) {
   return age >= 0 && age < within ? kept : null;
 }
 
-/** The account chosen for the project, or for one app of a bench. → `{ account, repository }` or null */
-export const chosenFor = (accounts, app = null) => (app && Object.hasOwn(accounts?.apps ?? {}, app) ? accounts.apps[app] : accounts?.project) ?? null;
+/**
+ * The account chosen for the project, or for one app of a bench. → `{ account, repository }` or null
+ * >>> RULE: once the dashboard knows apps of the bench, one that is not among them is new and nothing is chosen for it. The
+ * project's repository is the one of another app. `phd git account` would tell a person to push the new app there.
+ */
+export function chosenFor(accounts, app = null) {
+  const apps = accounts?.apps ?? {};
+  return (app && Object.keys(apps).length ? Object.hasOwn(apps, app) && apps[app] : accounts?.project) || null;
+}
 
 /**
  * Where Git would use another account than the chosen one: that address, or null. Null also when one of the two is not known.
