@@ -127,10 +127,10 @@ export function settleDraft<T>(owner: string, thing: string, sent: T | null, res
   return left === null;
 }
 
-/** Forget every draft whose name starts like this: what they belong to was deleted here. */
-export function clearDrafts(owner: string, start: string): void {
-  const from = nameOf(owner, start);
-  for (const name of new Set([...held.keys(), ...names()])) if (name.startsWith(from)) { held.delete(name); drop(name); }
+/** This thing was deleted here: forget its words, and those of its parts ("card/ID" also has "card/ID/title"). */
+export function clearDrafts(owner: string, thing: string): void {
+  const whole = nameOf(owner, thing);
+  for (const name of new Set([...held.keys(), ...names()])) if (name === whole || name.startsWith(`${whole}/`)) { held.delete(name); drop(name); }
   tell();
 }
 

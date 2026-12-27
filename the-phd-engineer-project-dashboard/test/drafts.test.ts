@@ -211,9 +211,24 @@ test("what belongs to a deleted card goes with it, and nothing else", async () =
     d.keepDraft("ben", "card/1/text", "Ben's");
   });
   const t = await openTab();
-  t.as((d) => d.clearDrafts("ada", "card/1/"));
+  t.as((d) => d.clearDrafts("ada", "card/1"));
   t.as((d) => assert.deepEqual(["card/1/text", "card/1/title", "card/12/text", "note/1"].map((x) => d.draftOf("ada", x)?.value ?? null), [null, null, "card/12/text", "note/1"]));
   assert.equal(t.as((d) => d.draftOf("ben", "card/1/text")?.value), "Ben's");
+});
+
+test("a thing whose name only begins the same keeps its words", async () => {
+  const t = await openTab();
+  // A product that was added by hand can be named like this, and an app of a bench is part of the name.
+  const others = ["resource/gcp:my_tool_2", "project/1/prompt/before?shop", "project/1/prompt/before?stock_two"];
+  t.as((d) => {
+    for (const thing of ["resource/gcp:my_tool", "project/1/prompt/before", "project/1/prompt/before?stock", ...others]) d.keepDraft("ada", thing, thing);
+    for (const thing of ["resource/gcp:my_tool", "project/1/prompt/before", "project/1/prompt/before?stock"]) {
+      d.clearDrafts("ada", thing);
+      assert.equal(d.draftOf("ada", thing), null, thing);
+    }
+    for (const thing of others) assert.equal(d.draftOf("ada", thing)?.value, thing);
+  });
+  assert.equal(disk.size, others.length);
 });
 
 test("a draft older than 30 days is not shown and is cleared away, whoever it belongs to", async () => {
