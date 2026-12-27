@@ -262,8 +262,8 @@ A conversation holds everything Claude read, including parts of your files. Give
 
 ### Add files
 
-1. Open [Drive](/drive).
-2. Select the folder that should hold the files. **New folder** makes a new one.
+1. Open [Drive](/drive). If there is no folder for your files yet, make it with **New folder**.
+2. Open the folder: select the picture above its name.
 3. Choose **Upload** and pick the files. Or drag them from your computer onto the page.
 4. If a file with the same name is there already, choose **Replace**, **Keep both** or **Cancel**. Nothing is sent before you answer.
 
@@ -271,7 +271,7 @@ A conversation holds everything Claude read, including parts of your files. Give
 
 **You should see** "Uploaded 1 file to", then the name of the folder. A file that you replaced is in the **Bin**.
 
-A logo or an icon goes to its project: open the project, choose **Files → Assets**, then **Choose files**.
+A logo or an icon goes to its project. Open the project and choose **Files** in the row below its name. On a phone, swipe that row sideways to find it. Then choose **Assets** beside **Attachments**, and **Choose files**.
 
 To put a picture in a text, drop it into the editor, paste it or choose **Insert image**. Save the page after the picture appears.
 
