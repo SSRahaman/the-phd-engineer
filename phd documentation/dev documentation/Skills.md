@@ -26,7 +26,8 @@ Live since 24 December 2026: commit `50f9fe5`, agent 0.3.5. For the steps a pers
 - `phd skills push <folder>` sends the folder as it is. A published file that is not in it leaves the skill, and the answer names it. Large files that a small install left in the cloud stay in the skill. If `.phd-skill.json` is gone, phd cannot tell, so the push stops and asks for `--keep` or `--delete`.
 - **Sent is what the dashboard confirms.** The answer to the last step must hold the digest of the new version.
 - **Each answer says what happened and what to do next.** A refusal carries its way on (`way` in `Refused` and `PushRefused`). `phd_save_skill` also names what it brought to this computer before it stopped.
-- The answer names a waiting version only when it was sent from somewhere else. `state.json` keeps, for each folder, the last version, the ones before it (`earlier`), the files it changed or added (`brought`), the library files it leaves out (`dropped`), the files Claude wrote that were not sent yet (`written`) and the person's files that the last answer named (`named`). Losing the note costs a question, never a file.
+- The answer names a waiting version only when it was sent from somewhere else. `state.json` keeps, for each folder, the last version, the ones before it (`earlier`), the files it changed or added (`brought`), the library files it leaves out (`dropped`), the files Claude wrote that were not sent yet (`written`), the person's files that the last answer named (`named`) and a version that was on its way and that nobody confirmed (`tried`). Losing the note costs a question, never a file.
+- A version is noted before it is sent. When the answer gets lost and the library lists that version, it counts as sent from here.
 - A subfolder whose last file is removed goes too.
 - The tool writes text only. It refuses links, hooks, `allowed-tools`, plug-in files and commands that run when a skill loads, because the text may come from a web page.
 - A failure to record a used skill never fails the upload of the session.
@@ -83,6 +84,7 @@ A second reading found more (#card1559, #card1560, #card1561). Most test names c
 | After the owner went back to an older version, the withdrawn text was sent again | The folder was taken for that older version | "the owner went back" in `skills-sync` |
 | A file written by hand during a download was replaced | The place was looked at only before the download | "written by hand while its download runs" in `skills-fetch` |
 | An empty answer to the last step was called "Sent" | Nobody looked at the answer | "sent is what the dashboard confirms" in `skills-push`, `skills-sync` and `skills-save` |
+| A version whose answer was lost was called somebody else's by the next save or sync (#card1437) | It was noted only after the answer | "whose answer was lost" in `skills-save`, "the answer got lost" in `skills-sync` |
 | "Send it again" for a deleted skill failed for 30 days | The dashboard keeps the name of a deleted skill | "deleted in the library" in `skills-sync` |
 | An answer left out what had happened: a refused save that had updated the folder, an update that used up `--add`, what the checks found | Each answer was written for its own case | "a refused save says" in `skills-save`; "a run that brought", "used it up", "will point out" in `skills-sync` |
 | A stop named no next step, and a run with `--force` that met a link advised `--force` | Only the reason was written down | "folders phd must not touch", "in the way of an update" in `skills-sync`; "symbolic links" in `skills-library` |

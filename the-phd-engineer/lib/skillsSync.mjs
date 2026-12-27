@@ -61,7 +61,7 @@ import { sameDashboard } from "./config.mjs";
 import { printable } from "./log.mjs";
 import { checkSkillName, isSha256, liteSkips, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
 import { applySkill, fetchFiles, fetchManifest, markerFor, readMarker, Refused, WAY, writeMarker } from "./skillsLibrary.mjs";
-import { asKeys, lastSent, rememberSent, rememberTold, told } from "./skillsNote.mjs";
+import { asKeys, lastSent, rememberSent, rememberTold, rememberTrying, told, tried } from "./skillsNote.mjs";
 import { listFolder, MOVED, PushRefused, pushSkill, skillMdProblems, skillText } from "./skillsPush.mjs";
 
 const BUNDLED_MARK = ".phd-bundled";          // lib/install.mjs: a skill `phd setup` put here
@@ -193,11 +193,21 @@ async function look(o) {
   const pub = found.gone ? null : found, marker = held?.marker ?? null;
   const folder = held && (pub || !marker) ? listFolder(dir) : { files: [], skipped: [] };
   let every;                                                    // asked once, and only when a decision needs it
-  return {
+  const c = {
     ...o, dir, library, held, marker, pub, folder, here: byKey(folder.files), theirs: byKey(pub?.files ?? []),
     sent: lastSent(env, dir, { library, name }), told: told(env, dir, { library, name }),
     versions: async () => (every ??= await everyVersion(api, name)),
   };
+  return { ...c, sent: (await arrived(c)) ?? c.sent };
+}
+
+/** A version whose answer was lost on the way back. As soon as the library lists it, it was sent from here like any other (#card1437). */
+async function arrived({ env, dir, library, name, check, sent, told: before, versions }) {
+  const which = { library, name }, last = tried(env, dir, which), v = last && (await versions()).find((x) => x.digest === last.digest);
+  if (!v) return null;
+  const note = { ...last, label: v.label, seq: v.seq };
+  if (!check) { rememberSent(env, dir, { ...which, ...note }); rememberTold(env, dir, which, before); }
+  return { ...note, all: new Set([v.digest, ...(sent?.all ?? [])]) };
 }
 
 /** Decide the direction and go there. */
@@ -410,6 +420,7 @@ async function send(c, { files, digest, changed, added, replaced, removed }) {
   const facts = { name, outcome: "sent", isNew: !pub, changed, added, replaced, removed, leftOut: c.folder.skipped,
     files: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0), alsoWaiting: await alsoWaiting(c, digest) };
   if (check) return { ...facts, pending: true };
+  rememberTrying(env, c.dir, { library, name }, { digest, ...lists });
   const r = await pushSkill({ api, name, note: c.note, files, onProgress: (p) => c.onProgress({ step: "send", ...p }) });
   rememberSent(env, c.dir, { library, name, digest: r.digest, label: r.label, seq: r.seq, ...lists });
   if (r.unchanged) return known(c, r);

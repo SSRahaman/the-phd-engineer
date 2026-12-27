@@ -5,6 +5,7 @@
  *   digest, label, seq       the version the folder was last sent as · `earlier`: the digests of those before it
  *   brought, dropped         the files that version changed or added against the published one (`true`: nothing was
  *                            published, so all of it), and the published files it leaves out
+ *   tried                    { digest, brought, dropped } of a version that was on its way and that nobody confirmed
  *   written                  files Claude wrote here that have not reached the library yet
  *   named                    files of the person's own that the last answer named
  *
@@ -49,6 +50,20 @@ function writeNote(env, folder, which, change) {
  */
 export function rememberSent(env, folder, { library, name, digest, label, seq, brought = null, dropped = [] }) {
   writeNote(env, folder, { library, name }, (was) => ({ digest, label, seq, brought, dropped, earlier: digestsOf(was).filter((d) => d !== digest).slice(0, EARLIER_KEPT) }));
+}
+
+/**
+ * The folder is about to be sent as this version. >>> WHY before the answer: when the answer gets lost, the version may
+ * have arrived all the same, and only this note can tell it from somebody else's (#card1437). `rememberSent` ends it.
+ */
+export function rememberTrying(env, folder, which, { digest, brought = null, dropped = [] }) {
+  writeNote(env, folder, which, (was) => ({ ...was, tried: { digest, brought, dropped } }));
+}
+
+/** What was on its way and never confirmed, or null. */
+export function tried(env, folder, which) {
+  const last = noteIn(readState(env), folder, which)?.tried;
+  return isSha256(last?.digest) ? last : null;
 }
 
 /** The version this folder was last sent as from here (`all`: the digests of every one), or null. */

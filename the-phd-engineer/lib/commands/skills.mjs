@@ -30,8 +30,8 @@ import { detectProjectStacks, detectRoot, knownLinks } from "../project.mjs";
 import { skillPaths } from "../stacks.mjs";
 import { loadRegistry } from "../stacksRegistry.mjs";
 import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, leftOut, localState, Refused, removeSkill, reportInstalls, skillsRoot, SkillsBusy, sweepStaging, withSkillsLock } from "../skillsLibrary.mjs";
-import { checkSkillName, skillPathKey } from "../skillPaths.mjs";
-import { asKeys, lastSent, rememberSent } from "../skillsNote.mjs";
+import { checkSkillName, manifestDigest, skillPathKey } from "../skillPaths.mjs";
+import { asKeys, lastSent, rememberSent, rememberTrying } from "../skillsNote.mjs";
 import { againstPublished, flagText, MOVED, PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
 import { syncSkill } from "../skillsSync.mjs";
 import { liveLine, plural, skillProgress } from "../progress.mjs";
@@ -550,7 +550,9 @@ async function push(argv, ctx) {
   let r, against;
   try {
     against = await againstPublished({ api, name, root: read.root, files: read.files, keep: !!args.keep, remove: !!args.delete });
-    r = await pushSkill({ api, name, note, files: [...read.files, ...against.kept], onProgress: (p) => line.show({ step: "send", ...p }) });
+    const files = [...read.files, ...against.kept];
+    rememberTrying(ctx.env, read.root, { library: api.url, name }, { digest: manifestDigest(name, files), brought: against.brought, dropped: against.dropped });
+    r = await pushSkill({ api, name, note, files, onProgress: (p) => line.show({ step: "send", ...p }) });
   } catch (e) {
     line.clear();
     if (e instanceof ApiError && e.code === "sha_mismatch") throw refusal(new PushRefused(MOVED.why, [], MOVED.way));

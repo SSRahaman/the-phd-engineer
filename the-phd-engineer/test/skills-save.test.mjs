@@ -149,6 +149,15 @@ test("a removal that waits for the owner is not undone by the next save", async 
   assert.ok(!("old.md" in here()));
 });
 
+test("the owner turned a removal down: the next save asks about the file instead of leaving it out again (#card1437)", async () => {
+  await installed();
+  assert.ok(!(await save({ remove: ["old.md"] })).error);
+  fake.reject(NAME);
+  const r = await save({ files: list({ "topics/new.md": "new\n" }) });
+  assert.ok(r.error, r.text);
+  assert.match(r.text, /missing here: old\.md\. Nothing was written/);
+});
+
 test("a file the person deleted is not put back without a word: nothing is written", async () => {
   await installed();
   rmSync(path.join(folder, "old.md"));
@@ -212,6 +221,25 @@ test("a version whose answer was lost on the way back is your own as well, once 
   assert.match((await save({ files: list({ "references/guide.md": "guide two\n" }) })).text, /NOT sent to the library: .*did not arrive/);
   assert.match((await save({ files: list({ "references/guide.md": "guide two\n" }) })).text, /sent before as v2\. That version waits/);
   assert.doesNotMatch((await save({ files: list({ "references/guide.md": "guide three\n" }) })).text, /[Aa]nother version/);
+});
+
+test("a version whose answer was lost on the way back is your own with the very next save, and its file stays in (#card1437)", async () => {
+  await installed();
+  fake.cutNext.push({ match: /^POST .*\/commit$/, times: 1 });
+  assert.match((await save({ files: list({ "topics/a.md": "a\n" }) })).text, /NOT sent to the library: .*did not arrive/);
+  const r = await save({ files: list({ "topics/b.md": "b\n" }) });
+  assert.match(r.text, /Sent to the library as v3\./);
+  assert.doesNotMatch(r.text, /[Aa]nother version/);
+  assert.deepEqual(waiting(), { ...V1, "topics/a.md": "a\n", "topics/b.md": "b\n" });
+
+  // the same for a removal: it waits, so the file is not asked about, and the next version is without it
+  fake.cutNext.push({ match: /^POST .*\/commit$/, times: 1 });
+  assert.match((await save({ remove: ["old.md"] })).text, /NOT sent to the library: .*did not arrive/);
+  const next = await save({ files: list({ "topics/c.md": "c\n" }) });
+  assert.match(next.text, /Sent to the library as v5\./);
+  assert.match(next.text, /Left out, as in the version sent before: old\.md/);
+  assert.doesNotMatch(next.text, /[Aa]nother version/);
+  assert.deepEqual(Object.keys(waiting()).sort(), ["SKILL.md", "references/guide.md", "topics/a.md", "topics/b.md", "topics/c.md"]);
 });
 
 test("the last file of a subfolder is removed, and the empty folder goes with it", async () => {

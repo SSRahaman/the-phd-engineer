@@ -376,6 +376,22 @@ test("a link in the place of a library file or folder: refused both ways, with -
   assert.deepEqual(readdirSync(path.join(box.root, "elsewhere")), ["guide.md"]);
 });
 
+test("sent, and the answer got lost: the next run knows the version as this computer's own, --check too; a push that lost its answer is known as well (#card1437)", async () => {
+  await installed();
+  for (const [seq, send] of [[2, () => sync("field-notes")], [4, () => runCli(["skills", "push", folder], { env: box.env, cwd: box.root })]]) {
+    put({ "old.md": `my text for v${seq}\n` });
+    fake.cutNext.push({ match: /^POST .*\/commit$/, times: 1 });
+    assert.equal((await send()).code, 1);
+    put({ "old.md": `my text for v${seq + 1}\n` });
+    for (const more of [["--check"], []]) {
+      const r = await sync("field-notes", ...more);
+      assert.equal(r.code, more.length, r.stdout + r.stderr);
+      assert.doesNotMatch(r.stdout, /sent from somewhere else/);
+    }
+    assert.equal(fake.pending.get("field-notes").seq, seq + 1);
+  }
+});
+
 test("a file that gets shorter while it is sent: nothing counts as sent, and the answer says what to do (#card1561)", async () => {
   await installed();
   put({ "old.md": "a long new text ".repeat(4000) });
