@@ -315,7 +315,7 @@ OAuth 2.1 authorization server (for MCP clients and the CLI):
 - `/oauth/authorize` — a PAGE behind sign-in (consent: client name, redirect host, scopes). It calls
   `POST /api/access/oauth/decision` `{ client_id, redirect_uri, state?, scope, code_challenge, code_challenge_method: "S256", resource?, approve }` → `{ redirect }`
 - `POST /api/oauth/token` — `authorization_code` (+ `code_verifier`, exact `redirect_uri`, one-time code, 120 s), `refresh_token` (rotation; reuse of a rotated token revokes the family), `urn:ietf:params:oauth:grant-type:device_code`. Form-encoded or JSON.
-- `POST /api/oauth/revoke`
+- `POST /api/oauth/revoke` (RFC 7009, always 200) — ends a computer's sign-in, or the whole grant of a connected app. An access key made in Access is left as it is, because other computers can use it too: only a person ends it, in Access. `phd logout` says so.
 - `POST /api/oauth/device/code` `{ client_name?, scope? }` → `{ device_code, user_code /* "ABCD-EFGH" */, verification_uri: "<origin>/activate", verification_uri_complete, expires_in: 900, interval: 5 }`
 - `/activate` — a PAGE behind sign-in: enter/confirm the user code, see what is asking, approve → `POST /api/access/device/decision` `{ user_code, approve, name? }` (`GET /api/access/device?code=` describes the waiting request: program, address, age). The CLI's next poll of `/api/oauth/token` returns `{ access_token: "phd_dev_…", token_type: "Bearer", scope }`.
 
