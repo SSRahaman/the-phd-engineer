@@ -20,6 +20,9 @@ Rules that bind every handler here:
   each `DeviceRow` whose device it is (`userId`), and the row offers Rename / Remove only to its
   owner or a workspace owner (components/devices/canManage.ts `canManageDevice`). A row without
   `userId` still shows both, and the server's answer stands.
+- **Removing a device revokes the tokens that are bound to it.** An access key is bound to the first
+  computer that signed in with it. Another one that is removed can still come in with that key, so
+  the answer names it (`openKey`, `keyThatStays` in lib/devices.ts) and the page says it in a window.
 - **Lists are complete.** Token and app listings read every live row, not the first page
   (lib/auth/tokens.ts `liveTokens`, N reads for N rows, no composite index needed);
   `complete: false` appears only past 50,000 live rows, and the Tokens and Connected apps tabs

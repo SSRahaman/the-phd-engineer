@@ -18,6 +18,8 @@ import { canManageDevice } from "./canManage";
   >>> RULE: removing a device revokes its token in the same step — the machine is signed out and
   can no longer sync. The sessions it already sent stay; they are history. The confirm step says
   the first part, because that is the part that cannot be seen from here afterwards.
+  A computer can have come in with an access key that belongs to another one. That key stays, so a
+  window says so. It is no toast: the person has to do something about it.
 
   >>> RULE: Rename and Remove are shown only to someone who may use them — the person the device
   belongs to, or a workspace owner (see canManage.ts). The server still decides.
@@ -50,6 +52,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(d.name);
   const [busy, setBusy] = useState(false);
+  const [openKey, setOpenKey] = useState("");
 
   async function changeAvailability() {
     setBusy(true);
@@ -71,12 +74,14 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
   }
   async function remove() {
     setBusy(true);
-    const reply = await send("DELETE", `/api/devices/${d.id}`);
+    const reply = await send<{ openKey?: string | null }>("DELETE", `/api/devices/${d.id}`);
     setBusy(false);
     if (!reply.ok) { toast(failure("The device was not removed.", reply), "error"); return; }
+    if (reply.data?.openKey) { setOpenKey(reply.data.openKey); return; }   // the list is read again when the window closes
     toast(`${d.name} was removed and signed out.`, "success");
     refresh();
   }
+  const seen = () => { setOpenKey(""); refresh(); };
 
   return (
     <li className="row row-top">
@@ -112,6 +117,13 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
           </ConfirmButton>
         </>}
       </span>
+      <Dialog open={openKey !== ""} onClose={seen} title={`${d.name} is not signed out yet`}
+        footer={<>
+          <Link href="/access?tab=tokens" className="btn btn-primary">Open Tokens</Link>
+          <button type="button" className="btn" onClick={seen}>Close</button>
+        </>}>
+        <p>{d.name} is off the list of devices. It signed in with the access key “{openKey}”, and that key still works, because another computer can be using it. Whoever made the key revokes it under Access → Tokens. After that, every computer with this key has to sign in again.</p>
+      </Dialog>
       {canManage && <Dialog open={renaming} onClose={() => setRenaming(false)} title="Rename device"
         footer={<>
           <button type="submit" form={`rename-${d.id}`} className="btn btn-primary" disabled={busy || !name.trim()}>Save</button>

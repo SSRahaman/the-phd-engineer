@@ -93,6 +93,22 @@ test("a person manages their own devices; an owner (admin) manages anyone's", as
   assert.equal((await del("no-such-device", member)).status, 404);
 });
 
+test("removing one of two computers with the same access key says that the key still lets it in", async () => {
+  // A key belongs to the first computer that signed in with it. Before, the page said "removed and signed out" of the second one too.
+  const { raw, token } = await mintToken({ kind: "api", name: "My computers", userId: memberUser.id, scopes: ["read", "write"] });
+  const withKey: Principal = { ...member, kind: "token", name: token.name, tokenId: token.tid, deviceId: null };
+  for (const id of ["key-office", "key-lost"]) assert.ok(!("error" in await registerDevice({ id, name: id }, withKey)));
+  const removed = await del("key-lost", member);
+  assert.equal(removed.status, 200);
+  evictAllCredentials();
+  assert.ok(await principalForToken(raw), "the other computer is not signed out");
+  assert.equal((await removed.json()).openKey, "My computers");
+  const last = await del("key-office", member);
+  evictAllCredentials();
+  assert.equal(await principalForToken(raw), null, "the computer the key belongs to takes it along");
+  assert.equal((await last.json()).openKey, null);
+});
+
 test("Access data is for a person: a token is refused when reading it, however wide its scope", async () => {
   const readToken: Principal = { ...member, kind: "token", name: "read-only key", scopes: ["read"], tokenId: "tok_read" };
   const adminToken: Principal = { ...owner, kind: "token", name: "admin key", scopes: ["read", "write", "admin"], tokenId: "tok_admin" };

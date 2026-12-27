@@ -1362,6 +1362,8 @@ Open **Access** and choose the tab. On a phone, swipe the tabs sideways to see t
 | **Guest Portal** | A link you shared |
 | **Audit** | Nothing. It lists who signed in, what was refused and what was changed |
 
+**Lost a computer?** Open [Devices](/devices), choose **Remove** beside it and then **Remove device**. If a window says that it **is not signed out yet**, choose **Open Tokens** there and revoke the key that the window names.
+
 A token is a secret like a password. Paste it only into the program that needs it, never into a chat or a card.`,
   },
   {

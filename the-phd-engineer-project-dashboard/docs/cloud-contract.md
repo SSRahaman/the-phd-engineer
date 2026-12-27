@@ -361,7 +361,7 @@ computer (`/api/claude/sync`, `/api/claude/files`, `/api/skills/sync`, `/api/age
 
 Routes (all need a principal; POST/PUT/DELETE need `write`):
 - `POST /api/devices` `{ id?, name, hostname, platform, agentVersion, backgroundSync? }` → Device (upsert by id; binds the calling token)
-- `GET /api/devices` · `PATCH /api/devices/{id}` `{ name?, paths? }` · `DELETE /api/devices/{id}`
+- `GET /api/devices` · `PATCH /api/devices/{id}` `{ name?, paths? }` · `DELETE /api/devices/{id}` → `{ ok, openKey: string | null }` (the access key with which the removed computer still comes in, because it belongs to another one)
 - `POST /api/claude/sync` `{ deviceId, sessionId, cwd, projectId?, gitBranch?, model?, offset, chunk, event? }`
   `chunk` = whole JSONL lines, ≤ 4 MiB — or exactly ONE line sent alone, ≤ 24 MiB (a pasted image is
   base64 inside one line and cannot be split). The whole body ≤ 32 MB. `offset` = byte offset of the

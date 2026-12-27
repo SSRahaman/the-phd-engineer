@@ -6,7 +6,7 @@ import { DEVICES, TOKENS, DEVICE_PAUSES } from "./store/collections";
 import { evictCredential } from "./auth/credentialCache";
 import { DEVICE_ID } from "./auth/policy";
 import { hasScope, type Principal } from "./auth/principal";
-import { findTokenByTid, revokeTokensWhere } from "./auth/tokens";
+import { findTokenByTid, revokeTokensWhere, tokenUsable } from "./auth/tokens";
 import { authRequired } from "./runtime";
 import { repoSlug } from "./repoUrl";
 import { withoutEndSlashes } from "./longText";
@@ -226,7 +226,24 @@ export async function forgetProjectPath(projectId: string): Promise<void> {
   }
 }
 
-/** Remove a device and cut its access. The sessions it synced stay (they are history). */
+/**
+ * The access key that lets this computer in after it is removed, or null.
+ *
+ * >>> WHY: a key belongs to the first computer that signed in with it (`registerDevice`) and is revoked with that one. To
+ * revoke it for another computer would sign out all that use it, so that is a person's decision. Whoever removes a lost
+ * computer has to hear that its way in is open.
+ */
+export async function keyThatStays(d: Pick<Device, "id" | "tokenId">): Promise<string | null> {
+  if (!d.tokenId) return null;
+  if (d.tokenId.startsWith("legacy_")) {
+    const key = (await (await getStore()).listApiKeys()).find((k) => `legacy_${k.id}` === d.tokenId);
+    return key ? key.name || "API key" : null;
+  }
+  const t = await findTokenByTid(d.tokenId);
+  return t && t.deviceId !== d.id && tokenUsable(t) ? t.name : null;
+}
+
+/** Remove a device and cut its access. The sessions it synced stay (they are history). An access key can stay: `keyThatStays`. */
 export async function removeDevice(id: string): Promise<boolean> {
   const d = await getDevice(id);
   if (!d) return false;

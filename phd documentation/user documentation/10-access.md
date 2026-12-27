@@ -62,7 +62,14 @@ The pause applies to that computer in all its projects. The files on it stay, an
 
 Did the computer sign in with an access key? Then it needs `phd` 0.3.6 or newer: with an older one Claude there can still use the dashboard. A program that uses the key without `phd` is not paused at all. Revoke the key under **Access → Tokens** to stop it.
 
-A pause can be taken back. For a lost computer, choose **Remove** instead: that signs it out.
+## Remove a lost computer
+
+**Mark offline** does not protect a lost computer, because a pause can be taken back.
+
+1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and choose **Remove** beside the computer.
+2. Choose **Remove device**.
+
+**You should see** the message that the computer was removed and signed out. If a window says that it **is not signed out yet**, it uses an access key that another computer may use too. Choose **Open Tokens** there, then **Revoke** beside the key that the window names. Every computer with this key then has to sign in again.
 
 ## Switch off background sync or remove the integration
 
