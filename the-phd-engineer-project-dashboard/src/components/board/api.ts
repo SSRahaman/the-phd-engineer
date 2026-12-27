@@ -8,7 +8,7 @@ export const LIMIT_MS = 30_000;
 
 export interface Reply<T = unknown> { ok: boolean; status: number; data: T | null; error: string | null }
 
-export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<Reply<T>> {
+export async function send<T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<Reply<T>> {
   try {
     const res = await fetch(url, {
       method,
