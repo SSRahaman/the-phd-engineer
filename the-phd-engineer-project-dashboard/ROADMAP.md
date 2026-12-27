@@ -78,6 +78,11 @@ end to end; anything only written is listed under **Not verified**.
   and palette, connections between projects.
 - Code facts pushed by the agent: features, stack, directory, dependency graph, git per device,
   Rust workspace, Frappe bench. Pull requests through the forge API.
+- Several services in one master folder, or the apps of a Frappe bench: `phd link --all` shows what
+  it found, asks once, then links and connects them. **Overview → Connected projects** lists each
+  service with its folder, repository, GitHub account, branch and open cards.
+- A GitHub account for each project, and for each app of a bench. `phd git account` sets it in one
+  folder of a computer, and Claude and the person hear before a push that another one is in use.
 - Rust as a project type: Rust steps in the default SOP, Cargo workspace facet.
 
 **Skills library**
@@ -150,6 +155,9 @@ end to end; anything only written is listed under **Not verified**.
   connection is back. Back and Forward leave working tabs.
 - One design system (`docs/ui-spec.md`, `src/components/ui/`); desktop sidebar, tablet rail,
   phone drawer; installable to a phone's home screen; light and dark.
+- The Guide inside the app, written for somebody who is no developer. Every section shows its
+  screens with numbered marks beside the buttons, light and dark. `npm run pictures` takes them all
+  again with made-up names, and a test fails when a section or a user page has none.
 
 ## Removed
 
@@ -238,7 +246,7 @@ Paused by the owner on 19 Dec and resumed on 20 Dec; the order and the plan for 
 - Skill update requests checked against the standard and approved by the owner only.
 - The MCP server's sign-in gaps (audience, `iss`, step-up, client metadata documents) and protocol
   revision `2026-07-28` with the Skills extension.
-- One GitHub account per project, and a git strategy for big repositories.
+- A git strategy for big repositories.
 - The agent as a native Claude Code plugin with all its skills.
 
 ## Not done
