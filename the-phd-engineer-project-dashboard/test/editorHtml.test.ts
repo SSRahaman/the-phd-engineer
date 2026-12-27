@@ -40,6 +40,8 @@ test("what a person wrote in the editor comes back as it was, and nothing stays 
   const own = '<p>Two <strong>words</strong></p><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><label><input type="checkbox" disabled checked></label><div><p>done</p></div></li></ul>';
   assert.equal(editorHtml(own), own);
   assert.equal(editorHtml(cardText(own)), cardText(own));
+  // `---` as the first thing in the editor. The card showed "<hr><p>Words</p>" with its signs.
+  for (const read of [renderRich, editorHtml]) assert.equal(read(cardText("<hr><p>Words</p>")), "<hr><p>Words</p>");
   assert.equal(editorHtml(""), "");
   assert.equal(editorHtml("<p>2 ** 3 and # no heading</p>"), "<p>2 ** 3 and # no heading</p>", "signs inside HTML are words");
 });

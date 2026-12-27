@@ -16,8 +16,9 @@ import { replaceElements, stripTags } from "./longText";
 /**
  * Which of the two kinds a text is: HTML, as the rich-text editor writes it, or Markdown, as Claude does.
  * >>> RULE: the one sign for all who store, show, search or hand on such a text. markdown.ts says why there are two.
+ * >>> RULE: whatever the editor can put first belongs here. A text that began with `<hr>` was shown with its tags.
  */
-const HTML_START = /^\s*<(?:p|div|ul|ol|li|h[1-6]|blockquote|pre|table|strong|em|code|a|br|img|span)[\s>/]/i;
+const HTML_START = /^\s*<(?:p|div|ul|ol|li|h[1-6]|blockquote|pre|table|hr|strong|em|code|a|br|img|span)[\s>/]/i;
 export const isHtml = (src: string): boolean => HTML_START.test(src);
 
 /**
