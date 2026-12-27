@@ -11,7 +11,8 @@
  */
 import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { agentVersion } from "./api.mjs";
+import { agentVersion, hopeless } from "./api.mjs";
+import { passing } from "./documentation.mjs";
 import { isBench, scanBench } from "./index/frappe.mjs";
 import { olderVersion } from "./install.mjs";
 import { waitLock } from "./lock.mjs";
@@ -21,7 +22,7 @@ import { lockDir } from "./paths.mjs";
 import { knownLinks } from "./project.mjs";
 import { appsTold, benchMark, importCache, ownApps, pushBench, pushIndex } from "./push.mjs";
 import { holds, linkedBench, ownLink } from "./services.mjs";
-import { claimSlot, readState } from "./state.mjs";
+import { claimSlot, projectState, readState, updateState } from "./state.mjs";
 
 const DAY_MS = 24 * 3600_000;
 
@@ -88,7 +89,10 @@ export async function upkeep({ api, cfg, env = process.env, root: from, projectI
     // >>> RULE: an index that fails is not walked and sent again at every answer. After a day, or by hand.
     if (due && (byHand || claimSlot(projectId, "indexTriedAt", DAY_MS, env))) { await pushIndex({ api, cfg, env, root, projectId, onPhase }); return { sent: "index", bench: !!facet }; }
     if (!facet || told?.bench === benchMark(facet)) return { sent: null };
-    await pushBench({ api, cfg, env, root, projectId, facet });
+    // Nor a list that the dashboard refuses, as for a project in the Bin. One that only got lost goes with the next look.
+    if (!byHand && Date.now() - Date.parse(known.refusedAt) < DAY_MS) return { sent: null };
+    try { await pushBench({ api, cfg, env, root, projectId, facet }); }
+    catch (e) { if (!passing(e) && !hopeless(e)) updateState((s) => { projectState(s, projectId).refusedAt = new Date().toISOString(); }, env); throw e; }
     if (!due) appsTold(env, projectId, facet);
     return { sent: "list" };
   } finally { clearInterval(beat); lock.release(); }
