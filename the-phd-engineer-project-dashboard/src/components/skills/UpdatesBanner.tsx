@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { plural } from "@/lib/fmt";
 import { useRefresh } from "@/lib/useRefresh";
-import { failure, send } from "@/components/board/api";
+import { failure, LONG_MS, send } from "@/components/board/api";
 import { toast } from "@/components/Toaster";
 import { publishAllMessage } from "./skillView";
 
@@ -33,7 +33,8 @@ export function UpdatesBanner({ waiting, review, canPublish, filtered }: {
 
   async function updateAll() {
     setBusy(true);
-    const reply = await send<{ published: { name: string }[]; needsReview: { name: string }[] }>("POST", "/api/skills/publish-all");
+    // One after the other, about a quarter of a second each: with a hundred waiting, half a minute is over before the answer.
+    const reply = await send<{ published: { name: string }[]; needsReview: { name: string }[] }>("POST", "/api/skills/publish-all", undefined, LONG_MS);
     setBusy(false);
     if (!reply.ok || !reply.data) { toast(failure("The skills were not updated.", reply), "error"); return; }
     const said = publishAllMessage(reply.data);
