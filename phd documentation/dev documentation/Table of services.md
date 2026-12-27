@@ -36,8 +36,8 @@ Until December 2026 a project had one account, so only the project app of a benc
 | Who | What they can do |
 | --- | --- |
 | An owner in the browser | Choose, change and take away, in the row or under **Code → Git**. Both send `PUT /api/projects/ID/git/account` |
-| A member, and any computer | Read the login name, such as `demo-work`. It stands on every commit anyway |
-| A key, also one with every permission, and so Claude | Read the same |
+| A member, any computer, and so Claude | Read the login name, such as `demo-work`. It stands on every commit anyway |
+| A key that an owner made with the permission **Admin** | Read what an owner reads, and change the project's own account with `PATCH /api/projects/ID`, as before. Not the account of another app: the address above takes nobody but an owner in the browser |
 | A guest | Nothing |
 
 Keep these rules when you change it:
@@ -54,7 +54,7 @@ Keep these rules when you change it:
 - **An app is looked for in every report**, and in the list of the bench when no report has its address (`repoOf`). The newest computer can have the bench without this app, and its pull requests are not those of the project app then. An app whose address no computer has sent gets no pull requests at all, and neither does a mistyped name.
 - **A deleted account is taken from every app that used it**, and no other one takes its place. When the release before deleted it, the choice is still there, and the row says **Account deleted**.
 - **A renewed account must still reach every app that uses it.** Else the old one stays ([GitHub credential health](GitHub%20credential%20health.md)).
-- **Only the login name leaves the server.** Ids, the names in the vault and keys go to an owner alone, from `/api/settings/forge`.
+- **Only the login name leaves the server.** Ids, the names in the vault and the last characters of a key go to an owner or an **Admin** key alone, from `/api/settings/forge`. The whole key goes to nobody.
 
 ## On a small screen
 

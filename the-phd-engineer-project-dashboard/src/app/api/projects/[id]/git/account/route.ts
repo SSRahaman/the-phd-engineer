@@ -14,7 +14,8 @@ type Ctx = { params: Promise<{ id: string }> };
  * the choice away, and the project keeps its repository.
  *
  * >>> RULE (#card1611): an owner in the browser, and nobody else. A key is refused too, so neither Claude nor a computer can
- * give itself another account. The pair is saved together, for the repository in the request, never for one from a report.
+ * give itself another account. (A key that an owner made with the permission Admin still changes the project's own account, by
+ * PATCH on the project.) The pair is saved together, for the repository in the request, never for one from a report.
  * >>> WHY the project app without an entry of its own keeps its account in the project's own fields: the form on Overview,
  * the Git tab, `phd link` and the release before this one read those, and all of them have to show the same choice. An app
  * in another repository than the project's gets an entry, so that a bench with a repository of its own keeps its address.
