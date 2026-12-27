@@ -216,8 +216,9 @@ test("a folder of 900 files, two of which are replaced or moved away while it is
     const [folder, other] = await Promise.all(["Plans", "Other"].map(async (name) => (await store.createDriveFolder({ parentId: null, name })).id));
     await driver.writeAll("drive_nodes", Array.from({ length: 900 }, (_, i) => ({ id: `f${i}`, parent_id: folder, kind: "file", name: `f${i}.txt`, object_key: `drive/f${i}`, content_type: "text/plain", size: 5, color: null, added_by: "you", created_at: at, updated_at: at })));
     const change = (id: string) => (what === "moved" ? store.updateDriveNode(id, { parentId: other }) : store.upsertDriveFile({ parentId: folder, name: `${id}.txt`, key: `drive/new-${id}`, contentType: "text/plain", size: 5 }));
-    // The second commit is refused when 400 rows are gone. Then the first one of the next try, which stores nothing.
-    const during = ["", "f1", "f490"];
+    // The rows go from the last id to the first, about 400 in a commit, so "f1" and "f10" are in the third one. It is refused when
+    // 800 rows are gone. The only commit of the next try is refused as well, and stores nothing.
+    const during = ["", "f1", "", "f10"];
     let commits = 0, busy = false;
     db.pause = async (step) => {
       if (step !== "commit" || busy) return;
@@ -228,12 +229,13 @@ test("a folder of 900 files, two of which are replaced or moved away while it is
     };
     await store.deleteDriveNode(folder);
     db.pause = async () => {};
+    assert.equal(commits, 5, "three of the first try, one of the second, one of the third");
     const whole = (await store.listTrash()).filter((e) => e.label === "Plans"), count = what === "moved" ? 898 : 900;
     assert.deepEqual(whole.map((e) => e.origin), [`folder · ${count} inside`], what);
     await store.restoreTrash(whole[0].id);
-    const files = await Promise.all(["f1", "f490"].map((id) => store.getDriveNode(id)));
+    const files = await Promise.all(["f1", "f10"].map((id) => store.getDriveNode(id)));
     assert.equal((await store.listDrive(folder)).length, count);
-    assert.deepEqual(files.map((f) => [f?.parentId, f?.objectKey]), what === "moved" ? [[other, "drive/f1"], [other, "drive/f490"]] : [[folder, "drive/new-f1"], [folder, "drive/new-f490"]]);
+    assert.deepEqual(files.map((f) => [f?.parentId, f?.objectKey]), what === "moved" ? [[other, "drive/f1"], [other, "drive/f10"]] : [[folder, "drive/new-f1"], [folder, "drive/new-f10"]]);
   }
 });
 
