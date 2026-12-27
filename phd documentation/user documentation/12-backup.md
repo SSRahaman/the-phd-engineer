@@ -11,9 +11,9 @@ Only an owner can download these files. You can check, open and read a backup, a
 1. Open [Settings → Backup](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=backup).
 2. Choose **Download backup**. The page says that the download has started, and your browser shows how far it is.
 3. Leave the browser open and the computer awake until the browser says that the file is finished. A large dashboard takes some minutes. You can go on working in the dashboard.
-4. [Check the file](#check-a-file) before you rely on it.
+4. [Check the file](#check-a-file) before you rely on it. The command for it is on the same page.
 
-![Settings, Backup: the button for everything in one file, and the credentials file below it](screen%20shots/backup.png)
+![The page Settings, Backup with Download backup and the command that checks the file](screen%20shots/backup-download.webp)
 
 The name has the date in it, for example `phd-backup-2026-12-27.tar.gz`. Something you change during the download may be missing from the file. Download it again when that matters. On Google Cloud each download reads everything once, and Google charges a little for it.
 
@@ -25,6 +25,8 @@ The backup holds no passwords and no keys, so that a lost backup does not open y
 2. Save it in your password manager first. **Without the passphrase nobody can open the file, and nobody can find the passphrase for you.**
 3. On the same page, under **Credentials file**, type it twice.
 4. Choose **Download credentials file**. The page says how many Git accounts, passwords and settings the file holds.
+
+![The credentials file on the same page, with the passphrase typed twice and the button to download it](screen%20shots/credentials-file.webp)
 
 If the page says **Not in it** and names a Git account, the dashboard can no longer read that token. Add the account again in [GitHub accounts](03-github.md), then download the file again.
 
@@ -42,6 +44,8 @@ npm run backup:check --
 3. Type a space, drag the downloaded file into the window and press **Return**.
 4. For a credentials file, type the passphrase and press **Return**. The letters do not show.
 
+![Terminal after the check of a backup, which says that the backup is complete and what it holds](screen%20shots/backup-check.webp)
+
 | What it says | What to do |
 | --- | --- |
 | **This backup is complete** | Compare the number of projects and cards with your dashboard. The file is good. |
@@ -57,12 +61,13 @@ The setup of the dashboard on a Mac mini can load a backup. It starts a new dash
 
 1. [Check the backup](#check-a-file). Then copy it and the credentials file into **Downloads** on the Mac mini.
 2. On the Mac mini, double-click **Setup PhD Engineer**. How you get it is in `deploy/macmini/README.md`, under “The easy way”.
-3. On the first page, choose **With a backup that I downloaded**. Type the names of both files and the passphrase (picture below).
-4. If the page says that this Mac has a dashboard already, type `replace`. The backup takes the place of everything in it. Nothing is merged.
-5. Go through the other pages. On the last one, **Preview** reads the whole backup and changes nothing. **Install** loads it.
-6. Wait for **The backup is loaded**. The list below that line shows how much the backup holds and how much is on the Mac now. The numbers are the same.
+3. On the first page, choose **With a backup that I downloaded**.
+4. Type the names of both files and the passphrase.
+5. If the page says that this Mac has a dashboard already, type `replace`. The backup takes the place of everything in it. Nothing is merged.
+6. Go through the other pages. On the last one, **Preview** reads the whole backup and changes nothing.
+7. Choose **Install** to load it. Wait for **The backup is loaded**. The list below that line shows how much the backup holds and how much is on the Mac now. The numbers are the same.
 
-![The first page of the setup on a Mac: start with a backup, the names of both files and the passphrase](screen%20shots/mac-setup-backup.png)
+![The first page of the setup on a Mac, with a backup chosen, the names of both files and the passphrase](screen%20shots/mac-setup-backup.webp)
 
 If something is wrong with the backup, the setup stops before it changes the dashboard. What the Mac had before is kept there, and the setup shows where.
 

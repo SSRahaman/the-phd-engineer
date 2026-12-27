@@ -38,7 +38,7 @@ a picture, a picture that is missing, and one that nothing uses.
 - The words in the brackets say what is to be seen, in a full phrase. Somebody who cannot see the picture hears them.
 - **Made-up names only**, and the same everywhere: `workspace.mjs` has them. Never a real project, person, address or folder.
 - Cut out what the step is about. A whole window is right only when the reader has to find something in it.
-- Terminal shows a real run. A line that begins with `$ ` is typed by the person; `[2] ` before it gives it the number of the step.
+- Terminal shows a real run, in a window of 80 letters, as macOS opens it. A line that begins with `$ ` is typed by the person; `[2] ` before it gives it the number of the step.
 
 ## How the app shows them
 

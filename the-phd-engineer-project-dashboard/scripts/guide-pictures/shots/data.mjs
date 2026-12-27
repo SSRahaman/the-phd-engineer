@@ -37,6 +37,18 @@ const data = {
       crop: { of: [{ text: "The whole list" }, "Download backup", "Copy command"], by: 18 },
     },
     {
+      name: "credentials-file", open: "/settings?tab=backup", size: [740, 1000],
+      act: async (s) => {
+        await s.type({ field: "Passphrase" }, "seven green boats at noon");
+        await s.type({ field: "Passphrase again" }, "seven green boats at noon");
+        await s.run("document.activeElement.blur()");
+        await s.scroll("Download credentials file", "center");
+      },
+      marks: [{ target: { field: "Passphrase" }, number: 3, side: "after" }, { target: { field: "Passphrase again" }, number: 3, side: "after" }, { target: "Download credentials file", number: 4 }],
+      crop: { of: [{ text: "Credentials file" }, { text: "With it, a restored dashboard works at once. Without it, people set new passwords and you add the git accounts again." }, "Download credentials file"], by: 18 },
+    },
+    { name: "backup-check", terminal: "backup-check", folder: "the-phd-engineer-project-dashboard" },
+    {
       name: "mac-setup-backup", open: "/login", size: [740, 900],
       act: async (s) => {
         await s.html(macSetup());
