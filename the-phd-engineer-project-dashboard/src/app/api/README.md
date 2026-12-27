@@ -30,7 +30,7 @@ on: Next puts it into the log and answers 500 without a body, and the page has i
 | `health/` | GET — reachability + live backends |
 | `projects/` · `projects/[id]/` | list · create (unique name, auto-board) · get · update · delete |
 | `projects/[id]/context/` | GET — **one-call situational awareness** (resume cold): project+philosophies, SOP, session-stamped log, memory, open cards, boards, roadmap, UAT `humanFeedback`. `?list=1` leaves the cards' descriptions out |
-| `projects/[id]/index/` | PUT the index a computer made (size, tech, folders, features, libraries, pages) · GET when it was made and by which computer |
+| `projects/[id]/index/` | PUT the index a computer made (size, tech, folders, features, libraries, pages), 409 for one app alone when the project is its whole bench (`lib/benchReports`) · GET when it was made and by which computer |
 | `projects/[id]/skills/` | GET the skills Claude Code used in this project's sessions, and the names taken off that list · POST `{name, shown}` takes one off (`false`) or puts it back (`true`); a wrong name is 400 |
 | `projects/[id]/git/` | GET the state each device last reported (`needsApp`: a bench without a project app) · POST `{action}`: **pr-create/pr-merge** (a forge call, never this machine) · `git/prs` GET open pull requests · `git/report` GET the GitHub report · `git/snapshot` PUT what a device reports |
 | `projects/[id]/memory/` · `memory/[id]/` | project cloud memory: list · add · delete |
