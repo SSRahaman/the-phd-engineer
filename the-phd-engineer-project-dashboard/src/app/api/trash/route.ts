@@ -1,13 +1,17 @@
-import { json, guard } from "@/lib/api";
+import { json, fail, guard } from "@/lib/api";
 import { binEntries, emptyBin } from "@/lib/bin";
+import { isRestoreBlocked } from "@/lib/store/trashErrors";
 
 /** The BIN — what was deleted, newest first. Restore puts an entry back where it was. */
 export async function GET() {
   return json(await binEntries());
 }
 
-/** Empty the bin — permanent, and this is where all held asset/drive BYTES are removed. */
+/** Empty the bin — permanent, and this is where all held asset/drive BYTES are removed. `left`: entries that stay, because their thing is still being deleted. */
 export async function DELETE(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  return json({ ok: true, objectsRemoved: await emptyBin() });
+  try {
+    const { files, left } = await emptyBin();
+    return json({ ok: true, objectsRemoved: files, left });
+  } catch (e) { if (isRestoreBlocked(e)) return fail(e.message, e.status); throw e; }
 }

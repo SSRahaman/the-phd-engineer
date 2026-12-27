@@ -421,9 +421,9 @@ test("a file that another entry can still bring back keeps its bytes, whichever 
     const file = await store.upsertDriveFile({ parentId: folder.id, name: "plan.txt", key, contentType: "text/plain", size: 5 });
     await store.deleteDriveNode(folder.id);
     const [first] = await store.listTrash(1), kept = (await store.rawRead("trash", 0, 100)).filter((r) => r.id === first.id);
-    // A restore that breaks off leaves its entry beside what came back.
+    // A restore that breaks off leaves its entry beside what came back, with the mark that it had begun.
     await store.restoreTrash(first.id);
-    await store.rawWrite("trash", kept);
+    await store.rawWrite("trash", kept.map((r) => ({ ...r, restoring: AT })));
     await store.deleteDriveNode(file.id);
     return { key, folder: folder.id, entries: [first.id, (await store.listTrash(2)).find((e) => e.id !== first.id)!.id] };
   };
@@ -476,7 +476,7 @@ test("a restore that broke off leaves its entry, and the bytes that the entry na
   await store.deleteDriveNode(outer.id);
   const left = (await store.rawRead("trash", 0, 10_000)).find((r) => r.entity_id === outer.id)!;
   await store.restoreTrash(String(left.id));
-  await store.rawWrite("trash", [left]);                                    // the last step, which takes the entry away, did not happen
+  await store.rawWrite("trash", [{ ...left, restoring: AT }]);              // the last step, which takes the entry away, did not happen
   await store.deleteDriveNode(file.id);
   await purge((await store.listTrash(500)).find((e) => e.entityId === file.id)!.id);
   assert.notEqual(await objects.get("drive/deep"), null);
@@ -579,6 +579,33 @@ test("a project comes back also when an open page sent one of its notes or pages
   assert.deepEqual(shown(await store.listNotes(id)), ["Title a: the older words", "Title b: the newer words", "Title b: the older words (another id)"]);
   assert.deepEqual(shown(await store.listDocs(id)), ["Title c: the older words", "Title d: the newer words", "Title d: the older words (another id)"]);
   await store.deleteProject(id);
+  await empty();
+});
+
+test("a project comes back with one file for each name and one icon for each place, also when an open page stored one meanwhile (#card1664)", async () => {
+  await empty();
+  const { id } = await makeProject(), other = await makeProject();
+  const file = (name: string, key: string, folder = "docs", app: string | null = null) => store.upsertAsset({ projectId: id, folder, name, key: `assets/${id}/${key}`, contentType: "text/plain", size: 1, appRef: app });
+  const [plan, second, ofApp] = [await file("plan.txt", "older"), await file("plan-2.txt", "second"), await file("plan.txt", "of the app", "docs", "shop")];
+  await file("list.txt", "list");
+  await store.setIconConfig({ projectId: id, scope: "module", key: "api", assetId: plan.id });
+  await store.setCheatsheet({ projectId: id, library: "git", content: "older" }); await store.setCheatsheet({ projectId: id, library: "npm", content: "kept" });
+  await store.createFolder({ projectId: id, path: "photos" });
+  await store.deleteProject(id);
+  // The project in the Bin takes these, because it can come back.
+  const newer = await file("plan.txt", "newer");
+  await store.setIconConfig({ projectId: id, scope: "module", key: "api", assetId: newer.id });
+  await store.setCheatsheet({ projectId: id, library: "git", content: "newer" });
+  await store.createFolder({ projectId: id, path: "photos" });
+  await store.upsertAsset({ projectId: other.id, folder: "docs", name: "list.txt", key: `assets/${other.id}/list`, contentType: "text/plain", size: 1 });
+  await store.restoreTrash(await entryOf(id));
+  const files = (await store.listAssets(id)).map((a) => `${a.folder}/${a.name}: ${a.key.split("/").pop()}`).sort();
+  assert.deepEqual(files, ["docs/list.txt: list", "docs/plan-2.txt: second", "docs/plan-3.txt: older", "docs/plan.txt: newer"], "the newer one keeps the name, and the older one takes the next free one");
+  assert.deepEqual(await Promise.all([plan, second, ofApp].map(async (a) => (await store.getAsset(a.id))?.name)), ["plan-3.txt", "plan-2.txt", "plan.txt"], "each keeps its id, and another app of a bench has names of its own");
+  assert.deepEqual((await store.listIconConfig(id)).map((i) => [i.key, i.assetId]), [["api", newer.id]]);
+  assert.deepEqual((await store.listCheatsheets(id)).map((c) => `${c.library}: ${c.content}`), ["git: newer", "npm: kept"]);
+  assert.equal((await store.listFolders(id)).filter((f) => f.path === "photos").length, 1);
+  for (const p of [id, other.id]) await store.deleteProject(p);
   await empty();
 });
 

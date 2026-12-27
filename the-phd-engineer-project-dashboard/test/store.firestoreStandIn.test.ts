@@ -202,6 +202,27 @@ test("Restore while the thing is still being deleted is refused, and nothing of 
   }
 });
 
+test("a thing that is still being deleted is not deleted for good before that is done, and then with all of its files (#card1664)", async () => {
+  const { db, store, things } = await large();
+  for (const { what, id, whole, remove, there } of things) for (const nth of [2, 3]) {
+    const small = (await store.createDriveFolder({ parentId: null, name: "Empty folder" })).id;
+    await store.deleteDriveNode(small);
+    let said = "", left: number | undefined;
+    beforeCommit(db, nth, async () => {
+      said = await store.purgeTrash((await entryOf(store, id))[0].id).then(() => "purged", (e: Error) => e.message);
+      left = (await store.emptyTrash()).left;
+    });
+    await remove();
+    assert.match(said, /is still being deleted\. Try again in a few minutes\./, `${what}, before commit ${nth}`);
+    assert.deepEqual([left, (await store.listTrash()).map((e) => e.entityId)], [1, [id]], `${what}: Empty takes the other entry and leaves this one`);
+    await store.restoreTrash((await entryOf(store, id))[0].id);
+    assert.deepEqual([await there(), await store.listTrash()], [whole, []], what);
+  }
+  await things[1].remove();
+  const gone = await store.purgeTrash((await entryOf(store, things[1].id))[0].id);
+  assert.deepEqual([gone.keys.length, gone.left], [900, undefined], "once all of it is deleted, every file of the folder goes");
+});
+
 test("a restore or a deletion that the server broke off between two commits is finished by Restore (#card1655)", async () => {
   const { db, driver, store, things } = await large(), stop = async () => { throw new Error("the server was stopped"); };
   for (const { what, id, whole, remove, there } of things) {

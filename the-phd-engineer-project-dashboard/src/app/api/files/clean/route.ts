@@ -5,7 +5,7 @@ import { cleanAttachments, UsageUnknown } from "@/lib/files";
 
 /**
  * Delete attachments that nothing shows. `{ project?, olderThanDays? }` — with no age given, the
- * workspace's retention setting is used; `olderThanDays: 0` removes every unused one now.
+ * workspace's retention setting is used, where 0 means that they are kept for ever; `olderThanDays: 0` removes every unused one now.
  * 503 = the workspace could not be read in full; nothing was deleted.
  */
 export async function POST(req: Request) {
@@ -14,6 +14,7 @@ export async function POST(req: Request) {
   return withBody(async () => {
     const body = await readJson<{ project?: unknown; olderThanDays?: unknown }>(req);
     const days = body.olderThanDays === undefined ? (await getFileSettings()).attachmentRetentionDays : Math.max(0, Math.floor(Number(body.olderThanDays)) || 0);
+    if (body.olderThanDays === undefined && days === 0) return json({ deleted: 0, bytes: 0, olderThanDays: days });
     const projectId = body.project === "_none" ? null : typeof body.project === "string" && body.project ? body.project : undefined;
     let r;
     try { r = await cleanAttachments({ projectId, olderThanDays: days }); } catch (e) {

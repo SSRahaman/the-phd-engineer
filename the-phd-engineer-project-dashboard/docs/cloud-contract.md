@@ -412,7 +412,7 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
 - `POST /api/trash/{id}` → `{ ok, restored }`. `restored.as`: the new name of a file whose own is taken. `restored.atTop`: its folder in the
   Drive was deleted for good, so it is at the top.
 - `PATCH /api/attachments/{id}` `{ projectId }` (file an upload under a project. `null`: a person wants it under none, `noProject` says so, and the search for where it is used leaves it there)
-- `POST /api/files/clean` `{ project?, olderThanDays? }` → deletes attachments that nothing references and that are older than the cut-off.
+- `POST /api/files/clean` `{ project?, olderThanDays? }` → deletes attachments that nothing references and that are older than the cut-off. Without `olderThanDays` the workspace's setting counts, and 0 there means that they are kept for ever.
 - Workspace settings `attachmentRetentionDays` and `binRetentionDays` (default 30 each, 0 = never): `GET /api/files/settings` · `PUT /api/files/settings` (admin). Unreferenced attachments older than the first are removed by housekeeping; bin entries older than the second are purged.
 - `POST /api/cron/housekeeping` (bearer `PHD_CRON_SECRET`; Cloud Scheduler calls it daily) + an opportunistic once-a-day run on a request. Also purges bin entries older than the bin retention, up to 500 a night from the oldest on, with everything a deleted project left behind (`src/lib/bin.ts`), and runs the skills library's clean-up (upload sessions past their hour; skills deleted more than 30 days ago; then the files in the bucket no version names any more, once a day old). The answer carries `skills: { uploads, purged, files, bytes, sweep, error? }` and is a 500 when that half did not finish.
 

@@ -556,6 +556,8 @@ export interface Purged {
   keys: string[];
   /** The projects whose bin entry went. Their own files are not among `keys`: they go by folder. */
   projects: string[];
+  /** How many of the entries stay, because their thing is still being deleted. When that is all of them, the purge is refused. */
+  left?: number;
 }
 
 /**

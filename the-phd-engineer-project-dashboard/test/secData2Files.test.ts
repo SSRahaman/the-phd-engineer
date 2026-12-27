@@ -122,6 +122,18 @@ test("D7: a DELETE naming a file that is not there, and a clean-up with nothing 
   }
 });
 
+test("a clean-up that names no age deletes nothing when unused files are kept for ever (#card1664)", async () => {
+  const { POST } = await import("../src/app/api/files/clean/route"), { saveFileSettings } = await import("../src/lib/attachments");
+  const clean = async (body: object) => (await POST(new Request("http://x/api/files/clean", { method: "POST", headers: { [PRINCIPAL_HEADER]: WRITER, "content-type": "application/json" }, body: JSON.stringify(body) }))).json();
+  const unused = await image("kept-for-ever");
+  await saveFileSettings({ attachmentRetentionDays: 0 });
+  assert.deepEqual(await clean({}), { deleted: 0, bytes: 0, olderThanDays: 0 });
+  assert.ok(await getAttachment(unused.id));
+  assert.ok((await clean({ olderThanDays: 0 })).deleted >= 1, "a person who asks for all of them says 0");
+  assert.equal(await getAttachment(unused.id), null);
+  await saveFileSettings({ attachmentRetentionDays: 30 });
+});
+
 test(`D7: a Drive text file is read up to ${MAX_TEXT_BYTES} bytes — a reference past that does not count`, async () => {
   assert.equal(MAX_TEXT_BYTES, 2 * 1024 * 1024);
   const store = await getStore();

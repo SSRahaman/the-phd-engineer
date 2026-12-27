@@ -146,6 +146,8 @@ const UNIQUES: Record<string, string[][]> = {
 const ID_COMES_AGAIN = new Set(["project_docs", "project_notes"]);
 /** No deletion takes this long. After it, one that is not finished was cut off. */
 const DELETION_MS = 10 * 60_000;
+/** What can hold so many rows that its deletion goes in pieces on Firestore: the kind of its entry in the Bin, and its table. */
+const IN_PIECES: Record<string, string> = { project: "projects", board: "boards", column: "board_columns", card: "cards", drive: "drive_nodes" };
 
 /** Where a thing of each kind is kept (`isThere`). */
 const TABLE_OF: Record<AddedKind, string> = {
@@ -784,6 +786,8 @@ export class RowStore implements DataStore {
       // >>> WHY: no page shows or changes a slug. A newer project keeps it also after it was renamed, as the refusal asks, and this one could never come back.
       for (const p of snap.projects ?? []) p.slug = await freeName(String(p.slug), async (slugs) => (await this.d.find("projects", { slug: slugs }, { only: ["slug"] })).map((r) => String(r.slug)), "-");
       const inSnap = (table: string, key: unknown) => (snap[table] ?? []).some((r) => r[pkOf(table)] === key);
+      // An open page can store something in a project that is in the Bin. That is newer, so it keeps the place (#card1664).
+      const newer = async (table: string) => (root === "projects" && UNIQUES[table] && table !== root ? (await this.d.find(table, { project_id: String(t.entity_id) })).filter((r) => !inSnap(table, r[pkOf(table)])) : []);
       const exists = new Map<string, boolean>();
       const present = async (table: string, key: string) => {
         const k = `${table}:${key}`;
@@ -791,7 +795,7 @@ export class RowStore implements DataStore {
         return exists.get(k)!;
       };
       for (const [n, table] of tables.entries()) {
-        const pk = pkOf(table), back = new Set(begun ? idsOf(await this.d.find(table, { [pk]: idsOf(snap[table], pk) }, { only: [pk] }), pk) : []);
+        const pk = pkOf(table), late = await newer(table), back = new Set(begun ? idsOf(await this.d.find(table, { [pk]: idsOf(snap[table], pk) }, { only: [pk] }), pk) : []);
         // An open page can send its note or page again while the project is in the Bin. That one has the id then, and nobody can
         // open or remove it there. So the older one gets another id, unless both say the same.
         if (!begun && n && ID_COMES_AGAIN.has(table)) for (const sent of await this.d.find(table, { [pk]: idsOf(snap[table], pk).filter((rid) => rid.startsWith("new-")) })) {
@@ -819,9 +823,14 @@ export class RowStore implements DataStore {
             // What the entity itself comes back to is written along, before it, for the reason `laneStays` gives.
             if (n === 0) ops.push({ op: "update", table: parent, id: String(key), patch: { [pkOf(parent)]: key } });
           }
-          // A unique slot can only have been retaken if the row's owner stayed alive meanwhile.
           const owned = (PARENTS[table] ?? []).some(([col, parent]) => inSnap(parent, row[col]));
           if (!owned) await this.assertFree(table, row);
+          if (late.some((r) => UNIQUES[table].some((cols) => cols.every((c) => (r[c] ?? null) === (row[c] ?? null))))) {
+            // An icon, a folder or a command sheet has one place, and a save replaces what is there. A file is kept under the next free name.
+            if (table !== "project_assets") continue;
+            const beside = [...late, ...snap[table]].filter((r) => r.folder === row.folder && (r.app_ref ?? null) === (row.app_ref ?? null)).map((r) => r.name);
+            row.name = await freeName(String(row.name), async (names) => names.filter((name) => beside.includes(name)), "-");
+          }
           ops.push({ op: "insert", table, row: withoutRetiredColumns(table, row) });
         }
       }
@@ -946,16 +955,30 @@ export class RowStore implements DataStore {
     for (const { key, where, named } of free) if (!(await Promise.all(where.map(inBin))).flat().some((s) => s.includes(named))) out.push(key);
     return out;
   }
-  /** Delete these entries, then say what is left to do. A project's own files are not looked up one by one: they go by folder. */
-  private async purge(entries: Row[], before?: (all: Purged) => Promise<void>): Promise<Purged> {
+  /** Those entries of the Bin whose thing is still being deleted: it is there until the last piece of its deletion. A restore leaves its mark. */
+  private async stillDeleted(entries: Row[]): Promise<Row[]> {
+    const young = entries.filter((t) => IN_PIECES[String(t.kind)] && !t.restoring && Date.now() - Date.parse(String(t.deleted_at)) < DELETION_MS);
+    const there = await Promise.all([...new Set(young.map((t) => String(t.kind)))].map(async (kind) =>
+      (await this.d.find(IN_PIECES[kind], { id: young.filter((t) => t.kind === kind).map((t) => String(t.entity_id)) }, { only: ["id"] })).map((r) => `${kind} ${r.id}`)));
+    return young.filter((t) => there.flat().includes(`${t.kind} ${t.entity_id}`));
+  }
+  /**
+   * Delete these entries, then say what is left to do. A project's own files are not looked up one by one: they go by folder.
+   * >>> RULE: never an entry whose thing is still being deleted (#card1664). Its files were left out then, because a row still named
+   * them, and a project still counted as there. After the last piece nothing knew of them any more, and they stayed for ever.
+   */
+  private async purge(all: Row[], before?: (all: Purged) => Promise<void>): Promise<Purged> {
+    const busy = await this.stillDeleted(all), entries = all.filter((t) => !busy.includes(t));
+    if (busy.length && !entries.length) throw new RestoreBlocked(explainStillDeleted(busy[0]));
     const own = entries.filter((t) => t.kind === "project"), others = entries.filter((t) => t.kind !== "project");
     const projects = own.map((t) => String(t.entity_id));
     const elsewhere = own.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
-    const all = { keys: [...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...elsewhere], projects };
-    await before?.(all);
+    const files = [...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...elsewhere];
+    await before?.({ keys: files, projects });
     // Delete FIRST, then ask what is still referenced.
     await this.d.write(this.del("trash", entries));
-    return { keys: await this.unreferenced(all.keys, await this.withFoldersAbove(others.flatMap((t) => (t.kind === "drive" ? RowStore.rowsIn(t.snapshot) : [])))), projects };
+    const keys = await this.unreferenced(files, await this.withFoldersAbove(others.flatMap((t) => (t.kind === "drive" ? RowStore.rowsIn(t.snapshot) : []))));
+    return { keys, projects, ...(busy.length && { left: busy.length }) };
   }
   /** The ids of these files and folders of the Drive, and of every folder above them. One read for each folder that is not among them. */
   private async withFoldersAbove(rows: Row[]): Promise<string[]> {

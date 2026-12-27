@@ -207,19 +207,20 @@ async function finish({ keys, projects }: Purged, notes: string[]): Promise<numb
 }
 
 /** Let `purge` take entries out of the Bin, noted before, and do what is left to do after it. */
-async function removeForGood(purge: (before: (all: Purged) => Promise<void>) => Promise<Purged>): Promise<number> {
+async function removeForGood(purge: (before: (all: Purged) => Promise<void>) => Promise<Purged>): Promise<{ files: number; left: number }> {
   let notes: string[] = [];
-  return finish(await purge(async (all) => { notes = await noteUnfinished(all); }), notes);
+  const gone = await purge(async (all) => { notes = await noteUnfinished(all); });
+  return { files: await finish(gone, notes), left: gone.left ?? 0 };
 }
 
 /** Delete one entry of the Bin for good, or several at once. Resolves how many files went with them. */
 export async function deleteForGood(entries: string | string[]): Promise<number> {
   const store = await getStore();
-  return removeForGood((before) => store.purgeTrash(entries, before));
+  return (await removeForGood((before) => store.purgeTrash(entries, before))).files;
 }
 
-/** Delete everything in the Bin for good. Resolves how many files went with it. */
-export async function emptyBin(): Promise<number> {
+/** Delete everything in the Bin for good. Resolves how many files went with it, and how many entries are left, because their thing is still being deleted. */
+export async function emptyBin(): Promise<{ files: number; left: number }> {
   const store = await getStore();
   return removeForGood((before) => store.emptyTrash(before));
 }

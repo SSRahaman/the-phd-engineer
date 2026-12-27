@@ -18,6 +18,8 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 
 **While your files are sent**, the line above the list says **Uploading files**. You can add more meanwhile. They follow after the first ones.
 
+**How large can a file be?** 32 MB in Drive, and 10 MB under **Files → Assets** of a project. A larger one is not sent, and a message says so.
+
 **Names.** A file keeps its name in every language. Only signs that a computer cannot have in a file name, such as `:` or `?`, become `_`, and a name of more than 160 characters is made shorter. When your file has another name here because of that, the question shows both. A file that you uploaded earlier can still have `_` in place of its letters. Choose the pencil beside it and type its own name.
 
 **To write a file here**, choose **New markdown file**. Delete the name `Untitled.md`, type `Contact instructions.md` and choose **Create**. The file opens. Choose **Edit**, write the instructions and choose **Save**. If you close it before, your words are there when you open it again in this browser. If the folder already has a file with that name, choose another one. A file with more than 500,000 characters shows only its beginning. Download it to change it. A Markdown file is a plain text document that can include headings, links and lists.
@@ -73,7 +75,7 @@ If the page says **Where the files are used could not be looked up**, choose **T
 ![The Bin with a deleted card and a deleted file, each with its button Restore](screen%20shots/bin-restore.webp)
 
 - **Its project or folder is in the Bin too?** A message says so and names the project. Restore that first, then the item.
-- **A message says that it is still being deleted?** Wait a few minutes and choose **Restore** again. This happens with a large project or folder that was deleted just now.
+- **A message says that it is still being deleted?** Wait a few minutes and choose the button again. This happens with a large project or folder that was deleted just now.
 - **A file that another one replaced** is there too. Below its name stands **replaced by a newer file**. This also holds for a document that Claude saved again under the same name.
 - **The name is taken when you restore?** The file comes back with a number, and a message tells you the new name. A file whose folder was deleted forever comes back at the top of the Drive.
 - **You do not find it?** The page shows the newest 500 items. When there can be older ones, it says so at the top. To see them, delete some of the newer ones for good and load the page again. Check the original page, search filters and your local copies too. Pasted files never go to the Bin. They are deleted for good, by a person or by the daily clean-up of unused ones.
