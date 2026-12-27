@@ -1,6 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 /*
@@ -14,6 +15,8 @@ delete process.env.PHD_TEST_DB_BACKEND; // the reads are counted on the memory d
 process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
+const dir = mkdtempSync(path.join(tmpdir(), "phd-read-cost-"));   // Files also lists what lies in the folder of a local dashboard
+process.env.PHD_DATA_DIR = dir;
 // The daily clean-up runs beside the first request to Files and would add reads of its own.
 (globalThis as unknown as { __phdHousekeptDay?: string }).__phdHousekeptDay = new Date().toISOString().slice(0, 10);
 const { readsOf } = await import("./readMeter");
@@ -60,7 +63,7 @@ before(async () => {
   card = (await store.createCard({ columnId: lanes["To do"], title: "Open one", kind: "task" })).ref!;
   waiting = (await store.createCard({ columnId: lanes.UAT, title: "Waiting", kind: "task" })).id;
 });
-after(() => resetStores());
+after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
 test("Claude moves and adds a card without reading the board", async () => {
   const move = await readsOf(() => tools.get("phd_move_card")!.run({ card: "#" + card, from: "To do", lane: "Working on it", note: "started" }));
