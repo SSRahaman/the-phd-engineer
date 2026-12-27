@@ -172,6 +172,17 @@ export async function saveAppApi(project: Project, sent: NonNullable<ReturnType<
   return null;
 }
 
+/** An app got a project of its own, and its lists are in that one from now on. Nobody hears that something is gone: nothing is. */
+export async function dropAppApi(project: Project, app: string): Promise<void> {
+  const docs = await getDocStore(), coll = projectFacets(project.id);
+  let dropped: Listed[] = [];
+  await changeDoc<Lists>(docs, coll, LISTS, (now) => {
+    dropped = (now?.lists ?? []).filter((l) => l.app === app);
+    return now && dropped.length ? { lists: now.lists.filter((l) => l.app !== app) } : null;
+  });
+  await Promise.all(dropped.map((l) => docs.delete(coll, l.id)));
+}
+
 /** Those of `refs` that build on `app`. A bench is in a group with one of its apps, and its other apps are nobody's business there. */
 export function buildsOn(project: Project, app: string | null, refs: ConnectedRef[]): ConnectedRef[] {
   const inGroup = project.groupAppRef ?? project.frappeApp;

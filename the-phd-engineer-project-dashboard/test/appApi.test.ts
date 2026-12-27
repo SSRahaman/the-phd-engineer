@@ -403,6 +403,15 @@ test("a long list is answered in a short form that says how to see more, and nev
 
 /* ── where it goes with its project ── */
 
+test("an app that got a project of its own leaves the lists of the bench, and nobody hears that its functions are gone", async () => {
+  await put(bench, list([fn("a")])); await put(bench, list([fn("a")], [], { branch: "next" })); await put(bench, list([fn("b")], [], { app: "other_app" }));
+  assert.equal((await put(bench, { app: "shop_api", apart: true })).status, 200);
+  const { lists, api } = await get(bench);
+  assert.deepEqual([lists.map((l: { app: string }) => l.app), api.app, (await log(phone)).length], [["other_app"], "other_app", 0]);
+  assert.equal((await (await getDocStore()).query(projectFacets(bench))).length, 2, "and no list of it is left in the store");
+  assert.deepEqual([(await put(bench, { app: "shop_api", apart: true })).status, (await put(bench, { apart: true })).status], [200, 400], "said twice, and without a name");
+});
+
 test("the lists and the news go with their project: into the Bin, back, and for good", async () => {
   await put(bench, list([fn("a")])); await put(bench, list([fn("b")]));
   const docs = await getDocStore(), kept = async (id: string) => (await docs.query<{ id: string }>(projectFacets(id))).map((d) => d.id.replace(/^api\..*/, "api.")).sort();
