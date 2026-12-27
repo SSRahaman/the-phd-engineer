@@ -117,6 +117,8 @@ export function pausedStatus(pathname: string): 403 | 423 {
 export const MAX_PUBLIC_BODY = 64_000;
 export const MAX_JSON_BODY = 8_000_000;
 export const MAX_UPLOAD_BODY = 32_000_000;
+/** The most characters of a Drive file the page shows and takes in one save. A longer file is changed on a computer. */
+export const MAX_DRIVE_TEXT = 500_000;
 // The transcript sync is JSON, but its `chunk` is up to 4 MB of JSONL — or one line of up to 24 MiB
 // sent alone — which, escaped inside a JSON string (every quote doubles), passes 8 MB. It gets the
 // upload limit; the device agent never sends a sync request over 32,000,000 bytes.

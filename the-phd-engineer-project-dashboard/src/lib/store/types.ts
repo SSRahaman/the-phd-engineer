@@ -749,6 +749,8 @@ export interface DataStore {
   /** Search the WHOLE drive by name (type filtering + sort are applied client-side). */
   searchDrive(query: string, limit?: number): Promise<DriveNode[]>;
   getDriveNode(id: string): Promise<DriveNode | null>;
+  /** The file of this name in this folder: the one `upsertDriveFile` replaces when it gets no `id`. */
+  findDriveFile(parentId: string | null, name: string): Promise<DriveNode | null>;
   drivePath(id: string): Promise<DriveNode[]>;               // breadcrumb: root → node
   driveSubtree(id: string): Promise<DriveNode[]>;            // node + all descendants (recursive delete)
   createDriveFolder(input: { parentId: string | null; name: string; color?: string | null; addedBy?: string }): Promise<DriveNode>;

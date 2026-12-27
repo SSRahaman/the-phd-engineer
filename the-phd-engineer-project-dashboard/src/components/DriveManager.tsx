@@ -152,7 +152,7 @@ export function DriveManager() {
   async function addFolder(name: string) { if (await send("/api/drive/folder", { parentId, name })) reload(); }
   async function addDoc(name: string) {
     const file = /\.md$/i.test(name) ? name : `${name}.md`;
-    const res = await send("/api/drive/doc", { parentId, name: file, content: `# ${file.replace(/\.md$/i, "")}\n` });
+    const res = await send("/api/drive/doc", { parentId, name: file, content: `# ${file.replace(/\.md$/i, "")}\n`, was: "" });
     if (!res) return;
     reload();
     void open((await res.json()) as Node);
@@ -161,9 +161,9 @@ export function DriveManager() {
     if (n.kind === "folder") { go(n.id); return; }
     if (!isText(n)) { setPreview({ node: n }); return; }
     const r = await fetch(`/api/drive/${n.id}`).catch(() => null);
-    const d = r?.ok ? ((await r.json()) as { node: Node; content?: string }) : null;
+    const d = r?.ok ? ((await r.json()) as OpenFile) : null;
     if (!d) { toast("The file could not be opened. Try again.", "error"); return; }
-    setPreview({ node: d.node, content: d.content ?? "" });
+    setPreview({ ...d, content: d.content ?? "" });
   }
   async function rename() {
     const r = renaming;
@@ -283,10 +283,11 @@ export function DriveManager() {
   );
 }
 
-interface OpenFile { node: Node; content?: string }
+/** `cut`: the file is longer than the server sends and takes, and `content` is its beginning. */
+interface OpenFile { node: Node; content?: string; cut?: boolean }
 
 /** An open file. A markdown file can be edited, and what is typed stays in this browser until the server has it (docs/drafts.md). */
-function FileDialog({ file: { node, content }, onClose, onSaved, onStale }: {
+function FileDialog({ file: { node, content, cut }, onClose, onSaved, onStale }: {
   file: OpenFile; onClose: () => void;
   /** The file as the server has it now: somebody may have renamed or moved it meanwhile. */
   onSaved: (node: Node, content: string) => void;
@@ -324,10 +325,11 @@ function FileDialog({ file: { node, content }, onClose, onSaved, onStale }: {
       ) : (
         <>
           <a className="btn" href={`/api/drive/${node.id}/raw?download=1`}><Download size={14} aria-hidden /> Download</a>
-          {isMd(node) && <button type="button" className="btn btn-primary" onClick={() => setOpened(true)}><Pencil size={14} aria-hidden /> Edit</button>}
+          {isMd(node) && !cut && <button type="button" className="btn btn-primary" onClick={() => setOpened(true)}><Pencil size={14} aria-hidden /> Edit</button>}
         </>
       )}>
       <div className="stack">
+        {cut && <p className="notice">This file is too long to show or edit here. You see its beginning. Download it to read or change all of it.</p>}
         {edit.changed && <OtherText what="the file" onKeep={edit.keep} onUse={() => { edit.discard(); setOpened(false); }}><MarkdownViewer value={content ?? ""} /></OtherText>}
         {editing ? <MarkdownEditor value={edit.value} onChange={(text) => { setOpened(true); edit.type(text); }} rows={18} />
           : isImg(node) ? <img className="preview-img" src={`/api/drive/${node.id}/raw`} alt={node.name} />

@@ -141,6 +141,35 @@ test("a Drive file that was renamed or moved while somebody edited it is saved w
   assert.deepEqual([anew.parentId, await words(anew.id)], [null, "last"]);
 });
 
+test("words for the Drive are never written over a file that somebody else made under the same name", async () => {
+  const drive = await import("../src/app/api/drive/doc/route"), store = await getStore(), save = saver((req) => drive.POST(req), "", "POST");
+  const words = async (id: string) => (await getObjectStore().get((await store.getDriveNode(id))!.objectKey!))!.toString("utf8");
+  const mine = (await save({ name: "budget.md", content: "Mine" })).body;
+  await store.deleteDriveNode(mine.id);
+  const theirs = (await save({ name: "budget.md", content: "Theirs" })).body, edit = { id: mine.id, parentId: null, name: "budget.md", content: "Mine, continued", was: "Mine" };
+  const saved = await save(edit), again = await save(edit);
+  assert.deepEqual([saved.status, saved.body.name, await words(saved.body.id), await words(theirs.id)], [201, "budget 2.md", "Mine, continued", "Theirs"]);
+  assert.equal(again.body.id, saved.body.id, "the answer was lost on the way, and the same words came again");
+
+  const fresh = await save({ parentId: null, name: "budget", content: "# budget\n", was: "" });
+  assert.equal(fresh.status, 409, "a new document is not that one");
+  assert.match(fresh.body.error, /budget\.md.*already/);
+  assert.equal(await words(theirs.id), "Theirs");
+  assert.equal((await save({ parentId: null, name: "budget", content: "From Claude" })).body.id, theirs.id, "phd_add_drive_doc says that it replaces");
+});
+
+test("a Drive file that is longer than the editor holds loses nothing", async () => {
+  const drive = await import("../src/app/api/drive/doc/route"), one = await import("../src/app/api/drive/[id]/route");
+  const store = await getStore(), save = saver((req) => drive.POST(req), "", "POST"), long = `${"word ".repeat(100_001)}The end.`;
+  const node = await store.upsertDriveFile({ parentId: null, name: "long.md", contentType: "text/markdown", size: long.length });
+  await getObjectStore().put(node.objectKey!, long, "text/markdown");
+  const served = await (await one.GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id: node.id }) })).json() as { content: string; cut?: boolean };
+  assert.deepEqual([served.content.length, served.cut], [500_000, true], "the page is told, and offers no editor");
+  const edit = await save({ id: node.id, name: "long.md", content: `${served.content}!`, was: served.content }), cut = await save({ id: node.id, name: "long.md", content: `!${served.content.slice(1)}`, was: served.content });
+  for (const r of [edit, cut]) { assert.equal(r.status, 413); assert.match(r.body.error, /500,000 characters/); }
+  assert.equal((await getObjectStore().get(node.objectKey!))!.toString("utf8"), long);
+});
+
 /*
   The other longer texts. Each save names the text it began from (`was`), and `there` reads what is stored.
 */

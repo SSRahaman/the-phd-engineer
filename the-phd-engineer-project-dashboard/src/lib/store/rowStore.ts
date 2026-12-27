@@ -1150,6 +1150,8 @@ export class RowStore implements DataStore {
     return RowStore.driveOrder((await this.d.find("drive_nodes")).filter((r) => String(r.name ?? "").toLowerCase().includes(q))).slice(0, limit).map(toDrive);
   }
   async getDriveNode(nid: string) { const r = await this.d.get("drive_nodes", nid); return r ? toDrive(r) : null; }
+  private async driveFileRow(parentId: string | null, name: string) { return (await this.d.find("drive_nodes", { parent_id: parentId, name, kind: "file" }, { limit: 1 }))[0]; }
+  async findDriveFile(parentId: string | null, name: string) { const r = await this.driveFileRow(parentId, name); return r ? toDrive(r) : null; }
   async drivePath(nid: string) {
     const out: DriveNode[] = [];
     let cur = await this.getDriveNode(nid);
@@ -1173,8 +1175,7 @@ export class RowStore implements DataStore {
   }
   async upsertDriveFile(input: { id?: string; parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode> {
     const ts = now();
-    const existing = (input.id && await this.d.get("drive_nodes", input.id))
-      || (await this.d.find("drive_nodes", { parent_id: input.parentId, name: input.name, kind: "file" }, { limit: 1 }))[0];
+    const existing = (input.id && await this.d.get("drive_nodes", input.id)) || await this.driveFileRow(input.parentId, input.name);
     if (existing) {
       // >>> WHY the key stays: the object key is drive/{id} (keyed by NODE id, not name), so a
       // re-upload / rename can never collide with another file's bytes.

@@ -22,7 +22,7 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 
 ![Example Drive with folders and the controls to add a file](screen%20shots/drive.png)
 
-To write a file here, choose **New markdown file**, enter `Contact instructions.md` and choose **Create**. Open the file, write the instructions and choose **Save**. If you close it before, your words are there when you open it again in this browser. A Markdown file is a plain text document that can include headings, links and lists.
+To write a file here, choose **New markdown file**, enter `Contact instructions.md` and choose **Create**. Open the file, write the instructions and choose **Save**. If you close it before, your words are there when you open it again in this browser. If the folder already has a file with that name, choose another one. A file with more than 500,000 characters shows only its beginning. Download it to change it. A Markdown file is a plain text document that can include headings, links and lists.
 
 ## Find an uploaded file
 
