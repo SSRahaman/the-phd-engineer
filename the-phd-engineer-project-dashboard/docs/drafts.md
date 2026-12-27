@@ -29,7 +29,7 @@ What a person types stays in their browser from the first key until the server h
 | Product notes, a cheatsheet, a markdown file in the Drive | `resource/CODE`, `project/ID/cheatsheet/NAME`, `drive/ID` |
 | The request of the prompt | the address it is saved at |
 
-On a Frappe bench the name of a new thing ends with `?APP`. Search boxes, names in a small prompt and passwords are not kept.
+On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search boxes, one line in a small form (a new project, a folder, a pull request, the note of a skill upload) and passwords.
 
 ## Add it to a field
 
