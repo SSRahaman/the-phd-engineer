@@ -1,6 +1,6 @@
 import "server-only";
 import { getDocStore, getObjectStore, getStore } from "./store";
-import { CLAUDE_SESSIONS, RATE_LIMITS, SETTINGS, claudeParts, claudeTurns } from "./store/collections";
+import { CLAUDE_SESSIONS, PROMPT_DRAFTS, RATE_LIMITS, SETTINGS, claudeParts, claudeTurns } from "./store/collections";
 import type { DocRow, DocStore } from "./store/docs";
 import type { Row } from "./store/rows";
 import { subscribe } from "./live";
@@ -29,8 +29,9 @@ import {
  * >>> "Used" has ONE definition, computed here (`usageIndex`) and shared by the Files page, a
  * person's delete and the daily housekeeping: an attachment is used when its URL appears in ANY
  * saved content — every table of the workspace (the bin included), the documents kept in the
- * object store, and the turns of every Claude Code session still stored. Assets and Drive files
- * are things a person placed deliberately — they are not judged "unused" and are never auto-removed.
+ * object store, the requests that are not sent yet, and the turns of every Claude Code session
+ * still stored. Assets and Drive files are things a person placed deliberately — they are not
+ * judged "unused" and are never auto-removed.
  * >>> Deleting is asymmetric on purpose: an asset or Drive file goes to the BIN (restorable);
  * an attachment is deleted for good — it is a copy of something that was pasted, and the content
  * that shows it is the thing worth keeping.
@@ -143,9 +144,10 @@ export function forgetUsage(): void {
        holds no text at all is left out (`NOT_CONTENT`, `NO_TEXT`);
     2. documents kept in the object store: project prompt templates, feature notes, the product
        (resource) docs, and every text file in the Drive;
-    3. Claude Code sessions: the images each one's turns show (see `attachmentIds` in claude/sync.ts).
+    3. Claude Code sessions: the images each one's turns show (see `attachmentIds` in claude/sync.ts);
+    4. requests that people write on the Prompt tab and have not sent yet (#card1571).
 
-  WHAT IT COSTS (Firestore): one document read per row — tables and sessions are walked by
+  WHAT IT COSTS (Firestore): one document read per row — tables, sessions and requests are walked by
   document id (`rawReadAfter`, `afterId`), each page starting after the last id of the one before,
   so nothing is read twice and no skipped row is billed. Plus one object read per template,
   feature-notes file, product doc and Drive text file — at most the first MAX_TEXT_BYTES of each —,
@@ -179,6 +181,8 @@ const TEXTS_AT_ONCE = 8;
 /** A listing that comes back this full may be cut short — and a cut-short listing cannot prove "unused". */
 const LIST_MAX = 20_000;
 const SESSION_PAGE = 200;
+/** Smaller: one request can have 120,000 characters. */
+const REQUEST_PAGE = 100;
 const TURN_PAGE = 500;
 /** How much of one stored text file the scan reads (see WHAT IT COSTS). */
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
@@ -202,6 +206,16 @@ async function* tableRows(store: WholeTables, table: string): AsyncGenerator<Row
     const last = text(rows[rows.length - 1].id ?? rows[rows.length - 1].name);
     if (!last || last === after) throw new Error(`${table} could not be read page by page (a row without a key)`);
     after = last;
+  }
+}
+
+/** Every document of a collection, each once: by id, as `tableRows` does it. */
+async function* documents<T extends object>(docs: DocStore, coll: string, page: number): AsyncGenerator<DocRow<T>> {
+  for (let after = ""; ; ) {
+    const rows = await docs.query<T>(coll, { afterId: after, limit: page });
+    yield* rows;
+    if (rows.length < page) return;
+    after = rows[rows.length - 1].id;
   }
 }
 
@@ -314,19 +328,25 @@ async function scanUsage(): Promise<Usage> {
   const titles = new Map<string, string | null>();
   const readSessions = () => step("the Claude Code sessions", async () => {
     const docs = await getDocStore();
-    for (let after = ""; !stopped; ) {
-      const page = await docs.query<SessionDoc>(CLAUDE_SESSIONS, { afterId: after, limit: SESSION_PAGE });
-      for (const s of page) {
-        titles.set(s.id, s.title ?? null);
-        inSessions.push({ ids: await sessionImages(docs, s), place: { type: "session", id: s.id, label: `Claude Code session: ${short(s.title)}`, projectId: s.projectId ?? null } });
-      }
-      if (page.length < SESSION_PAGE) return;
-      after = page[page.length - 1].id;
+    for await (const s of documents<SessionDoc>(docs, CLAUDE_SESSIONS, SESSION_PAGE)) {
+      if (stopped) return;
+      titles.set(s.id, s.title ?? null);
+      inSessions.push({ ids: await sessionImages(docs, s), place: { type: "session", id: s.id, label: `Claude Code session: ${short(s.title)}`, projectId: s.projectId ?? null } });
+    }
+  });
+
+  /* 4. requests that are not sent yet */
+  const inRequests: Array<{ ids: string[]; projectId?: string }> = [];
+  const readRequests = () => step("the unsent requests", async () => {
+    for await (const { text: words, projectId } of documents<{ text: string; projectId?: string }>(await getDocStore(), PROMPT_DRAFTS, REQUEST_PAGE)) {
+      if (stopped) return;
+      inRequests.push({ ids: shownIn([words]), projectId });
     }
   });
 
   const tables = (await step("the list of tables", () => whole.rawTables())).filter((t) => t !== "trash" && !NOT_CONTENT.has(t));
-  await eachLimit([readSessions, readStored, ...tables.map((t) => () => readTable(t))], READS_AT_ONCE, (read) => read());
+  // The requests go first. A person puts one into a card and then empties it. Read after the cards, its picture could be missing from both.
+  await eachLimit([readRequests, readSessions, readStored, ...tables.map((t) => () => readTable(t))], READS_AT_ONCE, (read) => read());
   /*
     >>> RULE: the bin is read when every other table has been. A row that is deleted while the scan runs
     moves into it. Read side by side, that row could be missing from both, and its pictures would count
@@ -350,6 +370,14 @@ async function scanUsage(): Promise<Usage> {
   }
   textFiles.forEach((f, i) => add({ ids: inDrive[i], place: f.place }));
   stored.forEach((d, i) => add({ ids: inStored[i], place: d.place() }));
+  /*
+    >>> RESTRICTION: a request belongs to the person who writes it. Everybody here may know that it shows the file.
+    Its words stay out of the answer, and so does its id, which is made from the person's.
+  */
+  for (const { ids, projectId } of inRequests) {
+    const name = projectId && projectName.get(projectId);
+    add({ ids, place: { type: "setting", id: "request", label: `Unsent request${name ? ` — ${short(name)}` : ""}`, projectId: name ? projectId : null } });
+  }
   inSessions.forEach(add);
   return { places, titles };
 }
@@ -414,7 +442,7 @@ async function listed(project: string | null | undefined, kind?: FileKind | null
   const attachments = new Map([...pasted, ...unfiled].map((a) => [a.id, a]));
   const files: ListedFile[] = [
     ...[...attachments.values()].map((a): ListedFile => ({
-      id: a.id, kind: "attachment", name: a.name, contentType: a.contentType, size: a.size, projectId: a.projectId,
+      id: a.id, kind: "attachment", name: a.name, contentType: a.contentType, size: a.size, projectId: a.projectId, noProject: a.noProject || undefined,
       url: attachmentUrl(a.id), source: a.source, uploadedBy: a.uploadedBy, createdAt: a.createdAt, sessionId: a.sessionId,
     })),
     ...assets.filter((a) => known.has(a.projectId)).map((a): ListedFile => ({
@@ -446,7 +474,7 @@ async function fileUnfiled(ids: readonly string[], places: Places): Promise<void
     const projectId = inferProject(places.get(id) ?? []);
     if (!projectId) return;
     const a = await getAttachment(id);
-    if (a && !a.projectId) await setAttachmentProject(id, projectId);
+    if (a && !a.projectId && !a.noProject) await setAttachmentProject(id, projectId);
   };
   await Promise.all(ids.map((id) => file(id).catch(() => {})));
 }

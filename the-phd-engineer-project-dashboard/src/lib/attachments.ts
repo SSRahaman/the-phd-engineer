@@ -29,6 +29,8 @@ export interface AttachmentDoc {
   /** object-store key: `rich/<id>` */
   key: string;
   projectId: string | null;
+  /** `projectId` is null because a person chose "No project", and not because nobody knew the project. */
+  noProject?: boolean;
   /** the file's original name, for people */
   name: string;
   contentType: string;
@@ -166,9 +168,10 @@ export async function listAttachments(projectId?: string | null): Promise<Attach
   return rows.sort(byNewest);
 }
 
+/** File it under a project. null: a person chose "No project", and the search for where it is used leaves it there (#card1571). */
 export async function setAttachmentProject(id: string, projectId: string | null): Promise<boolean> {
   if (!ATTACHMENT_ID.test(id)) return false;
-  return (await getDocStore()).patch(ATTACHMENTS, id, { projectId });
+  return (await getDocStore()).patch(ATTACHMENTS, id, { projectId, noProject: !projectId });
 }
 
 /** Delete the bytes and the record. For good — an attachment has no bin. */
