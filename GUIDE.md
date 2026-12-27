@@ -119,7 +119,7 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 Make sure Node.js 18 or newer, Git and Claude Code are installed. Open **Connect** on your dashboard. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a version number. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. Steps 3 and 4 do the rest of that line. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
 4. Run the command under **Set up Claude Code**. It enables Claude Code tools, session uploads and Git updates. You can close the browser afterwards.
@@ -138,7 +138,7 @@ Make sure Node.js 18 or newer, Git and Claude Code are installed. Open **Connect
 2. On that computer, open **Connect**, copy the first command again and run it in Terminal. Any folder will do.
 3. Restart Claude Code.
 
-![Devices with the link Update to 0.3.6 in Connect beside Office Mac](phd%20documentation/user%20documentation/screen%20shots/devices-update.webp)
+![Devices, where Office Mac has a link that begins with Update to](phd%20documentation/user%20documentation/screen%20shots/devices-update.webp)
 
 Look for a line such as `✓ skill: 0.3.5 → 0.3.6`: the command updates `phd` and the PhD Engineer skill that Claude Code uses. Your sign-in and project links stay in place, and background sync if you switched it on yourself. If Terminal says **Background sync is off from now on**, an older version had switched it on without asking. [More on updates](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
 
@@ -402,7 +402,7 @@ tar -xzf "$B/files.tar.gz" -C the-phd-engineer-project-dashboard/data
 
 | What you see | What to do |
 |---|---|
-| Claude says "unauthorized" | Run `phd login` on that computer. |
+| "The dashboard did not accept this machine's token", or Claude says "unauthorized" | Run `phd login` on that computer. |
 | "Device is offline. Resume it in Devices." | Someone chose **Mark offline** for that computer. Open **Devices** and choose **Resume device**. Signing in again does not help. |
 | Claude does not know the project | Run `phd link` in the project folder. |
 | "The dashboard did not answer" when Claude Code starts | You are offline, or the server was asleep. Claude works with the copy on this computer. When you are online, ask it to read the project again. |

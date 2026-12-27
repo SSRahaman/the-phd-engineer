@@ -425,13 +425,13 @@ Apps marked **Stock app, read-only** belong to Frappe. Claude reads them and nev
     id: "connect",
     group: "Your computers",
     title: "Connect a computer",
-    body: `Connect a computer if you use Claude Code on it. Claude then gets your rules, and its conversations appear here.
+    body: `Connect a computer if you use Claude Code on it. A small helper program, \`phd\`, then gives Claude your rules and sends the conversations here. Some pages call it the **agent**.
 
 **Only using the website?** Skip this page. **Already connected?** Run \`phd status\` in the folder of your project. If it names the right project and \`phd doctor\` says **All good**, you are finished.
 
 ### Before you start
 
-You need a Mac or a Linux computer with Claude Code, Git and Node.js 18 or newer. Node.js is a free program that the helper needs. To check it, open Terminal, type \`node --version\` and press Return. A number such as \`v22.1.0\` is right.
+You need a Mac or a Linux computer with Claude Code, Git and Node.js 18 or newer. Node.js is a free program that the helper needs. To check it, open Terminal, type \`node --version\` and press Return. A number such as \`v22.1.0\` is right. If Terminal says **command not found**, get Node.js from [nodejs.org](https://nodejs.org), open a new Terminal window and check again.
 
 **To open Terminal on a Mac**, press Command and Space, type Terminal and press Return.
 
@@ -439,7 +439,7 @@ You need a Mac or a Linux computer with Claude Code, Git and Node.js 18 or newer
 
 Open [Connect](/connect) on that computer. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a version number, such as \`0.3.6\`. The command is private and works for 15 minutes. Reload the page for a new one.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. Steps 3 and 4 do the rest of that line. The command is private and works for 15 minutes. Reload the page for a new one.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write \`~/.bashrc\` in place of \`~/.zshrc\`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
 4. Run the command under **Set up Claude Code**. It adds the rules, the dashboard tools and the PhD Engineer skill to Claude Code.
@@ -461,7 +461,7 @@ You do not need to copy the PhD Engineer repository to the computer. **Install f
 
 **You should see** the words **All good** at the end. Open a new Claude Code conversation in that folder.
 
-**Took the wrong project?** Look for the short name beside the title of the right one, such as **#proj1**. In the same folder, run \`phd link --project proj1\`.
+**Took the wrong project?** In the list in Terminal, each project has a short name behind it, such as **#proj1**. In the same folder, run \`phd link --project proj1\` with the short name of the right one.
 
 If the project's files are not on this computer yet, get them with Git first. You can link the same project on several computers. A backend, a website and apps side by side in one folder? Read [Several services in one folder](/guide?section=services) first.
 
@@ -475,7 +475,7 @@ The helper is updated by you.
 2. On that computer, open [Connect](/connect#agent), copy the first command again and run it in Terminal. Any folder will do.
 3. Restart Claude Code.
 
-![Devices with the link Update to 0.3.6 in Connect beside Office Mac](/guide/devices-update.webp)
+![Devices, where Office Mac has a link that begins with Update to](/guide/devices-update.webp)
 
 **You should see** a line such as \`skill: 0.3.5 → 0.3.6\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
 
@@ -587,7 +587,7 @@ To see it in the dashboard, open the project, then **Knowledge → Docs**, and c
 
 If you and the dashboard both changed a page, the sync leaves that file alone and names it. The other files are done.
 
-1. Save your own text in another file.
+1. Save your own text in a file outside the project folder, for example on the desktop.
 2. In the project folder, run \`phd docs pull --accept-cloud\`. The replaced files are kept outside the project.
 3. Copy your changes back in and run \`phd docs sync\`.
 
@@ -622,7 +622,7 @@ Until you resume it, \`phd\` on that computer says **Device is offline. Resume i
 | \`phd setup\` | Any folder | Adds the rules, tools and skill to Claude Code |
 | \`phd setup --update\` | Any folder | Updates the skill and hooks, once \`phd\` itself is new. The command on [Connect](/connect) does both, so you rarely type this |
 | \`phd setup --remove\` | Any folder | Removes the hooks and the connection from Claude Code |
-| \`phd link\` | Project folder | Connects this folder to a project. With \`--project proj3\`, the short name beside the project's title, it does not ask |
+| \`phd link\` | Project folder | Connects this folder to a project. With \`--project proj3\`, the short name below the project's title, it does not ask |
 | \`phd index\` | Project folder | Describes the code for the **Code** tab |
 | \`phd git\` | Project folder | Sends the state of Git. Add \`--fetch\` to compare with GitHub first |
 | \`phd sync\` | Project folder | Sends conversations that are not here yet |
@@ -796,7 +796,7 @@ Something else? Look for the words you see.
 | Terminal says \`phd\` is not found | Do step 2 under **Once for each computer** in [Connect a computer](/guide?section=connect). Then open a new Terminal window |
 | **Git is required to link this project** | Terminal is in the wrong folder, or the project is not kept with Git yet. See **Once for each project folder** in [Connect a computer](/guide?section=connect) |
 | The download command fails with 401 | It is older than 15 minutes. Reload [Connect](/connect) and copy it again |
-| **Unauthorized** in Claude or Terminal | Run \`phd login\` with the address shown on [Connect](/connect) |
+| **The dashboard did not accept this machine's token**, or **unauthorized** | The sign-in of this computer has ended. Run \`phd login\` with the address shown on [Connect](/connect) |
 | **Device is offline** in Claude or Terminal | Someone chose **Mark offline** for this computer. Open [Devices](/devices) and choose **Resume device**. Signing in again does not help |
 | Claude does not know the project | Run \`phd status\` in its folder. If it is not linked, run \`phd link\` and choose the existing project |
 | Claude does not know the PhD Engineer skill | Run \`phd setup\` once on that computer |
