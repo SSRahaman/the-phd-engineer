@@ -29,13 +29,13 @@ What a person types stays in their browser from the first key until the server h
 | Product notes, a cheatsheet, a markdown file in the Drive | `resource/CODE`, `project/ID/cheatsheet/NAME`, `drive/ID` |
 | The request of the prompt | the address it is saved at |
 
-On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search boxes, one line in a small form (a new project, a folder, a pull request, the note of a skill upload) and passwords.
+On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search boxes, one line in a small form (a new project, a folder, a pull request, an abbreviation, the note of a skill upload) and passwords.
 
 ## Add it to a field
 
 Use the hooks in `src/components/useDraft.ts`, never `localStorage` itself:
 
-- `useEdit(thing, there)` for something that exists. `there` is what the server has. Show `edit.value`, give each change to `edit.type`, and send `edit.read()` with what it began from (`was`). After a save call `edit.saved(sent, answer)`, after a refusal `edit.wait()`. After a 409 read the thing again as well: `edit.changed` is then true, and the field shows `OtherText` in place of the save.
+- `useEdit(thing, there)` for something that exists. `there` is what the server has. Show `edit.value`, give each change to `edit.type`, and send `edit.read()` with what it began from (`was`). After a save make the answer the new `there` in the same step and call `edit.saved(sent, answer)`. While `there` is the older text, words typed on look like a conflict with somebody else. After a refusal call `edit.wait()`. After a 409 read the thing again as well: `edit.changed` is then true, and the field shows `OtherText` in place of the save.
 - `useDraft(thing)` for something new, with `addWords` for a field that is used for the next one too.
 - `Unsaved` is the line. Do not write another one.
 - Open the editor when `edit.now` is there, so that a person finds the words without looking for them.

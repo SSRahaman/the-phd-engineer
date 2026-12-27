@@ -95,7 +95,7 @@ See [Guest Portal](10-access.md) to check what a reader sees or to stop sharing.
 3. Choose **Create note** the first time. After that the note saves as you type. Choose **Done** when you are finished.
 4. Put any work that needs doing on a [board card](02-board.md). A note alone can be easy to overlook.
 
-**All notes** leads back to the list at any time. A note marked **Some words are not saved yet** has words that only this browser knows. Open it and choose **Save now** once you are online.
+**All notes** leads back to the list. A note marked **Some words are not saved yet** has words that only this browser knows. Open it and choose **Save now** once you are online.
 
 ## Plan a larger goal
 
