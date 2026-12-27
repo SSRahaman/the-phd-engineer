@@ -42,7 +42,10 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
   useLive({ areas: ["trash"] }, reload);
   usePageShown(initial, (kept) => { if (kept) reload(); });
 
-  const drop = (id: string) => setData((list) => (list ?? []).map((e) => (e.id === id ? { ...e, gone: true } : e)));
+  // >>> RULE: a project that is deleted for good takes along what was deleted before it (`forgetProject`), so those rows go too.
+  // Nothing reads the list again by itself, and Restore on such a row would find nothing.
+  const olderOf = (e: Entry) => (e.kind === "project" ? entries.filter((x) => x.projectId === e.entityId) : []);
+  const drop = (...those: Entry[]) => setData((list) => (list ?? []).map((e) => (those.some((x) => x.id === e.id) ? { ...e, gone: true } : e)));
 
   async function restore(e: Entry) {
     setBusy(e.id);
@@ -50,10 +53,11 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
     setBusy(null);
     if (res?.ok) {
       const { as, atTop } = ((await res.json().catch(() => null)) as { restored?: Restored } | null)?.restored ?? {};
-      drop(e.id);
+      drop(e);
       toast(`${e.label} was restored ${atTop ? "to the top of the Drive, because its folder was deleted for good" : "to where it was"}.${as ? ` Its name is taken there, so it is called ${as} now.` : ""}`, "success");
       return;
     }
+    if (res?.status === 404) { drop(e); toast(`${e.label} is no longer in the Bin. It was restored or deleted for good meanwhile.`, "error"); return; }
     // The server knows WHY (its board is gone, its place is taken) — say that.
     const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
     toast(why || "It was not restored. Check the connection and try again.", "error");
@@ -62,7 +66,11 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
     setBusy(e.id);
     const res = await fetch(`/api/trash/${e.id}`, { method: "DELETE" }).catch(() => null);
     setBusy(null);
-    if (res?.ok) { drop(e.id); toast(`${e.label} was deleted for good.`, "success"); }
+    if (res?.ok) {
+      const along = olderOf(e);
+      drop(e, ...along);
+      toast(`${e.label} was deleted for good${along.length ? `, with ${plural(along.length, "item")} that you deleted in it before` : ""}.`, "success");
+    }
     else toast("It was not deleted. Check the connection and try again.", "error");
   }
   async function empty() {

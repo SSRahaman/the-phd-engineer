@@ -18,7 +18,7 @@ import {
   toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
-import { RestoreBlocked, explainOverwritten, explainRestoreFailure, explainRetired } from "./trashErrors";
+import { RestoreBlocked, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, isRestoreBlocked } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
 import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -723,13 +723,15 @@ export class RowStore implements DataStore {
     if (retired) throw new RestoreBlocked(explainRetired(retired, t));
     const tables = restorableTables(snap).filter((table) => table !== "project_items");
     const ops: RowOp[] = [], inDrive = t.kind === "drive" ? snap.drive_nodes?.[0] : undefined, file = RowStore.fileIn(t, snap);
-    let atTop: true | undefined;
+    let atTop: true | undefined, connectedTo: string | undefined;
     // Before #card1581 a file uploaded again under its name had the storage name of the deleted one. This would come back with its bytes.
     if (file?.project_id && (await this.d.find("project_assets", { object_key: str(file.object_key) })).some((r) => r.id !== file.id)) throw new RestoreBlocked(explainOverwritten(t));
     try {
       // The folder was deleted for good, so nothing can bring it back, and this could never leave the Bin.
       if (inDrive?.parent_id && (await this.folderGone(String(inDrive.parent_id)))) { inDrive.parent_id = null; atTop = true; }
       if (file) file.name = await this.freeFileName(file);
+      // >>> WHY: no page shows or changes a slug. A newer project keeps it also after it was renamed, as the refusal asks, and this one could never come back.
+      for (const p of snap.projects ?? []) p.slug = await freeName(String(p.slug), async (slugs) => (await this.d.find("projects", { slug: slugs }, { only: ["slug"] })).map((r) => String(r.slug)), "-");
       const inSnap = (table: string, key: unknown) => (snap[table] ?? []).some((r) => r[pkOf(table)] === key);
       const exists = new Map<string, boolean>();
       const present = async (table: string, key: string) => {
@@ -738,14 +740,23 @@ export class RowStore implements DataStore {
         return exists.get(k)!;
       };
       for (const [n, table] of tables.entries()) {
-        for (const row of snap[table] ?? []) {
+        rows: for (const row of snap[table] ?? []) {
           // The entity itself (first table) must not already be back; its children carry ids
           // that can only exist if it is.
           if (n === 0 && (await present(table, String(row[pkOf(table)])))) throw uniqueErr(table, [pkOf(table)]);
           for (const [col, parent] of PARENTS[table] ?? []) {
             const key = row[col];
             if (key == null || inSnap(parent, key)) continue;
-            if (!(await present(parent, String(key)))) throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
+            if (!(await present(parent, String(key)))) {
+              // >>> RULE: a connection to a project that was deleted for good is left out. It leads nowhere, and with it the
+              // project that it comes along with could never leave the Bin, until the nightly run deleted that one too.
+              if (table === "app_connections" && (await this.projectGone(String(key)))) {
+                if (n > 0) continue rows;
+                throw new RestoreBlocked(explainLeadsNowhere(t));
+              }
+              if (parent === "projects") connectedTo = String(key);
+              throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
+            }
             // What the entity itself comes back to is written along, before it, for the reason `laneStays` gives.
             if (n === 0) ops.push({ op: "update", table: parent, id: String(key), patch: { [pkOf(parent)]: key } });
           }
@@ -760,9 +771,13 @@ export class RowStore implements DataStore {
       // good, and what comes back would lose its files, its prompt and its guests (#card1563).
       await this.d.write([{ op: "update", table: "trash", id: tid, patch: { kind: t.kind }, expectedUpdatedAt: null }, ...ops]);
     } catch (e) {
+      if (isRestoreBlocked(e)) throw e;
       // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
       const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
-      throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t, t.project_id != null && !(await this.getProjectInfo(String(t.project_id)))));
+      const own = t.project_id != null && !(await this.getProjectInfo(String(t.project_id))), first = own ? String(t.project_id) : connectedTo;
+      // By its name: the Bin can hold several projects, and its page does not say to which of them an entry belongs.
+      const [project] = first ? await this.d.find("trash", { entity_id: first }, { limit: 1, omit: ["snapshot"] }) : [];
+      throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t, project && { name: String(project.label), own }));
     }
     // Everything is back. An entry that stayed could not take any of it along (`forgetProject`, `unreferenced`).
     await this.d.write([{ op: "delete", table: "trash", id: tid }]);

@@ -259,7 +259,7 @@ test("the older version of an asset waits for its project, and the sentence says
   await send("one"); await send("two");
   const [older] = await store.listTrash();
   await store.deleteProject(id);
-  assert.match((await restore(older)).error ?? "", /^“plan\.txt” can't come back yet\. Its project is in the Bin too\. Restore the project first, then try again\.$/);
+  assert.match((await restore(older)).error ?? "", /^“plan\.txt” can't come back yet\. Its project “Harbour” is in the Bin too\. Restore the project first, then try again\.$/);
   await clear();
 });
 

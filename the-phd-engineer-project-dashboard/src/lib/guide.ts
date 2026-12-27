@@ -721,7 +721,7 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. You can put it back where it was. After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
 
-A project that is removed for good takes everything that was kept for it along: its files, its prompt, requests nobody sent yet and the access you gave to guests. Conversations with Claude stay under **Sessions** until you remove them there.
+A project that is removed for good takes everything that was kept for it along: its files, its prompt, requests nobody sent yet, the access you gave to guests, and what was deleted in it before and is still in the Bin. Conversations with Claude stay under **Sessions** until you remove them there.
 
 ### Download a backup
 
