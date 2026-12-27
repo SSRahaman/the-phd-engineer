@@ -6,11 +6,11 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 
 ## Put a document in a folder
 
-1. Open [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) in the sidebar.
-2. Open the folder that should hold the document. Its name then stands at the top. To make a folder, choose **New folder**, type `Website handover` in **Folder name** and choose **Create**.
+1. Open [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) in the sidebar. If there is no folder for the document yet, choose **New folder**, type `Website handover` in **Folder name** and choose **Create**.
+2. Open the folder: select the picture above its name. The name now stands at the top, beside **All files**.
 3. Choose **Upload** and pick the file. Or drag files onto the empty space in the open folder, or onto a folder tile or list row. Check the highlighted destination before you let go.
 4. If the folder already has a file with this name, you are asked once, before anything is sent. **Replace** puts the older file into the Bin. **Keep both** adds a number to the name of the new file, such as `plan 2.md`. **Cancel** uploads nothing.
-5. Wait until the line above the list says “Uploaded 1 file to Website handover.” Then open the file to check it. Keep the original until you have checked the uploaded copy.
+5. Wait until the line above the list says “Uploaded 1 file to Website handover.” Then open the file by its picture to check it. Keep the original until you have checked the uploaded copy.
 
 ![An open folder in the Drive with three files and the button Upload](screen%20shots/drive-upload.webp)
 
@@ -20,12 +20,12 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 
 **Names.** A file keeps its name in every language. Only signs that a computer cannot have in a file name, such as `:` or `?`, become `_`, and a name of more than 160 characters is made shorter. When your file has another name here because of that, the question shows both. A file that you uploaded earlier can still have `_` in place of its letters. Choose the pencil beside it and type its own name.
 
-**To write a file here**, choose **New markdown file**, enter `Contact instructions.md` and choose **Create**. Open the file, write the instructions and choose **Save**. If you close it before, your words are there when you open it again in this browser. If the folder already has a file with that name, choose another one. A file with more than 500,000 characters shows only its beginning. Download it to change it. A Markdown file is a plain text document that can include headings, links and lists.
+**To write a file here**, choose **New markdown file**. Delete the name `Untitled.md`, type `Contact instructions.md` and choose **Create**. The file opens. Choose **Edit**, write the instructions and choose **Save**. If you close it before, your words are there when you open it again in this browser. If the folder already has a file with that name, choose another one. A file with more than 500,000 characters shows only its beginning. Download it to change it. A Markdown file is a plain text document that can include headings, links and lists.
 
 ## Share a Drive folder
 
 1. Open [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive). Put only the files you want to share in one folder.
-2. Open that folder and check its name at the top. If you are searching, clear the search first.
+2. Open that folder by its picture and check its name at the top. If you are searching, clear the search first.
 3. Choose **Share folder** and enter the reader’s Google email.
 4. Choose **Grant view access**. The reader now stands below, under **People with access**.
 5. Choose **Copy link** beside their email. Send them the link yourself.
@@ -42,7 +42,7 @@ To stop sharing, open [Access → Guest Portal](https://phd-engineer-32270786284
 2. For a file attached to work, open [Files](https://phd-engineer-322707862847.asia-south1.run.app/files). Clear old filters before trying a new search.
 3. The names are there at once. Where each file is used can take some seconds more, because the dashboard looks through everything ever written. Meanwhile a line above the list says **Looking up where each file is used**. You can already search, filter and open files.
 4. Open the matching result. **Used in** helps you find where it appears. Choose **Open original** to open the file itself, or download a copy if needed.
-5. Inside a project, look in **Files → Attachments** for files added to work and **Assets** for project resources.
+5. Inside a project, choose **Files** in the row below its name. On a phone, swipe that row sideways to find it. **Attachments** has the files added to work, and **Assets** beside it has the logos and icons of the project.
 6. A pasted file is listed under the project that uses it. To list it under another one, open the menu with the three dots beside it and choose **Move to a project**. Choose **No project** when it belongs to none, such as a logo for everything. Your choice stays.
 
 For a folder of instructions and examples that Claude should use, follow [Upload a skill](04-skills.md).

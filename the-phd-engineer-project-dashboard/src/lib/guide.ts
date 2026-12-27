@@ -328,8 +328,8 @@ A conversation holds everything Claude read, including parts of your files. Give
 
 ### Add files
 
-1. Open [Drive](/drive).
-2. Select the folder that should hold the files. **New folder** makes a new one.
+1. Open [Drive](/drive). If there is no folder for your files yet, make it with **New folder**.
+2. Open the folder: select the picture above its name.
 3. Choose **Upload** and pick the files. Or drag them from your computer onto the page.
 4. If a file with the same name is there already, choose **Replace**, **Keep both** or **Cancel**. Nothing is sent before you answer.
 
@@ -337,7 +337,7 @@ A conversation holds everything Claude read, including parts of your files. Give
 
 **You should see** "Uploaded 1 file to", then the name of the folder. A file that you replaced is in the **Bin**.
 
-A logo or an icon goes to its project: open the project, choose **Files → Assets**, then **Choose files**.
+A logo or an icon goes to its project. Open the project and choose **Files** in the row below its name. On a phone, swipe that row sideways to find it. Then choose **Assets** beside **Attachments**, and **Choose files**.
 
 To put a picture in a text, drop it into the editor, paste it or choose **Insert image**. Save the page after the picture appears. In a saved text, press the picture to see it large.
 
@@ -361,11 +361,13 @@ To put a picture in a text, drop it into the editor, paste it or choose **Insert
     body: `### Read a document
 
 1. Open a project and choose **Knowledge → Docs**. The pages are below the box **Project sync**.
-2. Choose **For users** or **For developers**.
+2. The menu above the list says **For developers**. For the pages that users read, open it and choose **For users**.
 3. Select a folder to open it, then select a page. **Expand all** opens every folder.
 4. To find a page, type part of its title or folder in **Search pages**.
 
 ![The user pages of a project, with the folder Orders open and one of its pages shown](/guide/docs-read.webp)
+
+On a phone, swipe the row below the name of the project sideways to find **Knowledge**.
 
 The button with two arrows beside a text shows it on the full screen, in a narrow column that is easier to read. Press Escape to go back.
 
@@ -379,13 +381,15 @@ Choose **Download ZIP** on the same page. Extract the ZIP before you open a page
 
 A guest can read what you share and nothing else. Only the owner can share.
 
-1. Choose **Share docs** or **Share project** in the project, or **Share folder** in an open **Drive** folder.
+1. Choose **Share docs** under **Knowledge → Docs**, **Share project** at the top of a project, or **Share folder** in an open **Drive** folder. To share one page, open that page first.
 2. Type the exact email address of the person's Google account.
-3. For documents, choose one page, the user pages, the developer pages or both. Pages you add later to a shared group are included.
+3. For documents, open **Pages to share** and choose **Only this page**, **User documentation**, **Developer documentation** or **Both audiences**. The last three include pages you add later.
 4. Choose **Grant view access**. The person now stands below, under **People with access**.
 5. Choose **Copy link** beside the person, and send the link yourself.
 
-![The window Share docs with an email address, the pages to share and Grant view access](/guide/share-docs.webp)
+![The window Share docs with an email address, the pages to share, and one reader with Copy link](/guide/share-docs.webp)
+
+If the window says **Enable Google sign-in to share**, open **Access → Sign-in**. It says there how to turn Google on.
 
 The guest opens the link, or chooses **Open Guest Portal** on the sign-in page, and signs in with that Google account.
 
@@ -408,7 +412,7 @@ A shared project shows its name, description, columns and card titles. A shared 
 A document opens at once, a note opens the list of notes.
 
 - **Type a short name** such as \`#card12\` to go straight to that card.
-- **Leave the box empty** to see what you opened lately and every page of the app.
+- **Leave the box empty** to see what you last opened from it, and every page of the app.
 
 Search does not look inside files, inside the text of conversations, in the log or in the **Bin**. Look for a conversation by its name or first question. For assets and pasted pictures, use the search on [Files](/files).
 

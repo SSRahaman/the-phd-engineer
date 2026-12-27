@@ -2,7 +2,7 @@
 
 # Keep decisions, instructions and plans together
 
-Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects), choose **My website**, then open **Knowledge**. Pick a place according to what you want to remember.
+Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects), choose **My website**, then open **Knowledge**. On a phone, swipe the row below the name of the project sideways to find it. Pick a place according to what you want to remember.
 
 | If you have… | Choose | Example |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ An entry cannot be changed. When a decision changes, add the new one and choose 
 
 ## Write a page of instructions
 
-1. Open **Docs**. The pages are below the box **Project sync**. Select **For users** for someone using your product or **For developers** for someone building it.
+1. Open **Docs**. The menu below the box **Project sync** says **For developers**. Open it and choose **For users** when the page is for someone who uses your product.
 2. Choose **New page**.
 3. Type a short title. Below it, write the steps in the order someone would do them. Finish with what the person should see.
 4. Choose **Save page**. The page is now in the list under **Pages**. Read it once more and check that the instructions are complete.
@@ -52,7 +52,7 @@ An entry cannot be changed. When a decision changes, add the new one and choose 
 ## Find a page in its folder
 
 1. Open **Docs** and go to the list below the box **Project sync**.
-2. Choose **For users** or **For developers**. The list under **Pages** follows the folders inside your `phd documentation` folder.
+2. The menu above the list says **For developers**. For the pages that users read, open it and choose **For users**. The list under **Pages** follows the folders inside your `phd documentation` folder.
 3. Select a folder to open it, then select a page. The line above the text shows its folder and when it was last updated. Select the folder again to close it.
 4. To find a page, type a word in **Search pages**. It looks through titles and folder names together. For example, “orders refund” finds the page **Refund** in the folder **Orders**.
 
@@ -89,16 +89,18 @@ While you write Markdown, use the **eye** to preview your text or **Side by side
 4. Choose **Grant view access**. The reader now stands below, under **People with access**.
 5. Choose **Copy link** beside the reader’s email. Send them the link yourself. There is no automatic email.
 
-![The window Share docs with an email address, the pages to share and Grant view access](screen%20shots/share-docs.webp)
+![The window Share docs with an email address, the pages to share, and one reader with Copy link](screen%20shots/share-docs.webp)
 
 Before step 4, tick **Allow ZIP download of these pages** only if you want a ZIP button in the guest view. Leave it off for online reading. Readers can still copy what they see.
+
+If the window says **Enable Google sign-in to share**, open **Access → Sign-in**. It says there how to turn Google on.
 
 See [Guest Portal](10-access.md) to check what a reader sees or to stop sharing.
 
 ## Read a shared guide
 
 1. Sign in to the **Guest Portal** with the Google email the owner invited.
-2. When both audiences are available, choose **For users** or **For developers**.
+2. If you see a menu that says **For developers**, two sets of pages are shared with you. For the pages that users read, open it and choose **For users**. Without the menu, there is only one set.
 3. Under **Pages**, select a folder to open it, then choose a title. With several pages, type a word from a title or a folder in **Search pages**. Clear the search to see the folders again.
 4. Read the page beside the list or below it on a phone. Choose **Read in full screen** for more room. A link to one page opens it directly.
 
@@ -171,7 +173,7 @@ phd documentation/
 
    The dashboard shows the same folders and writes `sales_app` as **Sales app**. Pages follow their file names, so start a name with `01-`, `02-` to set the order. `README.md` always comes first in its folder.
 5. Run `phd docs sync` in the linked Git folder. Terminal says **Synced** and how many files were uploaded.
-6. Open **Knowledge → Docs**. Choose each audience and check its page. **Refresh status** shows the latest report of each computer.
+6. Open **Knowledge → Docs**. Check the page under **For developers**, then the one under **For users**. **Refresh status** shows the latest report of each computer.
 7. Open the same project on another linked computer. The new pages arrive when you start Claude Code there. Use `phd docs pull` to get them at once.
 
 Use Markdown text and PNG, JPEG, GIF or WebP screenshots. Keep each page under 100,000 characters and each picture under 5.5 MB. A larger file is left out and named, and the others still sync. Remove sensitive details from pictures first.

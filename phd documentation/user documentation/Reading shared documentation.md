@@ -13,7 +13,7 @@ You now see the pages the owner chose. If you see **Access unavailable**, you ar
 
 ## Find a page and read it
 
-1. If there is a menu for the audience, choose **For users** or **For developers**. If only one set was shared, there is no menu.
+1. If you see a menu that says **For developers**, two sets of pages are shared with you. For the pages that users read, open it and choose **For users**. Without the menu, there is only one set.
 2. Look under **Pages**. A row with a small arrow is a **folder**. Choose it to see the pages inside, and choose it again to close it. The number on the right is how many pages it holds.
 3. Choose a page title to read it. The highlighted title is the page you are reading. On a phone, the list is above the text.
 4. Not sure where a page is? Type a word from its title or its folder in **Search pages**. Each result shows the folder it is in. Clear the search to bring back the folders.
@@ -35,7 +35,7 @@ You now see the pages the owner chose. If you see **Access unavailable**, you ar
 4. Choose **Grant view access**.
 5. Choose **Copy link** beside the reader’s email and send them the link.
 
-![The window Share docs with an email address, the pages to share and Grant view access](screen%20shots/share-docs.webp)
+![The window Share docs with an email address, the pages to share, and one reader with Copy link](screen%20shots/share-docs.webp)
 
 To stop sharing, open **Access → Guest Portal** and choose **Revoke** beside the link. Choose **Revoke** once more to confirm.
 
