@@ -972,13 +972,13 @@ Do this for your own apps only. A stock app has its place already.
 5. Does Terminal also show a line with \`credential.helper\`? Type it now. Then Git remembers the token, on Linux for ten hours, and Claude can send code too.
 6. Do the second of the three steps here. Type only what stands after the colon.
 7. Do the third one in the same way.
-8. Git asks for a password. Paste the token of this account and press Return. You see nothing while you paste.
+8. Git asks for a password, unless it knows this account already. Paste the token of the account and press Return. You see nothing while you paste.
 
 ![Terminal asks for a name and shows three steps that put sales_app on GitHub](/guide/bench-github.webp)
 
 **You should see** a last line that begins with \`branch\`, and the files of your app on GitHub. Do the same in the folder of \`hr_tools\`. It can use another account.
 
-**A check mark in place of the three steps** means that the app has its place already. Type \`git push\` once and paste the token. If Git answers with a line that begins with \`git push --set-upstream\`, type that line.
+**A check mark in place of the three steps** means that the app has its place already. Type \`git push\` once, and paste the token when Git asks for it. If Git answers with a line that begins with \`git push --set-upstream\`, type that line.
 
 **Is your token only for chosen repositories?** Then it cannot open the new one. After the first of the three steps, do what [Code and GitHub accounts](/guide?section=code) shows under **Let a token open one more repository**.
 
