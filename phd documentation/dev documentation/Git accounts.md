@@ -12,6 +12,7 @@ Somebody with two GitHub accounts finds out after a push that it went out as the
 | `https://github.com/…` with a `credential.….username` that fits | That name. Of several, the last one that fits wins: one can name a host, a port, a path or `*.example.com` |
 | `https://github.com/…` and nothing else | Unknown. Git takes what a program on this computer has kept, or asks |
 | `git@github.com:…`, or a name from `~/.ssh/config` | Unknown. The SSH key decides |
+| `https://git@github.com/…`, also `token`, `oauth2`, `x-access-token` or an e-mail address in that place | Unknown. GitHub goes by the key that Git sends along, and these names say nothing about its account. `phd git account <login name>` puts the name there |
 | `https://ghp_…@github.com/…`, `https://name:password@…` | Unknown. A key stands in the address |
 
 `readAccount` in `the-phd-engineer/lib/gitAccount.mjs` does not work these rules out. It asks Git: `git remote get-url --push` for the address, because `insteadOf` can write it anew, and `git credential fill` for the name. Every helper that holds a key is switched off for that call. `test/gitAccount.test.mjs` compares each answer with the name that a real `git push` asks for.
@@ -21,6 +22,8 @@ A key can come in by three doors: the address of the remote, an `insteadOf` rule
 An address can also be put together wrongly, such as `https:<key>@github.com/…`. An `@` behind the host is the sign of it. Nobody can say which part of it is a key, so nothing of it is told. `sanitizeRemote` in `lib/remoteUrl.mjs`, the gate for every address that is sent, follows the same rule, and cuts the user part at the last `@` before the path.
 
 **Unknown is never a warning.** It is the usual state of a computer with one account.
+
+Git does not open every repository. In a container the folder can belong to another user, or a file of settings is broken. Its answer is then the same as for a folder without one. `closedRepository` looks whether a `.git` stands there, so that nobody is told to make a second repository on top. `git status` says the reason.
 
 ## Which address of a folder counts
 
@@ -39,7 +42,17 @@ A folder can lie in a repository that leaves it out. `phd link --all` gives a be
 
 ## Who keeps the password
 
-phd never sees it. Git asks for it and hands it to a program (`credential.helper`). On a Mac that is Keychain. Git on Linux often has none, and then it asks at every push, and Claude, who cannot answer, cannot push. `keepsPasswords` asks Git only whether a program is named for this address, and starts none. Without one the command shows how Git can keep the password in memory, for this repository: `git config credential.helper "cache --timeout=36000"`.
+phd never sees it. Git asks for it and hands it to the programs that `credential.helper` names. Three things can be the case, and `whyAskedAgain` tells them apart. It reads the names of the programs in Git's order, where an empty one takes away those before it, and starts none.
+
+| What Git has for this address | What happens | What the command shows |
+| --- | --- | --- |
+| Keychain on a Mac, or another program that keeps it | Git asks once | Nothing |
+| No program, as often on Linux | Git asks at every push, and Claude, who cannot answer, cannot push | `git config credential.helper "cache --timeout=36000"`: in memory, for ten hours |
+| Only `gh`, the program of GitHub. `gh auth login` puts it in the place of Keychain | It answers for the account that is active in it. It does not keep the token of another one, so Git asks at every push | On a Mac `git config credential.helper osxkeychain`, on Windows `manager`, else the line above. `gh` goes on answering for its own account |
+
+Each of these lines counts for this repository only.
+
+**GitHub goes by the token, not by the name in front of it.** A token that was made while the browser was signed in as the other account sends the push out as the other account, whatever stands in the address. So the command says as whom to sign in, and whose repository to choose under **Resource owner** when it belongs to somebody else.
 
 ## What phd git account sets
 
@@ -74,4 +87,4 @@ The other hooks print context, or nothing. This one stops a command of Claude un
 - It is registered with `if: "Bash(git *push*)"`, so no other command waits. The pattern is wider than `git push *`, which misses `git -C folder push`, and one entry takes one pattern. The hook decides what a push is.
 - Whatever goes wrong, it prints nothing and leaves with 0. The push goes on.
 
-Claude Code knows `if` since 2.1.85. In `claude -p`, where nobody can answer, the push is refused and Claude reads the reason.
+Claude Code knows `if` since 2.1.85. The question comes in every permission mode that was tried with 2.1.357: the usual one, **auto**, **accept edits** and `--dangerously-skip-permissions`. In `claude -p`, where nobody can answer, the push is refused and Claude reads the reason.
