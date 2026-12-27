@@ -6,10 +6,12 @@ import { boardStore, type BoardStore } from "./boardStore";
 import type { BoardData } from "./model";
 
 /*
-  >>> WHY a board outlives its page: on the browser's Back, Next shows the answer of the first visit once more, however
+  >>> WHY a board outlives its page: on the browser's Back, Next shows the last answer that page got once more, however
   much has changed since. Cards moved on that visit stood in their old lanes again (#card1371). `initial` is then the
   very same object, and by it the board of that visit is found: with the moves, and it asks once for what is new.
   A page opened by a link comes with a new answer, and gets a new board.
+  >>> RULE: the board is kept under EACH answer, not only the first. A project's page reads itself again when its reader
+  comes back to the tab, and Back then brings that newer one.
 */
 const boards = new WeakMap<BoardData, BoardStore>();
 

@@ -1,11 +1,11 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import {
-  closestCorners, PointerSensor,
-  type CollisionDetection, type DragEndEvent, type DroppableContainer, type KeyboardCoordinateGetter, type PointerSensorProps,
+  PointerSensor,
+  type CollisionDetection, type DragEndEvent, type DroppableContainer, type KeyboardCoordinateGetter, type PointerSensorProps, type UniqueIdentifier,
 } from "@dnd-kit/core";
-import { hasSortableData, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { laneAt, laneBeside, type LaneBox, type Under } from "./model";
+import { hasSortableData } from "@dnd-kit/sortable";
+import { laneAt, laneBeside, placesFor, type LaneBox, type Under } from "./model";
 
 /*
   What dnd-kit asks while a card is in the hand. The rules are in model.ts; this file hands it the measured boxes.
@@ -22,20 +22,24 @@ const laneBoxes = (all: DroppableContainer[], rects: Rects): LaneBox[] => all.fl
   return box ? [{ id: String(d.id), left: box.left, right: box.right }] : [];
 });
 
-/** Where a card can be put in a lane: at its cards, or anywhere in it when it holds none. */
-function placesIn(laneId: string | null, all: DroppableContainer[]): DroppableContainer[] {
+/** The places a lane has for the card in the hand, from the top: at its cards, or anywhere in it when it holds none. */
+function placesIn(laneId: string | null, all: DroppableContainer[], rects: Rects, cardId: UniqueIdentifier, height: number) {
   const inLane = all.filter((d) => laneOf(d) === laneId), cards = inLane.filter((d) => hasSortableData(d));
-  return cards.length ? cards : inLane;
+  return placesFor(String(cardId), height, (cards.length ? cards : inLane).flatMap((target) => {
+    const box = rects.get(target.id);
+    return box ? [{ id: String(target.id), target, left: box.left, top: box.top, bottom: box.bottom }] : [];
+  }));
 }
+const nearestTo = (top: number) => (a: { top: number }, b: { top: number }) => Math.abs(a.top - top) - Math.abs(b.top - top);
 
 /**
- * What the card is over: the lane first, then the nearest card in that lane.
+ * What the card is over: the lane first, then the place in it that is nearest.
  * The pointer names the lane. The arrow keys have none: there the middle of the card itself does.
  */
-export const laneThenCard: CollisionDetection = (args) => {
-  const { droppableContainers: all, droppableRects, pointerCoordinates, collisionRect } = args;
-  const x = pointerCoordinates ? pointerCoordinates.x : collisionRect.left + collisionRect.width / 2;
-  return closestCorners({ ...args, droppableContainers: placesIn(laneAt(x, laneBoxes(all, droppableRects)), all) });
+export const laneThenCard: CollisionDetection = ({ active, droppableContainers: all, droppableRects: rects, pointerCoordinates, collisionRect: held }) => {
+  const x = pointerCoordinates ? pointerCoordinates.x : held.left + held.width / 2;
+  return placesIn(laneAt(x, laneBoxes(all, rects)), all, rects, active.id, held.height)
+    .sort(nearestTo(held.top)).map(({ id, target }) => ({ id, data: { droppableContainer: target } }));
 };
 
 /**
@@ -46,7 +50,7 @@ export function under({ active, collisions }: Pick<DragEndEvent, "active" | "col
   const target = collisions?.[0]?.data?.droppableContainer as DroppableContainer | undefined;
   if (!target) return null;
   const card = active.rect.current.translated, box = target.rect.current;
-  return { id: String(target.id), laneId: laneOf(target), below: !!card && !!box && card.top + card.height / 2 > box.bottom };
+  return { id: String(target.id), laneId: laneOf(target), below: !!card && !!box && card.top > (box.top + box.bottom) / 2 };
 }
 
 /**
@@ -82,17 +86,21 @@ export class MousePenSensor extends PointerSensor {
   }
 }
 
+const STEP: Record<string, -1 | 1> = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -1, ArrowRight: 1 };
+
 /**
  * Where an arrow key takes the card: up and down to the next place in its lane, left and right to the lane beside it.
- * >>> WHY the library is shown one lane only: of the whole board it takes the nearest corner. That skipped an
- * empty lane, and Down on the last card of a lane went on to a lower card of another one (#card1371).
+ * >>> WHY not the library's own way: of the whole board it takes the nearest corner. That skipped an empty lane, and
+ * Down on the last card of a lane went on to a lower card of another one (#card1371).
  */
-export const byArrow: KeyboardCoordinateGetter = (event, args) => {
-  const { droppableContainers, droppableRects } = args.context;
-  const all = droppableContainers.getEnabled(), card = droppableContainers.get(args.active);
-  if (!card) return undefined;
-  const here = laneOf(card), step = event.code === "ArrowLeft" ? -1 : event.code === "ArrowRight" ? 1 : null;
-  const places = placesIn(step ? laneBeside(here, step, laneBoxes(all, droppableRects)) : here, all);
-  const rects: Rects = new Map(places.flatMap((d) => { const box = droppableRects.get(d.id); return box ? [[d.id, box] as const] : []; }));
-  return sortableKeyboardCoordinates(event, { ...args, context: { ...args.context, droppableRects: rects } });
+export const byArrow: KeyboardCoordinateGetter = (event, { active, context }) => {
+  const { droppableContainers, droppableRects: rects, collisionRect: held } = context;
+  const step = STEP[event.code], card = droppableContainers.get(active), all = droppableContainers.getEnabled();
+  if (!step || !card || !held) return undefined;
+  event.preventDefault(); // the page would scroll as well
+  const here = laneOf(card), aside = event.code === "ArrowLeft" || event.code === "ArrowRight";
+  const places = placesIn(aside ? laneBeside(here, step, laneBoxes(all, rects)) : here, all, rects, active, held.height);
+  const [near] = [...places].sort(nearestTo(held.top));
+  const to = aside ? near : places[places.indexOf(near) + step];
+  return to && { x: to.left, y: to.top };
 };

@@ -1,8 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { boardStore } from "../src/components/board/boardStore";
 import { laneCards, withMoves, type BoardData, type Move } from "../src/components/board/model";
 import { listen } from "../src/lib/liveConnection";
+import type { useBoard } from "../src/components/board/useBoard";
 import type { CardInfo } from "../src/lib/store/types";
 
 /*
@@ -21,7 +26,8 @@ globalThis.fetch = ((url: string, init?: RequestInit) => new Promise<Response>((
     drop: () => { reject(new TypeError("Failed to fetch")); return settle(); },
   });
 })) as typeof fetch;
-const page = new EventTarget();
+/** React asks for the document of the page and for its frames, and the stream of live updates for whether it is seen. */
+const page = Object.assign(new EventTarget(), { document: {}, HTMLIFrameElement: class {} });
 const looks: string[] = [];
 Object.assign(globalThis, { window: page, document: Object.assign(new EventTarget(), { hidden: false }), EventSource: class extends EventTarget { constructor(url: string) { super(); looks.push(url); } close() {} } });
 const lines = () => sent.map((r) => r.line.replace("/api/", "").replace("?list=1", ""));
@@ -179,4 +185,59 @@ test("after the browser's Back the board shows the moves made on the first visit
   assert.equal(now(), "a3 | a2 | a1");
   await wait();
   assert.equal(sent.length, 2, "once");
+});
+
+/** The hook as a page uses it, with the real React. A page that draws nothing needs hardly any DOM. */
+const visit = await (async () => {
+  const { build } = await import("esbuild");
+  const out = await build({
+    stdin: {
+      contents: `
+        import { createElement } from "react";
+        import { flushSync } from "react-dom";
+        import { createRoot } from "react-dom/client";
+        import { useBoard } from "@/components/board/useBoard";
+        export function visit(answer) {
+          let state;
+          const Page = ({ initial }) => { state = useBoard(initial); return null; };
+          const root = createRoot({ nodeType: 1, ownerDocument: null, addEventListener() {} });
+          const draw = (initial) => flushSync(() => root.render(createElement(Page, { initial })));
+          draw(answer);
+          return { state: () => state, readsItselfAgain: draw, leave: () => flushSync(() => root.unmount()) };
+        }`,
+      resolveDir: path.resolve(import.meta.dirname, ".."), loader: "tsx", sourcefile: "visit.tsx",
+    },
+    bundle: true, write: false, format: "cjs", platform: "node", jsx: "automatic", logLevel: "silent",
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  const dir = mkdtempSync(path.join(os.tmpdir(), "phd-visit-"));
+  try {
+    writeFileSync(path.join(dir, "visit.cjs"), out.outputFiles[0].text);
+    return (createRequire(import.meta.url)(path.join(dir, "visit.cjs")) as { visit(answer: BoardData): { state(): ReturnType<typeof useBoard>; readsItselfAgain(answer: BoardData): void; leave(): void } }).visit;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+})();
+
+test("the browser's Back finds the board of that visit by the last answer its page got", async () => {
+  sent = [];
+  const newer = { ...start }, now = () => lanes(page1.state().board);
+  let page1 = visit(start);
+  page1.readsItselfAgain(newer);
+  void page1.state().move(to("a1", "work"));
+  await sent[0].answer(200);
+  await last().answer(200, withMoves(start, [to("a1", "work")]));
+  page1.leave();
+  for (const [answer, which] of [[start, "the first answer"], [newer, "the one after the page had read itself again: the card stood in its old lane, and nothing was asked"]] as const) {
+    const before = sent.length;
+    page1 = visit(answer);
+    assert.equal(now(), "a2 a3 | a1 | ", which);
+    await wait();
+    assert.equal(sent.length, before + 1, "and it asks once for what is new");
+    await last().answer(200, withMoves(start, [to("a1", "work")]));
+    page1.leave();
+  }
+  const before = sent.length;
+  page1 = visit({ ...start });
+  await wait();
+  assert.deepEqual([now(), sent.length - before], ["a1 a2 a3 |  | ", 0], "a page opened by a link shows what it came with, and asks for nothing");
+  page1.leave();
 });
