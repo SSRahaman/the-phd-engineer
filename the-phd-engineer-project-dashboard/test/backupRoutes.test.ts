@@ -73,10 +73,15 @@ const lock = (headers: Record<string, string>, passphrase: unknown, site = SITE)
   send("POST", CREDENTIALS, { site, headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ passphrase }) });
 const errorOf = async (r: Response) => ((await r.json()) as { error: string }).error;
 
-/** What the audit log says, oldest first. An entry is written without waiting for it. */
-async function audited(): Promise<{ event: string; actor: string | null; detail: string | null; ip: string | null }[]> {
+/**
+ * What the audit log says, oldest first. No answer waits for its entry, so `expected` says how many must have come:
+ * after a wait of a fixed length a busy PostgreSQL still owed the last one.
+ */
+async function audited(expected = 0): Promise<{ event: string; actor: string | null; detail: string | null; ip: string | null }[]> {
   await pause(5);
-  return (await listAudit()).reverse().map(({ event, actor, detail, ip }) => ({ event, actor, detail, ip }));
+  let log = await listAudit();
+  for (const until = Date.now() + 5000; log.length < expected && Date.now() < until;) { await pause(10); log = await listAudit(); }
+  return log.reverse().map(({ event, actor, detail, ip }) => ({ event, actor, detail, ip }));
 }
 
 /** Everything the server printed, to look for what must never be in a log. */
@@ -123,7 +128,7 @@ test("an owner downloads the whole workspace, and the audit log says so", async 
   const found = await checkBackup(res.body as unknown as AsyncIterable<Uint8Array>);
   assert.deepEqual([found.dashboard, found.docs.users, found.rows.forge_credentials], [SITE, 2, 2]);
   assert.equal(backupsRunning(), 0);
-  const [began, ended, ...more] = await audited();
+  const [began, ended, ...more] = await audited(2);
   assert.deepEqual([began, more], [{ event: "backup.download", actor: "Olive Owner", detail: null, ip: "203.0.113.7" }, []]);
   assert.deepEqual([ended.event, ended.actor], ["backup.done", "Olive Owner"]);
   assert.match(ended.detail!, /^[\d.]+ KB$/);
@@ -166,7 +171,7 @@ test("the credentials file comes for a passphrase, which is written nowhere", as
   const text = await res.text(), answer = JSON.parse(text) as { name: string; file: string; holds: Record<string, number>; unreadable: string[] };
   assert.deepEqual([answer.holds.gitSignIns, answer.holds.passwords, answer.unreadable], [2, 1, []]);
   assert.deepEqual((await unlock(answer.file, PASSPHRASE)).passwords.map((p) => p.passwordHash), [world.passwordHash]);
-  const log = await audited();
+  const log = await audited(1);
   assert.deepEqual(log, [{ event: "backup.credentials", actor: "Olive Owner", detail: null, ip: "203.0.113.7" }], "that it was made, and not what is in it");
   const said = { "the answer": text + JSON.stringify([...res.headers]), "the audit log": JSON.stringify(log), "the server's own log": printed.join("\n") };
   for (const [where, words] of Object.entries(said)) {
@@ -193,15 +198,16 @@ test("two downloads at once are enough for one server", async (t) => {
   await Promise.all(running.map((r) => r.body!.cancel()));
   assert.equal(backupsRunning(), 0);
   assert.equal((await send("GET", BACKUP, { headers: owner })).status, 200);
-  assert.deepEqual((await audited()).slice(2).map((a) => [a.event, a.detail]), [["backup.broken", "the browser stopped it"], ["backup.broken", "the browser stopped it"]]);
+  assert.deepEqual((await audited(4)).slice(2).map((a) => [a.event, a.detail]), [["backup.broken", "the browser stopped it"], ["backup.broken", "the browser stopped it"]]);
 });
 
 test("also when all of them come at the same moment", async (t) => {
   const all = await Promise.all(Array.from({ length: 5 }, () => download(t, owner)));
   assert.deepEqual(all.map((r) => r.status).sort(), [200, 200, 429, 429, 429]);
   assert.equal(backupsRunning(), 2);
-  assert.deepEqual((await audited()).map((a) => a.event), ["backup.download", "backup.download"], "a refused one did not start");
+  assert.deepEqual((await audited(2)).map((a) => a.event), ["backup.download", "backup.download"], "a refused one did not start");
   await Promise.all(all.map((r) => r.status === 200 && r.body!.cancel()));
+  await audited(4);   // the two that were stopped: the next test must not find them
 });
 
 test("a failure in the middle breaks the download off, and the audit log says why", async (t) => {
@@ -211,7 +217,7 @@ test("a failure in the middle breaks the download off, and the audit log says wh
     const res = await download(t, owner);
     await assert.rejects(res.arrayBuffer(), /the database went away/);
   } finally { store.rawReadAfter = rawReadAfter; }
-  assert.deepEqual((await audited()).map((a) => [a.event, a.detail]), [["backup.download", null], ["backup.broken", "the database went away"]]);
+  assert.deepEqual((await audited(2)).map((a) => [a.event, a.detail]), [["backup.download", null], ["backup.broken", "the database went away"]]);
   assert.ok(printed.some((line) => line.includes("[backup]") && line.includes("the database went away")));
 });
 
