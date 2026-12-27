@@ -49,6 +49,9 @@ const equal = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.
  * >>> RULE: an edit remembers what it began with (`was`), and the save sends that along. When the server has
  * something else by then, it refuses, `changed` is true, and the person chooses (`OtherText`). Neither
  * text is lost without a word.
+ *
+ * >>> RULE: use it in a component that belongs to one thing, with a `key` for it. A picture that is uploaded late
+ * writes through this hook, and it would land in the next thing that is shown in the same place.
  */
 export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b: V) => boolean = equal) {
   const draft = useDraft<Edit<V>>(thing);
@@ -70,8 +73,10 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
     value: words ? words.value : there,
     /** Somebody changed it after these words were begun. */
     changed: !!words && known && !same(words.was, there),
-    type: (value: V) => {
-      const at = newest.current, was = at.draft.read()?.was ?? at.there;
+    /** The words now, or a step from the newest ones: `(now) => ({ ...now, title })`. */
+    type: (next: V | ((now: V) => V)) => {
+      const at = newest.current, begun = at.draft.read(), was = begun ? begun.was : at.there;
+      const value = typeof next === "function" ? (next as (now: V) => V)(begun ? begun.value : was) : next;
       at.draft.set(same(value, was) ? null : { value, was });
     },
     discard: () => set(null),

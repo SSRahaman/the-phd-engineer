@@ -1,10 +1,11 @@
 "use client";
 import { ShareAccess } from "./ShareAccess";
 import { rewriteScreenshots } from "@/lib/docs/images";
+import { clearDrafts } from "@/lib/drafts";
 import { docsStamp, folderTrail, pagePath, screenshotPath } from "@/lib/docs/pageTree";
 import { folderPaths, PathTree, Screenshots } from "./PathTree";
 import { ProjectSyncPanel } from "./project/ProjectSyncPanel";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { AppScopePicker, useBenchApps } from "./AppScope";
@@ -12,12 +13,16 @@ import { ConfirmButton } from "./ConfirmButton";
 import { DOC_AUDIENCES, DocPageList } from "./DocPageList";
 import { Dropdown } from "./Dropdown";
 import { MarkdownEditor } from "./MarkdownEditor";
+import { MarkdownViewer } from "./MarkdownViewer";
 import { PageText, useOpenPage, usePageText, type PageCopy } from "./PageText";
 import { toast } from "./Toaster";
+import { OtherText, Unsaved } from "./Unsaved";
+import { failure, send } from "./board/api";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
 import { RelativeTime } from "./ui/RelativeTime";
 import { useFetched } from "./ui/useFetched";
+import { useDraft, useDraftOwner, useEdit, type Edit } from "./useDraft";
 
 /*
   Docs — what has been written about the project: pages for the people who build it and pages for
@@ -26,13 +31,25 @@ import { useFetched } from "./ui/useFetched";
   >>> WHY the repository's own .md files are listed by name and not opened: the files are on the
   user's machine and the server never reads it. The index reports which ones exist and which
   folders have none; reading one is a job for the editor or for Claude in the terminal.
+
+  >>> RULE: what is typed in a page stays in this browser until the server has it (docs/drafts.md, #card1372).
+  Its editor opens by itself when the page is opened again, and other pages can be read meanwhile.
 */
 
 interface Doc { id: string; syncPath?:string; imageHash?:string; kind: string; title: string; updatedAt: string }
 interface DocsIndex { files: string[]; undocumentedDirs: string[] }
-/** >>> RULE: a draft keeps the audience and the app it was started in. Back changes the web address while the
- * editor is open, and the page would be filed where the reader of that address looks for another one. */
-interface Draft { key: symbol; id?: string; base?:string; kind: string; app: string; title: string; content: string }
+/** What a person writes in a page. */
+interface Words { kind: string; title: string; content: string }
+const wordsOf = (kind: string, page?: { title: string; content: string }): Words => ({ kind, title: page?.title ?? "", content: page?.content ?? "" });
+const sameWords = (a: Words, b: Words) => a.title === b.title && a.content === b.content;
+/**
+ * The name the words of a page that does not exist yet are kept under.
+ * >>> RULE: it holds the app, and the words hold the audience it was started for. Back changes the web address while
+ * the editor is open, and the page would be filed where the reader of that address looks for another one.
+ */
+const newPage = (projectId: string, app: string) => `project/${projectId}/page${app && `?${app}`}`;
+/** The editor the person opened or typed in. `id` is "" for a page that does not exist yet. */
+interface Editing { key: string; app: string; id: string }
 
 // >>> WHY "first 500": the agent stops at 500 files and 200 folders (MAX_DOC_FILES and MAX_UNDOCUMENTED
 // in its lib/index/walk.mjs). A full list says so, or a folder missing from it would look absent.
@@ -49,48 +66,48 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   // sync` files every page at bench level, one folder per app. Under a single app a Frappe project
   // with hundreds of synced pages would read "No pages yet."
   const address = useSearchParams();
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const onScreen = useRef(draft);
-  useEffect(() => { onScreen.current = draft; });
-  const app = draft?.app ?? address.get("app") ?? "";
+  const app = address.get("app") ?? "";
   const opened = useOpenPage(docsAddress(projectId, app));
-  const [audience, setAudience] = useState("dev");
-  const { data, reload } = useFetched<Doc[]>(`/api/projects/${projectId}/docs?list=1${app ? `&app=${encodeURIComponent(app)}` : ""}`);
+  const owner = useDraftOwner();
+  const [editing, setEditing] = useState<Editing | null>(null);
+  // A page that was just made is open before the web address says so: the person may be typing on in it.
+  const [made, setMade] = useState("");
+  if (made && opened.id) setMade("");
+  const id = opened.id || made;
+  /** The audience that was chosen, or "" until then. */
+  const [audience, setAudience] = useState("");
   const [busy, setBusy] = useState(false);
+  const { data, reload, setData } = useFetched<Doc[]>(`/api/projects/${projectId}/docs?list=1${app ? `&app=${encodeURIComponent(app)}` : ""}`);
 
   const stamp = data === undefined ? undefined : docsStamp(data ?? []);
   const pages = useMemo(() => (data ?? []).filter((d) => !d.imageHash).map((d) => ({ ...d, path: pagePath(d.syncPath) })), [data]);
-  const open = pages.find((d) => d.id === opened.id) ?? null;
+  const open = pages.find((d) => d.id === id) ?? null;
+  /** A page that was begun here and never saved, and the unsaved words of the open one. */
+  const begun = useDraft<Edit<Words>>(newPage(projectId, app)).now?.value, unsaved = useDraft(`doc/${id}`).now;
   // A link can lead to a page for the other audience. The open page decides which list is shown.
-  const kind = draft?.kind ?? open?.kind ?? audience;
+  const kind = open?.kind ?? (audience || begun?.kind || "dev");
+  const chosen = editing?.app === app && editing.id === id ? editing : null;
+  // Unsaved words open the editor by themselves.
+  const fresh = !id && (!!chosen || begun?.kind === kind);
+  const inEditor = fresh || !!unsaved || (!!chosen && !!open);
+  const editorKey = chosen?.key ?? (id || "new");
   const docs = pages.filter((d) => d.kind === kind);
   const images = (data ?? []).filter(d=>d.imageHash);
   const imageUrl = (d:Doc) => "/api/projects/"+projectId+"/docs/sync?file="+encodeURIComponent(d.id)+"&version="+encodeURIComponent(d.updatedAt);
   const text = usePageText(open, `/api/docs/${open?.id}`);
 
   /** Close the page, and stay with its audience. */
-  function close(next = kind) { setAudience(next); setDraft(null); opened.open(""); }
+  function close(next = kind) { setAudience(next); setEditing(null); setMade(""); opened.open(""); }
 
-  async function save() {
-    if (!draft || !draft.title.trim()) return;
-    const from = window.location.href;
-    setBusy(true);
-    const res = await fetch(draft.id ? `/api/docs/${draft.id}` : `/api/projects/${projectId}/docs`, {
-      method: draft.id ? "PATCH" : "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kind, base:draft.base, title: draft.title.trim(), content: draft.content, ...(draft.id ? {} : { app: draft.app || undefined }) }),
-    }).catch(() => null);
-    setBusy(false);
-    if (res?.status === 409) { reload(); toast("A newer copy exists. Copy your edits, then reopen the page to merge them.", "error"); return; }
-    if (!res?.ok) { toast("The page was not saved. Check the connection and try again.", "error"); return; }
-    const saved = (await res.json().catch(() => null)) as (Doc & PageCopy) | null;
-    // >>> RULE: a late answer closes and opens nothing but the text it is about. The person may be on the Board,
-    // or in another draft. What they typed here after pressing Save stays, now as an edit of the saved page.
-    const same = onScreen.current === draft;
-    setDraft((now) => (now === draft ? null : now?.key === draft.key && saved?.id ? { ...now, id: saved.id, base: saved.updatedAt } : now));
-    if (saved?.id) {
-      text.keep(saved);
-      if (same && window.location.href === from) opened.open(saved.id);
-    }
+  /** `left`: words were typed since. They are an edit of the saved page now. */
+  function saved(page: Doc & PageCopy, from: string, left: boolean) {
+    text.keep(page);
+    setData((all) => (all?.some((d) => d.id === page.id) ? all.map((d) => (d.id === page.id ? page : d)) : [...(all ?? []), page]));
+    // >>> RULE: a late answer closes and opens nothing but the page it is about. The person may be on the Board,
+    // or in another page.
+    const here = window.location.href === from;
+    if (here && !id) { setMade(page.id); opened.open(page.id); }
+    setEditing((now) => (left && here ? { key: editorKey, app, id: page.id } : now?.id === id ? null : now));
     reload();
   }
   async function remove(id: string) {
@@ -98,6 +115,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     const res = await fetch(`/api/docs/${id}?base=${encodeURIComponent(open?.updatedAt || "")}`, { method: "DELETE" }).catch(() => null);
     if (res?.status === 409) { reload(); toast("The page has changed. Review it before deleting.", "error"); return; }
     if (!res?.ok) { toast("The page was not deleted. Try again.", "error"); return; }
+    clearDrafts(owner, `doc/${id}`);
     if (window.location.href === from) close();
     reload();
   }
@@ -110,12 +128,15 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
         <Dropdown size="sm" width={180} ariaLabel="Audience" value={kind} options={DOC_AUDIENCES} onChange={(v) => close(v)} />
         {data?.length ? <a className="btn btn-sm" href={"/api/projects/" + projectId + "/docs/download?app=" + encodeURIComponent(app)} title="Both audiences in the selected scope">Download ZIP</a> : null}
         <ShareAccess type="docs" targetId={projectId} app={app} kind={kind} page={open} />
-        <button type="button" className="btn btn-sm btn-primary push-end" onClick={() => { close(); setDraft({ key: Symbol(), kind, app, title: "", content: "" }); }}><Plus size={14} aria-hidden /> New page</button>
+        <span className="cluster push-end">
+          {begun && !fresh && <span className="meta">A new page is not saved yet.</span>}
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => { close(begun?.kind); setEditing({ key: `new ${Date.now()}`, app, id: "" }); }}><Plus size={14} aria-hidden /> New page</button>
+        </span>
       </div>
 
       <div className="two-pane docs-layout">
         <DocPageList key={JSON.stringify([projectId, app, kind])} pages={docs} selected={open?.id}
-          onSelect={id => { opened.open(id); setDraft(null); }}>
+          onSelect={id => { opened.open(id); setEditing(null); }}>
           {kind === "user" && <Screenshots images={images.map(img => ({ name: screenshotPath(img.syncPath), url: imageUrl(img) }))} />}
           {kind === "dev" && !app && docsIndex.files.length > 0 && (
             <details>
@@ -131,16 +152,15 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
           )}
         </DocPageList>
 
-        <section className="panel" aria-label={draft ? "Page editor" : open ? open.title : "Page"}>
-          {draft ? (
-            <div className="stack">
-              <Field label="Title"><input className="input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></Field>
-              <MarkdownEditor preview={(content) => rewriteScreenshots({ kind, content, syncPath: docs.find(d => d.id === draft.id)?.syncPath }, images, imageUrl)} value={draft.content} onChange={(content) => setDraft({ ...draft, content })} rows={18} placeholder="Markdown. Press / for blocks." projectId={projectId} />
-              <div className="cluster">
-                <button type="button" className="btn btn-primary" disabled={busy || !draft.title.trim()} onClick={() => void save()}>Save page</button>
-                <button type="button" className="btn" onClick={() => setDraft(null)}>Cancel</button>
-              </div>
-            </div>
+        <section className="panel" aria-label={inEditor ? "Page editor" : open ? open.title : "Page"}>
+          {inEditor ? (
+            <PageEditor key={editorKey} projectId={projectId} app={app} id={id} there={wordsOf(kind, text.copy)} version={text.latest ? text.copy?.updatedAt : undefined}
+              preview={(content) => rewriteScreenshots({ kind, content, syncPath: open?.syncPath }, images, imageUrl)}
+              busy={busy} setBusy={setBusy} onSaved={saved} onStale={reload} onClose={() => setEditing(null)}
+              onTyped={() => setEditing((now) => (now?.id === id && now.app === app ? now : { key: editorKey, app, id }))}>
+              {id && data && !open ? <p role="alert">This page was deleted. Copy your text into a new page.</p>
+                : id && (data === null || text.failed) && <div className="stack-sm"><p role="alert">The page could not be read, so your text cannot be saved yet.</p><div><button type="button" className="btn btn-sm" onClick={data ? text.retry : reload}>Try again</button></div></div>}
+            </PageEditor>
           ) : open ? (
             <div className="stack">
               <header className="panel-header">
@@ -148,7 +168,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
                 <span className="cluster">
                   {folderTrail(open.path) && <span className="meta">{folderTrail(open.path)}</span>}
                   <span className="meta">Updated <RelativeTime iso={open.updatedAt} /></span>
-                  <button type="button" className="icon-btn" aria-label="Edit this page" disabled={!text.latest} onClick={() => { if (text.copy) setDraft({ key: Symbol(), id: open.id, base:text.copy.updatedAt, kind: open.kind, app, title: text.copy.title, content: text.copy.content }); }}><Pencil size={14} /></button>
+                  <button type="button" className="icon-btn" aria-label="Edit this page" disabled={!text.latest} onClick={() => setEditing({ key: id, app, id })}><Pencil size={14} /></button>
                   <ConfirmButton className="icon-btn" aria-label="Delete this page" question="Delete this page?" confirmLabel="Delete" onConfirm={() => void remove(open.id)}><Trash2 size={14} /></ConfirmButton>
                 </span>
               </header>
@@ -159,6 +179,65 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
               body={docs.length === 0 && !app && defaultApp ? "Pages written in the dashboard for one app are in the App menu." : undefined} />
           )}
         </section>
+      </div>
+    </div>
+  );
+}
+
+/** One page in the editor, or a new one (`id` is ""). It has a `key` of its own, as `useEdit` asks for. */
+function PageEditor({ projectId, app, id, there, version, preview, busy, setBusy, onSaved, onStale, onClose, onTyped, children }: {
+  projectId: string; app: string; id: string;
+  /** What the server has, and which version of it. No version: the newest text is not here yet. */
+  there: Words; version: string | undefined;
+  preview: (content: string) => string;
+  /** A save is under way, also one that was started before the person looked at another page. */
+  busy: boolean; setBusy: (busy: boolean) => void;
+  onSaved: (page: Doc & PageCopy, from: string, left: boolean) => void;
+  /** The server has a newer text than the one these words began from. */
+  onStale: () => void;
+  onClose: () => void;
+  /** The editor stays open from now on, also when the text is typed back to what is stored. */
+  onTyped: () => void;
+  /** Why the words cannot be saved now. */
+  children?: ReactNode;
+}) {
+  const edit = useEdit<Words>(id ? `doc/${id}` : newPage(projectId, app), there, !!id && !!version, sameWords);
+  const { title, content } = edit.value;
+  const type = (part: Partial<Words>) => { edit.type((now) => ({ ...now, ...part })); onTyped(); };
+
+  async function save() {
+    const sent = edit.read(), from = window.location.href;
+    if (!sent) { onClose(); return; }
+    const words = { title: sent.value.title.trim(), content: sent.value.content };
+    setBusy(true);
+    const reply = id ? await send<Doc & PageCopy>("PATCH", `/api/docs/${id}`, { ...words, base: version })
+      : await send<Doc & PageCopy>("POST", `/api/projects/${projectId}/docs`, { ...words, kind: sent.value.kind, app: app || undefined });
+    setBusy(false);
+    if (reply.data) {
+      onSaved(reply.data, from, !edit.saved(sent, wordsOf(reply.data.kind, reply.data), `doc/${reply.data.id}`));
+      return;
+    }
+    edit.wait();
+    if (reply.status === 409) onStale();
+    toast(reply.status === 404 ? "The page was deleted, so it was not saved. Your text is still here. Copy it into a new page."
+      : reply.status === 413 && reply.error ? `The page was not saved. ${reply.error}` : failure("The page was not saved.", reply), "error");
+  }
+
+  return (
+    <div className="stack">
+      <Field label="Title"><input className="input" value={title} onChange={(e) => type({ title: e.target.value })} /></Field>
+      {edit.changed && (
+        <OtherText what="the page" onKeep={edit.keep} onUse={edit.discard}>
+          <p><strong>{there.title}</strong></p>
+          <MarkdownViewer value={preview(there.content)} title={there.title} />
+        </OtherText>
+      )}
+      <MarkdownEditor preview={preview} value={content} onChange={(text) => type({ content: text })} rows={18} placeholder="Markdown. Press / for blocks." projectId={projectId} />
+      {children}
+      <div className="cluster">
+        <button type="button" className="btn btn-primary" disabled={busy || edit.changed || !title.trim() || (!!id && !version)} onClick={() => void save()}>Save page</button>
+        <button type="button" className="btn" onClick={() => { edit.discard(); onClose(); }}>{edit.waiting ? "Discard" : "Cancel"}</button>
+        <Unsaved waiting={edit.waiting} kept={edit.kept} />
       </div>
     </div>
   );
