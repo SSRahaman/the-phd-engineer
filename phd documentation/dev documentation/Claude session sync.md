@@ -23,7 +23,7 @@ It is sent when the next one starts (#card1410, agent 0.3.6). Before, only `phd 
 
 ## A session that starts without the dashboard
 
-Claude begins with the copy on this computer: the open cards, what people wrote, the memory and the last log entries (`offlineBrief`). Its first line is the age of the copy. Then it says that nothing is recorded there now, and to call `phd_briefing` once before starting, because the dashboard may only have been asleep. The person sees one line.
+Claude begins with the copy on this computer: the open cards, those in progress first, what people wrote, the memory and the last log entries (`offlineBrief`). Inside an app of a bench it gets that app's cards and the app's own rules, because `.phd/SOP.md` holds only what all apps share. Its first line is the age of the copy. Then it says that nothing is recorded there now, and to call `phd_briefing` once before starting, because the dashboard may only have been asleep. The person sees one line.
 
 - **It costs no time.** The request for the brief has the same limit as before, about 3.6 seconds, and the copy is read in 5 milliseconds (measured with 3.5 MB).
 - **Without a connection there are no tools of the dashboard either.** A session that begins like that has the four local ones with `phd mcp`, and none with a direct connection. That stays so when the line is back, because Claude Code asks for the list once. The copy tells Claude to have the person type `/mcp` and reconnect `phd`.

@@ -13,6 +13,7 @@ import path from "node:path";
 import { ApiError, createApi } from "../lib/api.mjs";
 import { loadConfig, readConfigFile, saveConfig } from "../lib/config.mjs";
 import { handleMessage } from "../lib/mcp.mjs";
+import { offlineBrief } from "../lib/offlineBrief.mjs";
 import { chooseBackgroundSync } from "../lib/receiver.mjs";
 import { expectUpload } from "../lib/sessions.mjs";
 import { readState, updateState } from "../lib/state.mjs";
@@ -241,6 +242,24 @@ test("a session that starts while the dashboard is asleep or gone gets the copy 
   hoursOld(3);
   await fake.close();
   checked(await hook("SessionStart", { source: "startup" }), "no connection at all");
+});
+
+test("the copy names what is in progress first, and inside an app of a bench that app's own rules and cards", async () => {
+  const card = (n, lane, appRef = "sales_app") => ({ ref: `card${n}`, kind: "task", title: `Card ${n}`, lane, priority: null, appRef });
+  fake.context = {
+    sop: [{ id: "s1", text: "Read the card." }],
+    openWork: [...Array.from({ length: 20 }, (_, i) => card(i + 1, "To do")), card(30, "To do", "stock_app"), card(40, "Working on it")],
+    memory: [{ content: "The bench runs Python 3.14." }],
+    apps: [{ name: "sales_app", sop: [{ id: "s1", text: "Read the card." }, { id: "s2", text: "<p>Run bench migrate after a changed DocType.</p>" }], memory: Array.from({ length: 9 }, (_, i) => ({ content: `Sales note ${i}` })) }],
+  };
+  assert.equal((await phd(["context", "sync"])).code, 0);
+  const brief = (app) => offlineBrief({ cfg: loadConfig({ env: box.env }), projectId: "p_shop", root: repo, env: box.env, app }).text;
+  const bench = brief(null), app = brief("sales_app");
+  for (const text of [bench, app]) assert.match(text, /## Open cards\n- #card40 /);
+  assert.doesNotMatch(bench, /bench migrate/);
+  assert.match(app, /## Rules of sales_app only.*\n- Run bench migrate after a changed DocType\.\n\n/);
+  assert.match(app, /- … 9 more/, "21 cards: the one of the other app is not among them");
+  assert.match(app, /- Sales note 0\n- The bench runs Python/);
 });
 
 test("without a copy, or when the dashboard says no, a session starts as before", async () => {

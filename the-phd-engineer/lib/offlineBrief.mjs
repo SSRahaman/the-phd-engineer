@@ -12,21 +12,29 @@ const line = (s, max) => {
   const t = String(s ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
+/** What is being worked on comes before the backlog, as in the brief of the dashboard (`agentBriefing.ts` there). */
+const rank = (lane) => (/work|progress|doing/i.test(lane) ? 0 : /test|review|uat/i.test(lane) ? 1 : 2);
+/** Room for an app's own rules together. All of them are named, each cut to its share: a missing one reads as "no such rule". */
+const RULES_ROOM = 2400;
 const section = (title, list, max, show) => (list?.length ? `\n## ${title}\n${list.slice(0, max).map((x) => `- ${show(x)}`).join("\n")}${list.length > max ? `\n- … ${list.length - max} more` : ""}` : null);
 
 /**
- * @param {string | null} app   on a bench: the app the session is in, whose own memory comes first
+ * @param {string | null} app   on a bench: the app the session is in. Its rules are not in `.phd/SOP.md`, which every app shares
  * @returns {{ text: string, line: string } | null}   for Claude and for the person; null when there is no copy here
  */
 export function offlineBrief({ cfg, projectId, root, env, app }) {
   const saved = cachedContext(cfg, projectId, root, env);
   if (saved?.project?.id !== projectId) return null;
   const at = cachedAt(cfg, projectId, root, env), from = ago(at);
-  const cards = saved.openWork ?? [], memory = [...(saved.apps?.find((a) => a.name === app)?.memory ?? []), ...(saved.memory ?? [])];
+  const cards = (saved.openWork ?? []).filter((c) => !app || c.appRef === app).sort((a, b) => rank(a.lane) - rank(b.lane));
+  const inApp = saved.apps?.find((a) => a.name === app), own = inApp?.memory ?? [], bench = saved.memory ?? [];
+  const rules = (inApp?.sop ?? []).filter((s) => !saved.sop?.some((x) => x.id === s.id));
+  const memory = [...own.slice(0, 1), ...bench.slice(0, 4), ...own.slice(1), ...bench.slice(4)];      // `notesInOrder` in the dashboard's projectMemory.ts
   const text = [
     `The dashboard did not answer. This is the copy on this computer, from ${from} (${at}). Cards, notes and feedback may have changed since.`,
     "Call phd_briefing once before you start: the dashboard may only have been asleep. If you do not have that tool, this session began without a connection. Ask the person to type /mcp and reconnect phd when they are online again. While the dashboard does not answer, nothing is recorded there. Do not say that a card was moved or something was logged before a phd tool confirms it, and record what you did when the tools answer again.",
     `\n# ${line(saved.project.name, 120)} (#${saved.project.ref})\nThe project's rules are in .phd/SOP.md. They hold now too. The whole copy: phd context show`,
+    section(`Rules of ${app} only, beside those in .phd/SOP.md`, rules, rules.length, (s) => line(s.text, Math.max(60, Math.floor(RULES_ROOM / rules.length)))),
     section("What the person wrote on cards", saved.humanFeedback, 5, (f) => `on "${line(f.cardTitle, 60)}": ${line(f.note, 300)}`),
     section("Open cards", cards, 12, (c) => `#${c.ref} [${c.kind ?? "card"}${c.priority ? `, ${c.priority}` : ""}] (${line(c.lane, 40)}) ${line(c.title, 100)}`),
     section("Memory (what earlier sessions recorded)", memory, 8, (m) => line(m.content, 240)),
