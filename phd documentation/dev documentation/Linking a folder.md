@@ -96,7 +96,7 @@ A run can end at any moment: Ctrl+C, a closed laptop, a line that drops. The sam
 | The project was made | Found again by its address, its folder or its name |
 | The folder is linked, and the dashboard knows it | `.phd.json`, and `posted` in `state.json` |
 | The pages and the rules came | The copy of the project for this folder, and the mark that `applySop` leaves |
-| The state of Git and the code index went up | `gitPushedAt` and `indexedAt` in `state.json` |
+| The state of Git and the code index went up | `gitPushedAt` and `indexedAt` in `state.json`. `gitAddress` is the address that went up: a service often gets one after it was linked, and then its state of Git is sent again |
 | The projects are connected | The group on each project. An empty group with the name of the product is taken again |
 
 A new step needs such a sign too. Without one, a second run does it again and never says "Everything is linked already".

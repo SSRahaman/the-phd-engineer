@@ -170,9 +170,9 @@ async function main() {
       default: throw new Fail(`unknown command: ${command}`, { fix: "phd help" });
     }
   } catch (e) {
-    const { ApiError, explain } = await import("../lib/api.mjs");
+    const { ApiError, explain, fromDisk } = await import("../lib/api.mjs");
     if (e instanceof Fail) { err(`\n  ${bad("✗")} ${e.message}${e.fix ? `\n    fix: ${e.fix}` : ""}\n`); process.exitCode = e.exitCode; }
-    else if (e instanceof ApiError) { err(`\n  ${bad("✗")} ${explain(e)}\n`); process.exitCode = 1; }
+    else if (e instanceof ApiError || fromDisk(e)) { err(`\n  ${bad("✗")} ${explain(e)}\n`); process.exitCode = 1; }
     else { err(`\n  ${bad("✗")} ${e?.stack ?? e}\n`); process.exitCode = 1; }
   }
 }

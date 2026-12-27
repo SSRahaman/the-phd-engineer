@@ -45,6 +45,8 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
   const answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: repos.map(({ fetchError: _e, ...r }) => r) }, { timeoutMs });
   heardApp(env, projectId, answer);
+  // `phd link --all` compares this with the folder. A bench has an address for each app, and none of its own.
+  if (!bench) updateState((s) => { projectState(s, projectId).gitAddress = repos[0].remoteUrl; }, env);
   // the list for the terminal begins with the project app of now; the dashboard finds each repository by its name
   const own = projectApp(env, projectId);
   if (bench && own) repos.sort((a, b) => Number(b.app === own) - Number(a.app === own));
