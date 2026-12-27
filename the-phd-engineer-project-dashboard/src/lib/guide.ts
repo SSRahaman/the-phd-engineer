@@ -1145,6 +1145,28 @@ Is the account not in the list? Save it once in [Settings](/settings?tab=git), u
 
 **You should see** the same board, rules and notes. The data of your site does not come along: it is in the backup of the site.
 
+Git does not know you on this computer yet. Do this in the folder of each app, or Claude cannot save and send there.
+
+1. Say which account the app uses, and answer the two questions.
+
+   \`\`\`
+   phd git account demo-work
+   \`\`\`
+
+2. On Linux, type this line too. Then Git remembers the token for ten hours.
+
+   \`\`\`
+   git config credential.helper "cache --timeout=36000"
+   \`\`\`
+
+3. Send once, and paste the token when Git asks for it.
+
+   \`\`\`
+   git push
+   \`\`\`
+
+**You should see** the words **Everything up-to-date**.
+
 **Do you use both computers?** Before you begin, get what the other one sent.
 
 1. Go into the folder of the app.

@@ -409,6 +409,28 @@ A bench is not copied. You make one there and get your apps from GitHub.
 
 **The data of your site does not come along.** Customers and orders are not on GitHub. They are in the backup of the site.
 
+Git does not know you on this computer yet. Do this in the folder of each app, or Claude cannot save and send there.
+
+1. Say which account the app uses, and answer the two questions.
+
+   ```sh
+   phd git account demo-work
+   ```
+
+2. On Linux, type this line too. Then Git remembers the token for ten hours.
+
+   ```sh
+   git config credential.helper "cache --timeout=36000"
+   ```
+
+3. Send once, and paste the token when Git asks for it.
+
+   ```sh
+   git push
+   ```
+
+**You should see** the words **Everything up-to-date**.
+
 **Do you use both computers?** Type this line in the folder of the app before you begin, and you have what the other one sent.
 
 ```sh
@@ -452,7 +474,8 @@ One board is right for one team. If another team works on an app, or not everybo
 | `unknown option --all` | `phd` on this computer is an older one. [Update it](05-connect-mac.md#update-an-existing-agent) |
 | `Invalid username or token` | The token has ended or was not pasted whole. Type the same line again and paste a new one |
 | `Repository not found` | The repository is not on GitHub yet, its name is another one, or this account or its token may not open it |
-| Claude cannot push | Git waits for the token, and only you can paste it. Do one `git push` yourself in the folder of the app |
+| Claude cannot push | Git waits for the token, and only you can paste it. Do one `git push` yourself in the folder of the app. On Linux, first type `git config credential.helper "cache --timeout=36000"` there, or Git forgets the token at once |
+| `Please tell me who you are` | Git does not know your name in this folder. Type `phd git account demo-work` there and answer the two questions |
 | **Code → Frappe** does not show a new app | Type `phd link --all` in the folder of the bench |
 | **Code → Frappe** shows an old state | Type `phd git` in the folder of the bench |
 | Claude does not know a card | Open the card and look at its app. Start Claude Code in the folder of that app |
