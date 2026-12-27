@@ -52,6 +52,7 @@ const ui = await (async () => {
         import { LoadFailed } from "@/components/ui/LoadFailed";
         import { PageRefresh } from "@/components/ui/PageRefresh";
         import { PartFailed } from "@/components/ui/PartFailed";
+        import PageError from "@/app/error";
         import { useFetched } from "@/components/ui/useFetched";
         import { ServerAway } from "@/components/shell/ServerAway";
         export { WAITS_S } from "@/lib/liveConnection";
@@ -65,6 +66,8 @@ const ui = await (async () => {
         }
         /** \`PartFailed\` as it stands on Home: what it gives to \`LoadFailed\`. */
         export const part = (box, onFailed) => show(box, onFailed, () => PartFailed({ what: "The sessions" }).props);
+        /** The same for a page that could not be drawn at all. */
+        export const whole = (box, onFailed, given) => show(box, onFailed, () => PageError(given).props.children.props);
         /** The button in the line at the top of the page, or null while there is no line. */
         export const away = (box, onButton) => show(box, onButton, () => ServerAway()?.props.children.props.children[1].props ?? null);
         /** The frame around every page. It stays, and the pages in it come and go. */
@@ -91,6 +94,7 @@ const ui = await (async () => {
       WAITS_S: number[]; act(fn: () => Promise<void> | void): Promise<void>; html(props: object): string; press(props: object): void;
       show(box: object, onResult: (r: Result) => void): { draw(url: string | null): Promise<void>; leave(): Promise<void> };
       part(box: object, onFailed: (f: Failed) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
+      whole(box: object, onFailed: (f: Failed) => void, given: { error: { digest?: string }; reset(): void }): { draw(url: null): Promise<void>; leave(): Promise<void> };
       away(box: object, onButton: (b: Button | null) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
       frame(box: object, value: { user: User; live: boolean }, onUser: (user: User) => void): { shows(page: { name: string; areas: string[]; user: User }): Promise<void>; leave(): Promise<void> };
     };
@@ -254,6 +258,35 @@ test("Try again on a part of a server page never leaves the page when nobody ans
   await part.leave(); await list.leave();
 });
 
+test("a page that the server could not draw is asked for again, with its frame around it", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 5 * 86_400_000 });
+  const asks: string[] = [], now: { f: Failed & { what: string; reason?: string } } = { f: null! };
+  Object.assign(globalThis, { nextRouter: { replace: () => asks.push("page") } });
+  const given = { error: { digest: "301" } as { digest?: string }, reset: () => { asks.push("reset"); } };
+  FakeSource.made.length = 0;
+  const whole = ui.whole(box, (f) => { now.f = f as typeof now.f; }, given);
+  await whole.draw(null);
+  const { onRetry, ...words } = now.f;
+  assert.deepEqual(words, { what: "This page", stale: false, status: 500, reason: undefined, busy: false });
+  next = { data: null };
+  await ui.act(async () => onRetry());
+  assert.deepEqual(asks, ["page", "reset"], "without the reset the old error stays, whatever the server answers");
+  next = "nobody";
+  await ui.act(async () => now.f.onRetry());
+  assert.equal(asks.length, 2);
+  await ui.act(async () => t.mock.timers.tick(ui.WAITS_S[0] * 1000));
+  await reached({ data: null });
+  assert.deepEqual(asks.slice(2), ["page", "reset"], "the server is back: once, by itself");
+  t.mock.timers.tick(60_000);
+  listeners.focus();
+  await reached({ data: null });
+  assert.equal(asks.length, 4, "a page that cannot be drawn is not asked for at every connection: with live updates on that would never end");
+  given.error = {};
+  await whole.draw(null);
+  assert.equal(now.f.reason, "Something in it went wrong.", "an error of the page itself is not called one of the server");
+  await whole.leave();
+});
+
 test("the button at the top of the page says that it is looking", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 4 * 86_400_000 });
   const now: { b: Button | null } = { b: null };
@@ -278,6 +311,7 @@ test("the sentence says what could not be loaded and why, with the button", () =
   assert.match(all, /class="panel".*The memory could not be loaded\..*The server could not be reached\. Check the connection\..*<button[^>]*>Try again<\/button>/);
   assert.match(ui.html({ what: "The memory", ...failed, status: 500 }), /The server answered with an error\./);
   assert.match(ui.html({ what: "The memory", ...failed, status: 403 }), /You do not have permission for this, or your sign-in has expired\./);
+  assert.match(ui.html({ what: "This page", ...failed, reason: "Something in it went wrong." }), /This page could not be loaded\..*Something in it went wrong\..*<button/);
 
   const part = ui.html({ what: "The connected projects", line: true, ...failed });
   assert.match(part, /^<div class="notice notice-action" role="status"><p>The connected projects could not be loaded\. The server could not be reached\./);

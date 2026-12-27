@@ -358,6 +358,7 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   `Spinner`. When it failed, show `LoadFailed`: what could not be loaded, why, and **Try again** beside it. A
   count follows the same rule: no number until it is known.
 - What was on the screen stays when it could not be read again, with one line that says so.
+  A page that the server cannot draw at all says it in the same words, with the menu around it (`src/app/error.tsx`).
 - **An editor opens only when the stored text is known.** An empty one after a request that failed replaces what
   was written with the first words saved in it.
 - Errors: what happened + what to do next. Never a raw exception string.

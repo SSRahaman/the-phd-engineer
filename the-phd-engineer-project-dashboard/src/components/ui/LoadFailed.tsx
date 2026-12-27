@@ -15,8 +15,10 @@ const why = (status: number): string =>
  * >>> RULE: "Nothing here yet" stands only where an answer said so (#card1370). Someone who reads it after a
  * request that failed believes that the work is gone.
  */
-export function LoadFailed({ what, line, stale, status, busy, onRetry }: Failed & {
+export function LoadFailed({ what, line, stale, status, busy, onRetry, reason = why(status) }: Failed & {
   what: string;
+  /** When `status` does not say why. */
+  reason?: string;
   /** One line inside a panel, for a part of the page. Without it: a panel in place of the list. */
   line?: boolean;
 }) {
@@ -28,6 +30,6 @@ export function LoadFailed({ what, line, stale, status, busy, onRetry }: Failed 
     const next = status === 401 || status === 403 ? why(status) : "You see what was loaded before.";
     return <div className="notice notice-action" role="status"><p>{what} could not be read again. {next}</p>{again}</div>;
   }
-  if (line) return <div className="notice notice-action" role="status"><p>{what} could not be loaded. {why(status)}</p>{again}</div>;
-  return <div className="panel" role="status"><EmptyState title={`${what} could not be loaded.`} body={why(status)} action={again} /></div>;
+  if (line) return <div className="notice notice-action" role="status"><p>{what} could not be loaded. {reason}</p>{again}</div>;
+  return <div className="panel" role="status"><EmptyState title={`${what} could not be loaded.`} body={reason} action={again} /></div>;
 }
