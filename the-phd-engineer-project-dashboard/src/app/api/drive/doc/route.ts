@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ parentId?: string | null; name?: string; content?: string; id?: string; was?: string }>(req);
   let name = driveName(b.name?.trim() || "note");
-  if (!/\.md$/i.test(name)) name += ".md";
+  if (!/\.md$/i.test(name)) name = driveName(`${name}.md`);
   const content = String(b.content ?? "");
   if (content.length > MAX_DRIVE_TEXT) return tooLong();
   const store = await getStore(), key = driveKey(), next = { key, contentType: MARKDOWN, size: Buffer.byteLength(content) };

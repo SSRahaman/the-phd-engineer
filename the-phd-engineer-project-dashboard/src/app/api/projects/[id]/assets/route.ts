@@ -14,7 +14,8 @@ const MAX = 10 * 1024 * 1024; // 10 MB
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const url = new URL(req.url);
-  const folder = url.searchParams.get("folder") || undefined;
+  // The folder that an upload with this name goes into: the page asks here which names are taken there.
+  const asked = url.searchParams.get("folder"), folder = asked ? assetFolder(asked) || "assets" : undefined;
   return json(await (await getStore()).listAssets(id, folder, url.searchParams.get("app")));
 }
 

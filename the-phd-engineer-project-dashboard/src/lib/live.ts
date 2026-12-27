@@ -103,7 +103,7 @@ export function publish(ev: Omit<LiveEvent, "id" | "ts">): void {
  * `by` is "ai" for a token (Claude, the CLI) and "you" for a person at the dashboard.
  */
 export function tell(ev: { area: LiveArea; text: string; by: string; projectId?: string | null; entityId?: string | null }): void {
-  publish({ area: ev.area, projectId: ev.projectId ?? null, entityId: ev.entityId ?? null, action: "tell", by: ev.by, text: ev.text.slice(0, 300) });
+  publish({ area: ev.area, projectId: ev.projectId ?? null, entityId: ev.entityId ?? null, action: "tell", by: ev.by, text: [...ev.text].slice(0, 300).join("") });
 }
 
 export function subscribe(fn: Listener): () => void {

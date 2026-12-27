@@ -2,7 +2,7 @@ import { hasFramework } from "../frameworks";
 import "server-only";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
-import { freeName } from "../fileName";
+import { freeName, short } from "../fileName";
 import { stripTags, withoutEndSlashes } from "../longText";
 import { imageKey } from "./bucketLayout";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
@@ -692,7 +692,7 @@ export class RowStore implements DataStore {
      Deleting SNAPSHOTS the entity's raw rows; restore re-inserts them with their original ids,
      so the thing reappears exactly where it was (same lane + position, same parent). */
   private trashOp(kind: TrashEntry["kind"], entityId: string, label: string, projectId: string | null, origin: string | null, snapshot: Record<string, Row[]>, by = "you"): RowOp {
-    return { op: "insert", table: "trash", row: { id: id(), kind, entity_id: entityId, project_id: projectId, label: label.slice(0, 300), origin, snapshot: JSON.stringify(snapshot), deleted_by: by, deleted_at: now() } };
+    return { op: "insert", table: "trash", row: { id: id(), kind, entity_id: entityId, project_id: projectId, label: short(label, 300), origin, snapshot: JSON.stringify(snapshot), deleted_by: by, deleted_at: now() } };
   }
   /**
    * What a file held before another one of its name took its place: in the Bin, as a file of its own (#card1581). The file

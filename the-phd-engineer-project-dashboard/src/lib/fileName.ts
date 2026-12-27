@@ -10,21 +10,34 @@ const lastPart = (given: string) => given.split(/[/\\]/).pop()!;
 /** What no computer takes in the name of a file. */
 const ODD = /[\p{Cc}\p{Cs}<>:"/\\|?*]/gu;
 /** An asset's name has letters and digits only, in any script: it stands in addresses that people write into code. */
-export const ODD_IN_ASSETS = /[^\u200d\u200c\p{L}\p{M}\p{N}._-]/gu;
+const ODD_IN_ASSETS = /[^\u200d\u200c\p{L}\p{M}\p{N}._-]/gu;
 /** Nobody sees the two joiners, but Bengali and Persian words need them. */
 const kept = (sign: string) => sign === "\u200d" || sign === "\u200c" || !isInvisible(sign.codePointAt(0)!);
+/** Joiners, and what chooses the look of an emoji, do nothing at the beginning and behind a plain sign. "report\u200d.pdf" would only be a second "report.pdf". */
+const IDLE = /(^|[ -~])[\u200c\u200d\p{Variation_Selector}]+(?!\u20e3)/gu;
 
 /**
- * A name keeps its letters in every script (#card1606). `odd` is what cannot stand in it, and becomes "_". What nobody sees
- * goes: such a sign can show "photo\u202egnp.exe" as "photoexe.png".
- * >>> WHY NFC: "ö" can come as one sign or as two, and the same name would be two files.
- * >>> RULE: a name that is too long keeps its ending, because the ending says what the file is.
+ * What a person sees of a name, in one form. What nobody sees goes: such a sign can show "photo\u202egnp.exe" as "photoexe.png".
+ * >>> WHY NFC: "ö" can come as one sign or as two, and the same name would be two files. It comes after the hidden signs are
+ * gone, because one of them can stand between the two.
  */
-function tidy(given: string, odd: RegExp, max: number): string {
-  const name = [...given.normalize("NFC").replace(/\s/g, " ").trim()].filter(kept).join("").replace(odd, "_");
+export const asSeen = (given: string): string => [...given].filter(kept).join("").replace(/\s/g, " ").normalize("NFC").trim();
+
+/** At most `max` letters. >>> RULE: a longer name keeps its ending, because the ending says what the file is. */
+export function short(name: string, max: number): string {
   const letters = [...name], ending = /\.[^. ]{1,16}$/u.exec(name)?.[0] ?? "";
-  if (/^\.*$/.test(name)) return "file";
-  return letters.length <= max ? name : letters.slice(0, max - [...ending].length).join("") + ending;
+  return letters.length <= max ? name : letters.slice(0, max - [...ending].length).join("").trimEnd() + ending;
+}
+
+/**
+ * A name keeps its letters in every script (#card1606). `odd` is what cannot stand in it, and `put` comes in its place.
+ * >>> RULE: what comes out stays as it is when it comes in again. The page shows a folder under the name it worked out, and
+ * Claude saves a document again under the name it was told: a rule that changes its own answer sends both somewhere else.
+ */
+const clean = (given: string, odd: RegExp, put: string): string => asSeen(given).replace(odd, put).replace(IDLE, "$1").normalize("NFC").trim();
+function tidy(given: string, odd: RegExp, max: number): string {
+  const name = short(clean(given, odd, "_"), max);
+  return /^\.*$/.test(name) ? "file" : name;
 }
 
 /** The name of a file that somebody makes in the Drive: a "/" in it is no folder. */
@@ -33,6 +46,8 @@ export const driveName = (given: string): string => tidy(given, ODD, 160);
 export const driveFileName = (given: string): string => driveName(lastPart(given));
 /** The name a file gets among a project's assets. */
 export const assetFileName = (given: string): string => tidy(lastPart(given), ODD_IN_ASSETS, 120);
+/** One part of the path of an asset folder. What cannot stand in it is left out, and only then "..": "a. .b" would come out as "a..b". */
+export const assetFolderPart = (given: string): string => clean(given, ODD_IN_ASSETS, " ").replace(/ /g, "").replace(/\.\./g, "").normalize("NFC");
 
 /** What an upload does when the folder has a file of that name: it takes its place, and the older one goes to the Bin, or both stay. */
 export type WhenTaken = "replace" | "both";
