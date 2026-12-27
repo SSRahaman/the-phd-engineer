@@ -155,6 +155,10 @@ const DISK = {
 /** A program that does not start and a port that is taken have the same codes. */
 export const fromDisk = (e) => !(e instanceof ApiError) && Object.hasOwn(DISK, e?.code ?? "") && !/^(spawn|connect|listen|bind)/.test(e.syscall ?? "spawn");
 
+/** The project that `.phd.json` names is in the Bin, or was removed for good. `phd link --all` says the same of a service. */
+export const isGone = (e) => e instanceof ApiError && e.status === 404 && /^project not found$/i.test(e.body?.error ?? "");
+export const GONE = { what: "the project of this folder is not in the dashboard any more", way: 'take it back from the Bin there. For another one: phd link --project <ref>, or phd link --create "<name>"' };
+
 /** Turn any failure into one short, token-free sentence with the next step. */
 export function explain(e) {
   if (fromDisk(e)) return `phd cannot use ${e.path ? printable(e.path) : "a file"}. ${DISK[e.code]}`;
@@ -165,6 +169,7 @@ export function explain(e) {
   if (isPaused(e)) return printable(e.body.error).slice(0, 300);
   if (e.status === 403) return `${printable(e.body?.error).slice(0, 300) || "this token is not allowed to do that"} — sign in again with \`phd login\` (it asks for read + write)`;
   if (e.status === 404 && /unknown device/i.test(e.body?.error ?? "")) return "the dashboard does not know this device — run `phd login`";
+  if (isGone(e)) return `${GONE.what} — ${GONE.way}`;
   if (e.neverLeft) return `cannot reach the dashboard (${e.message}) — check the URL with \`phd doctor\``;
   if (e.code === "network" || e.code === "timeout") return `the dashboard's answer did not arrive (${e.message}) — try again; \`phd doctor\` checks the connection`;
   return e.message;

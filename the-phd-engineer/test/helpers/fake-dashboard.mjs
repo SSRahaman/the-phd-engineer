@@ -278,6 +278,7 @@ export async function startFakeDashboard(opts = {}) {
     }
     /* ── one project, and the groups (dashboard: src/app/api/projects/[id]/route.ts, src/app/api/groups/route.ts) ── */
     const oneProject = /^\/api\/projects\/([^/]+)$/.exec(path);
+    if (oneProject && req.method === "GET") { const p = fake.projects.find((x) => x.id === oneProject[1]); return p ? send(res, 200, p) : fail(res, 404, "project not found"); }
     if (oneProject && req.method === "PATCH") {
       const p = fake.projects.find((x) => x.id === oneProject[1]);
       if (!p) return fail(res, 404, "project not found");

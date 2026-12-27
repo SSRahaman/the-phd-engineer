@@ -869,6 +869,13 @@ test("the project of a service is in the Bin: it is left out, with what to do, a
   assert.match(r.stdout, /  web: take its project back from the Bin in the dashboard\. For a new one, run phd link --create "<name>" in that folder\.\n/);
   assert.match(r.stdout, /Everything else is linked already\. Nothing was changed\./);
   assert.deepEqual([r.code, writes(fake)], [0, []]);
+  // in the folder itself each command says the same, and none of them calls the link a good one (#card1665)
+  const phd = (...args) => runCli(args, { env: pc.env, cwd: web }), way = /[Tt]ake it back from the Bin there\. For another one: phd link --project <ref>, or phd link --create "<name>"/;
+  for (const args of [["git"], ["index"], ["docs", "sync"], ["link"], ["status"], ["doctor"]]) {
+    r = await phd(...args);
+    assert.match(r.stdout + r.stderr, way, args.join(" "));
+    assert.doesNotMatch(r.stdout + r.stderr, /404|✓ this folder is linked/, args.join(" "));
+  }
   assert.equal((await run(["--create", "New web"], web)).code, 0);
   r = await run(["--all", "--yes"], at("Shop"));
   assert.match(r.stdout, /web +is linked to New web #/);

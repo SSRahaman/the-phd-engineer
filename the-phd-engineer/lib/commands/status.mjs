@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { agentVersion, createApi, explain, isPaused } from "../api.mjs";
+import { agentVersion, createApi, explain, GONE, isGone, isPaused } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { describeToken, findLegacyKeyFile, loadConfig, readConfigFile, shownUrl } from "../config.mjs";
@@ -41,6 +41,9 @@ function backgroundWords(env, cfg) {
   return { text: "sync is off", more: "rules and pages arrive while you work in Claude Code. To look for them every minute too: phd context start" };
 }
 
+/** Is the project of this folder in the Bin, or removed for good? A link that leads nowhere looks right from here. Any other trouble is no answer. */
+const gone = (cfg, env, link) => clientFor(cfg, env, { timeoutMs: 8000 }).get(`/api/projects/${encodeURIComponent(link.project)}`).then(() => false, isGone);
+
 export async function status(argv, { env, cwd }) {
   parseArgs(argv, {});
   const cfg = loadConfig({ env, cwd });
@@ -65,6 +68,7 @@ export async function status(argv, { env, cwd }) {
   } else {
     const p = state.projects[link.project] ?? {};
     say(`  this folder ${b(printable(p.name ?? link.project))}${p.ref ? dim(` #${printable(p.ref)}`) : ""}  ${dim(link.root)}`);
+    if (me && await gone(cfg, env, link)) say(`    ${bad(GONE.what)}\n      ${GONE.way}`);
     say(`    index       ${ago(p.indexedAt)}`);
     say(`    git state   ${ago(p.gitPushedAt)}`);
     const two = await differsHere({ api: me && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
@@ -164,7 +168,9 @@ export async function doctor(argv, { env, cwd }) {
 
   const { link, reason, found } = activeLink(cwd, cfg);
   if (link) {
-    line(true, `this folder is linked to project ${printable(readState(env).projects[link.project]?.name ?? link.project)} (${link.root})`);
+    const name = printable(readState(env).projects[link.project]?.name ?? link.project);
+    if (signedIn && await gone(cfg, env, link)) line(false, `${GONE.what}: ${name} (${link.root}). Nothing that is done here reaches it`, GONE.way);
+    else line(true, `this folder is linked to project ${name} (${link.root})`);
     line(existsSync(path.join(link.root, SOP_REL)), `${SOP_REL} is ${existsSync(path.join(link.root, SOP_REL)) ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
     // a memory file phd may not change: say what it is, and stop saying it once the line is there
     const imp = importState(link.root);

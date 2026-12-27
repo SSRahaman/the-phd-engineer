@@ -8,7 +8,7 @@
  */
 import { statSync } from "node:fs";
 import path from "node:path";
-import { ApiError } from "../api.mjs";
+import { ApiError, GONE } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { pushGit } from "../push.mjs";
 import { setupDocs } from "../documentation.mjs";
@@ -155,7 +155,7 @@ export async function link(argv, ctx) {
   const prior = activeLink(root,cfg).link, inside = insideOf(root, cwd), above = activeLink(path.dirname(root),cfg).link;
   if (!args.project && args.create === undefined && prior?.root === root) {
     project = (await api.get("/api/projects")).find(p=>p.id === prior.project);
-    if (!project) throw new Fail("This checkout references an unavailable project. Choose the correct one with phd link --project <ref>.");
+    if (!project) throw new Fail(GONE.what, { fix: GONE.way });
     via = "link";
   } else if (args.project) {
     const projects = await api.get("/api/projects");
