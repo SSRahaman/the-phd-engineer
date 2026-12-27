@@ -37,6 +37,7 @@ meta/complete.json                      last, with the SHA-256 of the index
 | A file is deleted | It is named under `missing`. The backup is whole |
 | A file is still being uploaded | It is not in the backup, and nothing is said about it |
 | A file is replaced | The old one or the new one is in the backup, never half of one |
+| A text in the Drive is edited | Its words of now are in the backup, under the storage name that its row has there ([Files](Files.md#a-storage-name-holds-one-version-of-one-file)) |
 | A file cannot be read, or changes while it is read | The download breaks off, and the browser says so |
 | A row changes | It is in the file as it was when its page was read |
 | A table, collection or folder is found that is in no plan | It is named under `leftOut`, not copied |

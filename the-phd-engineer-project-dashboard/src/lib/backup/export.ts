@@ -137,6 +137,8 @@ export async function* backupArchive({ store, docs, objects, dashboard }: Backup
     if (!(table in TABLE_PLAN)) summary.leftOut.push({ what: `the table ${table}`, why: isRetiredTable(table) ? "its feature was removed" : UNKNOWN });
   }
   const owners: Record<Owner, Set<string>> = { project: new Set(), session: new Set(), computer: new Set(), skill: new Set() };
+  /** The files that the rows of the Drive name, by storage name, until they are in the archive. */
+  const inDrive = new Map<string, string>();
   // >>> RULE: the counters last. A card made while this runs takes the next number, and after a restore no
   // number may be given out a second time.
   const tables = Object.keys(TABLE_PLAN).filter((t) => t !== "counters").concat("counters") as (keyof typeof TABLE_PLAN)[];
@@ -149,6 +151,7 @@ export async function* backupArchive({ store, docs, objects, dashboard }: Backup
           // What computers sent about a project in the bin comes back with it.
           if (table === "projects") owners.project.add(String(r.id));
           else if (table === "trash" && r.kind === "project") owners.project.add(String(r.entity_id));
+          else if (table === "drive_nodes" && r.object_key) inDrive.set(String(r.object_key), String(r.id));
         }
         yield page.map((r) => withhold(cleanAddresses(table, r), secrets));
       }
@@ -186,7 +189,14 @@ export async function* backupArchive({ store, docs, objects, dashboard }: Backup
   /** A listed file that is gone was deleted meanwhile. One that is there and gives no bytes is a failure. */
   const gone = async (key: string) => {
     if (await objects.stat(key)) throw new Error(`The file ${key} could not be read.`);
-    summary.missing.push(key);
+    if (!inDrive.has(key)) summary.missing.push(key);
+  };
+  /** What a file of the Drive holds now. It can be edited again between the two reads. */
+  const inDriveNow = async (id: string) => {
+    for (let tries = 3; ; tries--) {
+      const key = (await store.getDriveNode(id))?.objectKey, body = key ? await objects.get(key) : null;
+      if (body || !key || !tries) return body;
+    }
   };
   for (const [folder, choice] of Object.entries(FOLDER_PLAN)) {
     if ("out" in choice) continue;
@@ -204,8 +214,18 @@ export async function* backupArchive({ store, docs, objects, dashboard }: Backup
         if (!body) { await gone(listed.key); continue; }
         line = yield* file(`objects/${listed.key}`, about, now.size, body, at);
       }
+      inDrive.delete(listed.key);
       total.count++;
       total.bytes += line.bytes;
+    }
+    // >>> RULE: an edit stores the words of a Drive file under a new storage name and takes the older one away (ADR-023). The row
+    // that is written above names the older one, so the words of now travel under it. Without them the file could not be opened after a restore.
+    if (folder === "drive/") for (const [key, id] of inDrive) {
+      if (oddName(key)) continue;
+      const body = await inDriveNow(id);
+      if (!body) { summary.missing.push(key); continue; }
+      total.bytes += (yield* file(`objects/${key}`, { kind: "object", source: folder }, body.length, [body])).bytes;
+      total.count++;
     }
   }
   summary.leftOut.push(...(await strangers(objects)));

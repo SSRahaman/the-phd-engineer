@@ -154,6 +154,30 @@ test("a file that is deleted meanwhile is named as missing, and the backup is wh
   assert.equal(found.files["rich/"].count, 1);
 });
 
+test("a text in the Drive that is edited meanwhile is in the backup under the name its row has, with the words of now", async () => {
+  const store = await getStore(), objects = getObjectStore();
+  const put = async (name: string) => { const key = `drive/${name}`; await objects.put(key, `${name}, one`, "text/markdown"); return store.upsertDriveFile({ parentId: null, name: `${name}.md`, key, contentType: "text/markdown", size: 10 }); };
+  const [early, late, kept] = [await put("edited-early"), await put("edited-late"), await put("not-edited")];
+  const edit = async (file: typeof early) => {
+    const key = `drive/z-next-${file.name}`;
+    await objects.put(key, `${file.name}, two`, "text/markdown");
+    await store.editDriveFile(file, { key, contentType: "text/markdown", size: 10 });
+    await objects.delete(file.objectKey!);
+  };
+  // One is edited when the rows are written and the files are not listed yet, the other between its listing and its turn.
+  const archive = await names(await make({
+    listAfter: async (prefix, after, limit) => { if (prefix === "drive/" && after === null) await edit(early); return objects.listAfter(prefix, after, limit); },
+    get: async (key) => { if (key === late.objectKey) await edit(late); return objects.get(key); },
+  }));
+  const rows = lines(archive.get("data/rows/drive_nodes/000001.ndjson")) as Array<{ id: string; object_key: string }>;
+  for (const [file, words] of [[early, "edited-early.md, two"], [late, "edited-late.md, two"], [kept, "not-edited, one"]] as const)
+    assert.equal(String(archive.get(`objects/${rows.find((r) => r.id === file.id)!.object_key}`)), words);
+  const { missing, files } = JSON.parse(String(archive.get("meta/summary.json")));
+  assert.deepEqual([missing, files["drive/"].count], [[], [...archive.keys()].filter((n) => n.startsWith("objects/drive/")).length]);
+  for (const { id } of [early, late, kept]) await store.deleteDriveNode(id);
+  for (const key of (await store.emptyTrash()).keys) await objects.delete(key);
+});
+
 test("a file that is there and cannot be read ends the backup, and what was written is not whole", async () => {
   const real = getObjectStore();
   const broken: Record<string, Partial<ObjectStore>> = {
