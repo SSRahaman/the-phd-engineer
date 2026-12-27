@@ -66,10 +66,6 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
   const settled = !!now && known && same(now.value, there);
   useEffect(() => { if (settled) set(null); });
   const words = settled ? null : now;
-  // A picture that is uploaded late calls the `type` of an earlier render. By then the words can have been saved,
-  // or have another name because the note was created.
-  const newest = useRef({ draft, there });
-  useEffect(() => { newest.current = { draft, there }; });
   /** The person typed back to what it was. That is no edit, unless other words are on their way to the server. */
   const back = useRef(false);
   return {
@@ -83,10 +79,10 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
     changed: !!words && known && !same(words.was, there),
     /** The words now, or a step from the newest ones: `(now) => ({ ...now, title })`. */
     type: (next: V | ((now: V) => V)) => {
-      const at = newest.current, begun = at.draft.read(), was = begun ? begun.was : at.there;
+      const begun = draft.read(), was = begun ? begun.was : there;
       const value = typeof next === "function" ? (next as (now: V) => V)(begun ? begun.value : was) : next;
       back.current = same(value, was);
-      at.draft.set(back.current ? null : { value, was, id: begun?.id ?? newId() });
+      set(back.current ? null : { value, was, id: begun?.id ?? newId() });
     },
     discard: () => { back.current = false; set(null); },
     /** Go on with these words, over what is there now. */
