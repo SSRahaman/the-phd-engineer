@@ -49,7 +49,7 @@ export async function gitAccount(argv, ctx) {
     return showAll(ctx);
   }
   const root = await repoRoot(ctx.cwd), inside = root && await placeIn(ctx.cwd);
-  if (inside === null) throw new Fail(`${ctx.cwd} has no Git repository of its own`, { fix: "Open the folder of one service or app, then: phd git account\n       phd git account --all     shows every one of them, from the folder that holds them" });
+  if (inside === null) throw new Fail(`${ctx.cwd} has no Git repository of its own`, { fix: "Open the folder of one service or app, then: phd git account\n       A new service or app needs a repository first. In its own top folder: git init\n       phd git account --all     shows every one of them, from the folder that holds them" });
   if (login || name || email) await set(ctx, root, inside, { login, name, email }); else await show(ctx, root);
 }
 
@@ -177,7 +177,8 @@ async function notSet(ctx, root, login, read) {
   const a = read.addresses[0], why = (what) => `\n  ${warn("!")} The account was not set, because this folder has ${what}`;
   if (a?.kind === "ssh") {
     const to = a.host.includes(".") ? `${a.host}${a.path}` : (await ofProject(ctx, root))?.chosen?.repository ?? "github.com/<owner>/<repository>.git";
-    return say(`${why("an address with an SSH key, and that key decides it")}.\n    With an address like this one, the login name decides:\n      ${b(`git remote ${read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${to}`))}`)}\n`);
+    say(`${why("an address with an SSH key, and that key decides it")}.\n    With an address like this one, the login name decides:\n      ${b(`git remote ${read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${to}`))}`)}\n`);
+    return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: "" })}\n`);
   }
   const known = (await ofProject(ctx, root))?.chosen?.repository, own = known ?? `github.com/${login}/${nameOnline(root)}`;
   const host = own.split("/")[0], at = own.slice(host.length + 1), site = host === "github.com" ? "GitHub" : host;

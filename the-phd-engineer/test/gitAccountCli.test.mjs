@@ -181,13 +181,13 @@ test("what is not a login name is refused, and what cannot be set is said", asyn
   assert.equal(typo.code, 1);
   assert.match(typo.stderr, /phd git takes no word but account\n +fix: phd git account/);
   assert.equal(requests().length, 0);
-  assert.match((await phd(top, "git", "account")).stderr, /has no Git repository of its own[\s\S]*phd git account --all/);
+  assert.match((await phd(top, "git", "account")).stderr, /has no Git repository of its own[\s\S]*A new service or app needs a repository first\. In its own top folder: git init\n[\s\S]*phd git account --all/);
 
   const ssh = repo(path.join(top, "tools"), "git@github.com:demo-work/tools.git");
   assert.match((await phd(ssh, "git", "account")).stdout, /account +the SSH key on this computer decides it/);
   let r = await phd(ssh, "git", "account", "demo-work", "--name", "Sam Office");
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /Saved for the commits of this folder[\s\S]*Only this folder was changed\.\n[\s\S]*The account was not set, because this folder has an address with an SSH key[\s\S]*git remote set-url origin https:\/\/demo-work@github\.com\/demo-work\/tools\.git\n\n$/);
+  assert.match(r.stdout, /Saved for the commits of this folder[\s\S]*Only this folder was changed\.\n[\s\S]*The account was not set, because this folder has an address with an SSH key[\s\S]*git remote set-url origin https:\/\/demo-work@github\.com\/demo-work\/tools\.git\n\n +When Git asks for a password, put in a personal access token of demo-work/);
   assert.equal(git(ssh, box.env, "config", "--local", "user.name"), "Sam Office");
 });
 
