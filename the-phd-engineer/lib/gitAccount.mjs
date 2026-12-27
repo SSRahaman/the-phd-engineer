@@ -203,12 +203,12 @@ const pair = (v) => {
 /**
  * Ask the dashboard which accounts were chosen, and keep the answer for the hooks, which ask nobody. Nothing in it is secret.
  * @returns {Promise<{ at: string, project: object | null, apps: object, answered: boolean }>}   `answered` false: a dashboard
- *   before this release does not know the question (404), and a guest gets no answer. Then no account is known
+ *   before this release does not know the question (404). Every other failure is thrown, and the last answer stays
  */
 export async function askAccounts({ api, env, projectId }) {
   let r = null;
   try { r = await api.get("/api/agent/accounts", { query: { project: projectId } }); }
-  catch (e) { if (!(e?.status >= 400 && e.status < 500) || e.status === 401) throw e; }
+  catch (e) { if (e?.status !== 404) throw e; }
   const apps = Object.entries(r?.apps && typeof r.apps === "object" ? r.apps : {}).slice(0, 80).map(([name, v]) => [name, pair(v)]);
   const accounts = { at: new Date().toISOString(), project: pair(r?.project), apps: Object.fromEntries(apps), answered: !!r };
   updateState((s) => { projectState(s, projectId).gitAccounts = accounts; }, env);

@@ -11,7 +11,8 @@ import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync,
 import http from "node:http";
 import path from "node:path";
 import tls from "node:tls";
-import { accountNote, addressParts, isLogin, readAccount, setAccount } from "../lib/gitAccount.mjs";
+import { accountNote, addressParts, askAccounts, chosenFor, isLogin, knownAccounts, readAccount, setAccount } from "../lib/gitAccount.mjs";
+import { readState } from "../lib/state.mjs";
 import { cleanup, git, makeRepo, sandbox, tempDir } from "./helpers/fixtures.mjs";
 
 const box = sandbox();
@@ -252,4 +253,17 @@ test("a brief that names the account and not its repository: the dashboard is as
   assert.equal(await note("sam-private", "github.com/demo-work/backend"), "");
   assert.equal(await note(null, null), "");
   assert.equal(asked, 3);
+});
+
+test("the last answer stays when the next one does not come, and an older dashboard's 404 is an answer", async () => {
+  const answer = (value) => askAccounts({ api: { get: async () => { if (value.status) throw value; return value; } }, env, projectId: "p_2" });
+  const said = async () => { const k = knownAccounts(readState(env), "p_2"); return [k?.answered, chosenFor(k)?.account, chosenFor(k, "crm")?.account]; };
+  await answer({ project: { account: "demo-work", repository: "https://github.com/demo-work/backend.git" }, apps: { crm: { account: "demo-shop", repository: null }, hr: { account: null }, odd: { account: "ghp_MADEUP0123456789" } } });
+  assert.deepEqual(await said(), [true, "demo-work", "demo-shop"]);
+  assert.deepEqual(knownAccounts(readState(env), "p_2").project, { account: "demo-work", repository: "github.com/demo-work/backend" });
+  assert.deepEqual(knownAccounts(readState(env), "p_2").apps, { crm: { account: "demo-shop", repository: null }, hr: null, odd: null }, "what looks like a key is not kept");
+  for (const status of [401, 403, 429, 500, 0]) await assert.rejects(answer({ status: status || -1 }));
+  assert.deepEqual(await said(), [true, "demo-work", "demo-shop"]);
+  await answer({ status: 404 });
+  assert.deepEqual(await said(), [false, undefined, undefined]);
 });

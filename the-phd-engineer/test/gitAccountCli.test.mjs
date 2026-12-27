@@ -1,6 +1,6 @@
 /**
  * The account of a folder where a person or Claude meets it (#card1612): `phd git account`, `phd status`, `phd doctor`, the
- * Git snapshot. The real CLI, made-up repositories, a fake dashboard.
+ * Git snapshot and the brief of a session. The real CLI, made-up repositories, a fake dashboard.
  * What Git itself does with these settings is in gitAccount.test.mjs.
  */
 import test, { after, before, beforeEach } from "node:test";
@@ -8,9 +8,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
-import { readState } from "../lib/state.mjs";
-import { cleanup, git, makeRepo, runCli, sandbox } from "./helpers/fixtures.mjs";
+import { readState, updateState } from "../lib/state.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, until } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+import { SESSION_A } from "./helpers/transcripts.mjs";
 
 /** Another one for each test: the worker of a session start can still be asking when the next test begins. */
 let device = 0;
@@ -187,4 +188,67 @@ test("phd status and phd doctor name the two accounts only when they differ, and
   await phd(dir, "git");
   assert.equal(fake.git.get("p_backend").at(-1).repos[0].account, null);
   assert.doesNotMatch((await phd(dir, "status")).stdout, /Git uses/);
+});
+
+// ---------------------------------------------------------------- the brief
+
+const start = async (cwd, project = cwd) => {
+  const r = await runCli(["hook", "SessionStart"], { env: { ...box.env, CLAUDE_PROJECT_DIR: project }, cwd, input: JSON.stringify({ session_id: SESSION_A, cwd, hook_event_name: "SessionStart", source: "startup" }) });
+  assert.deepEqual([r.code, r.stderr], [0, ""]);
+  return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+};
+const LINE = "Git account: a push from this folder to github.com/demo-work/backend goes out as sam-private, but this project uses demo-work. Tell the person before you push. With their yes, set it right: phd git account demo-work";
+/** Wait until the worker of a session start has asked for these projects. */
+const asked = (...ids) => until(() => ids.every((id) => readState(box.env).projects[id]?.gitAccounts));
+
+test("the brief names both accounts once when they differ, and says nothing when they are the same or one is unknown", async () => {
+  const dir = backend();
+  let text = await start(dir);
+  assert.ok(text.endsWith(`\n\n${LINE}`), text.slice(-400));
+  assert.equal(text.split("Git account:").length, 2);
+  assert.ok(await asked("p_backend"));
+
+  const told = fake.accounts.p_backend;
+  git(dir, box.env, "remote", "set-url", "origin", "https://github.com/demo-work/backend.git");
+  assert.doesNotMatch(await start(dir), /Git account/, "no name anywhere: unknown is no warning");
+  git(dir, box.env, "remote", "set-url", "origin", "https://demo-work@github.com/demo-work/backend.git");
+  assert.doesNotMatch(await start(dir), /Git account/);
+  git(dir, box.env, "remote", "set-url", "origin", "https://sam-private@github.com/sam-private/fork.git");
+  assert.doesNotMatch(await start(dir), /Git account/, "another repository");
+  git(dir, box.env, "remote", "set-url", "origin", "https://sam-private@github.com/demo-work/backend.git");
+  fake.accounts = null;
+  assert.doesNotMatch(await start(dir), /Git account/, "an older dashboard");
+  fake.accounts = { p_backend: told };
+
+  // the brief is full: it gives way to the line
+  fake.sop.push("x".repeat(12_000));
+  text = await start(dir);
+  fake.sop.pop();
+  assert.ok(text.length <= 9900 && text.endsWith(LINE));
+});
+
+test("in a bench the line names the app, also when the session was opened in the bench itself", async () => {
+  link(bench, "p_bench"); git(makeRepo(bench, box.env), box.env, "status");
+  mkdirSync(path.join(bench, "sites")); writeFileSync(path.join(bench, "sites", "apps.txt"), "sales_app\ncrm_plus\n");
+  for (const [name, owner] of [["sales_app", "demo-work"], ["crm_plus", "demo-shop"]]) repo(path.join(bench, "apps", name), `https://sam-private@github.com/${owner}/${name}.git`);
+  assert.match(await start(path.join(bench, "apps", "crm_plus"), bench), /a push from apps\/crm_plus to github\.com\/demo-shop\/crm_plus goes out as sam-private, but crm_plus uses demo-shop\. .* set it right in apps\/crm_plus: phd git account demo-shop\n/);
+  assert.match(await start(bench), /a push from apps\/sales_app to github\.com\/demo-work\/sales_app goes out as sam-private, but sales_app uses demo-work\./);
+});
+
+test("a session start asks for the accounts of the project and its services once a day, and again when the choice has changed", async () => {
+  const app = repo(path.join(top, "mobile app"), "https://demo-shop@github.com/demo-shop/app.git", "p_app"), dir = backend();
+  repo(top, null, "p_master");
+  updateState((s) => { s.links = Object.fromEntries([[top, "p_master"], [dir, "p_backend"], [app, "p_app"]].map(([root, projectId]) => [root, { projectId, url: fake.url, posted: true }])); }, box.env);
+  await start(top);
+  assert.ok(await asked("p_master", "p_backend", "p_app"));
+  assert.deepEqual(requests(ACCOUNTS).map((c) => c.query.project).sort(), ["p_app", "p_backend", "p_master"]);
+  assert.equal(readState(box.env).projects.p_app.gitAccounts.project.account, "demo-shop");
+  // registered from the worker above on; from here a session start has only this question
+  await until(() => readState(box.env).lastWorker);
+  fake.reset();
+  await start(dir);
+  fake.accounts.p_backend = { project: { repository: "github.com/demo-work/backend", account: "demo-new" } };
+  await start(dir);
+  assert.ok(await until(() => readState(box.env).projects.p_backend.gitAccounts.project.account === "demo-new"));
+  assert.deepEqual(requests(ACCOUNTS).map((c) => c.query.project), ["p_backend"], "not at the first of the two");
 });
