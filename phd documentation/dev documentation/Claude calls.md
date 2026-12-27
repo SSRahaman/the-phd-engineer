@@ -25,6 +25,8 @@ This holds for the 12 tools that say `adds` in `tools.ts`. They add a project, a
 
 Each such call keeps one document in `mcpCalls`. Its id is a hash of the sign-in, the tool and the arguments, and only one `create()` of an id succeeds, also between two servers. The code checks the time. `expireAt` only clears away what is over. An adding call costs one read and two writes more than before, and a repeated one reads two rows and writes none.
 
+A call that broke, or whose server stopped, may have stored its thing without telling anybody. Claude is sent to look, mostly with `phd_search`, and a search answers from text that each server holds for a while. So such a call tells every server to read again (`mayBeThere` in `once.ts`).
+
 **Only a tool that adds counts once.** A tool that sets something must not: “set A, set B, set A” has to end with A, and there the third call is the same as the first. A new write tool either says `adds`, or goes on the list in `test/mcpOnce.test.ts`.
 
 ## A move or an edit
