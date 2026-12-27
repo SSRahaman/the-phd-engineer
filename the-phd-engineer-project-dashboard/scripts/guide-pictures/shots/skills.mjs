@@ -33,9 +33,17 @@ function notesFolder() {
 /** What is added while the pictures are taken is "just now" in one run and "1 min ago" in the next. */
 const TIME = ["just now|\\d+ min ago", "2 min ago"];
 
+/** The window "Add a skill" with the reader's folder in it. */
+async function pick(s, w) {
+  await s.click("Add skill");
+  await s.upload("input[webkitdirectory]", [w.folder]);
+  await s.until({ field: "Skill name" });
+}
+
 const skills = {
   async prepare(app, w) {
-    await addVersion(app, CHECKOUT[0], { "SKILL.md": guide(...CHECKOUT, "# Checkout rules\n\nShow the total before the customer pays.") });
+    await addVersion(app, CHECKOUT[0], { "SKILL.md": guide(...CHECKOUT, "# Checkout rules\n\nShow the total before the customer pays.") }, { note: "The first rules" });
+    await addVersion(app, CHECKOUT[0], { "SKILL.md": guide(...CHECKOUT, "# Checkout rules\n\nShow the total before the customer pays.\n\nAsk for the postcode first.") }, { note: "Ask for the postcode first" });
     await addVersion(app, PAGE_WRITING[0], { "SKILL.md": guide(...PAGE_WRITING, "# Page writing\n\nWrite short sentences.") });
     await addVersion(app, PHOTOS[0], { "SKILL.md": guide(...PHOTOS, "# Photo sizes\n\nThe shop front is 1600 pixels wide.") });
     const fromClaude = { token: w.computers.home.token };
@@ -50,7 +58,7 @@ const skills = {
   shots: [
     {
       name: "skill-add", open: "/skills", size: [1040, 800],
-      act: async (s, w) => { await s.click("Add skill"); await s.upload("input[webkitdirectory]", [w.folder]); await s.until({ field: "Skill name" }); },
+      act: pick,
       marks: [{ target: { field: "Skill name" }, number: 3, side: "right" }, { target: "Add skill", number: 4 }],
       crop: { of: { window: true }, by: 8 },
     },
@@ -72,6 +80,24 @@ const skills = {
       crop: { of: [{ css: "h1" }, "Add skill", { css: ".list" }], by: 14 },
       rewrite: [TIME],
     },
+    {
+      name: "skill-files", open: "/skills", size: [1040, 1900],
+      act: async (s, w) => {
+        await pick(s, w); await s.type({ field: "What changed" }, "First set of website examples");
+        await s.click("Add skill"); await s.until("New version");
+        await s.click({ starts: "examples" }); await s.click({ starts: "contact.md" });
+      },
+      marks: [{ target: { css: "#files .tree-row" }, number: 2, side: "right", gap: -1 }, { target: { css: "#files .tree-row", nth: 1 }, number: 3, side: "right", gap: -1 }],
+      crop: { of: [{ css: "#files" }, { css: "[aria-label=Versions]" }], by: 12 },
+      rewrite: [TIME],
+    },
+    {
+      name: "skill-versions", open: "/skills/checkout-rules", size: [1040, 1900],
+      marks: [{ target: "Go back to this", number: 2 }],
+      crop: { of: { css: "[aria-label=Versions]" }, by: 12 },
+      rewrite: [TIME],
+    },
+    { name: "skill-sync", terminal: "skill-sync", folder: "~" },
   ],
 };
 export default skills;

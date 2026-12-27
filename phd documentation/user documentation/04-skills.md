@@ -6,6 +6,8 @@
 
 ## Try one ordinary folder
 
+### Make the folder
+
 1. In Finder, create a folder called `Website notes`. Put a short text file in it. Create a subfolder called `examples` and put a second file there. Your files can have different names from these.
 
 ```text
@@ -16,16 +18,29 @@ Website notes/
 ```
 
 2. Check the folder for private material. Remove passwords, customer data, keys and anything you do not want in your workspace. The app skips items such as `.git`, `node_modules` and environment files like `.env`. Other files may still contain secrets.
-3. In **Skills → Add skill**, select **Choose a folder**. Select **Website notes** itself and approve the browser’s file prompt. You can also drag the folder into the box.
-4. Check **Skill name**, the file count and the size. For this example, keep `website-notes` if the name is free. Reusing a name adds a version to that skill.
-5. Optionally write `First set of website examples` in **What changed**. Choose **Add skill** in the window. Leave the tab open while it reads and sends files.
-6. When the skill page opens, scroll to **Files**. Expand **examples** and open **contact.md**, or the file you put there. Check its contents.
 
-![Folder preview showing the generated name website-notes and three files](screen%20shots/skill-folder.png)
+### Send the folder
+
+1. Open [Skills](https://phd-engineer-322707862847.asia-south1.run.app/skills) and choose **Add skill**.
+2. Choose **Choose a folder**. Select **Website notes** itself and approve the browser’s file prompt. You can also drag the folder into the box.
+3. Check **Skill name**, the file count and the size. For this example, keep `website-notes` if the name is free. Reusing a name adds a version to that skill.
+4. Choose **Add skill** in the window. Leave the tab open while it reads and sends files. If you like, write `First set of website examples` in **What changed** before that.
+
+![The window Add a skill with the folder Website notes, its name and its three files](screen%20shots/skill-add.webp)
+
+**You should see** the page of your new skill.
 
 **Why three files?** Claude starts with a small instruction file called `SKILL.md`. The dashboard created this file in the uploaded copy because the example folder had none. The two originals on your Mac stay where they were.
 
-![The published website-notes skill with its generated guide and the examples folder](screen%20shots/skill-saved.png)
+### See that everything has arrived
+
+1. On the page of the skill, scroll down to **Files**.
+2. Choose the folder **examples**. It opens.
+3. Choose **contact.md**, or the file you put there.
+
+![The panel Files with the folder examples open and the text of contact.md, and the version below it](screen%20shots/skill-files.webp)
+
+**You should see** the text of your file on the right. Under **Versions**, the word **Published** says that Claude can use this version.
 
 ## If your folder already contains a skill
 
@@ -33,11 +48,23 @@ Website notes/
 - If the guide is invalid or too large, select **Keep original files and create a new SKILL.md** when offered. Your originals go under `source/` in the copy. The new guide treats them as reference material. To preserve executable instructions, fix the original guide and select the folder again.
 - One selected folder becomes **one skill**. For three separately named skills, upload each of the three skill folders separately. Only files and the paths leading to them are included. Empty folders may disappear.
 
-## Publish and use it
+## Publish a version that waits
 
-1. Look for **published** and the version number. Your own upload can publish immediately. A version that needs review appears in **Update requests**. Open it, review the changes and checks, then choose **Publish** only if you trust the contents.
-2. In a connected Claude session, try “Use website-notes. Read examples/contact.md and give me a checklist for the Contact form. Leave the files unchanged.”
-3. To install a published skill for Claude Code on just the current linked Mac, run the command below in Terminal. Replace the name if you chose a different one.
+Your own upload is usually published at once. A version that needs a look, and everything Claude or a computer sends, waits until the owner publishes it.
+
+1. Open [Skills](https://phd-engineer-322707862847.asia-south1.run.app/skills) and choose **Update requests**.
+2. Choose **Review** beside the skill. Read what changed and what the checks say.
+3. Choose **Publish**, there or in the list, but only if you trust the contents.
+
+![The list of update requests, with Review, Reject and Publish beside each skill](screen%20shots/skill-publish.webp)
+
+**You should see** the request leave the list. If you do not want the version, choose **Reject**. Nothing changes then.
+
+## Use the skill
+
+In a connected Claude session, try “Use website-notes. Read examples/contact.md and give me a checklist for the Contact form. Leave the files unchanged.”
+
+To install a published skill for Claude Code on just this computer, run the command below in Terminal. The folder does not matter. Replace the name if you chose a different one.
 
 ```sh
 phd skills install website-notes
@@ -47,14 +74,26 @@ To bring every file to this computer at once, use `phd skills install website-no
 
 ## Turn on auto-sync for several skills
 
-1. On each computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) and install or update the agent. Check `phd --version` in Terminal. Use version 0.3.1 or later. Sign in if needed, then run `phd skills auto on`. If you switched [background sync](05-connect-mac.md#control-background-sync) on there, run `phd context stop` after an update, wait a few seconds, then run `phd context start`. It then uses the new version.
-2. Sign in to [Skills](https://phd-engineer-322707862847.asia-south1.run.app/skills) as the workspace owner. Search for a word if you only want a group. In this example, `design` finds two of three skills.
-3. Check individual boxes or choose **Select all shown**. Check the selected count. **Clear** cancels your selection.
-4. Choose **Enable auto-sync**. The **Auto-sync** badge shows which published skills will be delivered. Skills outside the filter keep their settings.
+Auto-sync brings the skills you mark to each computer that takes part, and later their new versions.
 
-![Two design skills selected on the Skills page](screen%20shots/bulk-skills.png)
+### Mark the skills
 
-5. Start Claude Code in a linked project. It checks for new versions and downloads them. With [background sync](05-connect-mac.md#control-background-sync) on, the computer also checks every five minutes by itself. For an immediate check, run the following commands in Terminal.
+1. Sign in to [Skills](https://phd-engineer-322707862847.asia-south1.run.app/skills) as the workspace owner. If you only want a group, type a word into **Search skills**.
+2. Mark the skills one by one, or choose **Select all shown**. Check how many are selected. **Clear** takes the marks away.
+3. Choose **Enable auto-sync**.
+
+![Two marked skills, with Enable auto-sync and Disable auto-sync above the list](screen%20shots/skills-auto-sync.webp)
+
+**You should see** the word **Auto-sync** beside each of them, as beside **Checkout rules** in the picture. Skills that the search does not show keep their settings.
+
+### Let a computer take part
+
+1. On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) and install or update the agent. Check `phd --version` in Terminal. Use version 0.3.1 or later.
+2. Sign in if needed, then run `phd skills auto on`. If you switched [background sync](05-connect-mac.md#control-background-sync) on there, run `phd context stop` after an update, wait a few seconds, then run `phd context start`. It then uses the new version.
+3. Start Claude Code in a linked project. It checks for new versions and downloads them. With [background sync](05-connect-mac.md#control-background-sync) on, the computer also checks every five minutes by itself.
+4. To see the skills on a Mac, press **Shift + Command + G** in Finder. Enter `~/.claude/skills` and press Return. Look for the skill by name. On Linux, open that same path in your file manager.
+
+For an immediate check, run the following commands in Terminal.
 
 ```sh
 phd skills sync
@@ -63,8 +102,6 @@ phd skills status
 
 For a quick preview on macOS or Linux, run `phd skills status | head -8`. To see the whole list, run `phd skills status` by itself.
 
-6. On a Mac, press **Shift + Command + G** in Finder. Enter `~/.claude/skills` and press Return. Look for the skill by name. On Linux, open that same path in your file manager.
-
 ## Stop updates or resolve a skipped skill
 
 - To stop future updates across devices, mark the skills and choose **Disable auto-sync**. The copies already on your computers remain in place.
@@ -72,8 +109,6 @@ For a quick preview on macOS or Linux, run `phd skills status | head -8`. To see
 - If you used `phd skills remove website-notes`, reinstall it manually when you want it back on that computer.
 - A matching folder can join auto-sync. If files differ, run `phd skills status` and review them. Save your work in a separate folder before replacing anything. If you want to keep your local version, leave it in place.
 - Auto-sync brings down published changes to your global skills folder. Copies in individual projects stay manual. The computer never uploads a local edit automatically. To send your changes yourself, use **Add skill** or [sync the one skill](#sync-one-skill-in-both-directions). To download a single skill manually, use `phd skills install website-notes --full`.
-
-![Mobile view with two auto-sync badges and the controls to disable future updates](screen%20shots/bulk-mobile.png)
 
 ## Let Claude write a skill for you
 
@@ -96,11 +131,13 @@ Use this when you changed a skill on this computer, or when you are not sure whi
 phd skills sync website-notes --check
 ```
 
-3. Run it.
+3. Run it. Write what you changed between the quotation marks.
 
 ```sh
 phd skills sync website-notes --note "What I changed"
 ```
+
+![Terminal after both commands: one changed file is found, then sent as an update request](screen%20shots/skill-sync.webp)
 
 - If the dashboard has the newer version, it is downloaded.
 - If your copy is newer, it is sent. It waits on the **Skills** page until the owner publishes it.
@@ -116,10 +153,23 @@ phd skills sync website-notes --note "What I changed"
 
 ## Make a change or undo it
 
-1. Edit your local folder, open the existing skill and choose **New version**.
-2. Select the complete updated folder, write what changed and choose **Add version**. Include the files you want to keep.
-3. Review the new version and publish it if required. An identical folder needs no new version.
-4. To undo a change, find a known good version and select **Go back to this**. Use **Download .zip** to keep a separate copy.
+### Add a version
+
+1. Change the files in your local folder.
+2. Open the skill in the dashboard and choose **New version**.
+3. Choose **Choose a folder** and select the complete folder. A file that is missing in it is missing in the new version.
+4. Write what you changed in **What changed**, then choose **Add version**.
+
+**You should see** the new version under **Versions**. If it waits, publish it. An identical folder needs no new version.
+
+### Go back to an older version
+
+1. Open the skill and scroll down to **Versions**.
+2. Beside the version that was good, choose **Go back to this**.
+
+![The panel Versions with the published version and Go back to this beside the earlier one](screen%20shots/skill-versions.webp)
+
+**You should see** the word **Published** beside that version. The other one stays in the list. Use **Download .zip** at the top to keep a separate copy.
 
 ## Large folders
 

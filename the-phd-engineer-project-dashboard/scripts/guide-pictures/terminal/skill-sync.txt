@@ -1,0 +1,14 @@
+[2] $ phd skills sync website-notes --check
+
+  ○ website-notes  would be sent as a new version  1 changed  (nothing was sent:
+ --check)
+      changed: examples/contact.md
+
+[3] $ phd skills sync website-notes --note "Say when somebody answers"
+
+  ✓ website-notes  sent v2  1 changed  1 file sent (172 B), 2 already in the lib
+rary
+      changed: examples/contact.md
+  ○ It is an update request now. The owner opens Skills on the dashboard and pub
+lishes it there.
+      Until then only this computer has the change.

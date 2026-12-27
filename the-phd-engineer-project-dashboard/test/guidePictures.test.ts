@@ -32,7 +32,7 @@ const BY_HAND = new Set([
   // the board
   "new-project.png", "built-on.png", "unsaved-card.png", "board.png", "review.png", "drop-tile.png", "drop-note.png", "drop-resource.png", "guide.png",
   // Claude's rules, conversations and skills
-  "skill-folder.png", "skill-saved.png", "bulk-skills.png", "bulk-mobile.png", "sop.png", "prompt-skills.png", "draft-ready.png", "frappe-apps.png", "languages.png", "git-report.png",
+  "sop.png", "prompt-skills.png", "draft-ready.png", "frappe-apps.png", "languages.png", "git-report.png",
   // files and documents
   "memory.png", "docs-folders.png", "markdown-reader.png", "share-access.png", "docs-sync.png", "upload-question.png", "drive.png", "files.png", "retention.png", "backup.png", "mac-setup-backup.png", "guest-docs.png",
   // computers and people
