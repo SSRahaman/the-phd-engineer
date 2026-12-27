@@ -1,3 +1,5 @@
+import { refused } from "@/lib/liveConnection";
+
 /*
   The board's calls to the card API. One helper so every call sends JSON the same way and no
   caller has to remember that a failed fetch throws while a failed request does not.
@@ -19,6 +21,7 @@ export async function send<T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELE
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(limit),
     });
+    if (res.status === 401) refused();
     const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
     return { ok: res.ok, status: res.status, data: res.ok ? data : null, error: res.ok ? null : data?.error ?? null };
   } catch {
@@ -29,7 +32,8 @@ export async function send<T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELE
 /** What to tell the person when a request did not go through: what happened, then what to do. */
 export function failure(what: string, reply: Reply): string {
   if (reply.status === 0) return `${what} The server could not be reached. Check the connection and try again.`;
-  if (reply.status === 401 || reply.status === 403) return `${what} You do not have permission for this, or your sign-in has expired.`;
+  if (reply.status === 401) return `${what} Your sign-in has ended. Sign in again.`;
+  if (reply.status === 403) return `${what} You do not have permission for this.`;
   if (reply.status === 404) return `${what} This was deleted meanwhile. Copy any text you need, then load the page again.`;
   if (reply.status === 409) return `${what} Someone changed it after you began. Choose which text to keep.`;
   if (reply.status === 413) return `${what} It is too large to save. Shorten it or remove an image.`;

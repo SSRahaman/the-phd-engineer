@@ -139,7 +139,7 @@ test("nothing is carried out for a paused computer", async () => {
 test("a person whose sign-in has ended reads a sentence for people, because many pages show the reason as it is", async () => {
   const res = await proxy(new NextRequest(`${SITE}/api/drive`, { headers: { host: new URL(SITE).host, "sec-fetch-site": "same-origin" } }));
   assert.equal(res.status, 401);
-  assert.deepEqual(await res.json(), { error: "Your sign-in has expired. Reload the page and sign in again.", code: "unauthorized" });
+  assert.deepEqual(await res.json(), { error: "Your sign-in has ended. Reload the page and sign in again.", code: "unauthorized" });
 });
 
 test("a stranger learns nothing new: an unknown, expired or revoked token is answered as before, also of a paused computer", async () => {

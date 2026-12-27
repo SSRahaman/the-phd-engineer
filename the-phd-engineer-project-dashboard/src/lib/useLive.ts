@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRuntime } from "@/components/RuntimeProvider";
-import { listen, liveRevision, liveStatus, serverAway, watchLive, type LiveEvent, type LiveListener, type LiveStatus } from "./liveConnection";
+import { listen, liveRevision, liveStatus, serverAway, signInEnded, watchLive, type LiveEvent, type LiveListener, type LiveStatus } from "./liveConnection";
 
 /* The live feed for components. How a page is connected, and when it is not, is in lib/liveConnection.ts. */
 
@@ -64,6 +64,11 @@ export function useLiveRevision(): string | null {
 /** The server cannot be reached: for the line in the shell. */
 export function useServerAway(): boolean {
   return useSyncExternalStore(watchLive, serverAway, () => false);
+}
+
+/** The sign-in has ended: for the other line in the shell. */
+export function useSignInEnded(): boolean {
+  return useSyncExternalStore(watchLive, signInEnded, () => false);
 }
 
 /** "live" while the feed is connected: for the indicator in the shell. */

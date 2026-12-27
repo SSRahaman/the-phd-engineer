@@ -14,6 +14,7 @@ import { LiveIndicator } from "./shell/LiveIndicator";
 import { PageWait } from "./shell/PageWait";
 import { ServerAway } from "./shell/ServerAway";
 import { SidebarNav } from "./shell/SidebarNav";
+import { SignedOut } from "./shell/SignedOut";
 import { titleFor } from "./shell/nav";
 
 /*
@@ -94,7 +95,7 @@ function Shell({ pathname, children }: { pathname: string; children: ReactNode }
       </Drawer>
       <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
       <PageWait />
-      <main id="main" className="shell-main" tabIndex={-1}><DashboardUpdate /><ServerAway /><GithubHealthProvider>{children}</GithubHealthProvider></main>
+      <main id="main" className="shell-main" tabIndex={-1}><DashboardUpdate /><ServerAway /><SignedOut /><GithubHealthProvider>{children}</GithubHealthProvider></main>
     </div>
   );
 }

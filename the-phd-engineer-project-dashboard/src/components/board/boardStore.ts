@@ -1,4 +1,4 @@
-import { noAnswer } from "@/lib/liveConnection";
+import { noAnswer, refused } from "@/lib/liveConnection";
 import { LIMIT_MS, send, type Reply } from "./api";
 import { withMoves, type BoardData, type Move } from "./model";
 
@@ -43,7 +43,7 @@ export function boardStore(initial: BoardData) {
     const mine = ++asked, known = moves.filter((m) => m.saved);
     set({ loading: true });
     const next = await fetch(`/api/boards/${initial.id}?list=1`, { cache: "no-store", signal: AbortSignal.timeout(LIMIT_MS) })
-      .then((r) => (r.ok ? (r.json() as Promise<BoardData>) : null), () => { noAnswer(); return null; }).catch(() => null);
+      .then((r) => { if (r.status === 401) refused(); return r.ok ? (r.json() as Promise<BoardData>) : null; }, () => { noAnswer(); return null; }).catch(() => null);
     if (mine !== asked) return;
     set({ loading: false, failed: !next });
     if (!next) return;

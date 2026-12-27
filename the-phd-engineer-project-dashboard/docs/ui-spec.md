@@ -381,6 +381,7 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - Contrast ≥ 4.5:1 for text (the tokens above satisfy this in both themes).
 - Targets ≥ 32px (≥ 40px on touch widths).
 - A question that is answered with Cancel gives the focus back to its button (`ConfirmButton`), and **All notes** to the note that was open.
+  An editor that closes gives it back to the button that opened it (`ui/useFocusBack.ts`): the texts of a card and the pages in Docs.
 - Overlays trap focus and restore it on close; Esc closes. An element with `tabindex="-1"` (a listbox
   option, an unselected tab) is not a Tab stop and is not counted as one by the trap.
 - Loading inside a page that is open: keep the previous content and show a small `Spinner` in the
@@ -389,6 +390,7 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   back, the open page reads again by itself, once. Never under words that somebody may be typing: that read is
   owed, and made when the editor is closed. A form that is always on the page marks itself with `data-empty`
   while nothing is typed in it, or the page around it would never be read again.
+- When the sign-in has ended, the same place says that, with **Sign in again** (`shell/SignedOut`). Never both lines.
 - A press never looks lost. When the next page takes longer than 0.2 seconds, a line runs along the top
   of the window and the old page fades until the new one is there (`shell/PageWait.tsx`). That covers
   the menu, links, the search palette and Back. No page has a `loading.tsx`: React keeps such a frame for

@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { headingOf, linksBetween, type LinkedPage, type PageLink } from "@/lib/docs/links";
-import { noAnswer } from "@/lib/liveConnection";
+import { getJson } from "./ui/useFetched";
 import { MarkdownViewer } from "./MarkdownViewer";
 
 /*
@@ -46,7 +46,7 @@ export function usePageText(page: { id: string; updatedAt: string } | null | und
       setFailed(copy ? "" : `${id} ${listed}`);
       if (copy) setTexts((all) => ({ ...all, [id]: { ...copy, listed } }));
     };
-    fetch(wanted, { cache: "no-store" }).then((r) => (r.ok ? (r.json() as Promise<PageCopy>) : null)).then(done, () => { if (alive) noAnswer(); done(null); });
+    void getJson<PageCopy>(wanted, "no-store").then(({ data }) => done(data));
     return () => { alive = false; };
   }, [wanted, id, listed, turn]);
   return {

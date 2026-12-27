@@ -223,9 +223,9 @@ test("a request of the page that finds nobody has the server looked for, never w
   leave();
 });
 
-test("the page says that the server is away: not in the first seconds, not for a sign-in that expired, and not after it is back", async (t) => {
+test("the page says that the server is away: not in the first seconds, not for a sign-in that has ended, and not after it is back", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 35_000_000 });
-  const { listen, watchLive, serverAway, noAnswer, lookAgain } = await import("../src/lib/liveConnection");
+  const { listen, watchLive, serverAway, signInEnded, noAnswer, lookAgain } = await import("../src/lib/liveConnection");
   const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
   let head: () => Promise<Response> = () => Promise.reject(new TypeError("Failed to fetch"));
   t.mock.method(globalThis, "fetch", () => head());
@@ -243,19 +243,65 @@ test("the page says that the server is away: not in the first seconds, not for a
   lookAgain(); assert.equal(serverAway(), true); await fails(); assert.equal(serverAway(), true);
   lookAgain(); answers(FakeSource.made.at(-1)!); assert.equal(serverAway(), false, "the server is back");
 
-  // The feed is refused, and the server is there: every part of the page says that the sign-in has expired.
+  // The feed is refused, and the server is there: that is another line.
   head = () => Promise.resolve(new Response(null, { status: 401 }));
   noAnswer();
-  for (const s of [1, 2, 4]) { t.mock.timers.tick(s * 1000); await fails(); }
-  assert.equal(serverAway(), false);
+  t.mock.timers.tick(1000); await fails();
+  assert.deepEqual([serverAway(), signInEnded()], [false, true]);
 
   // The server is gone, and a proxy in front of it answers in its place.
   head = () => Promise.resolve(new Response(null, { status: 502 }));
   lookAgain(); await fails();
   for (const s of [1, 2]) { t.mock.timers.tick(s * 1000); await fails(); }
-  assert.equal(serverAway(), true);
+  assert.deepEqual([serverAway(), signInEnded()], [true, false], "one line at a time, and a server that is not there cannot sign anybody in");
+  // It is back, and the sign-in has ended meanwhile.
+  head = () => Promise.resolve(new Response(null, { status: 401 }));
+  lookAgain(); await fails();
+  assert.deepEqual([serverAway(), signInEnded()], [false, true]);
   lookAgain(); answers(FakeSource.made.at(-1)!);
+  assert.equal(signInEnded(), false);
   leave(); unwatch();
+});
+
+test("coming back after the sign-in has ended: the page says so at once and does not go on asking (#card1582)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 36_000_000 });
+  const { listen, signInEnded, watchLive } = await import("../src/lib/liveConnection");
+  t.mock.method(globalThis, "fetch", () => Promise.resolve(new Response(null, { status: 401 })));
+  const refuses = async () => { const es = FakeSource.made.at(-1)!; es.readyState = FakeSource.CLOSED; es.onerror?.(); for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  for (const live of [false, true]) {
+    FakeSource.made.length = 0;
+    let told = 0;
+    const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), live), unwatch = watchLive(() => { told += 1; });
+    if (live) FakeSource.made[0].onopen!(); else { t.mock.timers.tick(60_000); focus(); }
+    heard.length = 0; told = 0;
+    await refuses();
+    assert.equal(signInEnded(), true, `live ${live}`);
+    assert.ok(told > 0);
+    t.mock.timers.tick(120_000);
+    assert.equal(asked(), 1, "looking for the server again does not sign anybody in");
+    // Signed in again in another window: coming back finds it, and everything on the screen is read again.
+    focus();
+    assert.equal(asked(), 2);
+    FakeSource.made[1].onopen!();
+    assert.equal(signInEnded(), false);
+    assert.deepEqual(heard, [true]);
+    leave(); unwatch();
+  }
+});
+
+test("a request of the page that is refused says that the sign-in has ended", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 37_000_000 });
+  const { listen, refused, signInEnded } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), false);
+  refused();
+  assert.equal(signInEnded(), true);
+  t.mock.timers.tick(60_000);
+  assert.equal(asked(), 0, "nothing is asked until the person comes back");
+  t.mock.timers.tick(1_000); focus();
+  answers(FakeSource.made[0]);
+  assert.deepEqual([signInEnded(), heard], [false, [true]]);
+  leave();
 });
 
 test("on: the page connects at once, lets go while hidden and reconnects when shown", async () => {

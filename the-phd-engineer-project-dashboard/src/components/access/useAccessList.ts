@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { noAnswer } from "@/lib/liveConnection";
+import { noAnswer, refused } from "@/lib/liveConnection";
 import { useLive } from "@/lib/useLive";
 import { explain, request } from "../auth/api";
 
@@ -24,7 +24,7 @@ export function useAccessList<T>(url: string): { data: T | null; error: string; 
     const mine = ++seq.current;
     const r = await request<T>("GET", url);
     if (mine !== seq.current) return;
-    if (r.status === 0) noAnswer();
+    if (r.status === 0) noAnswer(); else if (r.status === 401) refused();
     setState((s) => (r.ok ? { data: r.data, error: "", loaded: true } : { data: s.data, error: explain(r, "This list could not be loaded."), loaded: true }));
   }, [url]);
 

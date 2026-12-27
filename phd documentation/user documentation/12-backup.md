@@ -82,7 +82,7 @@ To look inside a backup, double-click it on a Mac. `README.txt` in the new folde
 | The browser says that the download failed | Keep the computer awake and start again. If it fails again, open **Access → Audit**. The line **A backup download broke off** says why. |
 | It fails after about an hour | Google Cloud ends each download after 60 minutes. Use a faster connection. |
 | **Two backup downloads are running already** | Wait for one to finish, or stop one in your browser’s list of downloads. |
-| **Your sign-in has expired** | Reload the page, sign in and start again. |
+| **Your sign-in has ended** | Reload the page, sign in and start again. |
 | `npm` cannot be found | Install Node.js, open a new Terminal window and repeat the check. |
 
 ---

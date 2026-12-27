@@ -4,8 +4,9 @@ import type { Failed } from "./useFetched";
 // The words of `failure()` in components/board/api.ts, without "try again": the button beside them says it.
 const why = (status: number): string =>
   status === 0 ? "The server could not be reached. Check the connection."
-    : status === 401 || status === 403 ? "You do not have permission for this, or your sign-in has expired."
-      : "The server answered with an error.";
+    : status === 401 ? "Your sign-in has ended. Sign in again."
+      : status === 403 ? "You do not have permission for this."
+        : "The server answered with an error.";
 
 /**
  * What stands on the screen when a request that reads did not work: what could not be loaded, why, and the
@@ -26,7 +27,7 @@ export function LoadFailed({ what, line, stale, status, busy, onRetry, reason = 
   // A press then does nothing: a second request would throw away the one that is on its way.
   const again = <button type="button" className={line || stale ? "btn btn-sm" : "btn"} aria-disabled={busy || undefined} onClick={busy ? undefined : onRetry}>{busy ? "Trying again" : "Try again"}</button>;
   if (stale) {
-    // Trying again does not help a person whose sign-in has expired. Everyone else needs to know how old this is.
+    // Trying again does not help a person whose sign-in has ended. Everyone else needs to know how old this is.
     const next = status === 401 || status === 403 ? why(status) : "You see what was loaded before.";
     return <div className="notice notice-action" role="status"><p>{what} could not be read again. {next}</p>{again}</div>;
   }

@@ -16,6 +16,7 @@ import { CopyButton } from "../ui/CopyButton";
 import { Drawer } from "../ui/Drawer";
 import { Field } from "../ui/Field";
 import { useFetched } from "../ui/useFetched";
+import { useFocusBack } from "../ui/useFocusBack";
 import { clearDrafts } from "@/lib/drafts";
 import { CardField } from "./CardField";
 import { CardHistory } from "./CardHistory";
@@ -86,18 +87,6 @@ const refused = (what: string, reply: Reply) => (reply.status === 404 ? `${what}
 const tagsIn = (line: string) => [...new Set(line.split(",").map((t) => t.trim()).filter(Boolean))];
 const sameText = (a: string, b: string) => a === b || (isBlank(a) && isBlank(b));
 
-/**
- * The button that opens an editor gets the focus back when the editor closes (#card1373), unless the person
- * went on to another field while the save was under way. It is a new button then, so it takes the focus itself:
- * `[section, autoFocus of the button, call this as the editor closes]`.
- */
-function useFocusBack() {
-  const section = useRef<HTMLElement>(null);
-  const [back, setBack] = useState(false);
-  const closing = () => { const at = document.activeElement, here = section.current; setBack(!at || !here || at.contains(here) || here.contains(at)); };
-  return [section, back, closing] as const;
-}
-
 function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, onMove }: {
   card: CardInfo; lanes: BoardColumn[]; apps: string[]; projectId: string | null;
   onClose: () => void; onChanged: () => void;
@@ -162,7 +151,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
   const draft = useEdit(`card/${card.id}/text`, body, text.latest, sameText);
   const [opened, setOpened] = useState(false);
   const editing = opened || !!draft.now;       // unsaved words open the editor by themselves
-  const [textSection, focusEdit, leavingText] = useFocusBack();
+  const [textSection, editButton, leavingText] = useFocusBack();
   function closeEditor() { leavingText(); setOpened(false); }
   async function saveBody() {
     const sent = draft.read();
@@ -185,7 +174,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
   const begun = lanes.find((l) => l.id === note.now?.lane);
   /** "from UAT to Testing": where the card went after the note was begun. */
   const strayed = begun && lane && begun !== lane && `from ${begun.title} to ${lane.title}`;
-  const [noteSection, focusWrite, leavingNote] = useFocusBack();
+  const [noteSection, writeButton, leavingNote] = useFocusBack();
   function writeNote(html: string) { setWriting(true); note.set(isBlank(html) ? null : { html, lane: note.now?.lane ?? card.columnId }); }
   function closeNote() { leavingNote(); setWriting(false); }
   /** The note was sent. What was typed since stays, and then the editor stays open too. */
@@ -275,7 +264,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
         <div className="spread">
           <h3 id="card-description" className="section-title">Description</h3>
           {editing ? !draft.changed && <Unsaved waiting={draft.waiting} kept={draft.kept} />
-            : text.copy && <button type="button" autoFocus={focusEdit} className="btn btn-sm" disabled={!text.latest} onClick={() => setOpened(true)}>{body ? "Edit" : "Add description"}</button>}
+            : text.copy && <button type="button" ref={editButton} className="btn btn-sm" disabled={!text.latest} onClick={() => setOpened(true)}>{body ? "Edit" : "Add description"}</button>}
         </div>
         {text.failed && <div className="cluster"><p role="alert">{text.copy ? "The newest description could not be loaded. You see the earlier one." : "The description could not be loaded."}</p><button type="button" className="btn btn-sm" onClick={text.retry}>Try again</button></div>}
         {editing ? (
@@ -300,7 +289,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
         <div className="spread">
           <h3 id="card-note" className="section-title">{isDone ? "Done" : isUat ? "Review" : "Feedback"}</h3>
           {composing ? !strayed && <Unsaved waiting={note.waiting} kept={note.kept} />
-            : <button type="button" autoFocus={focusWrite} className="btn btn-sm" disabled={isDone && !backlog} onClick={() => setWriting(true)}>{isDone ? "Reopen" : "Write feedback"}</button>}
+            : <button type="button" ref={writeButton} className="btn btn-sm" disabled={isDone && !backlog} onClick={() => setWriting(true)}>{isDone ? "Reopen" : "Write feedback"}</button>}
         </div>
         {composing && (
           <>

@@ -50,6 +50,9 @@ When the connection was gone it reads once more by itself ([lib/liveConnection.t
 A list with a request of its own uses `getJson()`, which has the server looked for when nobody answered, and
 listens with `useLive`.
 
+`useFocusBack()` `→ [section, button, closing]` gives the focus back to the button that opened an editor. Both refs go on the
+elements, and `closing()` is called as the editor closes.
+
 Other hooks and constants: `useModal(ref, open, onClose)` (focus trap, Esc, scroll lock — used by
 `Dialog`, `Drawer` and the command palette; an element with `tabindex="-1"` is not a Tab stop
 for the trap), `useHydrated()`, `scrollWithin()` (brings an item into view in its own list, never moving the page), `tokens.ts` (`THEME_COLOR`, `THEME_KEY`).

@@ -196,7 +196,7 @@ async function admit(req: NextRequest): Promise<Headers | Response> {
       // Only a browser sends this header, and many pages show the reason as it is: a person reads it there.
       const inBrowser = req.headers.has("sec-fetch-site");
       return NextResponse.json(
-        { error: inBrowser ? "Your sign-in has expired. Reload the page and sign in again." : "unauthorized — sign in, or send an access token as 'Authorization: Bearer <token>'", code: "unauthorized" },
+        { error: inBrowser ? "Your sign-in has ended. Reload the page and sign in again." : "unauthorized — sign in, or send an access token as 'Authorization: Bearer <token>'", code: "unauthorized" },
         {
           status: 401,
           // RFC 9728: tells an MCP client where to discover how to get a token for this server.

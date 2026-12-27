@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { LIMIT_MS } from "@/components/board/api";
-import { noAnswer } from "@/lib/liveConnection";
+import { noAnswer, refused } from "@/lib/liveConnection";
 import { onceFree, useLive } from "@/lib/useLive";
 
 /** The last request did not work. Goes as it is into `LoadFailed`. */
@@ -21,13 +21,14 @@ export function anyFailed(...lists: { failed: Failed | null }[]): Failed | null 
   return first ? { ...first, busy: failed.some((f) => f.busy), onRetry: () => { for (const f of failed) f.onRetry(); } } : null;
 }
 
-/** `status` says why there is no answer, as in `Failed`. When nobody answered, the server is looked for (lib/liveConnection.ts). */
+/** `status` says why there is no answer, as in `Failed`. When nobody answered, the server is looked for, and a sign-in that has ended is said (lib/liveConnection.ts). */
 export async function getJson<T>(url: string, cache?: RequestCache): Promise<{ data: T; status: null } | { data: null; status: number }> {
   const line = new AbortController();
   // Only until the answer begins: a long list on a slow line takes its time to arrive.
   const limit = setTimeout(() => line.abort(), LIMIT_MS);
   try {
     const r = await fetch(url, { cache, signal: line.signal }).finally(() => clearTimeout(limit));
+    if (r.status === 401) refused();
     return r.ok ? { data: (await r.json()) as T, status: null } : { data: null, status: r.status };
   } catch {
     noAnswer();

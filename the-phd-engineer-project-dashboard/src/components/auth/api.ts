@@ -66,7 +66,7 @@ export function explain(reply: Reply, what: string): string {
     return `${head}. Try again in ${mins} min, at ${clock(new Date(Date.now() + reply.retryAfter * 1000))}.`;
   }
   // The proxy's 401 is written for a program ("send an access token as…"); a person needs the other half.
-  if (reply.code === "unauthorized") return "Your sign-in has expired. Reload the page and sign in again.";
+  if (reply.code === "unauthorized") return "Your sign-in has ended. Reload the page and sign in again.";
   if (reply.code === "csrf") return `${what} The request did not come from this page. Reload it and try again.`;
   if (reply.error) return sentence(reply.error);
   return `${what} Try again.`;

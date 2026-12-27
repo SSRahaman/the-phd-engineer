@@ -18,6 +18,9 @@
   of the page reached nobody. The server is looked for a few times, and the page is told once it answers.
   `online` alone proves nothing, the server may still be out of reach.
 
+  WHEN THE SIGN-IN HAS ENDED (#card1582), in both: the feed is refused, or a request of the page is. The page
+  says so and stops looking. It asks again when the person comes back, who may have signed in in another tab.
+
   >>> An event says WHAT changed, never the new data: re-fetch through the normal API in the callback.
 
   >>> WHY this is not inside the hook's file: the rule that an open page asks for nothing is what
@@ -63,6 +66,7 @@ let lastAnswer = 0;
 let wired = false;
 let lost = false;
 let away = false;
+let ended = false;
 let tries = 0;
 let triedAt = 0;
 let nextTry: ReturnType<typeof setTimeout> | undefined;
@@ -89,17 +93,17 @@ function open() {
   const es = new EventSource("/api/live");
   source = es;
   let errors = 1;                                  // in a row. Nobody has answered yet
-  es.onopen = () => { errors = 0; away = false; lastAnswer = Date.now(); setStatus("live"); resync(); };
+  es.onopen = () => { errors = 0; away = ended = false; lastAnswer = Date.now(); setStatus("live"); resync(); };
   es.onerror = () => {
     if (es !== source) return;
     const over = !standing || es.readyState === EventSource.CLOSED;
     errors += 1;
     // On: the server hangs up now and then and the browser opens the line again. Two errors in a row mean nobody is there.
     if (errors > 1 || (standing && over)) lost = true;
-    if (!over) { setStatus("connecting"); if (errors > 2) void sayAway(); return; }
+    if (!over) { setStatus("connecting"); if (errors > 2) void sayWhy(true); return; }
     // Off: the server has answered and hung up. Closing here is what stops the browser's own retry.
     close();
-    if (lost) { tryLater(); if (tries > 1) void sayAway(); }
+    if (lost) { tryLater(); void sayWhy(tries > 1); }
   };
   es.addEventListener("release", (event) => {
     const id = (event as MessageEvent<string>).data;
@@ -133,19 +137,33 @@ function tryLater() {
   }, WAITS_S[tries] * 1000);
 }
 
-const ask = () => fetch("/api/live", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) });
+/** The status of the server's answer, 0 when nobody answered. */
+const ask = (): Promise<number> => fetch("/api/live", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) }).then((r) => r.status, () => 0);
+/** A 502 is no answer: a proxy says that it found nobody. */
+const isAnswer = (status: number): boolean => status > 0 && status < 500;
 
-/** Is anybody there? A refusal is an answer: the sign-in has expired. A 502 is none: a proxy says that it found nobody. */
-export const anybodyThere = (): Promise<boolean> => ask().then((r) => r.status < 500, () => false);
+/** Is anybody there? A refusal is an answer: the sign-in has ended. */
+export const anybodyThere = (): Promise<boolean> => ask().then(isAnswer);
 
 /**
- * The feed did not open: is nobody there, or did the server refuse a sign-in that has expired? Only the first is said
- * on the page, and not in the first seconds, because a laptop that wakes up has no network for a moment.
+ * The feed did not open, and an EventSource does not say why. A sign-in that has ended is said at once. That nobody is
+ * there is said only after some tries, because a laptop that wakes up has no network for a moment.
  */
-async function sayAway() {
-  if (away) return;
-  if (await anybodyThere() || !lost) return;       // not `lost` any more: it was found meanwhile
-  away = true;
+async function sayWhy(often: boolean) {
+  const status = await ask();
+  if (!lost) return;                               // it was found meanwhile
+  if (status === 401) refused();
+  else if (often && !isAnswer(status)) { away = true; ended = false; changed(); }
+}
+
+/**
+ * The server refused a request of the page, because nobody is signed in any more.
+ * >>> RULE: a route that the pages use answers 401 for nothing else. What GitHub or GitLab refuse gets another status.
+ */
+export function refused(): void {
+  clearTimeout(nextTry); nextTry = undefined;      // looking again signs nobody in
+  lost = ended = true;
+  away = false;
   changed();
 }
 
@@ -161,9 +179,9 @@ function askNow() { tries = 0; lastRead = Date.now(); open(); }
 /** The person asks whether the server is back. On: the browser would wait for its own next try. */
 export function lookAgain(): void { lost = true; close(); askNow(); }
 
-/** Off: the person is back at this page. Ask once, unless it was read a moment ago. */
+/** The person is back at this page. Ask once, unless it was read a moment ago. On: only when the feed was refused. */
 function comeBack() {
-  if (standing || document.hidden || (!lost && Date.now() - lastRead < RETURN_GAP_MS)) return;
+  if ((standing && !ended) || document.hidden || (!lost && Date.now() - lastRead < RETURN_GAP_MS)) return;
   askNow();
 }
 
@@ -199,9 +217,9 @@ export function listen(fn: LiveListener, live: boolean): () => void {
 }
 
 /** Is the server there? It answers this without reading anything (HEAD in app/api/live/route.ts). */
-export const serverAnswers = (): Promise<boolean> => ask().then((r) => r.ok, () => false);
+export const serverAnswers = (): Promise<boolean> => ask().then((status) => status === 200);
 
-/** Be told when `liveStatus()`, `liveRevision()` or `serverAway()` changes. */
+/** Be told when `liveStatus()`, `liveRevision()`, `serverAway()` or `signInEnded()` changes. */
 export function watchLive(fn: () => void): () => void {
   watchers.add(fn);
   return () => { watchers.delete(fn); };
@@ -209,5 +227,7 @@ export function watchLive(fn: () => void): () => void {
 export const liveStatus = (): LiveStatus => status;
 /** The server was looked for more than once and is not there. */
 export const serverAway = (): boolean => away;
+/** The server is there and refuses, because the sign-in has ended. Never together with `serverAway()`. */
+export const signInEnded = (): boolean => ended;
 /** The latest release the server named, or null while it has not. */
 export const liveRevision = (): string | null => revision;

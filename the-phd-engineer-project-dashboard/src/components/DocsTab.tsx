@@ -5,7 +5,7 @@ import { clearDrafts } from "@/lib/drafts";
 import { docsStamp, folderTrail, pagePath, screenshotPath } from "@/lib/docs/pageTree";
 import { folderPaths, PathTree, Screenshots } from "./PathTree";
 import { ProjectSyncPanel } from "./project/ProjectSyncPanel";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { AppScopePicker, useBenchApps } from "./AppScope";
@@ -24,6 +24,7 @@ import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
 import { getJson, useFetched } from "./ui/useFetched";
+import { useFocusBack } from "./ui/useFocusBack";
 import { useLive } from "@/lib/useLive";
 import { useDraft, useDraftOwner, useEdit, type Edit } from "./useDraft";
 
@@ -80,6 +81,8 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   /** The audience that was chosen, or "" until then. */
   const [audience, setAudience] = useState("");
   const [busy, setBusy] = useState(false);
+  const newButton = useRef<HTMLButtonElement>(null);
+  const [panel, editButton, leaving] = useFocusBack();
   const { data, failed, reload, setData } = useFetched<Doc[]>(`/api/projects/${projectId}/docs?list=1${app ? `&app=${encodeURIComponent(app)}` : ""}`);
 
   const stamp = data ? docsStamp(data) : undefined;
@@ -111,6 +114,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     // >>> RULE: a late answer closes and opens nothing but the page it is about. The person may be on the Board,
     // or in another page.
     const here = window.location.href === from;
+    if (here && !left) leaving();
     if (here && !id) { setMade(page.id); opened.open(page.id); }
     setEditing((now) => (left && here ? { key: editorKey, app, id: page.id } : now?.id === id ? null : now));
     reload();
@@ -135,7 +139,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
         <ShareAccess type="docs" targetId={projectId} app={app} kind={kind} page={open} />
         <span className="cluster push-end">
           {begun && !fresh && <span className="meta">A new page is not saved yet.</span>}
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => { close(begun?.kind); setEditing({ key: `new ${Date.now()}`, app, id: "" }); }}><Plus size={14} aria-hidden /> New page</button>
+          <button ref={newButton} type="button" className="btn btn-sm btn-primary" onClick={() => { close(begun?.kind); setEditing({ key: `new ${Date.now()}`, app, id: "" }); }}><Plus size={14} aria-hidden /> New page</button>
         </span>
       </div>
 
@@ -158,11 +162,11 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
           )}
         </DocPageList>
 
-        <section className="panel" aria-label={inEditor ? "Page editor" : open ? open.title : "Page"}>
+        <section ref={panel} className="panel" aria-label={inEditor ? "Page editor" : open ? open.title : "Page"}>
           {inEditor ? (
             <PageEditor key={editorKey} projectId={projectId} app={app} id={id} there={wordsOf(kind, text.copy)} version={text.latest ? text.copy?.updatedAt : undefined}
               preview={(content) => rewriteScreenshots({ kind, content, syncPath: open?.syncPath }, images, imageUrl)}
-              busy={busy} setBusy={setBusy} onSaved={saved} onStale={reload} onClose={() => setEditing(null)}
+              busy={busy} setBusy={setBusy} onSaved={saved} onStale={reload} onClose={() => { if (id) leaving(); else newButton.current?.focus(); setEditing(null); }}
               onTyped={() => setEditing((now) => (now?.id === id && now.app === app ? now : { key: editorKey, app, id }))}>
               {id && data && !open ? <p role="alert">This page was deleted. Copy your text into a new page.</p>
                 : id && (data === null || text.failed) && <div className="stack-sm"><p role="alert">The page could not be read, so your text cannot be saved yet.</p><div><button type="button" className="btn btn-sm" onClick={data ? text.retry : reload}>Try again</button></div></div>}
@@ -174,7 +178,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
                 <span className="cluster">
                   {folderTrail(open.path) && <span className="meta">{folderTrail(open.path)}</span>}
                   <span className="meta">Updated <RelativeTime iso={open.updatedAt} /></span>
-                  <button type="button" className="icon-btn" aria-label="Edit this page" disabled={!text.latest} onClick={() => setEditing({ key: id, app, id })}><Pencil size={14} /></button>
+                  <button ref={editButton} type="button" className="icon-btn" aria-label="Edit this page" disabled={!text.latest} onClick={() => setEditing({ key: id, app, id })}><Pencil size={14} /></button>
                   <ConfirmButton className="icon-btn" aria-label="Delete this page" question="Delete this page?" confirmLabel="Delete" onConfirm={() => void remove(open.id)}><Trash2 size={14} /></ConfirmButton>
                 </span>
               </header>

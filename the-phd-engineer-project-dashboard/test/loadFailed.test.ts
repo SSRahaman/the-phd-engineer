@@ -55,6 +55,8 @@ const ui = await (async () => {
         import PageError from "@/app/error";
         import { useFetched } from "@/components/ui/useFetched";
         import { ServerAway } from "@/components/shell/ServerAway";
+        import { SignedOut } from "@/components/shell/SignedOut";
+        import { send } from "@/components/board/api";
         export { WAITS_S } from "@/lib/liveConnection";
         export const html = (props) => renderToStaticMarkup(createElement(LoadFailed, props));
         export const press = (props) => LoadFailed({ ...props, line: true }).props.children[1].props.onClick?.();
@@ -70,6 +72,9 @@ const ui = await (async () => {
         export const whole = (box, onFailed, given) => show(box, onFailed, () => PageError(given).props.children.props);
         /** The button in the line at the top of the page, or null while there is no line. */
         export const away = (box, onButton) => show(box, onButton, () => ServerAway()?.props.children.props.children[1].props ?? null);
+        /** The line for a sign-in that has ended, as a person reads it, or "" while there is none. */
+        export const signedOut = (box, onText) => show(box, onText, () => { const line = SignedOut(); return line ? renderToStaticMarkup(line).replace(/<[^>]+>/g, "|") : ""; });
+        export { send };
         /** The frame around every page. It stays, and the pages in it come and go. */
         export function frame(box, value, onUser) {
           const root = createRoot(box);
@@ -96,6 +101,8 @@ const ui = await (async () => {
       part(box: object, onFailed: (f: Failed) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
       whole(box: object, onFailed: (f: Failed) => void, given: { error: { digest?: string }; reset(): void }): { draw(url: null): Promise<void>; leave(): Promise<void> };
       away(box: object, onButton: (b: Button | null) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
+      signedOut(box: object, onText: (text: string) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
+      send(method: string, url: string, body?: unknown): Promise<{ status: number }>;
       frame(box: object, value: { user: User; live: boolean }, onUser: (user: User) => void): { shows(page: { name: string; areas: string[]; user: User }): Promise<void>; leave(): Promise<void> };
     };
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -252,7 +259,7 @@ test("Try again on a part of a server page never leaves the page when nobody ans
   await press({ data: null });
   assert.deepEqual(pages, ["/"]);
   await press({ status: 401 });
-  assert.equal(pages.length, 2, "the sign-in has expired: the page leads to it");
+  assert.equal(pages.length, 2, "the sign-in has ended: the page leads to it");
   await press("never");
   assert.equal(now.f.busy, true, "the press shows while the server is asked");
   await part.leave(); await list.leave();
@@ -305,6 +312,28 @@ test("the button at the top of the page says that it is looking", async (t) => {
   await line.leave(); await list.leave();
 });
 
+test("a list or a save that is refused says at the top that the sign-in has ended, with the way to it (#card1582)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 6 * 86_400_000 });
+  let text = "";
+  const line = ui.signedOut(box, (now) => { text = now; });
+  await line.draw(null);
+  assert.equal(text, "");
+  const back = async () => { t.mock.timers.tick(60_000); listeners.focus(); await reached({ data: [] }); };
+  const refusals: [string, () => Promise<unknown>][] = [["a list", () => open("/notes", { status: 401 })], ["a save", () => { next = { status: 401 }; return ui.send("PATCH", "/api/cards/1", {}); }]];
+  const list = await open("/notes", { data: [] });
+  for (const [what, ask] of refusals) {
+    await ui.act(async () => { await ask(); });
+    assert.match(text, /Your sign-in has ended\..*What you see here may be old\..*Sign in again/, what);
+    FakeSource.made.length = 0;
+    await back();
+    assert.equal(text, "", `${what}: signed in again`);
+  }
+  next = { status: 403 };
+  await ui.act(async () => { await ui.send("PATCH", "/api/cards/1", {}); });
+  assert.equal(text, "", "this person is signed in and may not do this");
+  await list.leave(); await line.leave();
+});
+
 test("abbreviations that could not be read are not kept as an empty list", () => {
   const editor = readFileSync(path.join(root, "src/components/RichEditor.tsx"), "utf8");
   assert.match(editor, /\} catch \{ return \[\]; \}/, "one request that failed, and none worked in this tab until it was loaded again");
@@ -315,7 +344,8 @@ test("the sentence says what could not be loaded and why, with the button", () =
   const all = ui.html({ what: "The memory", ...failed });
   assert.match(all, /class="panel".*The memory could not be loaded\..*The server could not be reached\. Check the connection\..*<button[^>]*>Try again<\/button>/);
   assert.match(ui.html({ what: "The memory", ...failed, status: 500 }), /The server answered with an error\./);
-  assert.match(ui.html({ what: "The memory", ...failed, status: 403 }), /You do not have permission for this, or your sign-in has expired\./);
+  assert.match(ui.html({ what: "The memory", ...failed, status: 403 }), />You do not have permission for this\.</);
+  assert.match(ui.html({ what: "The memory", ...failed, status: 401 }), />Your sign-in has ended\. Sign in again\.</);
   assert.match(ui.html({ what: "This page", ...failed, reason: "Something in it went wrong." }), /This page could not be loaded\..*Something in it went wrong\..*<button/);
 
   const part = ui.html({ what: "The connected projects", line: true, ...failed });
@@ -324,7 +354,7 @@ test("the sentence says what could not be loaded and why, with the button", () =
 
   const old = ui.html({ what: "The memory", ...failed, stale: true });
   assert.match(old, /class="notice notice-action" role="status"><p>The memory could not be read again\. You see what was loaded before\.<\/p><button/);
-  assert.match(ui.html({ what: "The memory", ...failed, stale: true, status: 401 }), /could not be read again\. You do not have permission/, "trying again does not help here");
+  assert.match(ui.html({ what: "The memory", ...failed, stale: true, status: 401 }), /could not be read again\. Your sign-in has ended\. Sign in again\.</, "trying again does not help here");
   assert.match(ui.html({ what: "The memory", ...failed, busy: true }), /<button[^>]* aria-disabled="true"[^>]*>Trying again<\/button>/);
 });
 

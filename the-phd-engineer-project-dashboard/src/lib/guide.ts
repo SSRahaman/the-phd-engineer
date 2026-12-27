@@ -770,6 +770,7 @@ Google can also copy the database every day and keep earlier versions of the fil
 | **This project was deleted for good** when you save | Somebody deleted the project, and it left the Bin too. This page is an old copy of it. Copy the text you still need before you close it |
 | A card, file or project is gone | Look in the [Bin](/bin) |
 | **Could not be loaded**, or **The server cannot be reached** | Your work is still there. Check the internet connection. The page reads again by itself when the connection is back, or choose **Try again** |
+| **Your sign-in has ended** | Choose **Sign in again**. You come back to the same page, and a longer text you had begun is still there |
 | The website is slow or shows an error | The owner opens **Settings → Cloud**, which checks each part |
 
 **Asking someone for help?** Send the exact message and what you did just before. Remove passwords, tokens and setup codes first.`,
