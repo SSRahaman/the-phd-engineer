@@ -19,7 +19,7 @@ import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.
 import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { activeLink, benchScope } from "../project.mjs";
-import { appLinks, few, findServices, holdsServices, LEFT, masterFolder, wholeHome } from "../services.mjs";
+import { appLinks, few, findServices, holds, holdsServices, LEFT, masterFolder, wholeHome } from "../services.mjs";
 import { readState } from "../state.mjs";
 import { ask, interactive, notOpened } from "./context.mjs";
 
@@ -107,8 +107,9 @@ async function ofProject({ env, cwd }, dir, asked = { answers: new Map() }) {
   const app = at && sameFolder(path.join(bench, "apps", at), dir) ? at : null, above = activeLink(path.dirname(link.root), cfg).link;
   // a second working copy inside the project has the same link rightly
   const astray = !app && above?.project === id && await commonGitDir(link.root) !== await commonGitDir(above.root), linked = !astray && sameFolder(link.root, dir);
+  const apart = !app && bench && bench !== link.root && holds(link.root, bench) ? bench : null;      // a bench in a master folder that is not linked yet
   const own = app ? Object.hasOwn(accounts.apps, app) : linked, name = app ?? (linked ? readState(env).projects[id]?.name : null) ?? null;
-  return { app, own, around: app || linked ? null : astray ? above.root : link.root, name, chosen: app && !own ? null : chosenFor(accounts, app), old: accounts.old ?? null };
+  return { app, own, around: app || linked ? null : apart ?? (astray ? above.root : link.root), apart: !!apart, name, chosen: app && !own ? null : chosenFor(accounts, app), old: accounts.old ?? null };
 }
 
 /* ── phd git account ──────────────────────────────────────────────────────────────────── */
@@ -238,7 +239,7 @@ async function notSet(ctx, root, login, read) {
   say(`    2. In this folder: ${b(`git remote add ${remote} ${spoken(printable(`https://${login}@${own}.git`))}`)}`);
   say(`    3. ${lastCommit ? "Then" : "After the first commit"}, in a terminal: ${b(`git push -u ${remote} ${branch ? spoken(printable(branch)) : "<branch>"}`)}`);
   say(`\n${await aboutPassword(root, login, { protocol: "https", host, path: `/${at}.git` })}`);
-  if (project) say(`\n  Afterwards run ${project.around ? `${b("phd link --all")} in the folder ${printable(path.basename(project.around))}. It makes a project for this one.` : `${b("phd git")} here. Then the dashboard knows the address, and you can choose the account there.`}`);
+  if (project) say(`\n  Afterwards run ${project.around ? `${b("phd link --all")} in the folder ${printable(path.basename(project.around))}. It makes ${project.apart ? "one project for the bench with all its apps" : "a project for this one"}.` : `${b("phd git")} here. Then the dashboard knows the address, and you can choose the account there.`}`);
   if (await holdsOthers(root, ctx.env)) say(`\n  ${OTHERS}`);
   say("");
 }

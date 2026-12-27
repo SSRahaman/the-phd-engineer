@@ -1003,6 +1003,18 @@ test("phd status and phd doctor name the command for all apps in a bench that is
   assert.match((await phd(["doctor"], other)).stdout, /this folder is not linked to a project[^\n]*To link it: phd link\n/);
 });
 
+test("an app of a bench that is not linked is sent to its bench, not to the master folder, which leaves benches out", async () => {
+  const pc = await computer(), dir = bench(pc, ["mill_app"], "Mill/mill-bench"), app = path.join(dir, "apps", "new_app"), phd = (args, cwd) => runCli(args, { env: pc.env, cwd });
+  pc.service("Mill/website"); makeRepo(app, pc.env, { "new_app/hooks.py": "" });
+  assert.equal((await pc.run(["--all", "--yes"], pc.at("Mill"))).code, 0);
+  pc.fake.accounts = Object.fromEntries(pc.fake.projects.map((p) => [p.id, {}]));      // a dashboard that knows the question about accounts
+  let r = await phd(["link"], app);
+  assert.ok(r.stderr.includes(`phd link --all in ${dir} `), r.stderr);
+  assert.doesNotMatch(r.stderr, /every new folder/);
+  r = await phd(["git", "account", "demo-work"], app);
+  assert.match(r.stdout, /Afterwards run phd link --all in the folder mill-bench\. It makes one project for the bench with all its apps\./);
+});
+
 test("a bench in a master folder with an address of its own is news once, too", async () => {
   const pc = await computer(), top = pc.at("Mill"), dir = bench(pc, ["mill_app"], "Mill/mill-bench");
   pc.service("Mill/website");
