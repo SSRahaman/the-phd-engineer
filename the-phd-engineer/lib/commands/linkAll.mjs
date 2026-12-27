@@ -157,10 +157,13 @@ function planOf(seen, choices) {
   const group = seen.apps ? null : planGroup({ product, folders, groups: seen.groups });
   const astray = here ? folders.filter((f) => f.astray && f.does !== "out") : [];      // what the dashboard has for the master folder is about them
   const todo = new Map(folders.map((f) => [f, f === master && astray.length ? ["link", "index"] : leftFor(f, seen)]));
-  // the code of a service that has a project of its own by now is still in the index that went up for the folder around it
+  // The code of a service that has a project of its own by now is still in the index that went up for the folder around it.
+  // >>> RULE: count as `isApart` does (lib/push.mjs), or the index goes up at every run: a copy whose link names this folder's
+  // own project is a part of it, and below a folder that was left out nothing was looked at.
   if (here && !seen.apps && !todo.get(master).includes("index")) {
-    const without = seen.state.projects[master.project.id]?.apart ?? [], own = folders.filter((f) => f !== master && (f.own || f.does !== "out") && !f.rel.split("/").some((name) => IGNORE.has(name)));
-    if (own.some((f) => !without.includes(f.rel.normalize("NFC")))) todo.get(master).push("index");
+    const { id } = master.project, without = seen.state.projects[id]?.apart ?? [];
+    const own = folders.filter((f) => f !== master && (f.does !== "out" || (f.own && f.own.project !== id)) && !f.rel.split("/").some((name) => IGNORE.has(name)));
+    if (own.some((f) => !without.some((at) => `${f.rel.normalize("NFC")}/`.startsWith(`${at}/`)))) todo.get(master).push("index");
   }
   // An app that somebody gave a project of its own is that project's, not the bench's. A link to the project of the bench itself gives it none (#card1657).
   const leftover = (a) => !!a.project && a.project === master.project?.id;

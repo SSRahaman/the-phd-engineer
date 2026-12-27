@@ -1003,6 +1003,28 @@ test("phd status and phd doctor name the command for all apps in a bench that is
   assert.match((await phd(["doctor"], other)).stdout, /this folder is not linked to a project[^\n]*To link it: phd link\n/);
 });
 
+test("the code index of the master folder is not sent again for a folder that the walk through the code knows already", async () => {
+  const pc = await computer(), { run, fake, env, at } = pc, top = pc.service("Shop"), rest = async () => {
+    fake.reset();
+    const r = await run(["--all"], top);
+    assert.match(r.stdout, /Everything (else )?is linked already\. Nothing was changed\./);
+    assert.deepEqual(writes(fake), []);
+  };
+  pc.service("Shop/web");
+  // a repository that was divided: its own .git is gone, its link is still there, and the services are in it
+  writeTree(at("Shop/platform"), { ".phd.json": JSON.stringify({ project: "p_before", url: fake.url }) });
+  pc.service("Shop/platform/api"); pc.service("Shop/platform/worker");
+  assert.equal((await run(["--all", "--yes"], top)).code, 0);
+  await rest();
+  // a second clone of the master folder in it: its link names the same project, so its files are a part of this index
+  git(top, env, "add", ".phd.json"); git(top, env, "commit", "-qm", "link");
+  git(top, env, "clone", "-q", top, at("Shop/copy")); git(top, env, "remote", "add", "origin", "https://github.com/demo-work/shop.git");
+  git(at("Shop/copy"), env, "remote", "set-url", "origin", "https://github.com/demo-work/shop.git");
+  const r = await run(["--all", "--yes"], top);
+  assert.match(r.stdout, /copy +left out: another copy of this folder/);
+  await rest();
+});
+
 test("an app of a bench that is not linked is sent to its bench, not to the master folder, which leaves benches out", async () => {
   const pc = await computer(), dir = bench(pc, ["mill_app"], "Mill/mill-bench"), app = path.join(dir, "apps", "new_app"), phd = (args, cwd) => runCli(args, { env: pc.env, cwd });
   pc.service("Mill/website"); makeRepo(app, pc.env, { "new_app/hooks.py": "" });

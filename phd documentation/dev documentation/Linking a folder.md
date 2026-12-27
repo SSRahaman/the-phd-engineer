@@ -99,7 +99,7 @@ A run can end at any moment: Ctrl+C, a closed laptop, a line that drops. The sam
 | The folder is linked, and the dashboard knows it | `.phd.json`, and `posted` in `state.json` |
 | The pages and the rules came | The copy of the project for this folder, and the mark that `applySop` leaves |
 | The state of Git and the code index went up | `gitPushedAt` and `indexedAt` in `state.json`. `gitAddress` is the address that went up: a service often gets one after it was linked, and then its state of Git is sent again. For a bench it is the address of its own repository |
-| The index of the master folder holds no service with a project of its own | `apart` in `state.json`: the folders that the last index left out. A service that got its project after that index is work for the next run |
+| The index of the master folder holds no service with a project of its own | `apart` in `state.json`: the folders that the last index left out. A service that got its project after that index is work for the next run. A second copy of the master folder in it is a part of the index, and nothing below a folder that was left out is looked at, so neither is news |
 | The dashboard has the apps of a bench as they are now | `benchApps` in `state.json`: the names and addresses that went up with the last index. An app that came, went or got an address since then is work for the next run |
 | The projects are connected | The group on each project. An empty group with the name of the product is taken again |
 
