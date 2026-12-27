@@ -116,6 +116,19 @@ test("when fingerprints cannot be stored, the answer is still right and the log 
   assert.equal(stored(db, "d0").content_hash, sha256("text 0"));
 });
 
+test("a first look that breaks off keeps what it has read, and the next one goes on from there", async (t) => {
+  const { one, drivers, costs } = await servers(450), find = drivers[0].find.bind(drivers[0]);
+  let parts = 0;
+  t.mock.method(drivers[0], "find", async (...ask: Parameters<typeof find>) => {
+    if (Array.isArray(ask[1]?.id) && ++parts === 3) throw new Error("the database is away");
+    return find(...ask);
+  });
+  for (const seen of await Promise.allSettled([hashes(one), hashes(one)])) assert.match(String(seen.status === "rejected" && seen.reason), /away/);
+  let next: Record<string, string> = {};
+  const [, writes] = await costs(async () => { next = await hashes(one); });
+  assert.deepEqual([writes, Object.keys(next).length, next.d449], [50, 450, sha256("text 449")], "two parts of 200 pages were stored already");
+});
+
 /**
  * One random run: two servers of this release and one of the release before, four people who save, delete, restore
  * and look. Each query and commit waits its turn by lot. Returns what was wrong, or null.
