@@ -42,7 +42,9 @@ git rev-parse --show-toplevel
 | The master folder | The services share one repository. Go to step 2. |
 | `not a git repository` | There is no repository yet. Go to step 2 and leave out its last command block. |
 
-> **Do not run `phd link --create` in a service that shares the master repository.** It links the whole master folder to the new project. To put it right, run `phd link --project proj1` in the master folder. Write the reference of the right project in place of `proj1`.
+> **A link is for a whole repository.** In a service that shares the master repository, `phd link --create` links the whole master folder. If that has a project already, the command stops and changes nothing.
+>
+> An agent older than 0.3.6 does not stop. It moves the master folder to the new project. To put that right, run `phd link --project proj1` in the master folder. Write the reference of the right project in place of `proj1`.
 
 ## 2. Give a service its own repository
 

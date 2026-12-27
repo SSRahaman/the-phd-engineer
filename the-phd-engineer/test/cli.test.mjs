@@ -254,6 +254,46 @@ test("a Frappe bench: link at the bench root, per-app git, the frappe facet, the
   assert.equal(fake.index.get(p.id).root, path.join(bench, "apps", "shop"), "the one app that is the team's own is what gets indexed");
 });
 
+test("inside a repository, phd link never moves all of it to another project", async () => {
+  // A backend and a website in one repository: `phd link --create` in each folder moved the whole of it to the newest project (#card1578).
+  const box = sandbox();
+  const top = makeRepo(path.join(box.root, "My product"), box.env, { "backend/src/index.js": "", "website/package.json": "{}", "README.md": "# My product\n" });
+  const backend = path.join(top, "backend"), website = path.join(top, "website"), linked = () => JSON.parse(readFileSync(path.join(top, ".phd.json"), "utf8")).project;
+  const run = (args, cwd) => runCli(args, { env: { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }, cwd });
+  fake.reset();
+  const named = (name) => fake.projects.find((p) => p.name === name);
+
+  // the first link from a folder inside is for the whole repository, and says so
+  let r = await run(["link", "--create", "My product"], backend);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /The whole repository is linked: backend has no Git repository of its own/);
+  const mine = named("My product").id, shop = fake.projects.find((p) => p.id !== mine);
+  assert.equal(linked(), mine);
+
+  for (const [args, cwd] of [[["link", "--create", "My product website"], website], [["link", "--project", `#${shop.ref}`], path.join(backend, "src")]]) {
+    r = await run(args, cwd);
+    assert.equal(r.code, 1, `${args.join(" ")}: ${r.stdout}`);
+    assert.match(r.stderr, /has no Git repository of its own[\s\S]*My product is linked to My product #proj\d+/);
+    assert.match(r.stderr, /git init[\s\S]*Several services in one folder/, "how the folder gets a project of its own");
+    assert.ok(r.stderr.includes(`run the same command in ${top}`), "and how all of it is moved on purpose");
+    assert.equal(linked(), mine, "the link stays");
+  }
+  assert.equal(named("My product website"), undefined, "no project is made for a link that is not written");
+
+  // the same project again, and no project at all, are only a refresh
+  for (const args of [["link"], ["link", "--project", `#${named("My product").ref}`]]) assert.equal((await run(args, website)).code, 0, args.join(" "));
+  // with a repository of its own the folder gets its own project, and the one around it keeps its link
+  git(website, box.env, "init", "-q");
+  r = await run(["link", "--create", "My product website"], website);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /The whole repository/);
+  assert.deepEqual([linked(), JSON.parse(readFileSync(path.join(website, ".phd.json"), "utf8")).project], [mine, named("My product website").id]);
+  // in its top folder the repository can still be moved on purpose
+  r = await run(["link", "--project", `#${shop.ref}`], top);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(linked(), shop.id);
+});
+
 test("the package and the Claude Code plugin name the same version", () => {
   // The plugin's file was forgotten at 0.2.0 while the package went on to 0.3.4.
   const version = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")).version;

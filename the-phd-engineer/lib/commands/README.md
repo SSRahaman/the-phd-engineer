@@ -5,7 +5,7 @@ Thin: parse flags, call the lib modules, print. No protocol logic lives here.
 | file | commands |
 |---|---|
 | `login.mjs` | `phd login`, `phd logout` |
-| `link.mjs` | `phd link` |
+| `link.mjs` | `phd link`. The link is for a whole repository, so `keepLink` stops a folder inside one from moving it to another project |
 | `push.mjs` | `phd index`, `phd git`, `phd sync` |
 | `pull.mjs` | `phd pull` (alias `phd resume`) |
 | `docs.mjs` | `phd context` and `phd docs` (one command, two names): `sync [--delete]`, `status`, `pull [--accept-cloud]`, `show`, `start` and `stop` (background sync, `lib/receiver.mjs`), `watch` (its loop; in a terminal it is your own run). `syncByHand()` shows the steps, answers Ctrl+C, names the files a lost connection left undone and is what `phd link` uses for its first download |

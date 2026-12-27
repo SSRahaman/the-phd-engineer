@@ -40,7 +40,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
-| `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link |
+| `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link. It is for the whole repository: a folder inside one never moves a link that is there |
 | `phd setup --update` | bring the skill copy in `~/.claude` and the hooks to this version, where `setup` put them before; adds nothing, starts nothing. The install command on Connect ends with it |
 | `phd setup --remove` | take out exactly what `setup` added |
 | `phd logout` | forget and revoke this machine's token. An access key is only forgotten: revoke it in Access |

@@ -4,6 +4,7 @@
  * Ties this folder to a dashboard project: writes `.phd.json` at the repo root (commit it), tells
  * the dashboard where the project lives on THIS device, and drops the SOP into `.phd/SOP.md`.
  */
+import { statSync } from "node:fs";
 import path from "node:path";
 import { ApiError } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
@@ -17,7 +18,7 @@ import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
 import { applySop, removeImport, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
-import { projectState, updateState } from "../state.mjs";
+import { projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
 // project names and refs come from the dashboard: printed only through printable()
@@ -26,6 +27,26 @@ const label = (p) => `${b(printable(p.name))} ${dim(`#${printable(p.ref)}`)}`;
 function pick(projects, wanted) {
   const w = wanted.trim().replace(/^#/, "").toLowerCase();
   return projects.find((p) => p.id === wanted) ?? projects.find((p) => String(p.ref).toLowerCase() === w) ?? projects.find((p) => String(p.name).toLowerCase() === w) ?? null;
+}
+
+/** The name of this folder when it lies inside the repository, "" in its top folder. Compared on the disk: a Mac opens one folder under names that differ in capital letters. */
+function insideOf(root, cwd) {
+  const [top, here] = [root, cwd].map((dir) => statSync(dir));
+  return top.dev === here.dev && top.ino === here.ino ? "" : path.basename(path.resolve(cwd));
+}
+
+/**
+ * >>> RESTRICTION (#card1578): a repository has one link, at its top. A person with a backend and a website in one
+ * repository runs `phd link --create` in each folder, and every run moved the whole of it, with its work and its
+ * documents, to the newest project. So from a folder inside, a link that is there is never moved. In the top folder
+ * the same command still moves it: there a person names all of it.
+ */
+function keepLink(env, { inside, root, prior, wanted = null }) {
+  if (!inside || prior?.root !== root || prior.project === wanted) return;
+  const known = readState(env).projects[prior.project];
+  throw new Fail(`${printable(inside)} has no Git repository of its own, and ${printable(root)} is linked to ${known?.name ? label(known) : "another project"}. Nothing was changed`, {
+    fix: `make this folder a repository first (git init), then it can have a project of its own. The Guide in the dashboard has the steps: Several services in one folder\n       to move all of the repository to another project, run the same command in ${printable(root)}`,
+  });
 }
 
 export async function link(argv, ctx) {
@@ -49,7 +70,7 @@ export async function link(argv, ctx) {
   const bench = await benchContext(root);
   let project = null, via = null;
 
-  const prior = activeLink(root,cfg).link;
+  const prior = activeLink(root,cfg).link, inside = insideOf(root, cwd);
   if (!args.project && args.create === undefined && prior?.root === root) {
     project = (await api.get("/api/projects")).find(p=>p.id === prior.project);
     if (!project) throw new Fail("This checkout references an unavailable project. Choose the correct one with phd link --project <ref>.");
@@ -58,8 +79,10 @@ export async function link(argv, ctx) {
     const projects = await api.get("/api/projects");
     project = pick(projects, args.project);
     if (!project) throw new Fail(`no project matches "${args.project}"`, { fix: `phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "<name>"` });
+    keepLink(env, { inside, root, prior, wanted: project.id });
     via = "chosen";
   } else if (args.create !== undefined) {
+    keepLink(env, { inside, root, prior });
     project = await create(api, args.create, { root, bench, remoteUrl, framework: args.framework });
     via = "created";
   } else {
@@ -97,6 +120,7 @@ export async function link(argv, ctx) {
   }, env);
 
   say(`\n  ${ok("✓")} ${root}\n    → ${label(project)}  ${dim(`(${via === "link" ? "already linked on this device" : via === "remote" ? "matched by its git remote" : via === "path" ? "matched by its path" : via})`)}`);
+  if (inside && prior?.root !== root) say(`    The whole repository is linked: ${printable(inside)} has no Git repository of its own`);
   if (before && before.root === root && before.project !== project.id) say(warn(`    (it was linked to project ${before.project} before)`));
   if (written) say(`  ${ok("✓")} wrote ${path.relative(cwd, file) || LINK_FILE}  ${dim("— no secrets in it; commit it so every clone knows its project")}`);
   else say(`  ${ok("✓")} ${path.relative(cwd, file) || LINK_FILE} already names this project  ${dim("(it is a link inside this checkout; phd never writes through a link)")}`);

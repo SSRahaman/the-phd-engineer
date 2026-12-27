@@ -1,0 +1,41 @@
+# Linking a folder
+
+A link ties a Git repository on a computer to one project of the dashboard. `phd link` writes it to `.phd.json` in the top folder of the repository, where it is committed. Hooks, the documentation sync and every `phd` command find the project by the nearest `.phd.json` at or above the folder they run in (`findLink` in `the-phd-engineer/lib/project.mjs`).
+
+| Folder | Where the link is written |
+| --- | --- |
+| A folder in a Git repository | The top folder of that repository, also when the command runs deeper inside |
+| The main folder of a Frappe bench | That folder. It needs a Git repository of its own, although its apps have theirs |
+| An app of a bench | The top folder of the app's repository. It is then a project of its own beside the bench |
+| A repository inside another one | The inner repository. The outer one keeps its own link |
+
+A conversation belongs to the project of the folder in which Claude Code was started (`CLAUDE_PROJECT_DIR`), then to the folder it works in.
+
+## A folder inside a repository never moves the link
+
+One repository has one link. Somebody with a backend and a website in one repository runs `phd link --create` in each folder. Until agent 0.3.6 every run moved the whole repository to the newest project, and only a grey line said so (#card1578).
+
+`keepLink` in `lib/commands/link.mjs` now stops that. It stops when all of these are true:
+
+1. The command runs in a folder inside the repository, not in its top folder.
+2. The repository is linked already.
+3. The project that is named or created is another one.
+
+Nothing is written and no project is made. The message names the project that the repository belongs to and both ways on: give the folder a repository of its own, or run the same command in the top folder. There the link still moves, because a person who stands there means all of it.
+
+The first link from a folder inside is still made for the whole repository, as before, and the answer now says so.
+
+The two folders are compared by their number on the disk, not by name. A Mac opens the same folder as `Desktop` and `desktop`.
+
+## Several services of one product
+
+The user chapter `13-several-services.md` has the steps for a master folder with several services, and for bench apps with different GitHub accounts. They rest on two rules of the dashboard.
+
+- **One project has one repository and one GitHub account.** With an account assigned, only the project's own address is used (`forgeRepo` in `src/lib/forgeAuth.ts`). A second app of a bench in another repository gets no pull requests there, and the answer says why.
+- **Connected projects are one group.** Each member is told about all the others (`src/lib/connections.ts`). An app of a bench has its own connections under **Code → Frappe**.
+
+**Known gap (#card1579).** An app that is a project of its own does not show its connections. It can be connected from the other project only.
+
+## Tests
+
+`the-phd-engineer/test/cli.test.mjs`: "inside a repository, phd link never moves all of it to another project" covers two folders of one repository, a folder two levels down, a refresh, a folder that gets its own repository, and the move on purpose. "login → link → …" covers the first link from a folder inside, and "a Frappe bench …" the bench.

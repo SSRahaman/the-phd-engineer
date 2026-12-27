@@ -500,7 +500,7 @@ To give a service its own repository, ask Claude in that folder: "Give this fold
 
 ### Set up each service
 
-First check that the folder is a repository of its own. Otherwise step 1 links the whole master folder to the new project.
+First check that the folder is a repository of its own. If it is not, step 1 is about the whole master folder: it links all of it, or stops when that has a project already.
 
 1. In the folder of the service, run \`phd link --create "My product backend"\`. Write your own name for the project.
 2. Open the new project here and choose **Overview → Edit**. Check **Repository** and choose the **GitHub account**. You save each account once in [Settings](/settings?tab=git), under **Git credentials**.
