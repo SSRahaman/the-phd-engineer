@@ -1,11 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import type { MemoryEntry } from "@/lib/store/types";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "../AppScope";
 import { MarkdownEditor } from "../MarkdownEditor";
 import { toast } from "../Toaster";
+import { Unsaved } from "../Unsaved";
+import { addWords, useDraft } from "../useDraft";
 import { EmptyState } from "../ui/EmptyState";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Spinner } from "../ui/Spinner";
@@ -24,7 +26,9 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
   const base = `/api/projects/${projectId}/memory`;
   const kept = useFetched<MemoryEntry[]>(`${base}${app ? `?app=${encodeURIComponent(app)}` : ""}`);
   const removed = useFetched<MemoryEntry[]>(`${base}?trash=1`);
-  const [content, setContent] = useState("");
+  // A new entry stays in this browser until it is added (docs/drafts.md).
+  const words = useDraft<{ text: string }>(`project/${projectId}/memory${app && `?${app}`}`);
+  const form = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
 
   async function send(url: string, method: string, body?: unknown): Promise<boolean> {
@@ -36,10 +40,7 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
     removed.reload();
     return true;
   }
-  async function add() {
-    if (!content.trim()) return;
-    if (await send(base, "POST", { content: content.trim(), app: app || undefined })) setContent("");
-  }
+  const add = () => addWords(words, form.current, (sent) => send(base, "POST", { content: sent.text.trim(), app: app || undefined }));
 
   const entries = kept.data ?? [];
   const gone = removed.data ?? [];
@@ -47,10 +48,13 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
     <div className="stack">
       {apps.length > 0 && <div className="toolbar"><AppScopePicker apps={apps} value={app} onChange={setApp} noun="memory" /></div>}
 
-      <section className="panel stack-sm" aria-labelledby="memory-add">
+      <section ref={form} className="panel stack-sm" aria-labelledby="memory-add">
         <h2 id="memory-add" className="section-title">New entry</h2>
-        <MarkdownEditor value={content} onChange={setContent} rows={6} placeholder="A fact that is not obvious from the code" projectId={projectId} />
-        <div><button type="button" className="btn btn-primary" disabled={busy || !content.trim()} onClick={() => void add()}><Plus size={14} aria-hidden /> Add to memory</button></div>
+        <MarkdownEditor key={app} value={words.now?.text ?? ""} onChange={(text) => words.set(text ? { text } : null)} rows={6} placeholder="A fact that is not obvious from the code" projectId={projectId} />
+        <div className="cluster">
+          <button type="button" className="btn btn-primary" disabled={busy || !words.now?.text.trim()} onClick={() => void add()}><Plus size={14} aria-hidden /> Add to memory</button>
+          <Unsaved waiting={words.waiting} kept={words.kept} onDiscard={() => words.set(null)} />
+        </div>
       </section>
 
       {kept.data === undefined && <Spinner label="Loading memory" />}

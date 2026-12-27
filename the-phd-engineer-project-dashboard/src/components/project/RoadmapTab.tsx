@@ -1,11 +1,13 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { RoadmapItem } from "@/lib/store/types";
 import { AppScopePicker, useBenchApps } from "../AppScope";
 import { ConfirmButton } from "../ConfirmButton";
 import { Dropdown } from "../Dropdown";
 import { toast } from "../Toaster";
+import { Unsaved } from "../Unsaved";
+import { addWords, useDraft } from "../useDraft";
 import { EmptyState } from "../ui/EmptyState";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
@@ -29,7 +31,9 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
   const [app, setApp] = useState(defaultApp ?? "");
   const base = `/api/projects/${projectId}/roadmap`;
   const { data, reload } = useFetched<RoadmapItem[]>(`${base}${app ? `?app=${encodeURIComponent(app)}` : ""}`);
-  const [title, setTitle] = useState("");
+  // A new item stays in this browser until it is added (docs/drafts.md).
+  const words = useDraft<{ text: string }>(`project/${projectId}/roadmap${app && `?${app}`}`);
+  const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
 
   async function send(url: string, method: string, body?: unknown): Promise<boolean> {
@@ -40,18 +44,16 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
     reload();
     return true;
   }
-  async function add() {
-    if (!title.trim()) return;
-    if (await send(base, "POST", { title: title.trim(), app: app || undefined })) setTitle("");
-  }
+  const add = () => addWords(words, form.current, (sent) => send(base, "POST", { title: sent.text.trim(), app: app || undefined }));
 
   const items = data ?? [];
   return (
     <div className="stack">
-      <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+      <form ref={form} className="toolbar" onSubmit={(e) => { e.preventDefault(); if (!busy) void add(); }}>
         {apps.length > 0 && <AppScopePicker apps={apps} value={app} onChange={setApp} noun="roadmap" />}
-        <input className="input grow form-narrow" aria-label="New roadmap item" placeholder="A feature or milestone" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <button type="submit" className="btn btn-primary" disabled={busy || !title.trim()}><Plus size={14} aria-hidden /> Add item</button>
+        <input className="input grow form-narrow" aria-label="New roadmap item" placeholder="A feature or milestone" value={words.now?.text ?? ""} onChange={(e) => words.set(e.target.value ? { text: e.target.value } : null)} />
+        <button type="submit" className="btn btn-primary" disabled={busy || !words.now?.text.trim()}><Plus size={14} aria-hidden /> Add item</button>
+        <Unsaved waiting={words.waiting} kept={words.kept} onDiscard={() => words.set(null)} />
       </form>
 
       {data === undefined && <Spinner label="Loading the roadmap" />}

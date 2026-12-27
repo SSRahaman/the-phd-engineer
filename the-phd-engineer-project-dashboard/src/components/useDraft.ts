@@ -93,13 +93,15 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
  *
  * >>> RULE: the next words can be typed while the last ones are on their way. Those are marked, so they are typed
  * over. After a refusal they are back, in front of what was typed over them, so neither is lost.
+ *
+ * `next` takes out of the words typed meanwhile what belonged to the last ones, such as their folder.
  */
-export async function addWords<T extends { text: string }>(words: ReturnType<typeof useDraft<T>>, form: HTMLElement | null, send: (sent: T) => Promise<boolean>): Promise<void> {
+export async function addWords<T extends { text: string }>(words: ReturnType<typeof useDraft<T>>, form: HTMLElement | null, send: (sent: T) => Promise<boolean>, next: (since: T, sent: T) => T = (since) => since): Promise<void> {
   const sent = words.read(), field = form?.querySelector<HTMLInputElement | HTMLTextAreaElement>("textarea, input:not([type=file])");
   if (!sent?.text.trim()) return;
   field?.focus();
   field?.select();
-  if (await send(sent)) { words.saved(sent, (since) => (since.text === sent.text ? null : since)); return; }
+  if (await send(sent)) { words.saved(sent, (since) => (since.text === sent.text ? null : next(since, sent))); return; }
   const since = words.read();
   if (since && !since.text.startsWith(sent.text)) words.set({ ...since, text: `${sent.text}${field instanceof HTMLTextAreaElement ? "\n\n" : " "}${since.text}` });
   else if (field && document.activeElement === field) field.setSelectionRange(field.value.length, field.value.length);
