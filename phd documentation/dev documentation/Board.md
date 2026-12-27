@@ -18,7 +18,7 @@ After the browser’s **Back**, Next shows a page with the last answer it got, h
 
 **Refresh** cancels any queued reload and reads immediately. Keep the last board on failure and show a message. Search, app scope and kind filters stay local.
 
-To test, move a card to UAT from a second client. Verify the badge decreases and the card remains visible. Restore a deleted card and check it reappears. Move a card from a second client, wait 30 seconds, switch to another tab and back, and check that the card has moved. Move a card, go to another page and press the browser’s **Back**: the card is in its new lane. Block the board request, use Refresh, then unblock and retry. Check that an idle visible board makes no periodic board requests.
+To test, move a card to UAT from a second client. Verify the badge decreases and the card remains visible. Restore a deleted card and check it reappears. Move a card from a second client, wait 30 seconds, switch to another tab and back, and check that the card has moved. Move a card, go to another page and press the browser’s **Back**: the card is in its new lane. Do the same on a project’s page after you were away from the tab for 30 seconds, because that page has read itself again by then. Block the board request, use Refresh, then unblock and retry. Check that an idle visible board makes no periodic board requests.
 
 ## What an open board downloads and draws
 
