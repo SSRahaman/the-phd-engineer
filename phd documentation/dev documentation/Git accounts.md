@@ -56,7 +56,7 @@ phd never sees it. Git asks for it and hands it to the programs that `credential
 
 Each of these lines counts for this repository only.
 
-**GitHub goes by the token, not by the name in front of it.** A token that was made while the browser was signed in as the other account sends the push out as the other account, whatever stands in the address. So the command says as whom to sign in, and whose repository to choose under **Resource owner** when it belongs to somebody else.
+**GitHub goes by the token, not by the name in front of it.** A token that was made while the browser was signed in as the other account sends the push out as the other account, whatever stands in the address. So the command says as whom to sign in, and whose repository to choose under **Resource owner** when it belongs to somebody else. A company that the account belongs to is in that list. Another person who shares a repository is not, and then GitHub takes only a classic token.
 
 ## What phd git account sets
 
