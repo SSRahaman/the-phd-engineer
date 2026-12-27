@@ -1,6 +1,11 @@
 # Daily backup of the whole PhD Engineer workspace to Google Drive, with restore — design
 
-Status: **design only** (2026-12-14). Nothing here is built. Area: platform / backups.
+Status: **design only** (2026-12-14), except for the archive. Area: platform / backups.
+*(27 Dec 2026: the layout `phd-backup/1` is built as one file that the owner downloads under **Settings → Backup**,
+see ADR-021 and `src/lib/backup/`. One stream has one end, so `meta/complete.json` stands there instead of the catalog
+and the signed `MANIFEST.json` of §3.6. That file is not encrypted, so the credentials are not in it, not even sealed:
+they are in a second file behind a passphrase. The plan in the code is newer than the table in §3.7. The daily copy to
+Google Drive and all the rest below is not built.)*
 Repositories: `the-phd-engineer-project-dashboard/` (the dashboard, `D/` in §9) and `the-phd-engineer/` (the `phd`
 agent and the skill, `A/` in §9). Paths in §2–§8 are relative to the repository they belong to.
 

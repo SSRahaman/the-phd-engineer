@@ -59,4 +59,4 @@ If the problem persists, keep the exact error message and the step that produced
 
 ---
 
-[← Previous](10-access.md)  ·  [Contents](README.md)
+[← Previous](10-access.md)  ·  [Contents](README.md)  ·  [Next · Download a backup of everything →](12-backup.md)

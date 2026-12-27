@@ -39,6 +39,8 @@ For a folder of instructions and examples that Claude should use, follow [Upload
 2. Choose **Restore**. Return to the original project or folder and check that the item is back.
 3. If the item is missing, check the original page, search filters and your local copies. An unused attachment can be cleaned up separately from items in the Bin.
 
+The Bin is part of the dashboard. For a copy outside of it, [download a backup](12-backup.md).
+
 **Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin. Avoid both while trying to recover work.
 
 ## Decide how long to keep deleted items

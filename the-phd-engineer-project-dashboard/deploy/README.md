@@ -384,9 +384,17 @@ gcloud secrets versions access latest --secret=phd-engineer-setup-code --project
 
 ## Backups
 
-The deploy does not turn these on — each one stores extra data and is billed by Google Cloud, so
-the retention is yours to choose. All three can be run at any time (replace the names with the
-ones the deploy printed; the database is `(default)` unless it told you otherwise):
+**A copy of your own.** **Settings → Backup** in the dashboard downloads everything, the database and
+the files, as one checked file, and the credentials as a second one behind a passphrase. An owner makes
+it by hand, it lies outside Google Cloud, and it is the same from every database this app runs on. Each
+download reads every row and every file once, which Google bills. Loading one into a new dashboard is
+not built yet (`docs/build/README.md`). Steps:
+[the user guide](../../phd%20documentation/user%20documentation/12-backup.md).
+
+**Google Cloud's own copies** are made without you and stay in the same project, so they do not help
+when the project itself is lost. The deploy does not turn them on — each one stores extra data and is
+billed by Google Cloud, so the retention is yours to choose. All three can be run at any time (replace
+the names with the ones the deploy printed; the database is `(default)` unless it told you otherwise):
 
 ```sh
 # A daily copy of the database, kept for a week
@@ -401,7 +409,7 @@ gcloud storage buckets update gs://PROJECT-phd-files --versioning
 ```
 
 Inside the app, almost everything a person deletes goes to the **Bin** first and can be restored
-from there; the commands above protect against losing the database or the bucket itself.
+from there; a downloaded backup and the commands above protect against losing the database or the bucket itself.
 
 ## Known limits
 

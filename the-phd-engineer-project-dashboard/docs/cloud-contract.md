@@ -451,7 +451,8 @@ interface Attachment { id: string; key: string; projectId: string | null; name: 
    `sqlDialect.ts`, `sqlDriver.ts`), the `pg` / `mysql2` dependencies, `phd.config.json`, the setup
    wizard, the storage / backup settings and the never-implemented `mongodb` / `minio` options.
    **The database is Firestore; files are in Cloud Storage.** `scripts/import-sqlite.mjs` copies an
-   old local workspace in, once.
+   old local workspace in, once. *(Amended 27 Dec 2026: **Settings → Backup** is new and not that old
+   setting. The owner asked for a downloaded backup on 19 Dec 2026, see ADR-021.)*
 6. Server-written key files: `lib/projectKeyFile.ts`, `/api/projects/{id}/keyfile`, the Overview "Write key
    file to folder" row. A device is connected once with `phd login`; a folder is tied to a project with
    `phd link`. (The agent still READS an existing `tpe-api-key.json` so old setups keep working.)

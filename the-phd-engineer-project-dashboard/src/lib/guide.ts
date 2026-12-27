@@ -659,9 +659,23 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files. You can put it back where it was. After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
 
-### Backups
+### Download a backup
 
-The Bin does not help if the database itself is lost. Turn on Google Cloud's own backups for the database and versions for the file storage. The commands are in \`deploy/README.md\`. Google charges a little for this.`,
+The Bin does not help if the dashboard itself is lost. An owner can download everything as one file and keep it somewhere else.
+
+1. Open [Settings → Backup](/settings?tab=backup) and choose **Download backup**.
+2. Leave the browser open until its list of downloads says that the file is finished. A large dashboard takes some minutes.
+3. Check the file with the command on that page.
+
+**You should see** "This backup is complete", and how many projects, cards and files it holds.
+
+Passwords and keys are not in that file. **Download credentials file**, on the same page, puts them into a second file and locks it with a passphrase you choose. Without the passphrase nobody can open it.
+
+Anyone who has the backup can read all of it, so keep it where only you can open it. Loading one into a new dashboard comes in a later version.
+
+### Automatic backups by Google Cloud
+
+Google can also copy the database every day and keep earlier versions of the files. These copies stay in your Google Cloud project. The commands are in \`deploy/README.md\`. Google charges a little for this.`,
   },
   {
     id: "help",

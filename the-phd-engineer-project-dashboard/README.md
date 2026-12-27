@@ -132,6 +132,7 @@ npm run indexes     # regenerate deploy/firestore.indexes.json after changing a 
 | [docs/designs/skills-library.md](docs/designs/skills-library.md) | the skills library: storage, review before publishing, Claude's tools, `phd skills` |
 | [docs/designs/search.md](docs/designs/search.md) | search across everything: what is searched, the ranking, `GET /api/search`, `phd_search`, the Ctrl K palette |
 | [deploy/README.md](deploy/README.md) | deploying, updating, removing, backups |
+| [src/lib/backup/README.md](src/lib/backup/README.md) | the downloaded backup: what is in it, its format, what a new table must add |
 | [deploy/CLOUDS.md](deploy/CLOUDS.md) | choosing Google Cloud, AWS or Utho: where the files live, serverless hosting, a server you rent, and Firestore credentials on each |
 | [ROADMAP.md](ROADMAP.md) | what is built, what was removed, what is not done |
 

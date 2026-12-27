@@ -39,6 +39,7 @@ The examples use a practice workspace. Your dashboard has your own data, and som
 | Share one folder with a Google account | [09 · Drive folders](09-files.md) | Drive → Share folder |
 | Share a project, review permissions or open a guest link | [10 · Guest Portal](10-access.md) | Access → Guest Portal |
 | Get unstuck or look up a term | [11 · Help and glossary](11-help.md) | Guide |
+| Keep a copy of everything in one file | [12 · Backup](12-backup.md) | Settings → Backup |
 
 ## Which kind of connection do I need?
 
