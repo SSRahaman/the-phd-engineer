@@ -37,7 +37,7 @@ export interface KeptSource {
 const OVERLAP_MS = 120_000;
 /**
  * Bounds how long a write WITHOUT `_at` can stay unseen: one typed into Google's console or brought in with Google's
- * own import. Nothing of ours has written one since 24 Dec 2026 (#card1369). It was 15 minutes until then.
+ * own import. Nothing of ours has written one since 24 Dec 2026, so 15 minutes are no longer needed (#card1369).
  */
 const MAX_AGE_MS = 12 * 3_600_000;
 /** So many characters of text in one kept set. Past it everything is let go, and only what is asked for is read again. */
