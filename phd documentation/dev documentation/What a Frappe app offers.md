@@ -33,7 +33,7 @@ A dashboard from before that knows no such address answers 404. `phd` then goes 
 
 ## Which list stays
 
-There is one list for each branch of an app, for the last ten branches. Lists of two branches are never compared: two people on two branches would tell everybody that functions come and go, all day.
+There is one list for each branch of an app, for the last ten branches. A project keeps 60 lists, and always the newest one of each app. Lists of two branches are never compared: two people on two branches would tell everybody that functions come and go, all day.
 
 On one branch, two computers can have different code. `phd` sends its last 50 commits with a list, and the server decides by them (`saveAppApi`):
 
@@ -52,7 +52,7 @@ The page, and Claude when it names no app, start with the project's own app. Whe
 
 Each project that is connected to the app gets **one** entry in its log, however much changed. It names eight changes and the number of the others. First comes what breaks a program that calls the old form: something is gone, an argument is needed now, another type. The first list of an app is no change, and neither is a new description.
 
-The next session in that project reads the last three entries in its brief, up to 30 days old. Both sides hear their half of the rule there:
+The next session in that project reads three of these entries in its brief, up to 30 days old: the last one, then those that break something, then the others. So a function that is gone does not disappear behind three new ones. Both sides hear their half of the rule there:
 
 - **In the project that calls:** where the list is, to read it before calling something, and never to put an API secret into code that runs on a phone or in a browser.
 - **In the app that is called:** to add, and not to rename or remove. A phone keeps an old version of an app for weeks.

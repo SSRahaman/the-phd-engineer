@@ -40,7 +40,7 @@ const MAX_BRANCHES = 10, MAX_LISTS = 60;
 /** The store takes 900,000 bytes. A letter can take three, and most of a list is names. */
 const MAX_LIST_CHARS = 450_000;
 const LISTS = "appApis", NEWS = "apiNews";
-const MAX_NEWS = 5, NEWS_DAYS = 30;
+const MAX_NEWS = 10, NEWS_DAYS = 30;
 /** So long a list stays that has something another computer cannot have yet. */
 const HOLD_MS = 86_400_000;
 
@@ -79,6 +79,11 @@ const docTypeOf = (v: unknown): ApiDocType | null => {
     fields: arr(d.fields).slice(0, MAX.fields).map(fieldOf).filter((f) => f !== null), more: count(d.more),
   } : null;
 };
+/** Room for `n` of them: first those that `matter`, then the others. They keep their order. */
+function roomFor<T>(all: T[], n: number, matter: (x: T) => boolean): T[] {
+  const some = new Set([...all.filter(matter), ...all.filter((x) => !matter(x))].slice(0, n));
+  return all.filter((x) => some.has(x));
+}
 /** Each name once, in the order of the names: two lists are compared by it. */
 const inOrder = <T extends { name: string }>(list: (T | null)[]): T[] =>
   [...new Map(list.filter((x) => x !== null).map((x) => [x.name, x])).values()].sort((a, b) => (a.name < b.name ? -1 : 1));
@@ -154,7 +159,9 @@ export async function saveAppApi(project: Project, sent: NonNullable<ReturnType<
     const lists = now?.lists ?? [], rest = lists.filter((l) => !of(l));
     if ((lists.find(of)?.id ?? null) !== (there?.id ?? null)) { dropped = null; return null; }
     const ofApp = rest.filter((l) => l.app === list.app).slice(0, MAX_BRANCHES - 1);
-    const kept = [entry, ...rest.filter((l) => l.app !== list.app || ofApp.includes(l))].slice(0, MAX_LISTS);
+    const all = [entry, ...rest.filter((l) => l.app !== list.app || ofApp.includes(l))];
+    // The newest list of every app: one that nobody works on must not go for the branches of the others.
+    const kept = roomFor(all, MAX_LISTS, (l) => all.find((x) => x.app === l.app) === l);
     dropped = lists.filter((l) => !kept.some((k) => k.id === l.id));
     return { lists: kept };
   });
@@ -171,7 +178,10 @@ export function buildsOn(project: Project, app: string | null, refs: ConnectedRe
   return refs.filter((r) => r.projectId !== project.id && (r.source === "app" || !app || !inGroup || inGroup === app));
 }
 
-export interface ApiNews { at: string; from: string; name: string; ref: string; app: string; branch: string | null; changes: string[]; count: number }
+/** `breaks`: an app that calls the old form no longer works. */
+export interface ApiNews { at: string; from: string; name: string; ref: string; app: string; branch: string | null; changes: string[]; count: number; breaks: boolean }
+/** The last change, and before all others those that break something: small ones that came later must not hide them. */
+const mostNeeded = (all: ApiNews[], n: number) => roomFor(all, n, (x) => x === all[0] || x.breaks);
 /** How many changes the entry in the log names. The first ones are those that break an app which calls the old form. */
 const NAMED = 8;
 const code = (s: string) => `\`${s.replaceAll("`", "'")}\``;
@@ -183,10 +193,10 @@ async function tellConnected(project: Project, list: List, changes: Change[]): P
   const to = new Set(buildsOn(project, list.app, await connectedRefs(project, list.app)).map((r) => r.projectId));
   const named = changes.slice(0, NAMED).map((c) => c.text), more = changes.length - NAMED, branch = list.branch ? ` on branch ${code(list.branch)}` : "";
   const action = `**${oneLine(project.name, 80)}** (#${project.ref}) changed what its app ${code(list.app)} offers${branch}:\n\n${named.map((c) => `- ${c}`).join("\n")}${more > 0 ? `\n- and ${more} more` : ""}\n\nThe whole list is in that project under **Code → Frappe**.`;
-  const news: ApiNews = { at: new Date().toISOString(), from: project.id, name: oneLine(project.name, 80), ref: project.ref, app: list.app, branch: list.branch, changes: named, count: changes.length };
+  const news: ApiNews = { at: new Date().toISOString(), from: project.id, name: oneLine(project.name, 80), ref: project.ref, app: list.app, branch: list.branch, changes: named, count: changes.length, breaks: changes.some((c) => c.breaks) };
   for (const projectId of to) {
     await store.addLog({ projectId, actor: "phd", action });
-    await changeDoc<{ items: ApiNews[]; revision?: string }>(docs, projectFacets(projectId), NEWS, (row) => ({ items: [news, ...(row?.items ?? [])].slice(0, MAX_NEWS) }));
+    await changeDoc<{ items: ApiNews[]; revision?: string }>(docs, projectFacets(projectId), NEWS, (row) => ({ items: mostNeeded([news, ...(row?.items ?? [])], MAX_NEWS) }));
     tell({ by: "phd", text: `${project.name} changed what ${list.app} offers`, area: "log", projectId });
   }
 }
@@ -214,7 +224,8 @@ export function appsForBrief(project: Project, app: string | null, { refs, news 
   return [
     ...(there.length ? [
       `Functions and DocTypes there: ${there.map((r) => askFor(r)).join(" or ")}. Read what is there before you call it. Never put an API secret into code that runs on a phone or in a browser: anybody can read it there.`,
-      ...news.slice(0, BRIEF_NEWS).map((n) => `- ${fmtRelative(n.at)}, ${n.app} (#${n.ref})${n.branch ? ` on branch ${n.branch}` : ""} changed: ${what(n)}${n.count > n.changes.length ? ` and ${n.count - n.changes.length} more` : ""}`),
+      ...mostNeeded(news, BRIEF_NEWS).map((n) => `- ${fmtRelative(n.at)}, ${n.app} (#${n.ref})${n.branch ? ` on branch ${n.branch}` : ""} changed: ${what(n)}${n.count > n.changes.length ? ` and ${n.count - n.changes.length} more` : ""}`),
+      ...(news.length > BRIEF_NEWS ? ["- … more — phd_list_log"] : []),
     ] : []),
     ...(here ? [`Others build on ${app ?? project.frappeApp ?? "the apps of this bench"}, and a phone keeps an old version of an app for weeks. In whitelisted functions and in DocTypes: add, do not rename or remove. When something must go, tell the person first, and name who uses it.`] : []),
   ];
