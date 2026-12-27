@@ -19,6 +19,11 @@ test("remote URLs are stripped of credentials before they can leave the machine"
   assert.equal(sanitizeRemote("https://user:pa55word@gitlab.com/g/p.git?token=x#frag"), "https://gitlab.com/g/p.git");
   assert.equal(sanitizeRemote("ssh://git:secret@host.example:2222/org/repo.git"), "ssh://git@host.example:2222/org/repo.git");
   assert.equal(sanitizeRemote("git@github.com:org/repo.git"), "git@github.com:org/repo.git");
+  // a second name of the same forge in the settings of SSH, for a second account. A name that could be a server of its own stays what it is
+  for (const [alias, real] of [["git@github.com-work:org/repo.git", "git@github.com:org/repo.git"], ["github.com-my_shop:org/repo", "github.com:org/repo"], ["ssh://git@gitlab.com-2/g/p.git", "ssh://git@gitlab.com/g/p.git"], ["git@bitbucket.org-work:org/repo.git", "git@bitbucket.org:org/repo.git"]]) assert.equal(sanitizeRemote(alias), real);
+  assert.equal(sanitizeRemote("ssh://git@github.com-mirror.example/org/repo.git"), "ssh://git@github.com-mirror.example/org/repo.git");
+  assert.equal(sanitizeRemote("git@github.com-mirror.example:org/repo.git"), "git@github.com-mirror.example:org/repo.git");
+  assert.equal(sanitizeRemote("https://github.com-work/org/repo.git"), "https://github.com-work/org/repo.git");
   for (const local of ["/srv/git/x.git", "file:///srv/x.git", "../x", "C:/repos/x", "", null]) assert.equal(sanitizeRemote(local), null);
   // an address that was typed or pasted wrongly: the password goes, or nothing is sent at all
   assert.equal(sanitizeRemote("https://sam@example.com:pa55word@github.com/org/app.git"), "https://github.com/org/app.git");

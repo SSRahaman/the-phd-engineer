@@ -253,6 +253,17 @@ test("a folder without a repository of its own: the one above is named when it h
   assert.doesNotMatch(r.stdout, /(?:in|Only) this folder (?: |was)/);
 });
 
+test("a second name for GitHub in the settings of SSH: the way out leads to GitHub itself", async () => {
+  // `github.com-work` and `github-work` are how people with two accounts tell the keys apart. They mean something on this computer only
+  for (const [n, url] of ["git@github.com-work:demo-work/backend.git", "ssh://git@github.com-work/demo-work/backend.git", "git@github-work:demo-work/backend.git"].entries()) {
+    const dir = repo(path.join(top, `keys-${n}`), url);
+    assert.match((await phd(dir, "git", "account", "demo-work")).stdout, /\n +git remote set-url origin https:\/\/demo-work@github\.com\/demo-work\/backend\.git\n[\s\S]*settings\/personal-access-tokens\n/, url);
+  }
+  // the name of another server says nothing about GitHub, so the place for it stays open
+  assert.match((await phd(repo(path.join(top, "keys-nas"), "git@nas:tools/backend.git"), "git", "account", "demo-work")).stdout, /https:\/\/demo-work@github\.com\/<owner>\/<repository>\.git/);
+  assert.match((await phd(repo(path.join(top, "keys-lab"), "git@gitlab-work:team/backend.git"), "git", "account", "demo-work")).stdout, /set-url origin https:\/\/demo-work@gitlab\.com\/team\/backend\.git\n/);
+});
+
 test("who keeps the password is said as it is on this computer: on Linux it is often nobody, and then Git asks at every push", async () => {
   const dir = backend("https://github.com/demo-work/backend.git"), again = /Git on this computer keeps no password, so it asks at every push, and Claude cannot push\./;
   let r = await phd(dir, "git", "account", "demo-work");
