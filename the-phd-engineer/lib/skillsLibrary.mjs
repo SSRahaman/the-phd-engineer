@@ -48,7 +48,7 @@ import { waitLock } from "./lock.mjs";
 import { printable } from "./log.mjs";
 import { claudeDir, lockDir } from "./paths.mjs";
 import { readRegular } from "./safeFiles.mjs";
-import { checkManifest, checkSkillName, checkSkillPath, EMPTY_SHA256, isSha256, liteSkips, SKILL_LIMITS, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
+import { checkManifest, checkSkillName, checkSkillPath, EMPTY_SHA256, ingestSkip, isSha256, liteSkips, SKILL_LIMITS, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
 import { asKeys, lastSent } from "./skillsNote.mjs";
 
 /** One file may be this large (the dashboard's own limit); a body that runs past its stated size is cut off. */
@@ -359,11 +359,20 @@ export function namesPlan(had, wanted) {
 
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 
-/** Every name in a folder as the disk spells it, by its key. Asked for notes.md, a Mac finds the person's Notes.md by itself, and Linux does not. */
-function spelledNames(dir) {
-  let names = [];
-  try { names = readdirSync(dir, { recursive: true }); } catch { /* a private folder without permission: every file is still asked for by its own name */ }
-  return new Map(names.map((p) => p.split(path.sep).join("/")).map((p) => [skillPathKey(p), p]));
+/**
+ * Every name in a folder as the disk spells it, by its key. Asked for notes.md, a Mac finds the person's Notes.md by itself, and Linux does not.
+ * >>> RULE: real folders only, one at a time. Node's own `recursive` goes through links: one that leads round in a circle
+ * held an update up for ever, and one can lead to the whole disk (#card1560).
+ */
+function spelledNames(dir, rel = "", found = new Map()) {
+  let entries = [];
+  try { entries = readdirSync(path.join(dir, ...rel.split("/")), { withFileTypes: true }); } catch { /* a private folder without permission: its files are still asked for by their own names */ }
+  for (const e of entries) {
+    const p = rel ? `${rel}/${e.name}` : e.name;
+    found.set(skillPathKey(p), p);
+    if (e.isDirectory() && !ingestSkip(e.name)) spelledNames(dir, p, found);
+  }
+  return found;
 }
 
 /** Give the folders on the way to `rel` the names the library uses. Only a disk that ignores capital letters needs it: elsewhere they are there already. */

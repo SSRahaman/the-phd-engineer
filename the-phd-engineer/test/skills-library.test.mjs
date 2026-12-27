@@ -477,6 +477,21 @@ test("an update that renames goes on beside a private folder nobody may read, an
   assert.equal(readFileSync(userDir("demo-skill", "README.md"), "utf8"), "read me\n", "the next update puts it back, under its new name");
 });
 
+test("an update reads nothing behind a link in the folder: links that lead round in a circle do not hold it up, and a folder nobody may read hides no name beside it (#card1560)", async () => {
+  await skills(["install", "demo-skill"]);
+  symlinkSync(".", userDir("demo-skill", "again")); symlinkSync(".", userDir("demo-skill", "once-more"));
+  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V1, "new.md": "new\n" } });
+  let r = await skills(["update"], { timeoutMs: 8000 });
+  assert.equal(r.code, 0, `ended after ${r.ms} ms\n${r.stdout}`);
+  assert.equal(readFileSync(userDir("demo-skill", "new.md"), "utf8"), "new\n");
+
+  writeTree(userDir("demo-skill"), { "Notes.md": "my notes\n", "private/plan.txt": "mine\n" });
+  chmodSync(userDir("demo-skill", "private"), 0o000);
+  fake.skills.set("demo-skill", { seq: 3, label: "v3", files: { ...V1, "new.md": "new\n", "notes.md": "the library's\n" } });
+  try { r = await skills(["update"], { timeoutMs: 8000 }); } finally { chmodSync(userDir("demo-skill", "private"), 0o755); }
+  assert.match(r.stdout, /files of your own where library files would go\n\s+Notes\.md/);
+});
+
 test("a file that a version sent from here leaves out is not put back by an update, and is called neither missing nor damaged, until the owner has decided (#card1560)", async () => {
   await skills(["install", "demo-skill"]);
   const out = "references/guide.md";
