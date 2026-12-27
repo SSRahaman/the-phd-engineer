@@ -23,6 +23,7 @@ import { leaveOut, makeRepository, notLeftOut, notSearched, passwordsInGit, same
 import { lockDir } from "../paths.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
+import { IGNORE } from "../index/walk.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
 import { appLinks, few, findApps, findServices, hasNoBranch, holds, holdsProgram, LEFT, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, shortAddress } from "../services.mjs";
@@ -156,6 +157,11 @@ function planOf(seen, choices) {
   const group = seen.apps ? null : planGroup({ product, folders, groups: seen.groups });
   const astray = here ? folders.filter((f) => f.astray && f.does !== "out") : [];      // what the dashboard has for the master folder is about them
   const todo = new Map(folders.map((f) => [f, f === master && astray.length ? ["link", "index"] : leftFor(f, seen)]));
+  // the code of a service that has a project of its own by now is still in the index that went up for the folder around it
+  if (here && !seen.apps && !todo.get(master).includes("index")) {
+    const without = seen.state.projects[master.project.id]?.apart ?? [], own = folders.filter((f) => f !== master && (f.own || f.does !== "out") && !f.rel.split("/").some((name) => IGNORE.has(name)));
+    if (own.some((f) => !without.includes(f.rel.normalize("NFC")))) todo.get(master).push("index");
+  }
   // An app that somebody gave a project of its own is that project's, not the bench's. A link to the project of the bench itself gives it none (#card1657).
   const leftover = (a) => !!a.project && a.project === master.project?.id;
   const own = here && seen.apps && !master.project?.frappeApp ? seen.apps.filter((a) => !a.core && (!a.project || leftover(a))).map((a) => a.name) : [];

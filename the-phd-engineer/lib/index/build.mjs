@@ -16,11 +16,11 @@ import { rustContext, rustFeatures, scanRust } from "./rust.mjs";
 
 /**
  * @param {string} rootAbs
- * @param {{ cache?: object, skipDirs?: string[], from?: string, onPhase?: (phase: string) => void }} [opts]  `skipDirs`, `from`: see `walkProject`
+ * @param {{ cache?: object, skipDirs?: string[], from?: string, isApart?: Function, onPhase?: (phase: string) => void }} [opts]  `skipDirs`, `from`, `isApart`: see `walkProject`
  */
-export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], from = "", onPhase = () => {} } = {}) {
+export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], from = "", isApart = null, onPhase = () => {} } = {}) {
   onPhase("walking files");
-  const { dirTree, fullTree, sourceFiles, docs, cargoManifests, manifests, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs, from, wantManifest: manifestWanted() });
+  const { dirTree, fullTree, sourceFiles, docs, cargoManifests, manifests, apart, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs, from, isApart, wantManifest: manifestWanted() });
 
   onPhase("reading manifests");
   const rust = scanRust(rootAbs, cargoManifests);
@@ -43,7 +43,7 @@ export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], fr
   return {
     index: { sizeBytes, fileCount, techStack, dirTree, features, libraries, docs, depGraph: graph },
     rust: rust?.facet ?? null,
-    cache: { fingerprint, files },
+    cache: { fingerprint, files }, apart,
     stats: { sourceFiles: sourceFiles.length, crates: rust?.crates.length ?? 0 },
   };
 }

@@ -416,7 +416,7 @@ test("detectStacks hands on every declared dependency once per manifest, the pro
 test("build.mjs reads the manifests once and hands the reading to both lists", () => {
   const source = readFileSync(path.join(PACKAGE_ROOT, "lib", "index", "build.mjs"), "utf8");
   assert.equal(source.match(/readStacks\(/g)?.length, 1);
-  assert.match(source, /walkProject\(rootAbs, \{ skipDirs, from, wantManifest: manifestWanted\(\) \}\)/);
+  assert.match(source, /walkProject\(rootAbs, \{ skipDirs, from, isApart, wantManifest: manifestWanted\(\) \}\)/);
   assert.match(source, /detectTech\(rootAbs, rust\?\.tech \?\? \[\], manifests, stacks\)/);
   assert.match(source, /detectLibraries\(rootAbs, rust\?\.libraries \?\? \[\], manifests, stacks\)/);
   const tech = readFileSync(path.join(PACKAGE_ROOT, "lib", "index", "tech.mjs"), "utf8");

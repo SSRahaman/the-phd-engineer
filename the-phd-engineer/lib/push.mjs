@@ -10,12 +10,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { projectRepos } from "./git.mjs";
+import { sameDashboard } from "./config.mjs";
+import { projectRepos, remoteOf } from "./git.mjs";
 import { fewAtATime, reportedLogin } from "./gitAccount.mjs";
 import { buildProjectIndex } from "./index/build.mjs";
 import { benchContext, isAppName, isCoreApp, scanBench } from "./index/frappe.mjs";
 import { cacheDir } from "./paths.mjs";
-import { knownLinks } from "./project.mjs";
+import { findLink, LINK_FILE } from "./project.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
 const who = (cfg) => ({ deviceId: cfg.deviceId, deviceName: cfg.deviceName });
@@ -45,8 +46,9 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
   const answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: repos.map(({ fetchError: _e, ...r }) => r) }, { timeoutMs });
   heardApp(env, projectId, answer);
-  // `phd link --all` compares this with the folder. A bench has an address for each app, and none of its own.
-  if (!bench) updateState((s) => { projectState(s, projectId).gitAddress = repos[0].remoteUrl; }, env);
+  // `phd link --all` compares this with the folder. The report of a bench names its apps, and its own repository can have an address too.
+  const address = bench ? await remoteOf(bench) : repos[0].remoteUrl;
+  updateState((s) => { projectState(s, projectId).gitAddress = address; }, env);
   // the list for the terminal begins with the project app of now; the dashboard finds each repository by its name
   const own = projectApp(env, projectId);
   if (bench && own) repos.sort((a, b) => Number(b.app === own) - Number(a.app === own));
@@ -87,17 +89,18 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   const t = await indexTarget(root, { facet, app, frappeApp });
   // >>> RULE (#card1610): a folder inside with a project of its own is in that project's index. A master folder would
   // otherwise hold the code of all its services a second time. A folder without a link of its own stays in this one.
-  for (const link of knownLinks(readState(env), cfg)) {
-    const rel = path.relative(t.target, link.root).split(path.sep).join("/");
-    if (link.projectId === projectId || !rel || rel === ".." || rel.startsWith("../") || path.isAbsolute(rel)) continue;
-    t.skipDirs.push(rel, rel.normalize("NFC"), rel.normalize("NFD"));      // Git and the disk of a Mac can write one name in two ways
-  }
+  // The disk says which they are: what this computer remembers knows nothing of a fresh clone or of another dashboard,
+  // and the code of a client's service went to this one with the index of the folder around it.
+  const isApart = (dir, entries) => {
+    const link = entries.some((e) => e.name === LINK_FILE) ? findLink(dir) : null;
+    return !!link && (link.project !== projectId || (!!link.url && !sameDashboard(link.url, cfg.url)));
+  };
 
   // the import cache: per project + folder, in the agent's own cache dir — never inside the repo
   const cacheFile = path.join(cacheDir(env), `imports-${createHash("sha256").update(`${projectId}\0${t.target}`).digest("hex").slice(0, 24)}.json`);
   let cache = {};
   try { cache = JSON.parse(readFileSync(cacheFile, "utf8")); } catch { /* first run */ }
-  const built = await buildProjectIndex(t.target, { cache, skipDirs: t.skipDirs, from: t.from, onPhase });
+  const built = await buildProjectIndex(t.target, { cache, skipDirs: t.skipDirs, from: t.from, isApart, onPhase });
   try { mkdirSync(path.dirname(cacheFile), { recursive: true }); writeFileSync(cacheFile, JSON.stringify(built.cache)); } catch { /* a cache is optional */ }
 
   onPhase("sending");
@@ -113,6 +116,8 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   if (built.rust) { await api.put(`/api/projects/${id}/facets/rust`, { ...who(cfg), data: built.rust }, { timeoutMs }); sent.push("facets/rust"); }
   // `phd link --all` compares this with the apps it finds: one that came later is not linked already
   if (facet) updateState((s) => { projectState(s, projectId).benchApps = facet.apps.map((a) => [a.name, a.remoteUrl]); }, env);
+  // and this with the services: one that got a project of its own since then is still in the index that went up
+  updateState((s) => { projectState(s, projectId).apart = built.apart.map((rel) => rel.normalize("NFC")); }, env);      // the disk of a Mac can write a name in two ways
   stamp(env, projectId, "indexedAt");
   return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], sent, index, rust: built.rust, frappe: facet, stats: built.stats };
 }

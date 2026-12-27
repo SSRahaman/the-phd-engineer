@@ -97,7 +97,8 @@ A run can end at any moment: Ctrl+C, a closed laptop, a line that drops. The sam
 | The project was made | Found again by its address, its folder or its name |
 | The folder is linked, and the dashboard knows it | `.phd.json`, and `posted` in `state.json` |
 | The pages and the rules came | The copy of the project for this folder, and the mark that `applySop` leaves |
-| The state of Git and the code index went up | `gitPushedAt` and `indexedAt` in `state.json`. `gitAddress` is the address that went up: a service often gets one after it was linked, and then its state of Git is sent again |
+| The state of Git and the code index went up | `gitPushedAt` and `indexedAt` in `state.json`. `gitAddress` is the address that went up: a service often gets one after it was linked, and then its state of Git is sent again. For a bench it is the address of its own repository |
+| The index of the master folder holds no service with a project of its own | `apart` in `state.json`: the folders that the last index left out. A service that got its project after that index is work for the next run |
 | The dashboard has the apps of a bench as they are now | `benchApps` in `state.json`: the names and addresses that went up with the last index. An app that came, went or got an address since then is work for the next run |
 | The projects are connected | The group on each project. An empty group with the name of the product is taken again |
 
@@ -126,7 +127,7 @@ What a person set stays. The group, the role and the project app are sent with `
 
 ### What else follows from it
 
-- The code index of the master folder leaves out each folder that is linked to a project of its own (`pushIndex`). Else every service would be there twice.
+- The code index of the master folder leaves out each folder that is linked to a project of its own (`isApart` in `pushIndex`). Else every service would be there twice. The `.phd.json` on the disk decides, so this holds for a fresh clone too, and for a service that is linked to another dashboard: nothing of it goes to this one. Until 28 Dec 2026 `phd` left out only the folders that this computer had linked to this dashboard.
 - A bench stays one project. If it has one app of its own, that becomes the project app. With several, the person is asked. An app that has a project of its own keeps it, and is not connected with the bench.
 - `bench update` writes an app without an address into `sites/excluded_apps.txt` and skips it from then on, also when it has an address. The plan names such an app, with `bench include-app`.
 - The name of a project keeps the letters of every script (`slugify` in `src/app/api/projects/route.ts`). Before, two names in Bengali letters both had an empty short form, and the second one was refused as taken.

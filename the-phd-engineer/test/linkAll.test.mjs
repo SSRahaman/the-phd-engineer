@@ -814,7 +814,7 @@ test("one folder that is refused does not stop the others, and the next run does
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.deepEqual(fake.projects.map((p) => p.name).sort(), ["My product", "My product backend", "My product mobile app", "Shop website"]);
   assert.equal(writes(fake).filter((w) => w === "POST /api/projects").length, 1);
-  assert.equal(writes(fake).filter((w) => /\/index$/.test(w)).length, 2, "the one that is new, and the one that was not sent");
+  assert.equal(writes(fake).filter((w) => /\/index$/.test(w)).length, 3, "the one that is new, the one that was not sent, and the folder around them, which held the code of the new one");
   assert.equal(fake.groups.length, 1);
 });
 
@@ -954,6 +954,45 @@ test("a service that gets its address on GitHub later is news for the dashboard,
   await again(["web"], "");
   assert.equal(told("Shop web"), null);
   await again([]);
+});
+
+test("the code index of the master folder holds no code of a folder with a project of its own, also when it did before", async () => {
+  const pc = await product(), { fake, run, top, env } = pc;
+  const phd = (args, cwd) => runCli(args, { env, cwd });
+  makeRepo(top, env, { ".gitignore": "/backend/\n/website/\n/mobile app/\n/desktop app/\n/client/\n" });
+  assert.equal((await run(["--create", "My product"], top)).code, 0);
+  assert.equal((await phd(["index"], top)).code, 0);
+  const index = () => fake.index.get(pc.named("My product").id).index, held = () => JSON.stringify([index().dirTree, index().features, index().docs]);
+  assert.match(held(), /backend/, "one project so far, so all of it is there");
+  // a service of a client, who has a dashboard of their own
+  pc.service("My product/client", { files: { "prices of the client.js": "1", ".phd.json": JSON.stringify({ project: "p_client", url: "https://other.example.com" }) } });
+
+  let r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /client +left out: its \.phd\.json names another dashboard/);
+  assert.doesNotMatch(held(), /backend|website|mobile|client/);
+  assert.match(held(), /desktop app/, "what has no project of its own stays in this one");
+
+  // a service that is linked alone leaves the index with the next run, and then there is nothing left to do
+  const late = pc.service("My product/late service", { files: { "late.js": "1" } });
+  assert.equal((await phd(["index"], top)).code, 0);
+  assert.match(held(), /late service/);
+  assert.equal((await run(["--create", "Late service"], late)).code, 0);
+  r = await run(["--all", "--yes"], top);
+  assert.doesNotMatch(held(), /late service/);
+  fake.reset();
+  assert.match((await run(["--all"], top)).stdout, /Everything else is linked already\. Nothing was changed\./);
+  assert.deepEqual(writes(fake), []);
+});
+
+test("a bench in a master folder with an address of its own is news once, too", async () => {
+  const pc = await computer(), top = pc.at("Mill"), dir = bench(pc, ["mill_app"], "Mill/mill-bench");
+  pc.service("Mill/website");
+  assert.equal((await pc.run(["--all", "--yes"], dir)).code, 0);
+  assert.equal((await pc.run(["--all", "--yes"], top)).code, 0);
+  git(dir, pc.env, "remote", "add", "origin", "https://github.com/demo-work/mill-bench.git");
+  assert.equal((await pc.run(["--all", "--yes"], top)).code, 0);
+  assert.match((await pc.run(["--all"], top)).stdout, /Everything is linked already\. Nothing was changed\./);
 });
 
 test("a folder that belongs to somebody else is named in words, and the next run does it", { skip: process.getuid?.() === 0 && "root may write everywhere" }, async () => {

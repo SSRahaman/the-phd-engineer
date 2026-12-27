@@ -57,21 +57,23 @@ export const LANG_EXT = {
 
 /**
  * @param {string} rootAbs
- * @param {{ skipDirs?: string[], from?: string, wantManifest?: (name: string, rel: string, isDir: boolean) => boolean }} [opts]
+ * @param {{ skipDirs?: string[], from?: string, isApart?: (abs: string, entries: import("node:fs").Dirent[]) => boolean, wantManifest?: (name: string, rel: string, isDir: boolean) => boolean }} [opts]
  *   `from`: walk this folder of the project only, such as `apps` of a bench. The tree begins there, and every path still
  *   begins at `rootAbs`.
+ *   `isApart`: asked for each folder below, with what is in it. True: the folder belongs to another project, so nothing of it is
+ *   here, and its path is in `apart`.
  *   `wantManifest` says which entries stack detection wants to hear about; the index hands in the
  *   registry's rule (`manifestWanted()` in lib/stacks.mjs), so a marker a new row asks for is kept
  *   with no change here.
- * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, cargoManifests: string[], manifests: string[], sizeBytes: number, fileCount: number }>}
+ * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, cargoManifests: string[], manifests: string[], apart: string[], sizeBytes: number, fileCount: number }>}
  *   `dirTree` is pruned for storage; `fullTree` is the complete one (feature derivation needs
  *   the real children, not the 60 biggest). Paths are repo-relative with forward slashes.
  *   `manifests` holds at most MAX_STACK_MANIFESTS paths, the shallowest first.
  */
-export async function walkProject(rootAbs, { skipDirs = [], from = "", wantManifest = anyManifest } = {}) {
+export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart = null, wantManifest = anyManifest } = {}) {
   const ctx = {
     languages: new Map(), incomplete: false,
-    files: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs),
+    files: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs), from, isApart, apart: [],
     want: typeof wantManifest === "function" ? wantManifest : anyManifest,
     /*
       >>> WHY one list per depth: the walk goes depth first, so a single list would be filled by
@@ -88,7 +90,7 @@ export async function walkProject(rootAbs, { skipDirs = [], from = "", wantManif
   const dirTree = prune(root, 0);
   dirTree.languages = [...ctx.languages.values()].sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
   if (ctx.incomplete) dirTree.languagesPartial = true;
-  return { dirTree, fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, cargoManifests: ctx.cargo, manifests, sizeBytes: root.size, fileCount: root.files };
+  return { dirTree, fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, cargoManifests: ctx.cargo, manifests, apart: ctx.apart, sizeBytes: root.size, fileCount: root.files };
 }
 
 /** Keep `rel` for stack detection when the rule wants it and its depth still has room. */
@@ -107,6 +109,7 @@ async function walk(abs, name, rel, depth, ctx) {
   let entries;
   try { entries = await readdir(abs, { withFileTypes: true }); }
   catch { ctx.incomplete = true; return node; }
+  if (rel !== ctx.from && ctx.isApart?.(abs, entries)) { ctx.apart.push(rel); return null; }
   let hasReadme = false, hasCode = false;  // >>> flag dirs with code but no README
   for (const e of entries) {
     if (e.isDirectory()) {
@@ -115,6 +118,7 @@ async function walk(abs, name, rel, depth, ctx) {
       if (ctx.skip.has(childRel)) continue;
       noteManifest(ctx, e.name, childRel, true, depth);   // a folder can be a marker: `App.xcodeproj`
       const child = await walk(path.join(abs, e.name), e.name, childRel, depth + 1, ctx);
+      if (!child) continue;
       node.size += child.size; node.files += child.files;
       node.children.push(child);
     } else if (e.isFile()) {
