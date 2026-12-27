@@ -53,6 +53,18 @@ test("without a project app the index holds the apps of one's own, and nothing e
   assert.deepEqual(sent.docs.files, ["apps/sales_app/README.md"], "paths begin at the bench, where Claude works");
 });
 
+test("a bench with stock apps only has an empty index, and phd index says what to do next", async () => {
+  const box = sandbox(), env = { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN };
+  const bench = writeTree(path.join(box.root, "frappe-bench"), { Procfile: "web: bench serve\n", "sites/apps.txt": "frappe\n" });
+  git(bench, box.env, "init", "-q");
+  makeRepo(path.join(bench, "apps", "frappe"), box.env, { "frappe/hooks.py": "x = 1\n" });
+  const run = async (...args) => { const r = await runCli(args, { env, cwd: bench }); assert.equal(r.code, 0, r.stdout + r.stderr); return r.stdout; };
+  await run("link", "--create", "New bench");
+  assert.match(await run("index"), /This bench has no app of your own yet, so the index is empty\. Make your first app with bench new-app, then run phd index again/);
+  makeRepo(path.join(bench, "apps", "hr_tools"), box.env, { "hr_tools/hooks.py": "x = 1\n" });
+  assert.doesNotMatch(await run("index"), /no app of your own/);
+});
+
 test("a project that is no bench but has a folder apps keeps its whole index", async () => {
   // `phd` takes a folder `apps` beside a `Procfile` for a bench. A Django project has both, and most of its code lies elsewhere.
   const box = sandbox(), env = { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN };

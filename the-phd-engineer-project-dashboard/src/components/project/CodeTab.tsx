@@ -8,7 +8,7 @@ import { StackTab } from "../StackTab";
 import { RelativeTime } from "../ui/RelativeTime";
 import { SubTabs, useTabParam } from "../ui/Tabs";
 import { FeaturesTab } from "./FeaturesTab";
-import { NoIndex } from "./NoIndex";
+import { NoIndex, NoOwnApp } from "./NoIndex";
 import type { IndexInfo } from "./ProjectPage";
 import { Languages } from "./Languages";
 import { RustTab } from "./RustTab";
@@ -34,6 +34,7 @@ export function CodeTab({ project: p, index, hasRust, onChanged }: { project: Pr
   ];
   const [sub, setSub] = useTabParam("sub", tabs, "features");
   const indexed = sub === "features" || sub === "stack" || sub === "directory";
+  const noOwnApp = hasFramework(p.framework, "frappe") && index?.fileCount === 0;
 
   return (
     <div className="stack">
@@ -44,10 +45,10 @@ export function CodeTab({ project: p, index, hasRust, onChanged }: { project: Pr
         )}
       </div>
 
-      {sub === "features" && <FeaturesTab project={p} />}
+      {sub === "features" && (noOwnApp ? <NoOwnApp /> : <FeaturesTab project={p} />)}
       {sub === "stack" && <StackTab projectId={p.id} libraries={p.libraries} tech={p.techStack} />}
       {sub === "languages" && <Languages key={p.repoUrl} project={p} />}
-      {sub === "directory" && (p.dirTree ? <DirBubble tree={p.dirTree} /> : <NoIndex />)}
+      {sub === "directory" && (noOwnApp ? <NoOwnApp /> : p.dirTree ? <DirBubble tree={p.dirTree} /> : <NoIndex />)}
       {sub === "git" && <GitTab projectId={p.id} app={p.frappeApp} />}
       {sub === "frappe" && <FrappeTab projectId={p.id} frappeApp={p.frappeApp} onChange={onChanged} />}
       {sub === "rust" && <RustTab projectId={p.id} />}

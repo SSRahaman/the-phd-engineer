@@ -248,7 +248,7 @@ test("a Frappe bench: link at the bench root, per-app git, the frappe facet, the
 
   r = await run(["index"]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /Frappe bench: 2 apps \(1 core, read-only\) · 1 sites · indexed app: shop/);
+  assert.match(r.stdout, / 1 feature · .*\n.*Frappe bench: 2 apps \(1 core, read-only\) · 1 site · indexed app: shop/);
   const facet = fake.facets.get(`${p.id}:frappe`).data;
   assert.deepEqual(facet.apps.map((a) => [a.name, a.core, a.version]), [["frappe", true, "15.0.0"], ["shop", false, "0.1.0"]]);
   assert.equal(fake.index.get(p.id).root, path.join(bench, "apps", "shop"), "the one app that is the team's own is what gets indexed");
