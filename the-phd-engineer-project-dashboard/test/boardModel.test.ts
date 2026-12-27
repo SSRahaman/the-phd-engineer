@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cardMatches, dropMove, fullIndex, LANE_STEP, laneCards, placeOver, placeText, withCardMoved, type BoardData } from "../src/components/board/model";
+import { actorName, cardMatches, dropMove, fullIndex, LANE_STEP, laneCards, placeOver, placeText, withCardMoved, type BoardData } from "../src/components/board/model";
 import type { CardInfo } from "../src/lib/store/types";
 
 /*
@@ -130,4 +130,11 @@ test("a text saved here is the newest one until the list names a later version",
   assert.equal(isCurrent(opened, "2026-12-01T10:05:00.000Z"), false, "someone changed the card: ask for its text");
   assert.equal(isCurrent(saved, "2026-12-01T10:00:00.000Z"), true, "the board has not been read since the save");
   assert.equal(isCurrent({ listed: "2026-12-01T10:05:00.000Z", updatedAt: "2026-12-01T10:04:59.900Z" }, "2026-12-01T10:05:00.000Z"), true, "asked for once, whatever the clock of the server that saved it said");
+});
+
+test("a page says Claude and You, never the word the server keeps for them", () => {
+  assert.deepEqual(["ai", "claude", "you", "Mia Member"].map(actorName), ["Claude", "Claude", "You", "Mia Member"]);
+  // Memory showed "ai" below each entry of Claude. The author of a commit or a pull request is a name already.
+  const files = readdirSync(path.join(root, "src"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !f.endsWith("GitTab.tsx"));
+  assert.deepEqual(files.filter((f) => /\{\w+\.(?:author|by|actor|deletedBy)\}/.test(readFileSync(path.join(root, "src", f), "utf8"))), []);
 });

@@ -9,6 +9,7 @@ import { toast } from "../Toaster";
 import { Unsaved } from "../Unsaved";
 import { addWords, useDraft } from "../useDraft";
 import { failure, send as request } from "../board/api";
+import { actorName } from "../board/model";
 import { EmptyState } from "../ui/EmptyState";
 import { LoadFailed } from "../ui/LoadFailed";
 import { RelativeTime } from "../ui/RelativeTime";
@@ -69,7 +70,7 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
             <li key={m.id} className="row is-top">
               <div className="row-main">
                 <MarkdownViewer value={m.content} rich className="scroll-box" />
-                <span className="row-meta"><span>{m.author}</span><RelativeTime iso={m.createdAt} /></span>
+                <span className="row-meta"><span>{actorName(m.author)}</span><RelativeTime iso={m.createdAt} /></span>
               </div>
               <span className="row-end is-inline">
                 <button type="button" className="icon-btn" aria-label="Remove this entry" disabled={busy} onClick={() => void send(`/api/memory/${m.id}`, "DELETE")}><Trash2 size={14} /></button>
