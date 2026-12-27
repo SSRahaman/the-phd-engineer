@@ -223,6 +223,21 @@ test("a restore or a deletion that the server broke off between two commits is f
   }
 });
 
+test("what is deleted again while it comes back is all in the Bin, and nothing of it on no page (#card1655)", async () => {
+  const { db, store, things } = await large();
+  for (const { what, id, whole, remove, there } of things) for (const nth of [2, 3]) {
+    await remove();
+    const [older] = await entryOf(store, id);
+    beforeCommit(db, nth, remove);
+    await assert.rejects(store.restoreTrash(older.id), /was deleted again while it came back\. .*Restore the newest one first, then this one\./, `${what}, before commit ${nth}`);
+    const newer = (await entryOf(store, id)).find((e) => e.id !== older.id)!;
+    await store.restoreTrash(newer.id);
+    await store.restoreTrash(older.id);
+    assert.deepEqual(await there(), whole, `${what}, before commit ${nth}`);
+    for (const e of await store.listTrash()) await store.purgeTrash(e.id);
+  }
+});
+
 test("a value whose part is really missing is an error after a few tries, not a cut text", async () => {
   const { db, store, project } = await workspace();
   await store.saveProjectIndex(project, indexOf(9_000));

@@ -19,7 +19,7 @@ import {
   toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
-import { RestoreBlocked, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, explainStillDeleted, isRestoreBlocked } from "./trashErrors";
+import { RestoreBlocked, explainDeletedAgain, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, explainStillDeleted, isRestoreBlocked } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
 import { compareCells, isMissingRow, isStaleDoc, isTaken, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -823,6 +823,9 @@ export class RowStore implements DataStore {
       const [project] = first ? await this.d.find("trash", { entity_id: first }, { limit: 1, omit: ["snapshot"] }) : [];
       throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t, project && { name: String(project.label), own }));
     }
+    // >>> RULE: the entry stays when the thing was deleted again while it came back in pieces. Of 1,000 cards, the 600 that were
+    // stored after that deletion were on no board and in no entry. With the newer entry they are on their board again.
+    if (was && !(await this.d.find(root, { [pkOf(root)]: [String(t.entity_id)] }, { only: [pkOf(root)] })).length) throw new RestoreBlocked(explainDeletedAgain(t));
     // Everything is back. An entry that stayed could not take any of it along (`forgetProject`, `unreferenced`).
     await this.d.write([{ op: "delete", table: "trash", id: tid }]);
     await this.rejoinGroups(begun && root === "projects" ? [there] : snap.projects ?? []);
