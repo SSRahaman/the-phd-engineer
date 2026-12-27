@@ -351,13 +351,20 @@ Frappe and all apps get their newest version.
    phd git
    ```
 
-2. Update everything. It takes a while, because it saves a copy of each site first.
+2. Does the site run? If not, type this line in a second window of Terminal, in the folder of the bench, and leave that window open. Without it, the update stops halfway.
+
+   ```sh
+   bench start
+   ```
+
+3. Update everything. It takes a while, because it saves a copy of each site first.
 
    ```sh
    bench update
    ```
 
-3. Send the new state to the dashboard.
+4. Start the site again: press Control and C in its window, and type `bench start`.
+5. Send the new state to the dashboard.
 
    ```sh
    phd index
@@ -365,6 +372,8 @@ Frappe and all apps get their newest version.
    ```
 
 **You should see** the new numbers of the apps under **Code → Frappe**.
+
+**Does your site say "This site is in read-only mode"?** Then an update stopped halfway. Do the steps again. The words go away when `bench update` has reached its end.
 
 > **Never use `--reset`**, although `bench` names it before it begins and when it stops. It throws away what you did not send to GitHub.
 
@@ -437,6 +446,7 @@ One board is right for one team. If another team works on an app, or not everybo
 | What you see | What to do |
 | --- | --- |
 | `Cannot proceed with update: You have local changes in app "sales_app"` | Something in that app is not saved. Do [step 7](#7-check-it-save-it-and-send-it) for it, and type `bench update` again. Leave out the advice with `--reset` |
+| `Service redis_cache is not running` | The site does not run, and the update needs it. Do the steps of [Update the bench](#update-the-bench) again |
 | `Skipping pull for app sales_app` | The app had no place on GitHub at an earlier update. Do [step 3](#3-give-each-app-its-place-on-github) for it. Then type `bench include-app sales_app` in the folder of the bench |
 | `Git is required to link this project` | You typed `phd link` in the folder of the bench. Type `phd link --all`. Do not type `git init` |
 | `unknown option --all` | `phd` on this computer is an older one. [Update it](05-connect-mac.md#update-an-existing-agent) |

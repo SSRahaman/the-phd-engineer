@@ -1093,13 +1093,20 @@ Is the account not in the list? Save it once in [Settings](/settings?tab=git), u
    phd git
    \`\`\`
 
-2. Update everything. It takes a while.
+2. Does the site run? If not, type this line in a second window of Terminal, in the folder of the bench, and leave that window open. Without it, the update stops halfway.
+
+   \`\`\`
+   bench start
+   \`\`\`
+
+3. Update everything. It takes a while.
 
    \`\`\`
    bench update
    \`\`\`
 
-3. Send the new state to the dashboard.
+4. Start the site again: press Control and C in its window, and type \`bench start\`.
+5. Send the new state to the dashboard.
 
    \`\`\`
    phd index
@@ -1107,6 +1114,8 @@ Is the account not in the list? Save it once in [Settings](/settings?tab=git), u
    \`\`\`
 
 **You should see** the new numbers of the apps under **Code → Frappe**.
+
+**Does your site say "This site is in read-only mode"?** Then an update stopped halfway. Do the steps again. The words go away when \`bench update\` has reached its end.
 
 **Never use \`--reset\`**, although \`bench\` names it. It throws away what you did not send to GitHub.
 
