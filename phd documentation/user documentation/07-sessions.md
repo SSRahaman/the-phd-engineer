@@ -6,17 +6,37 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 
 ## Find the right conversation
 
-1. Open [Sessions](https://phd-engineer-322707862847.asia-south1.run.app/sessions) for all conversations, or **Projects → My website → Sessions** for one project.
-2. Search by the session name, title, folder or device. Open a result and read the last few messages.
-3. Give useful conversations a name such as `Contact button review`. Star the ones you return to often.
+1. Open [Sessions](https://phd-engineer-322707862847.asia-south1.run.app/sessions). It is in the menu on the left. On a phone, the three lines at the top open the menu.
+2. Type a word into **Search sessions**. The search looks at the name, the first question, the folder and the computer.
+3. Choose the conversation.
+
+![The Sessions page, with the search box above the list of conversations](screen%20shots/sessions-find.webp)
+
+**You should see** what you wrote and what Claude answered. In a long conversation, **Go to the latest turn** takes you to its end. For the conversations of one project only, open **Projects → My website → Sessions**.
+
+## Give a conversation a name
+
+1. Open the conversation and choose the three dots at the top.
+2. Choose **Rename**. Type a name such as `Contact button review`, then choose **Save**.
+
+![An open conversation, with Rename in the menu behind the three dots](screen%20shots/session-rename.webp)
+
+**You should see** the new name here and in the list. The star at the top marks a conversation that you return to often.
 
 ## If a conversation is missing
 
-1. On the Mac where you used Claude Code, open Terminal in the **project folder**. Run `phd status` and check the project name and the number of sessions. Run `phd doctor` to check sign-in and the connection to Claude Code.
-2. If there are **0 sessions on this machine**, check where you started Claude Code. Conversations from Codex or the Claude website do not appear here. The `~/.claude/skills` folder holds instructions and tools. Claude Code stores conversation files in `~/.claude/projects`.
-3. If the first count is higher than **fully uploaded**, you may have a conversation from before you connected the folder. Run `phd sync --no-files` in the linked project. This sends the project’s saved conversations, including any file contents in the messages. It skips the separate report about memory files and skills.
-4. Run `phd status` again. Open **Projects → your project → Sessions** and look for your Mac. A complete upload with **0 turns** can mean Claude saved a session record without any messages.
-5. To check the next automatic upload, start a **new Claude Code session** in the linked folder. Ask a short question and wait for the reply. Refresh **Sessions**. If it is still missing, check **Devices** and resume your Mac if you previously marked it offline.
+1. On the Mac where you used Claude Code, open Terminal in the **project folder**. To get there, type `cd` and a space, drag the folder from Finder into Terminal and press **Return**.
+2. Run `phd status`. Check the project beside **this folder**. The line **sessions** says how many conversations are on this machine, and how many of them are **fully uploaded**.
+3. If the second number is lower, run `phd sync --no-files`. This sends the project’s saved conversations, including any file contents in the messages. It skips the separate report about memory files and skills.
+4. Open **Projects → your project → Sessions** and look for your Mac.
+
+**It says 0 on this machine.** Check where you started Claude Code. Conversations from Codex or the Claude website do not appear here. The `~/.claude/skills` folder holds instructions and tools. Claude Code stores conversation files in `~/.claude/projects`.
+
+**A conversation has 0 turns.** Claude can save a session record without any messages.
+
+**It is still missing.** Run `phd doctor`. It checks the sign-in and the connection to Claude Code, and names the command that repairs each problem. Then open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices). If your Mac is marked offline, choose **Resume device**.
+
+**To check the next automatic upload**, start a **new Claude Code session** in the linked folder. Ask a short question and wait for the reply. Then load **Sessions** again.
 
 ## If you worked without a connection
 
@@ -30,24 +50,30 @@ Do this within 30 days. After that, Claude Code deletes its own conversation fil
 
 ## Before leaving the first Mac
 
-1. Wait for Claude to finish responding and save the files you edited.
-2. In the linked folder, run the two commands below. Make sure you recognize the project shown by the first one.
+1. Wait for Claude to finish. Save the files you edited.
+2. Open Terminal in the project folder and run `phd status`. Check the project beside **this folder**.
+3. Run `phd sync`.
 
-```sh
-phd status
-phd sync
-```
+![Terminal after phd status, which names the project, and phd sync, which sends one conversation](screen%20shots/phd-sync.webp)
 
-3. In **Sessions**, check that the latest message appears.
-4. Transfer the actual project files separately, for example through your normal Git workflow. Check the second computer has the right files and branch. Pulling a conversation only brings the conversation.
+**You should see** how many conversations were checked. Open [Sessions](https://phd-engineer-322707862847.asia-south1.run.app/sessions) and check that your conversation ends with the latest message.
+
+This sends only the conversation. Bring the project files to the second Mac separately, for example with Git, and check there that you have the right files and branch.
 
 ## On the second Mac
 
-1. [Connect the second Mac](05-connect-mac.md). In Terminal, go to its copy of the project. If it is not yet linked, run `phd link` and choose the **same existing project**.
-2. Use `phd status` to check the link and `phd pull --list` to see available conversations.
-3. Run `phd pull` for the most recent one. For a different session, type `phd pull`, add a space and paste the session ID from the list.
-4. Terminal prints a line beginning with `claude --resume`. Copy the **complete line** into the same Terminal window and press **Return**.
-5. Check that the last message is where you left off. Ask Claude to summarize the next step before making changes.
+[Connect the second Mac](05-connect-mac.md) first. If its copy of the project is not linked yet, run `phd link` in that folder and choose the **same existing project**.
+
+1. On the second Mac, open Terminal in the folder of the project. To get there, type `cd` and a space, drag the folder from Finder into Terminal and press **Return**.
+2. Run `phd pull`.
+3. Find the line that starts with `claude --resume`. Copy the **complete line**, paste it into the same window and press **Return**.
+4. Check that the last message is where you left off. Ask Claude to summarize the next step before making changes.
+
+![Terminal after phd pull, with the line to copy that starts with claude --resume](screen%20shots/phd-pull.webp)
+
+**You should see** Claude Code open with the earlier conversation.
+
+**To continue another conversation**, run `phd pull --list` to see them. Then type `phd pull`, add a space, paste the session ID from the list and press **Return**.
 
 **If the Mac has newer messages**, run `phd sync` there first. Avoid editing the same conversation on two Macs at once. If the sessions list is empty, check the sign-in, device and folder before creating a second project.
 

@@ -220,16 +220,27 @@ Then open the card, choose **Add description**, write what should happen when it
     id: "sop",
     group: "Every day",
     title: "Your rules, and how Claude remembers them",
-    body: `You write your rules once, in the **SOP** tab of a project. Claude then gets them at every start, so you do not have to repeat them.
+    body: `You write your rules once, in the **SOP** tab of a project. Claude then gets them at every start, so you do not have to repeat them. The SOP is a list of steps, and each step is one rule. A new project already has some rules, so your list is longer than the one in the pictures.
 
-### Change the rules
+### Add a rule
 
 1. Open the project and choose **SOP**.
-2. Add, edit or remove steps. Write each one as an instruction, such as "Run the tests before you say it is finished."
+2. Scroll down to **New step**, below the last rule. Type your rule as an instruction, such as "Run the tests before you say it is finished."
+3. Choose **Add step**. The two small boxes above it can stay empty.
 
-**You should see** Claude follow the new rules in its next conversation. This works on each computer where the project is linked.
+![The SOP tab of a project, with a new rule typed into the box New step](/guide/sop-add-step.webp)
 
-Above the steps, open **Always included in Claude's instructions** to see the rules that every project has, such as keeping the documentation up to date.
+**You should see** your rule at the end of the list. Claude follows it from its next conversation on, on each computer where the project is linked.
+
+### Change or remove a rule
+
+1. To change a rule, choose the pencil beside it.
+2. Change the words and choose **Save step**.
+3. To remove a rule, choose the bin beside it, then **Delete**.
+
+![The list of rules, with a pencil and a bin at the right end of each rule](/guide/sop-edit-step.webp)
+
+Above the list, open **Always included in Claude's instructions** to see the rules that every project has, such as keeping the documentation up to date.
 
 ### When Claude gets the rules
 
@@ -259,15 +270,34 @@ You can close or clear a conversation at any time. The next one, on any computer
     title: "Read and continue conversations",
     body: `Every conversation with Claude Code in a linked folder appears in [Sessions](/sessions). You can follow the work from your phone while Claude works on a computer.
 
-- **Find it again.** Give a conversation a name, or mark it with a star. Search looks at the name, first question, folder and computer.
-- **Pictures** that you paste into Claude Code are saved with the project. See **Files**.
-- **Delete** removes the copy here. The conversation on your computer stays.
+### Find a conversation
+
+1. Choose **Sessions** in the menu on the left. On a phone, the three lines at the top open the menu.
+2. Type a word into **Search sessions**. The search looks at the name, the first question, the folder and the computer.
+3. Choose the conversation.
+
+![The Sessions page, with the search box above the list of conversations](/guide/sessions-find.webp)
+
+**You should see** what you wrote and what Claude answered. In a long conversation, **Go to the latest turn** takes you to its end. Pictures that you pasted into Claude Code are there too, and in **Files**.
+
+### Give a conversation a name
+
+1. Open the conversation and choose the three dots at the top.
+2. Choose **Rename**. Type a name, then choose **Save**.
+
+![An open conversation, with Rename in the menu behind the three dots](/guide/session-rename.webp)
+
+**You should see** the new name here and in the list. The star at the top marks a conversation that you need often. **Delete session** removes the copy here, and the conversation on your computer stays.
 
 ### Continue on another computer
 
-1. On the other computer, open Terminal in the folder of the same project.
+First [connect the other computer](/guide?section=connect) and link the folder of the same project there.
+
+1. On that computer, open Terminal in the folder. On a Mac, type \`cd\` and a space, drag the folder from Finder into Terminal and press Return.
 2. Run \`phd pull\`.
 3. Find the line that starts with \`claude --resume\`. Copy that line, paste it into the same window and press Return.
+
+![Terminal after phd pull, with the line to copy that starts with claude --resume](/guide/phd-pull.webp)
 
 **You should see** Claude Code open with the earlier conversation. You can continue only your own conversations. Nothing on this computer is overwritten. If there is newer work here, \`phd\` stops and tells you what to do.
 
@@ -365,9 +395,14 @@ If a part could not be searched, the box says so.`,
 
 ### Add a skill
 
-1. Choose **Add skill** and drop a folder or a ZIP. If it has no file named \`SKILL.md\`, one is made for you.
-2. Check the name and the list of files, then choose **Add skill**. Keep the tab open until the upload is finished.
-3. A skill from the owner is published at once, unless a safety check needs a look. A skill from anyone else waits until the owner chooses **Publish**. Claude can use it after that.
+1. Open [Skills](/skills) and choose **Add skill**.
+2. Pick your folder with **Choose a folder**, or drop a folder or a ZIP on the box. If it has no file named \`SKILL.md\`, one is made for you.
+3. Check **Skill name** and the number of files. A folder that has a \`SKILL.md\` brings its own name.
+4. Choose **Add skill**. Keep the tab open until the upload is finished.
+
+![The window Add a skill after a folder was picked, with its name and its three files](/guide/skill-add.webp)
+
+**You should see** the page of your skill. A skill from the owner is published at once, unless a safety check needs a look. A skill from anyone else waits until the owner chooses **Publish**. Claude can use it after that.
 
 **Download template** gives you the files to fill in for a new skill.
 
@@ -381,18 +416,30 @@ If a skill is missing, Claude says so and offers to write it.
 
 ### Approve changes
 
-A skill sent by Claude, by a computer or by a team member waits under **Update requests**. Read what changed and choose **Publish**. **Update all** publishes the requests that passed every safety check. The others have to be opened one by one. Only the owner can publish.
+A skill sent by Claude, by a computer or by a team member waits for the owner. Nobody else can publish it.
+
+1. Open [Skills](/skills) and choose **Update requests**.
+2. Choose **Review** and read what changed.
+3. Choose **Publish**, there or in the list.
+
+![The list of update requests, with Review, Reject and Publish beside each one](/guide/skill-publish.webp)
+
+**You should see** the request leave the list. **Reject** turns it down. When several requests wait, **Update all** publishes those that passed every safety check. The others have to be opened one by one.
 
 ### Put skills on your computers
 
-1. The owner opens **Skills**, marks the skills and chooses **Enable auto-sync**.
-2. On each computer, run \`phd skills auto on\` in any folder.
+1. As the owner, open [Skills](/skills).
+2. Mark the skills.
+3. Choose **Enable auto-sync**.
+4. On each computer, open Terminal and run \`phd skills auto on\` in any folder.
 
-**You should see** the marked skills in Claude Code the next time it starts. **Disable auto-sync** stops new versions and keeps the copies.
+![Two marked skills, with Enable auto-sync above the list](/guide/skills-auto-sync.webp)
+
+**You should see** the word **Auto-sync** beside the skills, and the skills in Claude Code the next time it starts. **Disable auto-sync** stops new versions and keeps the copies.
 
 ### Good to know
 
-- Every version is kept. Open an older one and publish it to go back.
+- Every version is kept. To go back, open the skill, scroll down to **Versions** and choose **Go back to this** beside the older one.
 - A deleted skill can be restored for 30 days under **Deleted**.
 - A large skill needs an \`index.md\` that lists its topics, so Claude opens only the pages it needs.
 - \`phd skills install <name>\` puts one skill on one computer. \`phd skills push <folder>\` sends a folder from your computer to this page for review.
@@ -846,6 +893,10 @@ Google can also copy the database every day and keep earlier versions of the fil
 5. Move the card to **Testing** with what you ran, then to **UAT** with how to check it. Name the lane you saw it in as \`from\`. Never move a card to **Done**.
 
 If this session ended now, the next one should be able to continue from the board, the log and the memory alone.
+
+A person reads the log in the **Activity** tab of the project, the newest entry first. A good entry says what was done and why, or how to check it.
+
+![The Activity tab of a project, with a request and what Claude wrote about its work](/guide/claude-log.webp)
 
 ### The tools
 

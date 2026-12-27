@@ -6,24 +6,31 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 
 ## Keep a working rule
 
-1. Select **SOP**. This stands for standard operating procedure. Read the starter steps already there.
-2. Scroll to **New step**. Enter a rule you can check, such as “Before changing the website, explain your plan and wait for my approval.”
-3. Leave the folder and skill fields blank unless the step is specific to a folder or needs a named skill.
-4. Choose **Add step**. Find your new step in the list. Use its pencil to correct it.
-5. Choose **Copy for Claude** if you want to paste the rules into a conversation yourself.
+1. Choose **SOP**. This stands for standard operating procedure. Read the starter steps already there.
+2. Scroll down to **New step**, below the last rule. Type a rule you can check, such as “Run the tests before you say it is finished.”
+3. Choose **Add step**. The two small boxes above it can stay empty, unless the rule is for one folder or needs a named skill.
 
-![Project SOP showing the existing steps, edit controls and Copy for Claude button](screen%20shots/sop.png)
+![The SOP tab of a project, with a new rule typed into the box New step](screen%20shots/sop-add-step.webp)
+
+**You should see** your rule at the end of the list. The pencil beside it changes the words, and the bin removes it. To paste the rules into a conversation yourself, choose **Copy for Claude** above the list.
 
 ## Prepare one request
 
-1. Open **Prompt** and read **1. Before work starts**. Check which projects are connected. A connection can bring another project’s context into your request.
-2. In **2. Request**, write the result you want. Here is an example you can adapt.
+Here is a request that you can adapt.
 
 > Look at the “Add a Contact button” card on the My website board. Tell me where the button should go and how you would test it on a phone and a laptop. Wait for my approval before editing any files.
 
-3. Read **3. When work is done**. Choose **Copy whole prompt**. Your latest request saves automatically. Keep older versions in **Knowledge → Notes** if you want a history.
-4. Start Claude Code in the [linked folder](05-connect-mac.md). Paste the prompt, review it and send it. Copying by itself does not start a job.
-5. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
+1. Choose **Prompt** and read **1. Before work starts**. Below it you see which projects are connected. A connection can bring another project’s context into your request.
+2. Scroll down to **2. Request**. Write the result you want into the box.
+3. Below the box, read **3. When work is done**.
+4. Scroll up again and choose **Copy whole prompt** at the top. The button **Copy** above the box takes only your request, without parts 1 and 3.
+5. Start Claude Code in the [linked folder](05-connect-mac.md). Paste the prompt, review it and send it.
+
+![The box 2. Request with a request in it, and the words Saved to dashboard above it](screen%20shots/prompt-request.webp)
+
+**You should see** the words **Saved to dashboard** above the box a moment after you stop typing. Your latest request is always kept there. Keep older versions in **Knowledge → Notes** if you want a history.
+
+Copying by itself does not start a job. Claude begins when you send the prompt. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
 
 ## Change a card while Claude works on it
 
@@ -42,11 +49,13 @@ This covers the lane, the description and the steps in **SOP**, and the descript
 
 A copied prompt has a short list called **Load these skills before you start**. It holds the skills your prompt names, the skills Claude used in this project and the skills that fit its technology. Only published skills are listed, eight at most.
 
-1. Open **Prompt** and look at **Skills used in this project**. A skill that is not in the prompt says why: the skills library has no published skill with this name, or the prompt has its eight already.
-2. Choose **Remove** next to a skill that does not belong there. It stays off the list, even when Claude uses it again.
-3. Choose **Add back** if you change your mind.
+1. Choose **Prompt** and scroll down to **Skills used in this project**.
+2. Choose **Remove** beside a skill that does not belong there.
+3. If you change your mind, choose **Add back**.
 
-![The skills used in a project. One of them says why it is not in the prompt](screen%20shots/prompt-skills.png)
+![The skills used in a project, with Remove and Add back. One of them says why it is not in the prompt](screen%20shots/prompt-skills.webp)
+
+**You should see** the words **Removed from the prompt** below the name. The skill stays off the list, even when Claude uses it again. Any other skill that is not in the prompt says why: the skills library has no published skill with this name, or the prompt has its eight already.
 
 To ask for one skill by name, type `//` in the request and choose it. When Claude learns something a skill does not hold, the prompt asks it to send a new version. That version waits for the owner.
 
@@ -69,10 +78,10 @@ No such line appears on a computer that has never synced this project. Claude th
 ## Continue a request on another computer
 
 1. In **Prompt → 2. Request**, type your request. Leave out passwords and keys.
-2. Look for **Saved to dashboard** before switching computers. On the other computer, sign in with the same account and open the same project and app. Your last saved text appears automatically.
-3. To start fresh, clear the box and wait for **Saved to dashboard** again.
+2. Wait for **Saved to dashboard** above the box, as in the picture under [Prepare one request](#prepare-one-request).
+3. On the other computer, sign in with the same account. Open the same project and app, and choose **Prompt**.
 
-![A saved request on the Prompt tab](screen%20shots/draft-ready.png)
+**You should see** your last saved text. To start fresh, clear the box and wait for **Saved to dashboard** again.
 
 **If your Mac shuts down**, another computer can recover only what reached the dashboard. If you saw **Saving…** or **Saved in this browser only**, reopen the original browser profile and project when you can. Choose **Retry** once you are online. Clearing browser data can erase unsent changes.
 
@@ -84,17 +93,30 @@ No such line appears on a computer that has never synced this project. Claude th
 
 ## See what your computer reported
 
-1. Open Terminal in the linked project folder. Use `phd status` to check the project.
-2. Run the following commands to refresh the dashboard’s map of your project and Git information.
+1. Open Terminal in the linked project folder. On a Mac, type `cd` and a space, drag the folder from Finder into Terminal and press Return.
+2. Run `phd status` and check the project beside **this folder**.
+3. Run the two commands below. They send the dashboard a map of your project and its Git information.
 
 ```sh
 phd index
 phd git
 ```
 
-3. In **Code**, use **Features** for a map of what the project does, **Stack** for its technologies, **Directory** for its file structure and **Git** for the branch, changed files and pull requests. Check the reporting device and time before relying on the display.
-4. For a project built on Frappe, open **Code → Frappe** to inspect reported apps. **Code → Rust** shows the Rust workspace. Each view needs relevant information from the device. You can select both under **Built on**.
-5. Look in **Activity** for recorded work and **Sessions** for the conversation. If there is no device report, check [Mac setup](05-connect-mac.md).
+4. In the dashboard, open the project and choose **Code**. Check the computer and the time before relying on the display.
+
+| View | What you find there |
+| --- | --- |
+| **Features** | What the project does, part by part. |
+| **Stack** | The technologies and packages it uses. |
+| **Languages** | How much of the code is in each language. |
+| **Directory** | The folders and their sizes. |
+| **Git** | The branch, the changed files and the pull requests. |
+| **Frappe** | The apps of a Frappe bench. |
+| **Rust** | The parts of a Rust workspace. |
+
+**Frappe** and **Rust** stand there when you select them under **Overview → Edit → Built on**.
+
+Look in **Activity** for recorded work and in **Sessions** for the conversation. If there is no device report, check [Mac setup](05-connect-mac.md).
 
 For a quick planning session you can skip the code views and just use **Board**, **SOP** and **Knowledge**.
 
@@ -109,12 +131,20 @@ Claude keeps notes about each app beside that app’s code, so it does not have 
 | `.claude` inside your app’s folder | Everything about that one app. What it is for, how its forms connect, what runs by itself and the mistakes to avoid. |
 | `.claude` in the main bench folder | What all your apps share. How they depend on each other, the sites and the commands you use. |
 
-1. Open **Code → Frappe**. Find the app you work on and press **Set as project app**. Apps marked **Stock app, read-only** belong to Frappe, so they have no button.
-2. Open a new Claude Code session in the linked bench folder on your computer. If the app has no notes yet, Claude is told so and writes them before its first change to the code.
-3. When Claude has finished, ask it to save the notes to the app’s Git repository. `bench update` stops while an app has unsaved files.
-4. On another computer, run `git pull` in the app’s folder to get the same notes.
+### Choose the app
 
-![The apps of a practice bench. Sales app is the project app, Stock app has a Set as project app button, and Frappe is read-only](screen%20shots/frappe-apps.png)
+1. Open the project and choose **Code → Frappe**.
+2. Find the app you work on and choose **Set as project app**. Apps marked **Stock app, read-only** belong to Frappe, so they have no button.
+
+![The apps of a practice bench. Sales app is the project app, stock app has a button, and Frappe is read-only](screen%20shots/frappe-apps.webp)
+
+**You should see** the words **Project app** beside your app.
+
+### Let Claude write the notes
+
+1. Open a new Claude Code session in the linked bench folder on your computer. If the app has no notes yet, Claude is told so and writes them before its first change to the code.
+2. When Claude has finished, ask it to save the notes to the app’s Git repository. `bench update` stops while an app has unsaved files.
+3. On another computer, run `git pull` in the app’s folder to get the same notes.
 
 **If nothing is created**, run `phd status` in the bench folder. Check that it names this project. Then start a new session.
 
@@ -122,12 +152,15 @@ An app that needs its own GitHub account or its own board can be [a project of i
 
 ## Read the language percentages
 
-1. Open the project’s **Overview → Full report**, or choose **Code → Languages**.
-2. Check **Device index** or **GitHub** above the chart to see which copy it describes. If a device has yet to send results, the app can show the saved GitHub repository automatically.
-3. For results from this computer, run `phd index` inside the linked folder. Reload the report. If both sources are available, choose **Show GitHub** or **Show device** to switch. **Refresh GitHub** requests current figures.
-4. Read the percentage beside each name. The example below found 62.5% TypeScript, 27.5% Python and 10% CSS. A bigger source file contributes more to the percentage than a smaller one.
+1. Open the project and choose **Code → Languages**. **Full report** on **Overview** leads there too.
+2. Look above the chart. **Device index** describes the copy on a computer, and **GitHub** the copy on GitHub.
+3. If both are available, choose **Show GitHub** or **Show device** to switch.
 
-![A sample device report showing three languages across 23 source files](screen%20shots/languages.png)
+![A report showing three languages across 23 source files, with Show GitHub at the top](screen%20shots/languages.webp)
+
+**You should see** a percentage beside each name. The example found 62.5% TypeScript, 27.5% Python and 10% CSS. A bigger source file contributes more to the percentage than a smaller one.
+
+For new results from this computer, run `phd index` inside the linked folder and load the page again. For GitHub, choose **Refresh GitHub**. If a device has yet to send results, the app can show the saved GitHub repository automatically.
 
 The percentages measure the size of recognized source files in bytes. They say nothing about hours worked or how close the project is to completion. The device skips common build and dependency folders. GitHub classifies its own copy separately. Differences can come from local changes or different counting rules. A **Partial report** means some files could not be counted.
 
@@ -137,11 +170,14 @@ First [save the repository address and account](03-github.md) in the dashboard. 
 
 1. In Terminal inside that folder, run `phd status`. Check the project before continuing.
 2. Run `phd git --fetch`. This gets the latest Git history and reports the state of this computer. It leaves your working files in place.
-3. Open **Code → Git**. Find the computer by name and check the **Reported** time and branch.
-4. Choose **Check GitHub**. Wait for a new **checked** time. The dashboard compares the current GitHub branch with the last report from that computer. Changes on your computer after that report need another refresh.
-5. Expand **Committed differences** for files that differ between the saved commits. Expand **Changed files** for edits still on your computer. The lists show names and status, with up to 200 entries in each list.
+3. Open the project and choose **Code → Git**. Find the computer by name. Check when it **Reported**, and the branch.
+4. Choose **Check GitHub**. Wait for the word **checked** and a new time.
+5. Choose **Committed differences** to see the files that differ between the saved commits.
+6. Choose **Changed files** to see the edits that are still only on your computer.
 
-![Office Mac has one extra commit with a new Contact button and an unsaved-to-Git CSS edit](screen%20shots/git-report.png)
+![Office Mac has one more commit than GitHub, with a new Contact button, and one edit that is in no commit yet](screen%20shots/git-report.webp)
+
+**You should see** one of the results below beside **Check GitHub**. The dashboard compares the current GitHub branch with the last report from that computer. Changes on your computer after that report need another refresh. The lists show names and status, with up to 200 entries in each list.
 
 | Result | What it means | What to do |
 | --- | --- | --- |
