@@ -26,7 +26,7 @@ end to end; anything only written is listed under **Not verified**.
   System keychain. Updates can roll back automatically. Tailscale is the default route, with
   optional SSH and Screen Sharing. A public name can use Cloudflare Tunnel or Caddy.
   The Machine screen shows the Mac's load, memory, disk, busy programs and open ports
-  to a signed-in admin.
+  to the signed-in owner.
 - Behind a proxy on the same machine, the sign-in limits count each visitor by the address that
   proxy sets (`PHD_CLIENT_IP_HEADER`, believed only from the machine itself).
 
@@ -83,6 +83,10 @@ end to end; anything only written is listed under **Not verified**.
   service with its folder, repository, GitHub account, branch and open cards.
 - A GitHub account for each project, and for each app of a bench. `phd git account` sets it in one
   folder of a computer, and Claude and the person hear before a push that another one is in use.
+- One app of a bench never takes the place of the bench: not its folder, code index or Git state. In
+  a project that is one app, the pages show the same rules, notes and prompts that Claude gets.
+- The editor keeps what Claude wrote: lists, tables, check boxes and code. A click on a picture in a
+  doc, note or card opens it large.
 - Rust as a project type: Rust steps in the default SOP, Cargo workspace facet.
 
 **Skills library**
