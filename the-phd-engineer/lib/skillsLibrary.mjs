@@ -482,13 +482,14 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     const renames = names.rename.filter(({ from }) => !missing.has(from)), oldName = new Map(renames.map(({ from, to }) => [to, from]));
     const nameHere = (f) => oldName.get(f.path) ?? f.path;
     const here = (f) => { const p = nameHere(f); return changed.has(p) ? local.now[p] === f.sha256 : !missing.has(p) && marker?.files[p] === f.sha256; };
+    const listed = asKeys(marker && Object.keys(marker.files)), onDisk = st ? spelledNames(dir) : new Map();
     const left = leave?.seq > m.seq ? asKeys(leave.dropped) : new Set(), gone = asKeys(local.missing);
-    let toWrite = wanted.filter((f) => !here(f) && !(left.has(skillPathKey(f.path)) && gone.has(skillPathKey(f.path))));
+    const leftAway = (key) => left.has(key) && (gone.has(key) || (!listed.has(key) && !onDisk.has(key)));
+    let toWrite = wanted.filter((f) => !here(f) && !leftAway(skillPathKey(f.path)));
 
     // >>> PREFLIGHT — every target is looked at before one byte moves: a folder on the way that is
     // a link, or a file of the person's own where a library file would land, refuses the skill whole.
     const own = [], inPlace = new Set();
-    const listed = asKeys(marker && Object.keys(marker.files)), onDisk = st ? spelledNames(dir) : new Map();
     /** Is a file of the person's own at the new name? Only a disk that knows capital letters can hold both. */
     const taken = ({ from, to }) => {
       const parent = walkDown(dir, to.split("/").slice(0, -1)), there = parent && lstatOrNull(path.join(parent, to.split("/").at(-1)));

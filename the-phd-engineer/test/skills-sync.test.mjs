@@ -693,6 +693,21 @@ test("a file whose change waits is missing here when somebody else's version com
   assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Theirs"), "references/guide.md": "mine\n" }, "both changes");
 });
 
+test("a new file of one's own waits and is missing here, and somebody else's version adds one of that name: theirs does not take its place (#card1560)", async () => {
+  await installed();
+  fake.arrive("field-notes", { seq: 2, label: "v2", files: { ...V1, "topics/a.md": "theirs\n" } });
+  put({ "topics/a.md": "mine\n" }); await sync("field-notes", "--add");
+  rmSync(at("topics"), { recursive: true }); fake.publish("field-notes", 2);
+  let r = await sync("field-notes");
+  assert.match(r.stdout, /not here, and still in the version that waits: topics\/a\.md/);
+  assert.ok(!("topics/a.md" in here()), "as the answer says");
+  put({ "references/guide.md": "guide, edited\n" }); r = await sync("field-notes");
+  assert.deepEqual(waiting(), { ...V1, "topics/a.md": "mine\n", "references/guide.md": "guide, edited\n" }, r.stdout);
+  fake.reject("field-notes"); fake.reject("field-notes");
+  r = await sync("field-notes");
+  assert.equal(here()["topics/a.md"], "theirs\n", "decided: the published one comes");
+});
+
 test("an update that puts a deleted file back names it (#card1560)", async () => {
   await installed();
   rmSync(at("old.md"));

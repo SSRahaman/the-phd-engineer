@@ -103,7 +103,10 @@ export async function startFakeDashboard(opts = {}) {
       if (v === newest) fake.pending.delete(name);
     },
     reject(name) {
-      fake.history.set(name, [...(fake.history.get(name) ?? []), { ...fake.pending.get(name), state: "rejected" }]);
+      const newest = fake.pending.get(name), list = fake.history.get(name) ?? [];
+      // once the newest is decided, the one before it is the newest that waits
+      const older = newest ? null : list.filter((x) => x.state === "pending").sort((a, b) => b.seq - a.seq)[0];
+      fake.history.set(name, older ? list.map((x) => (x === older ? { ...x, state: "rejected" } : x)) : [...list, { ...newest, state: "rejected" }]);
       fake.pending.delete(name);
     },
     goBack(name, seq) {
