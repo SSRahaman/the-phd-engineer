@@ -52,3 +52,39 @@ test("without a project app the index holds the apps of one's own, and nothing e
   assert.deepEqual(sent.features.map((f) => [f.name, f.dirs]).sort(), [["hr_tools", ["apps/hr_tools"]], ["sales_app", ["apps/sales_app"]]], "each app is a feature");
   assert.deepEqual(sent.docs.files, ["apps/sales_app/README.md"], "paths begin at the bench, where Claude works");
 });
+
+test("the next phd index and phd git follow the project app that was chosen in the dashboard, without phd link and without one request more", async () => {
+  const { bench, project, run, index } = await linkedBench("Follows the choice");
+  const app = (name) => path.join(bench, "apps", name);
+  const asked = async (...args) => { const from = fake.requests.length; await run(...args); return fake.requests.slice(from).map((r) => `${r.method} ${r.path.replace(project.id, "ID")}`).sort(); };
+  const whole = await asked("index");
+  assert.equal(index().root, bench);
+
+  project.frappeApp = "sales_app";                                   // a person clicks Set as project app
+  assert.deepEqual(await asked("index"), whole, "no request more than before");
+  assert.equal(index().root, app("sales_app"), "the very next index");
+  assert.deepEqual(index().index.dirTree.children.map((c) => c.path), ["sales_app"]);
+
+  project.frappeApp = "hr_tools";
+  await run("git");                                                  // the hooks send this after each turn
+  await run("git");
+  assert.equal(fake.git.get(project.id).at(-1).repos[0].app, "hr_tools", "the project app comes first: a bench can have more apps than one report holds");
+  await run("index");
+  assert.equal(index().root, app("hr_tools"));
+
+  project.frappeApp = null;
+  await run("index");
+  assert.equal(index().root, bench, "no app is the project app again");
+});
+
+test("a dashboard from before that does not name the project app changes nothing: the choice counts from the next phd link", async () => {
+  const { bench, project, run, index } = await linkedBench("Older dashboard");
+  fake.tellsApp = false;
+  try {
+    project.frappeApp = "sales_app";
+    await run("index");
+    assert.equal(index().root, bench);
+    await run("link");
+    for (const _ of [1, 2]) { await run("index"); assert.equal(index().root, path.join(bench, "apps", "sales_app"), "and an answer without a word about it takes nothing back"); }
+  } finally { fake.tellsApp = true; }
+});
