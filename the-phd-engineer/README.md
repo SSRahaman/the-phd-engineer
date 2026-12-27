@@ -252,10 +252,16 @@ phd git account --all                                 # each service of a master
 - **Only this folder is changed**, never the general settings of Git. The login name goes into the address of the
   repository when one stands there already, else into `credential.https://<host>.username` of the repository. The name
   and the e-mail address on the commits are `user.name` and `user.email` there. What is not named stays. In a terminal
-  the command asks for a name and an address that this folder does not have yet.
+  the command asks for a name and an address that this folder does not have yet. In a folder inside the repository it
+  names the repository that it changed.
+- **The address can have any name.** `bench get-app` calls it `upstream`. With several addresses the command says which one
+  it took: the one Git pushes to, else `origin`, `upstream` or the first.
+- **A folder without an address** gets the name and the e-mail address, and the steps to GitHub: make an empty repository,
+  add its address with this account in it, and push the branch that is checked out. `phd` makes no repository itself.
 - **`phd` never sees a key.** The first push with a new account is yours: Git asks for a password in your terminal, and
-  that is a personal access token of the account. An address that holds a key is not shown and not changed. The command says
-  so and gives the line that puts an address without it in its place.
+  that is a personal access token of the account. A Mac keeps it in Keychain. Git on Linux often keeps nothing and asks at
+  every push. The command looks, and then shows how Git can keep it in memory. An address that holds a key is not shown and
+  not changed. The command says so and gives the line that puts an address without it in its place.
 - **An address with `git@`** uses an SSH key, and the key decides the account. The command says so, and sets only the name
   and the e-mail address.
 - **The word before a push.** An owner chooses the account of a project in the dashboard. When Claude is about to push to that
