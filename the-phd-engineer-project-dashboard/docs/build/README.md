@@ -5,7 +5,7 @@ pick the work up from here. Keep it true: update it in the same push as any chan
 
 ## 27 Dec 2026 — the open cards, in parts (A to D live, the others being built)
 
-**Live:** commit `COMMIT_AD`, revision `REVISION_AD`, agent 0.3.5. To go back: `phd-engineer-00053-cez`. Reload open tabs after going back: a tab
+**Live:** commit `d7281c7`, revision `phd-engineer-00055-som`, agent 0.3.5. To go back: `phd-engineer-00053-cez`. Reload open tabs after going back: a tab
 of the new release waits for ever on **Files**.
 
 | Card | What changed | Where the reasons are |
@@ -13,7 +13,7 @@ of the new release waits for ever on **Files**.
 | #card1408 | A call that adds something counts once when it arrives again within 10 minutes | `phd documentation/dev documentation/Claude calls.md`, `src/lib/mcp/once.ts`, `test/mcpOnce.test.ts` |
 | #card1409 | A move names the lane Claude saw the card in, an edit the text it began with. When that has changed, nothing is written and Claude gets the present state | the same page, `src/app/api/mcp/edits.ts`, `test/mcpMoves.test.ts` |
 | #card1433 | A paused computer is told "Device is offline. Resume it in Devices." and not to sign in again | the same page, `test/devicePause.test.ts` |
-| #card1411 | A text saved while a computer sends its index stays. A row that is packed again as a whole is stored only if nobody changed it meanwhile | `src/lib/store/firestore/README.md`, "Writing a row" |
+| #card1411 | A text saved while a computer sends its index stays. A row that is packed again as a whole is stored only if nobody changed it meanwhile. A description is no longer refused because the card was moved in that moment, and a long text is always read whole | `src/lib/store/firestore/README.md`, "Writing a row" |
 | #card1435 | Home shows edits and notes on finished cards. A change of something that is gone answers 404 | `Database reads.md`, `docs/board.md`, `src/lib/store/README.md` |
 | #card1369 | A sync check compares fingerprints stored with the pages: 287 billed reads and 0.05 MB in place of 2,980 and 22 MB. Kept lists are trusted for 12 hours | `Documentation sync.md`, `Database reads.md`, `test/docHashes.test.ts` |
 | #card1368 | Files shows its names at once, and where each file is used follows in a second answer | `Files.md`, `src/lib/files.ts`, `test/filesOpen.test.ts` |
@@ -24,6 +24,15 @@ a deletion.
 
 **Decided on the way:** `POST /api/devices` and `POST /api/claude/sync` answer a paused computer with 423, not 403. Every `phd` up to 0.3.5 takes a 403
 there for a lasting refusal: it takes a new device id, or never offers that session again.
+
+**Measured on the live site** on 27 Dec, three to five times each, before and after:
+
+| | Before | After |
+|---|---|---|
+| Files, the names (298 files) | 7.7 to 18.3 s, together with the places | 0.2 s |
+| Files, where each file is used | the same answer | 2.7 to 2.9 s |
+| Sync check of the largest project | 2.9 to 3.3 s | 0.8 to 1.1 s |
+| Sync check of this project | 0.4 to 0.5 s | 0.4 to 0.5 s |
 
 **Being built, each on its own local branch** (not on GitHub; `git branch --list 'part-*'`). A part is finished when a second person tried to break
 it. Then it comes to `main` and this table moves up:
@@ -37,6 +46,7 @@ it. Then it comes to `main` and this table moves up:
 | `part-i-backup` | #card1351, #card1352, then #card1353 | the backup file and its restore |
 | `part-k-skills` (on top of `part-e-agent`) | #card1559, #card1560, #card1561 | syncing and saving a skill: nothing unasked goes, nothing is lost without a word |
 | `part-l-review` (on top of `part-a-calls`) | #card1562, #card1563, #card1564, #card1565 | an old project form, a project deleted for good, used skills, a long line that stops the server |
+| `part-m-found` | #card1566 to #card1571 | what the second readers of A to D found beside their cards |
 
 To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
 `review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit on `integrate`, `scripts/pictures.mjs` makes the documentation's pictures.

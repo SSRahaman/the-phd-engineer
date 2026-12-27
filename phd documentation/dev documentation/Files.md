@@ -12,7 +12,7 @@ The names of all uploaded files are there at once. Where each file is used follo
 
 With `&project=ID` the list reads 1,624 rows instead. The search is the same.
 
-This was measured on one Mac with a made-up workspace: 2,000 files, 1,350 pages, 1,300 cards with 5,200 moves, 2,500 log entries, 300 conversations and 60 texts in Drive. A stand-in for the database (`test/firestoreStandIn.ts`) took 45 ms for each question, and a file from the bucket 40 ms. The live service needed 20.6 s for everything and 13.6 s for the largest project on 22 and 23 Dec 2026. It has not been measured there since the change.
+This was measured on one Mac with a made-up workspace: 2,000 files, 1,350 pages, 1,300 cards with 5,200 moves, 2,500 log entries, 300 conversations and 60 texts in Drive. A stand-in for the database (`test/firestoreStandIn.ts`) took 45 ms for each question, and a file from the bucket 40 ms. The live service needed 20.6 s for everything and 13.6 s for the largest project on 22 and 23 Dec 2026. On 27 Dec 2026, with 298 files, the whole list still took 7.7 to 18.3 s there. After the change on the same day the names came in 0.2 s and the places in 2.7 to 2.9 s.
 
 The page has the whole list and narrows it down itself. A filter or a search asks the server nothing.
 
