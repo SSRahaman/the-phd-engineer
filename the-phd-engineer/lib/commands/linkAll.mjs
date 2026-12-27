@@ -25,7 +25,7 @@ import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { appLinks, findApps, findServices, hasNoBranch, holds, holdsProgram, LEFT, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
+import { appLinks, few, findApps, findServices, hasNoBranch, holds, holdsProgram, LEFT, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
@@ -35,7 +35,7 @@ const DECIDE = "phd docs status in this folder says what to decide";
 const GUIDE = "The Guide in the dashboard has the steps: Several services in one folder";
 
 // names of folders and of projects come from somewhere else: printed only through printable()
-const nameOf = (f) => (f.rel ? printable(f.rel) : "This folder");
+const nameOf = (f) => (f.more ? plural(f.more, "more folder") : f.rel ? printable(f.rel) : "This folder");
 const shown = (p) => `${plainName(p.name)} #${printable(p.ref)}`;
 const listed = (names, most = 4) => {
   const some = names.length > most ? [...names.slice(0, most - 1), `${names.length - most + 1} more`] : names;
@@ -102,7 +102,7 @@ async function look({ env, cwd }, cfg, api) {
     for (const l of without) l.part = master.repository && !out?.includes(l.rel);
     const exposed = [];      // benches with a repository of their own, linked by hand once: this command run in them closes it (#card1656)
     for (const s of services) if (await realBench(s.dir) && (await takesTooMuch(s.dir) || (await passwordsInGit(s.dir)).length)) exposed.push(s.rel);
-    const inside = [...services, ...left.filter((l) => !l.part && l.why !== "link")].map((s) => s.rel);      // to Git a link is no folder
+    const inside = [...services, ...left.filter((l) => !l.part && !["link", "unread"].includes(l.why))].map((s) => s.rel);      // to Git a link is no folder, and of a folder nobody can read it takes nothing
     const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null, loose: master.repository && await hasNoBranch(master.root) }, ...services];
     return {
       env, cfg, master, apps, left, projects, groups, state, inside, exposed,
@@ -123,12 +123,12 @@ async function look({ env, cwd }, cfg, api) {
 
 /** No service with a repository. One repository for everything is still a plan of one line; for the rest, say what to do first. */
 function nothingToConnect(master, left) {
-  const without = left.filter((l) => l.why === "none"), bench = left.find((l) => l.why === "bench"), deep = left.find((l) => l.why === "deep"), closed = left.filter((l) => l.why === "closed");
+  const without = left.filter((l) => l.why === "none"), bench = left.find((l) => l.why === "bench"), deep = left.find((l) => l.why === "deep"), unread = left.filter((l) => l.why === "unread"), closed = left.filter((l) => l.why === "closed");
   if (closed.length) throw new Fail(`Git does not open the ${closed.length > 1 ? "repositories" : "repository"} in this folder: ${listed(closed.map(nameOf))}`, { fix: `run git status in ${closed.length > 1 ? "one of them" : "it"}. It says why` });
   if (master.repository && without.length) return;
   if (bench) throw new Fail(`Only ${printable(bench.rel)} in this folder can be linked, and that is a Frappe bench`, { fix: `run phd link --all in ${printable(bench.rel)}` });
   if (without.length) throw new Fail(`No folder here has a Git repository of its own: ${listed(without.map(nameOf))}`, { fix: `make a repository in the folder of each service first (git init), then run phd link --all again. ${GUIDE}` });
-  throw new Fail("No service with a Git repository of its own is in this folder", { fix: `run phd link --all in the folder that holds all services of your product${deep ? `, such as ${printable(path.posix.dirname(deep.rel))}` : ""}. For this folder alone: phd link` });
+  throw new Fail(`No service with a Git repository of its own is in this folder${unread.length ? `, as far as phd can see. It may not look into ${listed(unread.map(nameOf))}` : ""}`, { fix: `run phd link --all in the folder that holds all services of your product${deep ? `, such as ${printable(path.posix.dirname(deep.rel))}` : ""}. For this folder alone: phd link` });
 }
 
 /**
@@ -183,9 +183,10 @@ const WHY = {
   closed: () => "Git does not open its repository. git status in that folder says why",
   link: () => `${LEFT.link}. Run phd link in that folder`,
   deep: () => `${LEFT.deep}. Run phd link in that folder`,
+  unread: () => LEFT.unread,
 };
-const leftOut = (f) => `left out: ${WHY[f.why](f)}`;
-const leftOutOf = (seen, plan) => [...plan.folders.filter((f) => f.does === "out"), ...seen.left.filter((l) => !l.part)];
+const leftOut = (f) => (f.more ? "left out for the same reason" : `left out: ${WHY[f.why](f)}`);
+const leftOutOf = (seen, plan) => [...plan.folders.filter((f) => f.does === "out"), ...few(seen.left.filter((l) => !l.part))];
 const BY = { address: ", by its Git address", path: ", which was made for this folder", name: ", which has this name already", choice: ", as you chose" };
 
 function becomes(f, plan) {
@@ -233,7 +234,7 @@ function show(seen, plan) {
 
   const where = (address) => shortAddress(address) ?? "no address on GitHub yet";
   const rows = services.map((f, i) => ({ no: i + 1, name: nameOf(f), text: becomes(f, plan), where: where(f.address) }));
-  for (const l of left) rows.push({ name: nameOf(l), text: l.part ? `a part of this folder: ${LEFT.none}` : leftOut(l) });
+  for (const l of few(left)) rows.push({ name: nameOf(l), text: !l.part ? leftOut(l) : l.more ? "a part of this folder too" : `a part of this folder: ${LEFT.none}` });
   for (const a of own ?? []) {
     const project = seen.projects.find((p) => p.id === a.project);
     rows.push({ name: printable(a.name), text: a.project && !plan.leftover.includes(a.name) ? (project ? `has a project of its own, ${shown(project)}` : WHY.gone()) : "a part of this bench's project", where: where(a.address) });
@@ -438,7 +439,7 @@ function finish(seen, plan, { order, done, troubles, ended, cfg, env }) {
   const out = leftOutOf(seen, plan);
   if (out.length) {
     say(`\n  ${b("Left out")}`);
-    for (const f of out) say(`    ${nameOf(f)}: ${WHY[f.why](f)}${f.why === "none" ? `. ${GUIDE}` : ""}`);
+    for (const f of out) say(`    ${nameOf(f)}: ${f.more ? "for the same reason" : WHY[f.why](f)}${f.why === "none" && !f.more ? `. ${GUIDE}` : ""}`);
   }
   if (startReceiver(env, cfg)) say("\n  Background sync is on, so this computer looks for changes in these folders every minute too. phd context stop switches it off");
   if (troubles.length) {

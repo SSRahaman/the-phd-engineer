@@ -69,10 +69,11 @@ phd link --all              # shows the plan, asks, and does it
 - **On a Frappe bench** there is one project for the whole bench. Its repository keeps only the files of PhD Engineer,
   because the folder `sites` holds the passwords of the databases. A bench that you linked before gets the lines for that too.
 - In the plan you can type the number of a folder to give it another name, to choose a project, or to leave it out.
-- Nothing is changed before you answer. The same command later links what is new, or goes on after a run that was
-  cut off. `--yes` does it without the question, for scripts.
+- Nothing is changed before you answer. The same command later links what is new, tells the dashboard when a service got
+  its address on GitHub, or goes on after a run that was cut off. `--yes` does it without the question, for scripts.
 
-Nothing is committed for you. A folder without a repository of its own is left out and named.
+Nothing is committed for you. A folder without a repository of its own is left out and named, and so is one that lies more
+than three folders below this one.
 
 ## Continue a session on another machine — `phd pull`
 

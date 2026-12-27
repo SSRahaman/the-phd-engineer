@@ -6,7 +6,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { installHooks } from "../lib/settings.mjs";
@@ -444,6 +444,19 @@ test("phd git account --all speaks of the same folders as phd link --all, and sa
     assert.equal(no.code, 1);
     assert.match(no.stderr, says);
   }
+  // nothing to show: what is there instead, and what phd may not read
+  const none = path.join(box.root, "home", "none"), locked = path.join(none, "private");
+  repo(path.join(none, "server", "apps", "frappe")); mkdirSync(path.join(none, "server", "sites")); writeFileSync(path.join(none, "server", "sites", "apps.txt"), "frappe\n");
+  for (let i = 0; i < 8; i++) { mkdirSync(path.join(none, `t${i}`)); writeFileSync(path.join(none, `t${i}`, "package.json"), "{}"); }
+  mkdirSync(locked); chmodSync(locked, 0o311);
+  const no = await phd(none, "git", "account", "--all");
+  chmodSync(locked, 0o755);
+  assert.equal(no.code, 1);
+  assert.match(no.stdout, /Left out\n/);
+  assert.match(no.stdout, /\n {4}server: a Frappe bench\. Run phd git account --all in it\n/);
+  assert.match(no.stdout, /\n {4}private: phd may not look into it\./);
+  assert.match(no.stdout, /(\n {4}t\d: it has no Git repository of its own){5}\n {4}3 more folders: for the same reason\n/);
+  assert.match(no.stderr, /none holds no folder with a Git repository of its own\n +fix: Open the folder that holds the services or apps, then: phd git account --all/);
   // one repository for everything has one account
   const one = repo(path.join(box.root, "home", "handbook"), "https://sam-private@github.com/sam-private/handbook.git");
   assert.match((await phd(one, "git", "account", "--all")).stdout, /handbook is one Git repository for everything\n\n +– this folder +sam-private +github\.com\/sam-private\/handbook\n/);

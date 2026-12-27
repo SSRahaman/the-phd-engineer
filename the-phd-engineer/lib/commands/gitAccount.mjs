@@ -18,7 +18,7 @@ import { findOnPath } from "../install.mjs";
 import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { activeLink } from "../project.mjs";
-import { appLinks, findServices, holdsServices, LEFT, masterFolder } from "../services.mjs";
+import { appLinks, few, findServices, holdsServices, LEFT, masterFolder } from "../services.mjs";
 import { readState } from "../state.mjs";
 import { ask, interactive } from "./context.mjs";
 
@@ -250,8 +250,15 @@ async function ownApps(bench) {
   return { services: apps.filter((a) => !a.core).map((a) => ({ rel: `apps/${a.name}` })), left: await appLinks(bench), stock: apps.filter((a) => a.core).map((a) => a.name) };
 }
 
+/** What is left out, and why. */
+function sayLeft(left) {
+  if (left.length) say(`\n  ${b("Left out")}`);
+  for (const l of few(left)) say(`    ${l.more ? `${plural(l.more, "more folder")}: for the same reason` : `${printable(l.rel)}: ${l.why === "copy" ? `another copy of ${l.of ? printable(l.of) : "this folder"}, with the same account` : LEFT_OUT[l.why]}`}`);
+}
+
 async function showAll(ctx) {
   const { root: top, bench, folders, left, stock } = await foldersOf(ctx), below = folders.filter((f) => f.rel).length;
+  if (!folders.length) sayLeft(left);
   if (!folders.length) throw new Fail(`${printable(top)} holds no ${bench ? "app of your own" : "folder with a Git repository of its own"}`, { fix: `Open the folder that holds the services or apps, then: ${ALL}` });
 
   const asked = { answers: new Map() };
@@ -268,8 +275,7 @@ async function showAll(ctx) {
     if (r.other || r.open) say(`      the project uses ${b(r.chosen.account)}. To use it there: ${b(`${go}phd git account ${r.chosen.account}`)}`);
     if (r.key || r.silent) say(`      ${r.key ? "a key stands in the address. " : ""}What to do: ${b(`${go}phd git account`)}`);
   }
-  if (left.length) say(`\n  ${b("Left out")}`);
-  for (const l of left) say(`    ${printable(l.rel)}: ${l.why === "copy" ? `another copy of ${l.of ? printable(l.of) : "this folder"}, with the same account` : LEFT_OUT[l.why]}`);
+  sayLeft(left);
   if (stock.length) say(dim(`\n  Left out, because they are apps of Frappe itself: ${printable(stock.join(", "))}`));
   say(`\n  To choose an account for one of them, open its folder and run ${b("phd git account <login name>")}\n`);
 }

@@ -11,7 +11,7 @@
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { commonGitDir, documentationGit, holdsRepository, remoteOf, repoRoot } from "./git.mjs";
+import { commonGitDir, documentationGit, holdsRepository, remoteOf, repoRoot, submodulesAmong } from "./git.mjs";
 import { isBench, isCoreApp, scanBench } from "./index/frappe.mjs";
 import { IGNORE } from "./index/walk.mjs";
 import { Fail, printable } from "./log.mjs";
@@ -30,7 +30,20 @@ const AT_ONCE = 6;            // repositories that Git is asked about at the sam
 const ONE_PRODUCT = "This is meant for the folder of one product";
 const runThere = (command) => `open the folder that holds the services of one product, and run ${command} there`;
 /** Why a folder is left out. What to do then is for the command to say. */
-export const LEFT = { none: "it has no Git repository of its own", bench: "a Frappe bench", link: "a link to a folder somewhere else", deep: "more than three folders below this one" };
+export const LEFT = {
+  none: "it has no Git repository of its own", bench: "a Frappe bench", link: "a link to a folder somewhere else",
+  deep: "more than three folders below this one", unread: "phd may not look into it. It belongs to another user of this computer, or it is locked",
+};
+const FEW = 6;
+/** Of many folders with one reason, the first ones and a line for the others (`more`). Only for the eye: in `.gitignore` each has its line. */
+export function few(left) {
+  const nth = new Map(), kind = (l) => `${l.why} ${!!l.part}`, count = (l) => left.filter((x) => kind(x) === kind(l)).length;
+  return left.flatMap((l) => {
+    const n = (nth.get(kind(l)) ?? 0) + 1, all = count(l);
+    nth.set(kind(l), n);
+    return all <= FEW || n < FEW ? [l] : n === FEW ? [{ why: l.why, part: l.part, more: all - FEW + 1 }] : [];
+  });
+}
 
 const isDir = (p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
 /** Is `dir` the folder `inner`, or one above it? Compared on the disk. */
@@ -88,14 +101,19 @@ export const hasNoBranch = async (dir) => !(await documentationGit(dir))?.branch
 
 /** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a repository, which are only named. */
 async function walk(root, command) {
-  const repositories = [], programs = [], benches = [], links = [], deep = [];
+  const repositories = [], programs = [], benches = [], links = [], deep = [], unread = [];
   const queue = [{ dir: root, rel: "", depth: 0, inProgram: false }];
   for (let opened = 0; queue.length; opened++) {
     const { dir, rel, depth, inProgram } = queue.shift(), far = depth > DEPTH;
     if (opened > MOST_FOLDERS && far) break;
     if (opened > MOST_FOLDERS) throw new Fail(`More than ${MOST_FOLDERS.toLocaleString("en-US")} folders are in this one. ${ONE_PRODUCT}`, { fix: runThere(command) });
     let entries;
-    try { entries = await readdir(dir, { withFileTypes: true }); } catch { continue; }      // not ours to read
+    try { entries = await readdir(dir, { withFileTypes: true }); }
+    catch (e) {      // not ours to read. Of the folder itself, "no service is in it" would be false
+      if (!depth) throw e;
+      if (!far) unread.push(rel);
+      continue;
+    }
     let here = inProgram;
     if (depth) {
       if (entries.some((e) => e.name === ".git")) {
@@ -113,17 +131,18 @@ async function walk(root, command) {
     for (const { name } of wanted.filter((e) => e.isDirectory())) queue.push({ dir: path.join(dir, name), rel: relOf(name), depth: depth + 1, inProgram: here });
     if (depth < DEPTH) links.push(...wanted.filter((e) => e.isSymbolicLink() && isOne(e.name)).map((e) => relOf(e.name)));
   }
-  return { repositories, programs, benches, links, deep };
+  return { repositories, programs, benches, links, deep, unread };
 }
 
 /**
- * The services of a master folder. `loose`: no branch is checked out.
+ * The services of a master folder. `loose`: no branch is checked out. A submodule below the third folder is a library that this repository
+ * keeps on purpose, so it is not named.
  * → `{ services: [{ rel, dir, address, loose }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
  *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else), "deep" (a repository or a bench
- *   below the third folder) or "closed" (Git does not open it).
+ *   below the third folder), "unread" (a folder that phd may not read) or "closed" (Git does not open it).
  */
 export async function findServices({ root, repository, command }) {
-  const { repositories, programs, benches, links, deep } = await walk(root, command);
+  const { repositories, programs, benches, links, deep, unread } = await walk(root, command);
   const looked = [];
   for (let i = 0; i < repositories.length; i += AT_ONCE) {
     looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
@@ -141,7 +160,8 @@ export async function findServices({ root, repository, command }) {
     else { owner.set(s.shared, s.rel); services.push({ rel: s.rel, dir: s.dir, address: s.address, loose: s.loose }); }
   }
   services.sort((a, b) => repositories.indexOf(a.rel) - repositories.indexOf(b.rel));
-  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.map((rel) => ({ rel, why: "deep" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
+  const kept = repository ? await submodulesAmong(root, deep) : [];
+  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.filter((rel) => !kept.includes(rel)).map((rel) => ({ rel, why: "deep" })), ...unread.map((rel) => ({ rel, why: "unread" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
 }
 
 /**

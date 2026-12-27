@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { explain } from "../lib/api.mjs";
 import { isNeverRead } from "../lib/codemap/engine/secrets.mjs";
 import { tryLock } from "../lib/lock.mjs";
 import { lockDir } from "../lib/paths.mjs";
@@ -671,6 +672,28 @@ test("what lies more than three folders below is named, and stays out of the new
   assert.match(r.stderr, /No service with a Git repository of its own is in this folder\n +fix: run phd link --all in the folder that holds all services of your product, such as acme\/2026\/shop\. For this folder alone: phd link/);
 });
 
+test("many folders with one reason are a few lines, and a library deep in the repository is none of them", async () => {
+  const { at, run, service, env } = await computer(), top = service("Shop", { files: { "plan.md": "x" } }), lib = service("lib");
+  service("Shop/web");
+  git(top, env, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "third_party/c/libs/one");
+  git(top, env, "commit", "-qm", "a library");
+  for (let i = 0; i < 9; i++) makeRepo(at(`Shop/data/a/b/c${i}/d`), env, { a: "1" });
+  for (let i = 0; i < 8; i++) writeTree(at(`Shop/tools/t${i}`), { "package.json": "{}" });
+  const r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Shop holds 9 services\n/);
+  assert.doesNotMatch(r.stdout, /third_party/);
+  assert.equal(r.stdout.match(/data\/a\/b\/c\d\/d +left out: more than three folders below/g).length, 5);
+  assert.match(r.stdout, /\n {7}4 more folders +left out for the same reason\n/);
+  assert.equal(r.stdout.match(/tools\/t\d +a part of this folder: it has no Git repository of its own/g).length, 5);
+  assert.match(r.stdout, /\n {7}3 more folders +a part of this folder too\n/);
+  assert.match(r.stdout, /Left out\n(?: {4}data\/a\/b\/c\d\/d: more than three .*\n){5} {4}4 more folders: for the same reason\n/);
+  // each of them has its line all the same, and the library stays a part of the repository
+  assert.deepEqual(wouldAdd(top, env).filter((f) => /^(data|web|third_party)/.test(f)), []);
+  assert.doesNotMatch(readFileSync(path.join(top, ".gitignore"), "utf8"), /third_party/);
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything else is linked already/);
+});
+
 test("it refuses where no product can be, and asks the dashboard nothing", async () => {
   const pc = await computer(), { service, at, box, run, fake, env } = pc;
   const refused = async (cwd, message, fix) => { const r = await run(["--all", "--yes"], cwd); assert.equal(r.code, 1, r.stdout); assert.match(r.stderr, message); assert.match(r.stderr, fix); };
@@ -915,6 +938,32 @@ test("a folder that belongs to somebody else is named in words, and the next run
   chmodSync(api, 0o755);
   assert.equal((await run(["--all", "--yes"], at("Shop"))).code, 0);
   assert.equal(fake.groups.length, 1);
+
+  // one that phd may not look into is named, and gets no line in .gitignore: nobody knows what it is
+  chmodSync(api, 0o311);
+  r = await run(["--all", "--yes"], at("Shop"));
+  chmodSync(api, 0o755);
+  assert.match(r.stdout, /Shop holds 1 service\n[\s\S]*\n {7}api +left out: phd may not look into it\. It belongs to another user of this computer, or it is locked\n[\s\S]*Everything else is linked already/);
+
+  for (const dir of [api, at("Shop/web")]) chmodSync(dir, 0o311);
+  r = await run(["--all"], at("Shop"));
+  for (const dir of [api, at("Shop/web")]) chmodSync(dir, 0o755);
+  assert.match(r.stderr, /No service with a Git repository of its own is in this folder, as far as phd can see\. It may not look into api and web\n/);
+
+  // the folder itself cannot be looked into: "no service is in this folder" would be false
+  chmodSync(at("Shop"), 0o311);
+  r = await run(["--all"], at("Shop"));
+  chmodSync(at("Shop"), 0o755);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /phd cannot use \S+\/Shop\. The folder belongs to another user/);
+});
+
+test("what the disk answers is put into words, and nothing else is taken for the disk", () => {
+  const e = (code, syscall, more) => Object.assign(new Error(`${code}: made-up, ${syscall}`), { code, syscall, ...more });
+  assert.equal(explain(e("EACCES", "open", { path: "/x/.phd.json" })), "phd cannot use /x/.phd.json. The folder belongs to another user of this computer, or it is locked");
+  assert.match(explain(e("EPERM", "scandir", { path: "/x/Desktop/Shop" })), process.platform === "darwin" ? /or your terminal may not open it\. To allow that, open System Settings, Privacy & Security, Files & Folders$/ : /or it is locked$/);
+  assert.equal(explain(e("ENOSPC", "write")), "phd cannot use a file. The disk of this computer is full");
+  for (const other of [e("EACCES", "spawn git", { path: "git" }), e("EACCES", "connect", { address: "127.0.0.1" }), new Error("made-up"), e("ENOENT", "open", { path: "/x" })]) assert.equal(explain(other), other.message);
 });
 
 test("somebody connects a project while the run is under way: their group stays", async () => {
