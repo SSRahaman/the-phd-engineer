@@ -28,7 +28,9 @@ and backups: **[deploy/README.md](deploy/README.md)**. Plain-language walkthroug
 
 ## Connect a computer
 
-From a clone of this repository, on each machine where you use Claude Code:
+Open **Connect** in the dashboard on each computer where you use Claude Code, and run its commands in
+Terminal, one after the other. The first one installs `phd` from the dashboard, and the same command
+updates it later. From a clone of this repository it works too:
 
 ```sh
 npm install -g ./the-phd-engineer            # from the repository root: the agent's folder

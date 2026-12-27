@@ -16,8 +16,8 @@ New here? Read the **[plain-language guide](GUIDE.md)** first. It covers everyth
 cd the-phd-engineer-project-dashboard
 ./deploy/deploy.sh --project <google-cloud-project> --region <region>
 
-# 2. On each computer where you use Claude Code, from the root of this repository
-npm install -g ./the-phd-engineer
+# 2. On each computer where you use Claude Code: open Connect in your dashboard and run the install command
+#    there. From a clone of this repository it is, in its root: npm install -g ./the-phd-engineer
 phd login --url https://<your dashboard>
 phd setup
 

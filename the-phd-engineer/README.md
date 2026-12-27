@@ -13,9 +13,12 @@ Plain Node (ESM), **zero dependencies**, Node ≥ 18.
 
 ## Install → sign in → wire up → link
 
-This package is **private — it is not published to npm**. Install it from a clone of your own
-copy of the repository (an `npm install -g <name>` or `npx <name>` would fetch nothing, or
-somebody else's package of that name):
+Open **Connect** in your dashboard and run its commands in Terminal, one after the other. The first
+one installs `phd` from your own dashboard, and the same command updates it later.
+
+This package is **private — it is not published to npm** (an `npm install -g <name>` or `npx <name>`
+would fetch nothing, or somebody else's package of that name). Without that page, install it from a
+clone of your own copy of the repository:
 
 ```sh
 git clone <your copy of this repository>
