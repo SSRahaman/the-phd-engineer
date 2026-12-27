@@ -1374,7 +1374,7 @@ A token is a secret like a password. Paste it only into the program that needs i
 
 ![Devices with Remove below Office Mac, and the question with Remove device below Home Mac](/guide/device-remove.webp)
 
-**You should see** after step 2 that the computer was removed and signed out. If a window says that it **is not signed out yet**, choose **Open Tokens** there and revoke the key that the window names.`,
+**You should see** after step 2 that the computer was removed and signed out. If a window says that it **is not signed out yet**, choose **Open Tokens** there and revoke the key that the window names. If it says that other computers are signed out too, run \`phd login\` on each of them.`,
   },
   {
     id: "deploy",

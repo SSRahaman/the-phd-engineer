@@ -6,7 +6,7 @@ import { DEVICES, TOKENS, DEVICE_PAUSES } from "./store/collections";
 import { evictCredential } from "./auth/credentialCache";
 import { DEVICE_ID } from "./auth/policy";
 import { hasScope, type Principal } from "./auth/principal";
-import { findTokenByTid, revokeTokensWhere, tokenUsable } from "./auth/tokens";
+import { findTokenByTid, liveTokens, revokeTokensWhere, tokenUsable } from "./auth/tokens";
 import { authRequired } from "./runtime";
 import { repoSlug } from "./repoUrl";
 import { withoutEndSlashes } from "./longText";
@@ -243,7 +243,19 @@ export async function keyThatStays(d: Pick<Device, "id" | "tokenId">): Promise<s
   return t && t.deviceId !== d.id && tokenUsable(t) ? t.name : null;
 }
 
-/** Remove a device and cut its access. The sessions it synced stay (they are history). An access key can stay: `keyThatStays`. */
+/**
+ * The names of the other computers that signed in with an access key of this one. The key is revoked with it.
+ *
+ * >>> WHY somebody has to hear it: in Claude Code `phd` is silent when its sign-in has ended (lib/hooks.mjs there), so on
+ * those computers the rules and the sync just stop.
+ */
+export async function signedOutWith(id: string): Promise<string[]> {
+  const { rows } = await liveTokens([["deviceId", "==", id], ["kind", "==", "api"]]);
+  const keys = new Set(rows.filter((t) => tokenUsable(t)).map((t) => t.tid));
+  return keys.size ? (await listDevices()).filter((d) => d.id !== id && d.tokenId && keys.has(d.tokenId)).map((d) => d.name) : [];
+}
+
+/** Remove a device and cut its access. The sessions it synced stay (they are history). What this means for a shared key: the two above. */
 export async function removeDevice(id: string): Promise<boolean> {
   const d = await getDevice(id);
   if (!d) return false;

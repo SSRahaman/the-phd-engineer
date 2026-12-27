@@ -74,7 +74,10 @@ Did the computer sign in with an access key? Then it needs `phd` 0.3.6 or newer:
 
 ![Devices with Remove below Office Mac, and the question with Remove device below Home Mac](screen%20shots/device-remove.webp)
 
-**You should see** after step 2 the message that the computer was removed and signed out. If a window says that it **is not signed out yet**, it uses an access key that another computer may use too. Choose **Open Tokens** there, then **Revoke** beside the key that the window names. If it is not in your list, somebody else made it: ask them to revoke it. Every computer with this key then has to sign in again.
+**You should see** after step 2 the message that the computer was removed and signed out. If the computer signed in with an access key, a window can open instead:
+
+- **It is not signed out yet:** another computer can be using the same key, so the key still works. Choose **Open Tokens**, then **Revoke** beside the key that the window names. If it is not in your list, somebody else made it: ask them to revoke it. Every computer with this key then has to sign in again.
+- **Other computers are signed out too:** they used the same key, and it is revoked now. Run `phd login` on each of them.
 
 ## Switch off background sync or remove the integration
 

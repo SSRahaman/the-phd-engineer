@@ -22,7 +22,9 @@ Rules that bind every handler here:
   `userId` still shows both, and the server's answer stands.
 - **Removing a device revokes the tokens that are bound to it.** An access key is bound to the first
   computer that signed in with it. Another one that is removed can still come in with that key, so
-  the answer names it (`openKey`, `keyThatStays` in lib/devices.ts) and the page says it in a window.
+  the answer names it (`openKey`, `keyThatStays` in lib/devices.ts). When the first one is removed,
+  the key goes, and the answer names the computers that are signed out with it (`alsoOut`,
+  `signedOutWith`). The page says either in a window. A browser on that computer stays signed in.
 - **Lists are complete.** Token and app listings read every live row, not the first page
   (lib/auth/tokens.ts `liveTokens`, N reads for N rows, no composite index needed);
   `complete: false` appears only past 50,000 live rows, and the Tokens and Connected apps tabs

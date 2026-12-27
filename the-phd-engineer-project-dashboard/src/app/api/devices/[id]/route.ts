@@ -3,7 +3,7 @@ import { DEVICE_PAUSES } from "@/lib/store/collections";
 import { getDocStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
-import { deviceRefusal, getDevice, keyThatStays, patchDevice, removeDevice } from "@/lib/devices";
+import { deviceRefusal, getDevice, keyThatStays, patchDevice, removeDevice, signedOutWith } from "@/lib/devices";
 import { listClaudeFiles } from "@/lib/claude/sync";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -45,7 +45,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
 /**
  * Remove a device: its tokens are revoked in the same step, so the machine can no longer sync.
  * The sessions it already sent stay — they are history. To use it again: `phd login`.
- * `openKey` names an access key with which it still comes in, because the key belongs to another computer.
+ * `openKey` names an access key with which it still comes in, because the key belongs to another computer. `alsoOut` names
+ * the other computers that are signed out too, because the key they use belongs to this one.
  * >>> Who may: see `deviceRefusal` — a device itself, the person it belongs to, or an owner.
  */
 export async function DELETE(req: Request, ctx: Ctx) {
@@ -56,9 +57,10 @@ export async function DELETE(req: Request, ctx: Ctx) {
   if (!d) return fail("no such device", 404);
   const refused = deviceRefusal(p, d);
   if (refused) return fail(refused, 403);
-  const openKey = await keyThatStays(d);   // asked first: after the removal an error here would say that nothing was removed
+  // Asked first: after the removal an error here would say that nothing was removed.
+  const [openKey, alsoOut] = await Promise.all([keyThatStays(d), signedOutWith(id)]);
   if (!(await removeDevice(id))) return fail("no such device", 404);
   audit("device.remove", { actor: p.name, userId: p.userId, detail: d.name });
   publish({ area: "devices", action: "delete", projectId: null, entityId: id, by: p.name });
-  return json({ ok: true, openKey });
+  return json({ ok: true, openKey, alsoOut });
 }
