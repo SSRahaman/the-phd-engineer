@@ -46,7 +46,7 @@ export async function POST(req: Request) {
   if (b.kind != null && b.kind !== "" && !CARD_KINDS.includes(b.kind as CardKind)) return fail(`kind must be one of: ${CARD_KINDS.join(", ")}`);
   const kind = (b.kind || null) as CardKind | null;
   const tags = Array.isArray(b.tags) ? b.tags.slice(0, 20).map((t) => String(t).slice(0, 60)) : [];
-  // >>> RESTRICTION: card body is rich text from an untrusted caller — sanitize on store (keeps <img> refs).
+  // >>> RESTRICTION: card body is rich text from an untrusted caller — HTML is sanitized on store (keeps <img> refs).
   const body = b.body ? cardText(b.body) : null;
   const actor = actorOf(req);
   let card!: Card;

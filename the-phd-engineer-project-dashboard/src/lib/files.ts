@@ -10,7 +10,7 @@ import {
 import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } from "./claude/sync";
 import { cleanBin } from "./bin";
 import { eachLimit } from "./skills/pool";
-import { stripTags } from "./longText";
+import { textWords } from "./sanitize";
 import { sweepSkills, type SkillsSweepReport } from "./skills/gc";
 import { readDriveFile } from "./storeFile";
 import type { DataStore } from "./store/types";
@@ -44,7 +44,7 @@ import {
 const UPLOAD_REF = /\/api\/uploads\/([A-Za-z0-9_-]{6,80}\.(?:png|jpe?g|gif|webp|svg))/g;
 
 const short = (s: string | null | undefined, n = 60): string => {
-  const t = stripTags(s ?? "").replace(/\s+/g, " ").trim();
+  const t = textWords(s ?? "").replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t || "(untitled)";
 };
 

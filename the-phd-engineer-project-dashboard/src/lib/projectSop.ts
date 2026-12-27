@@ -1,9 +1,9 @@
 import "server-only";
 import type { TextScope } from "./appScope";
-import { stripTags } from "./longText";
+import { textWords } from "./sanitize";
 import type { DataStore, SopStep } from "./store/types";
 
-const words = (s: SopStep) => stripTags(s.text).replace(/\s+/g, " ").trim().toLowerCase();
+const words = (s: SopStep) => textWords(s.text).replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
  * The SOP steps Claude must follow in one place: the project's own steps, then, inside one app of a

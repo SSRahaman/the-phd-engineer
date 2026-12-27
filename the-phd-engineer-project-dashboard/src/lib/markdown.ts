@@ -1,5 +1,5 @@
 import { escapeHtml, inlineMarkdown, unescapeHtml, type InlineRule } from "./mdInline";
-import { sanitizeHtml } from "./sanitize";
+import { isHtml, sanitizeHtml } from "./sanitize";
 
 /*
  * >>> WHY this picker exists (the "formatting not working" bug): entries in the AI log
@@ -9,12 +9,10 @@ import { sanitizeHtml } from "./sanitize";
  * literal `<p>`/`<strong>` tags instead of formatting them. The MCP `phd_log` contract
  * even promises "rich text / markdown", so a reader of the log MUST accept both.
  *
- * The signal is simple and stable: rich-text/HTML starts with a block or inline HTML
- * tag; markdown does not. Either way the output is sanitised, so neither path can inject.
+ * The signal is simple and stable (`isHtml` in sanitize.ts): rich-text/HTML starts with a
+ * block or inline HTML tag; markdown does not. Either way the output is sanitised, so neither path can inject.
  * Use this — not renderMarkdown — anywhere the author might have written HTML.
  */
-const HTML_START = /^\s*<(?:p|div|ul|ol|li|h[1-6]|blockquote|pre|table|strong|em|code|a|br|img|span)[\s>/]/i;
-export const isHtml = (src: string): boolean => HTML_START.test(src);
 export function renderRich(src: string): string {
   if (!src) return "";
   return isHtml(src) ? sanitizeHtml(src) : renderMarkdown(src);

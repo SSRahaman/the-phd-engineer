@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson } from "@/lib/api";
-import { sanitizeHtml } from "@/lib/sanitize";
+import { cleanText } from "@/lib/sanitize";
 
 /**
  * Project groups — a product/system of related projects that share services with each other
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ name?: string; description?: string }>(req);
   if (!b.name?.trim()) return fail("name is required");
-  const description = b.description ? sanitizeHtml(b.description).slice(0, 40000) : null;
+  const description = b.description ? cleanText(b.description).slice(0, 40000) : null;
   const group = await (await getStore()).createGroup({ name: b.name.trim().slice(0, 200), description });
   return json(group, 201);
 }

@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson } from "@/lib/api";
-import { sanitizeHtml } from "@/lib/sanitize";
+import { cleanText } from "@/lib/sanitize";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,7 +18,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const b = await readJson<{ name?: string; description?: string }>(req);
   const patch: { name?: string; description?: string | null } = {};
   if (b.name !== undefined) patch.name = b.name.trim().slice(0, 200);
-  if (b.description !== undefined) patch.description = b.description ? sanitizeHtml(b.description).slice(0, 40000) : null;
+  if (b.description !== undefined) patch.description = b.description ? cleanText(b.description).slice(0, 40000) : null;
   const g = await (await getStore()).updateGroup(id, patch);
   return g ? json(g) : fail("group not found", 404);
 }

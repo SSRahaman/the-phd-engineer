@@ -2,7 +2,7 @@ import "server-only";
 import { join } from "node:path";
 import { getStore } from "@/lib/store";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
-import { stripTags } from "@/lib/longText";
+import { textWords } from "@/lib/sanitize";
 import type { Project } from "@/lib/store/types";
 
 /*
@@ -129,7 +129,7 @@ export function connectedBlock(refs: ConnectedRef[], forApp?: string | null): st
     const arrow = r.direction === "inbound" ? " ←" : r.direction === "outbound" ? " →" : "";
     const p = r.path ? `\n  - path: \`${r.path}\`` : "";
     const b = r.benchPath && r.benchPath !== r.path ? `\n  - bench: \`${r.benchPath}\`` : "";
-    const n = r.note ? `\n  - shares: ${stripTags(r.note).replace(/\s+/g, " ").trim().slice(0, 300)}` : "";
+    const n = r.note ? `\n  - shares: ${textWords(r.note).replace(/\s+/g, " ").trim().slice(0, 300)}` : "";
     return `-${arrow} ${who}${what}${fw}${theirApp}${ourApp}${p}${b}${n}`;
   };
   return [

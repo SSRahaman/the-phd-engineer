@@ -4,13 +4,32 @@
  * >>> RESTRICTION: task/issue bodies are stored then rendered with
  * dangerouslySetInnerHTML, and the API is reachable by external callers (MCP,
  * CLI, other origins), so a body can contain ANY HTML. This scrubs it to a safe
- * subset before storage: disallowed tags are dropped (text kept), all attributes
+ * subset before storage, and `renderRich` does it again before it is shown:
+ * disallowed tags are dropped (text kept), all attributes
  * are stripped except a validated href on <a>, and script/style blocks are
  * removed with their content. A DOM-based library (DOMPurify) can replace this
  * later; the allowlist stays the contract.
  */
 
-import { replaceElements } from "./longText";
+import { replaceElements, stripTags } from "./longText";
+
+/**
+ * Which of the two kinds a text is: HTML, as the rich-text editor writes it, or Markdown, as Claude does.
+ * >>> RULE: the one sign for all who store, show, search or hand on such a text. markdown.ts says why there are two.
+ */
+const HTML_START = /^\s*<(?:p|div|ul|ol|li|h[1-6]|blockquote|pre|table|strong|em|code|a|br|img|span)[\s>/]/i;
+export const isHtml = (src: string): boolean => HTML_START.test(src);
+
+/**
+ * A text as it is stored: HTML without what is not allowed, Markdown as it was typed.
+ * >>> WHY: `<ref>` in Markdown is a word. Cleaned as HTML, "run `git clone <url>`" lost its address, and a card with
+ * `<style>` and `</style>` lost all steps between them, for good (#card1660).
+ * >>> RESTRICTION: Markdown is stored with every tag in it. Show it only through `renderRich` or `editorHtml`.
+ */
+export const cleanText = (text: string): string => (isHtml(text) ? sanitizeHtml(text) : text);
+
+/** The words of a stored text, for Claude or for one line: HTML without its tags, Markdown as it was typed. */
+export const textWords = (text: string): string => (isHtml(text) ? stripTags(text) : text);
 
 const ALLOWED = new Set([
   "p", "br", "strong", "b", "em", "i", "u", "s", "strike", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -32,7 +51,7 @@ const SIZED = new Set(["td", "th", "col", "colgroup"]);
 const COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)|[a-z]{3,20})$/;
 
 /** A card's description, or a note on a card, as it is stored. */
-export const cardText = (html: string): string => sanitizeHtml(html).slice(0, 40000);
+export const cardText = (text: string): string => cleanText(text).slice(0, 40000);
 
 export function sanitizeHtml(html: unknown): string {
   if (typeof html !== "string" || !html) return "";

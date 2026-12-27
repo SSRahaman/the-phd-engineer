@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { sanitizeHtml } from "@/lib/sanitize";
+import { cleanText } from "@/lib/sanitize";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -11,7 +11,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const b = await readJson<{ role?: string; note?: string }>(req);
   const c = await (await getStore()).updateAppConnection(id, {
     ...(b.role !== undefined ? { role: b.role.trim().slice(0, 80) || null } : {}),
-    ...(b.note !== undefined ? { note: b.note ? sanitizeHtml(b.note).slice(0, 4000) : null } : {}),
+    ...(b.note !== undefined ? { note: b.note ? cleanText(b.note).slice(0, 4000) : null } : {}),
   });
   return c ? json(c) : fail("connection not found", 404);
 }

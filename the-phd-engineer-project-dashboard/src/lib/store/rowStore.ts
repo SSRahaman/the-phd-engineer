@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import { freeName, lookedFor, short } from "../fileName";
 import { plural } from "../fmt";
-import { stripTags, withoutEndSlashes } from "../longText";
+import { withoutEndSlashes } from "../longText";
+import { textWords } from "../sanitize";
 import { imageKey } from "./bucketLayout";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
@@ -662,7 +663,7 @@ export class RowStore implements DataStore {
     const r = await this.d.get("project_sop", sid);
     if (!r) return;
     await this.d.write([
-      this.trashOp("sop", sid, `SOP step: ${stripTags(String(r.text ?? "")).trim().slice(0, 80)}`, str(r.project_id), `step ${Number(r.position) + 1}`, { project_sop: [r] }),
+      this.trashOp("sop", sid, `SOP step: ${textWords(String(r.text ?? "")).trim().slice(0, 80)}`, str(r.project_id), `step ${Number(r.position) + 1}`, { project_sop: [r] }),
       { op: "delete", table: "project_sop", id: sid },
     ]);
   }

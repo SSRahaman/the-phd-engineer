@@ -6,7 +6,8 @@ import { getTemplate, PROMPT_UNREAD } from "@/lib/promptTemplate";
 import { connectedRefs, connectedBlock, type ConnectedRef } from "@/lib/connections";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { sopInForce } from "@/lib/projectSop";
-import { stripTags, withoutEndSlashes } from "@/lib/longText";
+import { withoutEndSlashes } from "@/lib/longText";
+import { textWords } from "@/lib/sanitize";
 import { NO_PROMPT_SKILLS, skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
 
 /**
@@ -72,7 +73,7 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
     load ? `\n${load}` : null,
     sop.length ? [
       ``, `_____`, `## SOP — the standing method here`, ``,
-      ...sop.map((s, i) => `${i + 1}. ${stripTags(s.text).replace(/\s+/g, " ").trim()}${s.dirRef ? `  _(${s.dirRef})_` : ""}${s.skillRef ? `  _skill: ${s.skillRef}_` : ""}`),
+      ...sop.map((s, i) => `${i + 1}. ${textWords(s.text).replace(/\s+/g, " ").trim()}${s.dirRef ? `  _(${s.dirRef})_` : ""}${s.skillRef ? `  _skill: ${s.skillRef}_` : ""}`),
     ].join("\n") : null,
     connectedText || null,
     ``, `_____`, withSkillUpdate(withStandingRules(after, project, scoped), load),

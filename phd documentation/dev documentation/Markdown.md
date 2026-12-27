@@ -39,8 +39,14 @@
 
 Anyone who can write a card, or share a page, writes Markdown. `mdInline.ts` escapes the text first and builds tags only from its own list. In `markdown.ts` the rules accept `http`, `https` and addresses that start with `/`, and `sanitizeHtml` checks the result again. Shared pages have a stricter filter in `MarkdownViewer.tsx`. Change the order of these steps only with a test for each kind of address.
 
+**`<ref>` in Markdown is a word.** Cards, notes on cards, rules and notes on connections arrive as HTML, from the editor, or as Markdown, from Claude. `isHtml` in `sanitize.ts` tells them apart, for everybody who stores, shows, searches or hands on such a text.
+
+- **Stored:** `cleanText` cleans HTML and keeps Markdown as it was typed. Until #card1660 both were cleaned: “run `git clone <url>`” lost its address, and a card with `<style>` and `</style>` lost every step between them.
+- **Handed to Claude:** `textWords` takes the tags out of HTML and leaves Markdown whole. A rule such as “name the branch `fix/<card>`” reached Claude and `.phd/SOP.md` without its last word. `sopHashOf` gives the file of such a project a new number, so its computers write it again. All other files stay as they are.
+- **Shown:** only through `renderRich` or `editorHtml`, because stored Markdown can hold any tag. `test/angleBrackets.test.ts` tries the dangerous ones.
+
 `mdToHtml.ts` accepts any address and does not sanitise. Its output goes only into the document editor, which refuses unsafe addresses, and the server sanitises the note when it is saved. Never render it anywhere else.
 
 ## Verify changes
 
-Run `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/pure.test.ts test/guide.test.ts test/standingRules.test.ts test/longText.test.ts` in the dashboard. The tests cover formatting, nesting, unsafe addresses, and pages of 100,000 characters made of unfinished marks. Then look at **Prompt**, a page in **Knowledge → Docs** and the full-screen reader.
+Run `node --disable-warning=ExperimentalWarning --import ./test/resolve-ts.mjs --test test/pure.test.ts test/guide.test.ts test/standingRules.test.ts test/longText.test.ts test/angleBrackets.test.ts` in the dashboard. The tests cover formatting, nesting, unsafe addresses, and pages of 100,000 characters made of unfinished marks. Then look at **Prompt**, a page in **Knowledge → Docs** and the full-screen reader.

@@ -8,8 +8,8 @@
  * >>> RESTRICTION: a file of its own, because every page of the app loads `text.ts` (for `fold`) and none needs this.
  */
 import { stripTags } from "../longText";
-import { isHtml } from "../markdown";
 import { inlineMarkdown, unescapeHtml, type InlineRule } from "../mdInline";
+import { isHtml } from "../sanitize";
 import { plain } from "./text";
 
 /** At the start of a line: a quote, then a heading, a list item with its box, a fence, or a line of nothing but bars and dashes. */

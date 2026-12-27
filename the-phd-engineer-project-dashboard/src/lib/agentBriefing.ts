@@ -15,6 +15,7 @@ import { inHandFirst, noAppLine, projectWork } from "./boardWork";
 import { connectedRefs } from "./connections";
 import { memoryInForce, newestNotes } from "./projectMemory";
 import { sopInForce } from "./projectSop";
+import { isHtml, textWords } from "./sanitize";
 import { chosenAccount } from "./services";
 import { listSessions } from "./claude/sessions";
 import { frameworkLabel } from "./frameworks";
@@ -69,7 +70,7 @@ export interface AgentBriefing {
 }
 
 const plain = (s: string | null | undefined): string =>
-  stripTags((s ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div|h\d)>/gi, "\n")).replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
+  textWords(isHtml(s ?? "") ? s!.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div|h\d)>/gi, "\n") : s ?? "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n").trim();
 
 const oneLine = (s: string | null | undefined, max: number): string => {
   const t = plain(s).replace(/\s+/g, " ");
@@ -87,6 +88,8 @@ function ago(iso: string, now = Date.now()): string {
 export function sopHashOf(steps: Pick<SopStep, "text" | "dirRef" | "skillRef">[], project: Pick<Project, "name" | "ref"> & RuledProject): string {
   const h = createHash("sha256").update([project.name, project.ref, ...standingRules(project)].join("\u0001"));
   for (const s of steps) h.update(`${s.text}\u0000${s.dirRef ?? ""}\u0000${s.skillRef ?? ""}\u0001`);
+  // The file of a Markdown rule with `<card>` in it was written without that word before #card1660. Only such a file is due again.
+  if (steps.some((s) => textWords(s.text) !== stripTags(s.text))) h.update("whole");
   return h.digest("hex").slice(0, 16);
 }
 
