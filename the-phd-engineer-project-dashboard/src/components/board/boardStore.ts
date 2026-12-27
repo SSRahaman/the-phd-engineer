@@ -22,7 +22,7 @@ export function boardStore(initial: BoardData) {
   let asked = 0, held = false, wanted = false, left = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const readers = new Set<() => void>();
-  const turn = new Map<string, Promise<Reply>>(); // the last move of each card on its way to the server
+  let before: Promise<Reply> | undefined; // the last move on its way to the server
 
   function set(change: Partial<BoardState>) {
     state = { ...state, ...change };
@@ -65,19 +65,23 @@ export function boardStore(initial: BoardData) {
   /**
    * Show a move at once and send it. When it is refused, the card goes back at once, without waiting for an answer that
    * may not come either. The board is asked for after the last move on its way, and only while somebody looks at it.
-   * >>> RULE: a card's second move is sent after the answer to its first. Sent side by side, the first can reach the
-   * server last, and the card stays in the lane it was taken out of again.
+   * >>> RULE: a move is sent after the answer to the one before it. The server counts the place in the lane as it finds
+   * it: sent side by side, a card put under another one came to lie one place too low, and of two moves of one card the
+   * first could win. A page that is closed sends what still waits at once, because a move that is lost is worse.
    */
   async function move(m: Move, note?: string): Promise<Reply> {
     clearTimeout(timer);
     const mine = { ...m, saved: false };
     moves = [...moves, mine];
     draw();
-    const post = () => send("PATCH", `/api/cards/${m.cardId}`, { toColumnId: m.laneId, toPosition: m.at, note });
-    const before = turn.get(m.cardId), sent = before ? before.then(post) : post();
-    turn.set(m.cardId, sent);
+    let going: Promise<Reply> | undefined;
+    const go = () => (going ??= send("PATCH", `/api/cards/${m.cardId}`, { toColumnId: m.laneId, toPosition: m.at, note }));
+    const sent = before ? before.then(go) : go();
+    before = sent;
+    window.addEventListener("pagehide", go);
     const reply = await sent;
-    if (turn.get(m.cardId) === sent) turn.delete(m.cardId);
+    window.removeEventListener("pagehide", go);
+    if (before === sent) before = undefined;
     if (reply.ok) mine.saved = true;
     else { moves = moves.filter((x) => x !== mine); draw(); }
     if (readers.size && moves.every((x) => x.saved)) void reload();

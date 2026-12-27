@@ -12,6 +12,8 @@ export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url
   try {
     const res = await fetch(url, {
       method,
+      // A short request goes on when the page is closed in that moment. The browser takes 64 KB of these together, no more.
+      keepalive: JSON.stringify(body ?? "").length < 15_000,
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(LIMIT_MS),
