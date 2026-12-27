@@ -383,6 +383,9 @@ test("a guest's open page asks each minute without reading a list of pages", asy
   await ask("b".repeat(32));
   await share("c".repeat(32), "project");
   await ask("c".repeat(32));
+  // The list of what is shared looks whether each thing is there: its project or folder, and the page of a link to one page.
+  const list = await readsOf(async () => { assert.equal((await (await readShared("guest@example.com", new URLSearchParams())).json()).items.length, 3); });
+  assert.deepEqual([list.by.projects, list.by.project_docs, list.by.cards], [3, 1, undefined], JSON.stringify(list.by));
 });
 
 test("opening Files reads the names without the texts, and then every row once", async () => {

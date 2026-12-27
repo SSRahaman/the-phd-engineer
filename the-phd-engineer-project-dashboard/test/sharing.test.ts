@@ -100,6 +100,30 @@ test("every address of the Guest Portal signs in a guest, never a member", async
   } finally { globalThis.fetch = old; if (allowed === undefined) delete process.env.PHD_ALLOWED_EMAILS; else process.env.PHD_ALLOWED_EMAILS = allowed; }
 });
 
+test("a guest's list leaves out what is in the Bin, and shows it again after a restore (#card1664)", async () => {
+  const store = await getStore(), someone = "list@example.com", p = await store.createProject({ name: "Harbour", slug: "harbour" });
+  const [page] = await Promise.all(["Prices", "Tides"].map((title) => store.createDoc({ projectId: p.id, title, kind: "user", content: "x" }))), folder = await store.createDriveFolder({ parentId: null, name: "Plans" });
+  for (const g of [{ type: "folder", targetId: folder.id }, { type: "docs", targetId: p.id, pageId: page.id }, { type: "docs", targetId: p.id }, { type: "project", targetId: p.id }]) assert.equal((await admin.POST(request({ email: someone, ...g }))).status, 201);
+  const cookie = viewerCookie(new Request(base), someone).split(";")[0];
+  const list = async () => {
+    const { items } = await (await shared.GET(new Request(base + "/api/shared", { headers: { cookie } }))).json() as { items: { id: string; title: string }[] };
+    for (const { id, title } of items) for (const more of ["", "&check=1"]) assert.ok((await view(id + more, someone)).ok, `${title} opens`);
+    return items.map((i) => i.title).join(", ");
+  };
+  const all = "All documentation, Harbour, Plans, Prices";
+  assert.equal(await list(), all);
+  for (const { id, remove, left } of [
+    { id: folder.id, remove: () => store.deleteDriveNode(folder.id), left: "All documentation, Harbour, Prices" },
+    { id: page.id, remove: () => store.deleteDoc(page.id), left: "All documentation, Harbour, Plans" },
+    { id: p.id, remove: () => store.deleteProject(p.id), left: "Plans" },
+  ]) {
+    await remove();
+    assert.equal(await list(), left);
+    await store.restoreTrash((await store.listTrash()).find((e) => e.entityId === id)!.id);
+    assert.equal(await list(), all);
+  }
+});
+
 test("documentation grants isolate audiences, apps, individual pages, screenshots, ZIP and revocation", async () => {
   const store = await getStore();
   const p = await store.createProject({name:"Book",slug:"book"});

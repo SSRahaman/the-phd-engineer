@@ -37,6 +37,8 @@ Does the window say **Enable Google sign-in to share**? Then nothing can be shar
 
 ![Access with the tab Guest Portal, and Copy link and Revoke beside each permission](screen%20shots/guest-links.webp)
 
+A project, page or folder that you delete leaves the reader’s list, and its link opens nothing. When you restore it from the Bin, the link works again. If it should not, revoke the permission.
+
 A parent folder also covers its subfolders. Existing workspace membership gives separate permissions. Files already saved by a reader stay on their computer. To change ZIP permission, revoke the old documentation link and create a new one.
 
 ## Review access

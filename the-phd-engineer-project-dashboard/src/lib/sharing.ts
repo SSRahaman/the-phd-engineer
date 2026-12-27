@@ -44,6 +44,14 @@ export async function grantTitle(g: Selection) {
 }
 
 const missing = () => fail("This item is unavailable for this account.", 404);
+/** Is what this grant names there, and this page of it? One row, and a second one for the page. The answer must not cost a list (#card1354). */
+async function stillThere(g: Grant, page: string | null): Promise<boolean> {
+  const store = await getStore();
+  if (g.type === "folder") return (await store.getDriveNode(g.targetId))?.kind === "folder";
+  if (!await store.getProjectInfo(g.targetId)) return false;
+  const doc = page ? await store.getDoc(page) : null;
+  return !page || (!!doc && selected(doc, g.targetId, g.app, g.audience));
+}
 /** The store answers in the order of random ids, so a new item could stand anywhere in a guest's list. */
 const byTitle = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 export async function readShared(email: string, q: URLSearchParams) {
@@ -52,14 +60,17 @@ export async function readShared(email: string, q: URLSearchParams) {
   if (!id) {
     const grants = await access.query<Grant>(SHARES, { where: [["email","==",email]] });
     const mine = grants.filter(g => g.email === email).sort((a, b) => byTitle.compare(a.title, b.title) || a.createdAt.localeCompare(b.createdAt));
-    return json({ email, items: mine.map(g => ({ id: g.id, type: g.type, title: g.title })) });
+    // >>> RULE: only what is there. A folder that was deleted for good stood in this list for ever, and opening it told the guest to
+    // check the account (#card1664). What comes back from the Bin is here again, so its grant is not removed.
+    const there = await Promise.all(mine.map(g => stillThere(g, g.pageId)));
+    return json({ email, items: mine.filter((_, i) => there[i]).map(g => ({ id: g.id, type: g.type, title: g.title })) });
   }
   if (!grantId.safeParse(id).success) return missing();
   // Resolve the live permission on every request, including nested file reads and ZIP downloads.
   const g = await access.get<Grant>(SHARES, id);
   if (!g || g.email !== email) return missing();
   const store = await getStore();
-  // An open page asks this each minute: is what it shows still shared? The answer must not cost a list (#card1354).
+  // An open page asks this each minute: is what it shows still shared?
   const check = q.has("check"), stillShared = () => new Response(null, { status: 204 });
   const file = q.get("file");
   const folder = q.get("folder");
@@ -91,13 +102,9 @@ export async function readShared(email: string, q: URLSearchParams) {
       nodes: children.map(({id,name,kind,size}) => ({ id, name, kind, size })) });
   }
 
+  if (check) return await stillThere(g, g.type === "docs" ? g.pageId || q.get("page") : null) ? stillShared() : missing();
   const project = await store.getProjectInfo(g.targetId);
   if (!project) return missing();
-  if (check) {
-    const shown = g.type === "docs" ? g.pageId || q.get("page") : null;
-    const page = shown && await store.getDoc(shown);
-    return !shown || (page && selected(page, project.id, g.app, g.audience)) ? stillShared() : missing();
-  }
   if (g.type === "docs") {
     const docs = await docsFor(project.id, g.app, g.audience, g.pageId);
     if (!docs.length) return missing();

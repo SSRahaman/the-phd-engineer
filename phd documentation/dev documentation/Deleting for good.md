@@ -24,6 +24,7 @@ Until 27 Dec 2026 a picture of the documentation left its file behind until the 
 - **Pasted pictures.** One can be shown in another project or in the Drive too. The nightly run deletes those that nothing shows, after the days in **Settings → Files**.
 - **The group of connected projects**, also when this was its last one. Another project of the group can be in the Bin and joins it again when it is restored. No page shows an empty group.
 - **The Drive**, the skills library and everything else that belongs to the workspace.
+- **The access of a guest to a folder of the Drive or to one page.** It opens nothing any more, and the guest's list leaves it out (`stillThere` in `sharing.ts`). The access to a page goes with its project. The one to a folder stays until the owner chooses **Revoke**. Before 28 Dec 2026 the list still showed the name, and opening it told the guest to check the account (#card1664).
 - **The audit log**, for 180 days.
 
 ## A new place
