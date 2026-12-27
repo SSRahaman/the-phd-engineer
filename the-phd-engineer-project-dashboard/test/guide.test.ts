@@ -1,6 +1,9 @@
 /** The Guide names only things that exist: sections, pages, `phd` commands and Claude's tools. */
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 process.env.PHD_DB_BACKEND = "memory";
@@ -63,6 +66,29 @@ test("background sync is described in the same words in the app, GUIDE.md and th
   for (const file of ["../../GUIDE.md", "../../phd documentation/user documentation/05-connect-mac.md"]) {
     const there = new Set(plain(read(file)).split("\n"));
     for (const line of lines) assert.ok(there.has(line), `${file}: ${line}`);
+  }
+});
+
+test("the lines that give a service its own repository keep its passwords out of Git", () => {
+  // The list of the master folder may say `backend/.env`. Inside `backend` that means nothing, so the lines have to name `.env` themselves (#card1607).
+  const texts = [GUIDE.find((s) => s.id === "services")!.body, read("../../phd documentation/user documentation/13-several-services.md")];
+  const [lines, there] = texts.map((text) => text.match(/^ {3}git init -b main\n[^]*?(?=^ {3}```)/m)![0].replace(/^ {3}/gm, ""));
+  assert.equal(there, lines, "the Guide and the user page give the same lines");
+
+  const master = mkdtempSync(path.join(tmpdir(), "phd-services-")), service = path.join(master, "my backend");
+  try {
+    for (const file of [".env", ".env.local", "node_modules/a/index.js", "src/index.js", "secrets.txt"]) {
+      mkdirSync(path.dirname(path.join(service, file)), { recursive: true });
+      writeFileSync(path.join(service, file), "made up");
+    }
+    writeFileSync(path.join(service, ".gitignore"), "dist"); // no line end, as many editors leave it
+    writeFileSync(path.join(master, ".gitignore"), "my backend/.env\n/website/\nsecrets.txt\n");
+    const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+    const listed = execFileSync("bash", ["-c", lines], { cwd: service, encoding: "utf8", env }).split("\n").filter((l) => l.startsWith("add "));
+    assert.deepEqual(listed, ["add '.gitignore'", "add 'src/index.js'"]);
+    assert.deepEqual(readFileSync(path.join(service, ".gitignore"), "utf8").split("\n").slice(0, 2), ["dist", ".env*"], "the list that was there stays whole");
+  } finally {
+    rmSync(master, { recursive: true, force: true });
   }
 });
 

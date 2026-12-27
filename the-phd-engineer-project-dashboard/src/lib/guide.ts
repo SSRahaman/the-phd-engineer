@@ -551,7 +551,7 @@ Another program that supports MCP can use the dashboard directly. Its address is
 - The helper \`phd\` on this computer. [Connect a computer](/guide?section=connect) shows how to get it.
 - A **token** for each GitHub account. That is a password for programs, and [Code and GitHub accounts](/guide?section=code) shows how to make one.
 
-**To open Terminal on a Mac**, press Command and Space, type Terminal and press Return.
+**To open Terminal on a Mac**, press Command and Space, type Terminal and press Return. The name before the \`%\` sign, on Linux before \`$\`, is the folder you are in. A new window starts in your home folder, and a \`~\` stands for it.
 
 ### One repository or several?
 
@@ -598,48 +598,54 @@ If Terminal says \`unknown option --all\`, \`phd\` on this computer is an older 
 
 You need this in two cases. A service stands under **Left out**, so Git keeps no version of its files yet. Or the list says **one Git repository for everything**, and a service needs another account than the rest.
 
-1. Open Terminal in the folder of the service and run these lines. The second one takes over the list of files that must stay out of Git, such as passwords. The last one shows which files Git would keep.
+1. Open Terminal in the folder of the service. Its name must stand before the \`%\` sign. If a \`~\` stands there, stop: the next step would take your whole home folder.
+2. Run these lines. The first one makes the repository. The second one keeps passwords and other private files out of it. The last one shows which files Git would keep.
 
    \`\`\`
    git init -b main
-   (echo; grep -v '^/' ../.gitignore) >> .gitignore
+   (printf '\\n.env*\\nnode_modules\\n'; grep -v '^/' ../.gitignore) >> .gitignore
    git add --dry-run .
    \`\`\`
 
-2. Read what the last line shows. A password, a key or the folder \`node_modules\` must not be there. If one is, add its name with a line like this, and run the last line of step 1 again.
+3. Read that list. A file with a password or a key must not be there. If one is, write its name in a line like this, and run the last line of step 2 again.
 
    \`\`\`
    echo "secrets.txt" >> .gitignore
    \`\`\`
 
-3. Say which GitHub account this service uses, with its login name in place of \`demo-work\`. Two questions come first, for your name and your e-mail address. Return keeps what stands in brackets. Then Terminal shows three steps that put the folder on GitHub.
+4. Say which GitHub account this service uses, with its login name in place of \`demo-work\`. Two questions come first, for your name and your e-mail address. Return keeps what stands in brackets. Then Terminal says that the account was not set, and shows three steps. That is right, because GitHub does not know this folder yet.
 
    \`\`\`
    phd git account demo-work
    \`\`\`
 
-4. Save the first version of the files.
+5. Save the first version of the files.
 
    \`\`\`
    git add .
    git commit -m "First version"
    \`\`\`
 
-5. Do the three steps that Terminal showed.
-6. Open Terminal in the master folder and run \`phd link --all\` again. It links only what is new.
+6. Terminal showed three steps. Do the first one in the browser. It makes an empty repository on GitHub.
+7. Let your token open the new repository too. [Code and GitHub accounts](/guide?section=code) shows how, under **Let a token open one more repository**.
+8. Do the other two in Terminal. Copy each one from the word \`git\` to its end.
+9. When Git asks for a password, paste the token and press Return. You see nothing while you paste.
+10. Open Terminal in the master folder and run \`phd link --all\` again. It links only what is new.
 
 ![Terminal shows three steps that put the desktop app on GitHub](/guide/git-account-new.webp)
 
-**You should see** the service in the list with its address on GitHub.
+**You should see** the service in the list with its address on GitHub. Did Git say \`Repository not found\` or \`403\`? Then the token does not open the repository yet. Do step 7, and run the line with \`git push\` again.
 
-**Did the service share the repository of the master folder before?** Then take it out there. Run these lines in the master folder. Put a name with a space in quotes, such as \`"mobile app"\`. Git writes \`rm\` beside each file, and yet nothing is deleted from your computer.
+**Did the service share the repository of the master folder before?** Then take it out there. Run these lines in the master folder. Put a name with a space in quotes, such as \`"mobile app"\`. Git writes \`rm\` beside each file, and yet nothing is deleted from this computer.
 
 \`\`\`
 git rm -r --cached backend
 git commit -am "The backend has its own repository now"
 \`\`\`
 
-**Claude can do steps 1, 2 and 4 for you.** Start Claude Code in the folder of the service and write: "Give this folder its own Git repository, and delete nothing. Show me the list of files before the first commit." Steps 3, 5 and 6 stay yours.
+On another computer, the next \`git pull\` takes the files of this service out of the master folder. Give what is left of its folder another name there, and download the service as shown under **Later**.
+
+**Claude can do steps 2, 3 and 5 for you.** Start Claude Code in the folder of the service and write: "Give this folder its own Git repository, and delete nothing. Show me the list of files before the first commit." The other steps stay yours.
 
 ### The GitHub account on this computer
 
@@ -662,14 +668,19 @@ Git sends the code from this computer to GitHub. Tell it once in each service wh
    \`\`\`
 
 5. When Git asks for a password, paste the token of this account and press Return. You see nothing while you paste.
+6. Send the new state to the dashboard.
+
+   \`\`\`
+   phd git
+   \`\`\`
 
 ![Terminal says that Git now uses demo-work in the folder backend](/guide/git-account.webp)
 
 ![Git asks for the password of demo-work and sends the files](/guide/first-push.webp)
 
-**You should see** no error, and a last line that begins with \`branch\`. A Mac remembers the token, so from now on Claude can send code from this folder too. Do the same in the other services.
+**You should see** a line that begins with \`branch\` after the token, and a check mark after \`phd git\`. A Mac asks only once for each account and remembers the token, so from now on Claude can send code from this folder too. Do the same in the other services.
 
-If step 3 ends with three steps in place of a check mark, the folder is not on GitHub yet. Do those three steps first, then go on with step 4. At the end, run \`phd git\` there, and the dashboard knows the new address.
+If step 3 ends with three steps in place of a check mark, the folder is not on GitHub yet. Do them first, as in steps 6 to 9 of **Give a folder its own repository**. Then go on with step 4.
 
 ### The GitHub account in the dashboard
 
