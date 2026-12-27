@@ -687,6 +687,49 @@ test("a number changes one folder: another name, a project that exists, or left 
   assert.equal(named("Shop website").repoUrl, "https://github.com/demo-shop/website", "the address of the project stays");
 });
 
+test("what a person may type by mistake makes no project, and links no folder", async () => {
+  const { fake, top, env, at, run, box } = await product(), before = photo(box.root);
+  // y belongs to the question before, and is no name for a project
+  const r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["1", "y", "1", "No", "1", "", "n"] });
+  assert.deepEqual([r.code, r.unasked], [0, 0], r.stdout + r.stderr);
+  assert.match(r.stdout, /backend: a new name, the short name of a project such as #proj7, or - to\s+leave this folder out\. Return goes back\./);
+  assert.equal(r.stdout.match(/Nothing was changed for backend\./g).length, 3);
+  assert.doesNotMatch(r.stdout, /a new project "(y|No)"/);
+
+  // phd link looks at the folder it runs in: a word behind it was not heard, and that folder was linked
+  for (const [args, words] of [[["all"], /phd link does not know "all"\n +fix: phd link --all +a folder with several services, or a bench/], [["-all"], /does not know "-all"\n +fix: phd link --all /],
+    [["--all", "--yes", "mobile app"], /phd link does not know "mobile app"\n +fix: open that folder in the terminal \(cd "mobile app"\), then run phd link there/], [[at("My product", "backend")], /fix: open that folder in the terminal/],
+    [["#proj7"], /phd link does not know "#proj7"\n +fix: phd link --project "#proj7" +a project that exists/], [["package.json"], /fix: phd link --project /], [["-x"], /fix: phd link --help/]]) {
+    const no = await run(args, args[0] === "--all" ? top : at("My product/website"));
+    assert.equal(no.code, 1, no.stdout);
+    assert.match(no.stderr, words);
+  }
+  assert.deepEqual(writes(fake), []);
+  assert.deepEqual(photo(box.root), before);
+  const here = await run(["."], at("My product/website"));      // "this folder", as in git add .
+  assert.equal(here.code, 0, here.stderr);
+  assert.match(here.stdout, /→ Shop website #proj7/);
+});
+
+test("the plan says who joins the group, that a choice counts for this time, and that a project keeps its address", async () => {
+  const pc = await computer([{ id: "p_old", ref: "proj1", name: "Old shop", repoUrl: "https://github.com/demo-shop/old" }]), { run, service, at, env, named } = pc, top = at("Shop");
+  service("Shop/api", { address: "https://github.com/demo-work/api" }); service("Shop/web");
+  let r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["1", "#proj1", "y"] });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /\n  api: the dashboard has another repository for Old shop, github\.com\/demo-shop\/old, and keeps it\. To change it, open that project and press Edit\.\n/);
+  Object.assign(named("Shop web"), { groupId: null, groupRole: null });
+  r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["2", "-", "n"] });
+  assert.match(r.stdout, /\n  web joins the group Shop, so Claude knows that they belong together\.\n/);
+  assert.match(r.stdout, /web +left out: as you chose, for this time\n/);
+
+  // a bench with a repository on GitHub: its project has the address of the app, whose pull requests it shows
+  const own = await computer(), office = bench(own);
+  git(office, own.env, "init", "-q"); git(office, own.env, "remote", "add", "origin", "https://github.com/demo-work/my-bench.git");
+  assert.equal((await own.run(["--all", "--yes"], office)).code, 0);
+  own.fake.projects[0].repoUrl = "https://github.com/demo-work/sales_app";
+  assert.doesNotMatch((await own.run(["--all", "--check"], office)).stdout, /another repository/);
+});
+
 test("one folder that is refused does not stop the others, and the next run does it", async () => {
   const { fake, run, top } = await product();
   fake.failNext = [{ match: /^POST \/api\/projects$/, skip: 1, times: 1, status: 500, body: { error: "made-up trouble" } }, { match: /^PUT .*\/index$/, times: 1, status: 503, body: { error: "busy" } }];

@@ -202,6 +202,8 @@ export const plainName = (name) => printable(name.normalize("NFC").replace(/\s+/
 export const shortAddress = (url) => describeRemote(url).webUrl?.replace(/^https:\/\//, "") ?? null;
 const addressKey = (url) => shortAddress(url)?.toLowerCase() ?? null;
 const addressesOf = (p) => [p.repoUrl, p.githubUrl, p.gitlabUrl].map(addressKey).filter(Boolean);
+/** The repository that the dashboard has for this project, when it is another one than `address`. The dashboard keeps its own (`connectRemote`). */
+export const otherRepository = (p, address) => (addressKey(address) && addressesOf(p).length && !addressesOf(p).includes(addressKey(address)) ? shortAddress(p.repoUrl) ?? addressesOf(p)[0] : null);
 
 /** What a service is called beside the others: the name of its folder, or the way to it when two folders have one name. */
 function rolesOf(services) {

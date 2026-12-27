@@ -101,10 +101,21 @@ async function allThere(env, around) {
   return `phd link --all in ${printable(around.root)}     this folder is in ${nameAround(env, around)}. That links every new folder in it, and connects them`;
 }
 
+/** A word that is not heard links the folder one stands in by mistake: `phd link all`, `phd link backend`. "." is this folder. */
+function notHeard(cwd, words) {
+  const word = words.find((w) => path.resolve(cwd, w) !== path.resolve(cwd));
+  if (word === undefined) return;
+  const shown = printable(word), isFolder = statSync(path.resolve(cwd, word), { throwIfNoEntry: false })?.isDirectory();
+  throw new Fail(`phd link does not know "${shown}"`, { fix: /^-*all$/i.test(word) ? "phd link --all     a folder with several services, or a bench"
+    : word.startsWith("-") ? "phd link --help"
+      : isFolder ? `open that folder in the terminal (cd "${shown}"), then run phd link there` : `phd link --project "${shown}"     a project that exists` });
+}
+
 export async function link(argv, ctx) {
   const args = parseArgs(argv, { string: ["project", "create", "framework"], boolean: ["unlink", "all", "check", "yes", "help"] });
   const { env, cwd } = ctx;
   if (args.help) return say(HELP);
+  notHeard(cwd, args._);
   if (args.all) {
     const alone = ["project", "create", "framework", "unlink"].find((name) => args[name] !== undefined);
     if (alone) throw new Fail(`--${alone} is for one folder, and --all is for all of them`, { fix: "phd link --help" });

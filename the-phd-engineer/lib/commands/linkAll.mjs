@@ -22,7 +22,7 @@ import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { appLinks, findApps, findServices, hasNoBranch, holds, holdsProgram, masterFolder, nameKey, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
+import { appLinks, findApps, findServices, hasNoBranch, holds, holdsProgram, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
@@ -153,7 +153,7 @@ function planOf(seen, choices) {
 }
 
 const WHY = {
-  chosen: () => "as you chose",
+  chosen: () => "as you chose, for this time",
   copy: (f) => `another copy of ${f.of ? printable(f.of) : "this folder"}`,
   elsewhere: (f) => `${shown(f.project)} is linked to ${printable(f.at)} on this computer`,
   gone: () => "its .phd.json names a project that is not in this dashboard",
@@ -229,9 +229,14 @@ function show(seen, plan) {
   if (plan.shut) more.push("Git would keep more than that today. A site that you remove goes to the folder archived, with its password and a copy of its database.");
   if (stock?.length) more.push(`${listed(stock, 6)} ${stock.length === 1 ? "comes" : "come"} from Frappe and ${stock.length === 1 ? "stays as it is" : "stay as they are"}.`);
   if (plan.app) more.push(`${printable(plan.app)} becomes the project app: the pull requests and the code index are its own.`);
-  if (plan.group?.joins.length) more.push(`The projects are connected${plan.group.id ? ` in the group ${plan.group.name}` : ""}, so Claude knows that they belong together.`);
+  const joins = plan.group?.joins ?? [], group = plan.group?.id ? ` the group ${plan.group.name}` : "";
+  if (joins.length) more.push(`${group && joins.every((f) => f.does === "linked") ? `${listed(joins.map(nameOf))} ${joins.length > 1 ? "join" : "joins"}${group}` : `The projects are connected${group && ` in${group}`}`}, so Claude knows that they belong together.`);
   if ([...plan.todo.values()].some((t) => t.length)) more.push("The code index and the state of Git of each folder are sent to the dashboard.");
   for (const f of plan.folders) if (f.loose && f.does !== "out") more.push(`${nameOf(f)}: no branch is checked out there, as Git leaves a submodule. Its pages come when you check one out, such as git switch main, and run this command again.`);
+  for (const f of plan.folders) {
+    const kept = f.does !== "out" && f.project && otherRepository(f.project, f.address);      // a bench can have the address of its project app
+    if (kept && !own?.some((a) => shortAddress(a.address)?.toLowerCase() === kept.toLowerCase())) more.push(`${nameOf(f)}: the dashboard has another repository for ${plainName(f.project.name)}, ${printable(kept)}, and keeps it. To change it, open that project and press Edit.`);
+  }
   const other = plan.folders.filter((f) => f.why === "dashboard").map(nameOf);
   if (other.length) more.push(`${listed(other)}: to link ${other.length > 1 ? "them" : "it"} to this dashboard instead, run phd link in ${other.length > 1 ? "each of them" : "it"}.`);
   for (const f of plan.folders) if (f.why === "elsewhere") more.push(`${nameOf(f)}: to use this folder instead of the other one, run phd link in it.`);
@@ -250,9 +255,9 @@ function show(seen, plan) {
 
 /** One folder, as the person wants it. → was anything changed? */
 async function change(f, seen, plan, choices) {
-  say(`\n  ${wrapped(`${nameOf(f)}: a new name, the short name of a project such as #proj7, or - to leave this folder out.`, terminalWidth() - 3).join("\n  ")}`);
+  say(`\n  ${wrapped(`${nameOf(f)}: a new name, the short name of a project such as #proj7, or - to leave this folder out. Return goes back.`, terminalWidth() - 3).join("\n  ")}`);
   const answer = await ask("  Type it here: ", { ended: "" });
-  if (!answer) return false;
+  if (!answer || /^(y|n|yes|no)$/i.test(answer)) { say(`  Nothing was changed for ${f.rel ? nameOf(f) : "this folder"}.`); return false; }      // y and n belong to the question before
   if (answer === "-") { choices.set(f.dir, { out: true }); return true; }
   const name = plainName(answer), others = plan.folders.filter((x) => x !== f && x.does !== "out");
   const project = pick(seen.projects, answer) ?? pick(seen.projects, `proj${answer}`) ?? seen.projects.find((p) => nameKey(p.name) === nameKey(name));
