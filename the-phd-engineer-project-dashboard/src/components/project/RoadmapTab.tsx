@@ -7,6 +7,7 @@ import { ConfirmButton } from "../ConfirmButton";
 import { Dropdown } from "../Dropdown";
 import { toast } from "../Toaster";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadFailed } from "../ui/LoadFailed";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
 
@@ -28,7 +29,7 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
   const apps = useBenchApps(projectId);
   const [app, setApp] = useState(defaultApp ?? "");
   const base = `/api/projects/${projectId}/roadmap`;
-  const { data, reload } = useFetched<RoadmapItem[]>(`${base}${app ? `?app=${encodeURIComponent(app)}` : ""}`);
+  const { data, failed, reload } = useFetched<RoadmapItem[]>(`${base}${app ? `?app=${encodeURIComponent(app)}` : ""}`);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -55,7 +56,8 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
       </form>
 
       {data === undefined && <Spinner label="Loading the roadmap" />}
-      {data !== undefined && items.length === 0 && <div className="panel"><EmptyState title="Nothing on the roadmap yet." /></div>}
+      {failed && <LoadFailed what="The roadmap" {...failed} />}
+      {data?.length === 0 && <div className="panel"><EmptyState title="Nothing on the roadmap yet." /></div>}
 
       {STATUSES.map((s) => {
         const rows = items.filter((r) => r.status === s.value);

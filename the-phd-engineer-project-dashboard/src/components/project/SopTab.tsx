@@ -9,6 +9,7 @@ import { MarkdownEditor } from "../MarkdownEditor";
 import { StandingRules } from "../StandingRules";
 import { toast } from "../Toaster";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadFailed } from "../ui/LoadFailed";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
 
@@ -59,8 +60,8 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
   const apps = useBenchApps(projectId);
   const [app, setApp] = useState(defaultApp ?? "");
   const q = app ? `?app=${encodeURIComponent(app)}` : "";
-  const { data: steps, reload } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
-  const { data: shared } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
+  const { data: steps, failed, reload } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
+  const { data: shared, failed: sharedFailed } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
   const [draft, setDraft] = useState<StepDraft>(EMPTY);
   const [edit, setEdit] = useState<{ id: string; draft: StepDraft } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -100,6 +101,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
 
       <StandingRules rules={rules} />
 
+      {sharedFailed && !failed && <LoadFailed what="The steps of the bench" line {...sharedFailed} />}
       {app && shared && shared.length > 0 && (
         <details>
           <summary className="link">Steps of the bench, followed in every app ({shared.length})</summary>
@@ -114,9 +116,10 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
         </details>
       )}
 
+      {failed && <LoadFailed what="The SOP" {...failed} />}
       {steps && steps.length === 0 && (
         <div className="panel">
-          {app && shared && shared.length > 0
+          {app && shared?.length !== 0
             ? <EmptyState title="No extra steps for this app." body="Claude follows the steps of the bench here. Add a step below only if this app needs something more." />
             : <EmptyState title="No steps yet." body="Add the first thing Claude should do before it changes this code." />}
         </div>
@@ -148,7 +151,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
         </ol>
       )}
 
-      <section className="panel stack-sm" aria-labelledby="sop-add">
+      <section className="panel stack-sm" aria-labelledby="sop-add" data-empty={!(draft.text || draft.dirRef || draft.skillRef) || undefined}>
         <h2 id="sop-add" className="section-title">New step</h2>
         <StepFields draft={draft} onChange={setDraft} projectId={projectId} />
         <div><button type="button" className="btn btn-primary" disabled={busy || !draft.text.trim()} onClick={() => void add()}><Plus size={14} aria-hidden /> Add step</button></div>

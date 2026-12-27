@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import { Dropdown } from "./Dropdown";
+import { useFetched } from "./ui/useFetched";
 
 /*
   The "which app am I looking at" control for a Frappe bench project.
@@ -19,20 +20,8 @@ import { Dropdown } from "./Dropdown";
 
 /** The apps in this project's bench (empty for a non-Frappe project, or for no project at all). */
 export function useBenchApps(projectId: string | null): string[] {
-  const [apps, setApps] = useState<string[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    // A board with no project has no bench to ask about: skip the request but still settle to [].
-    (projectId ? fetch(`/api/projects/${projectId}/facets/frappe`) : Promise.resolve(null))
-      .then((r) => (r?.ok ? r.json() : null))
-      .then((d) => {
-        const list: unknown = d?.facet?.apps;
-        if (!cancelled) setApps(Array.isArray(list) ? list.map((a: { name: string }) => a.name).filter(Boolean) : []);
-      })
-      .catch(() => { if (!cancelled) setApps([]); });
-    return () => { cancelled = true; };
-  }, [projectId]);
-  return apps;
+  const { data } = useFetched<{ facet: { apps?: { name: string }[] } | null }>(projectId ? `/api/projects/${projectId}/facets/frappe` : null);
+  return useMemo(() => (data?.facet?.apps ?? []).map((a) => a.name).filter(Boolean), [data]);
 }
 
 /** Renders nothing when the project has no bench — so a caller can drop it in unconditionally. */

@@ -13,6 +13,7 @@ import { PromptButton } from "./PromptButton";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { EmptyState } from "./ui/EmptyState";
+import { LoadFailed } from "./ui/LoadFailed";
 import { MenuButton } from "./ui/Menu";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
@@ -52,7 +53,7 @@ const payloadOf = (d: Draft) => ({
 export function NotesTab({ projectId, defaultApp }: { projectId: string; defaultApp?: string | null }) {
   const apps = useBenchApps(projectId);
   const [app, setApp] = useState(defaultApp ?? "");
-  const { data: notes, reload } = useFetched<Note[]>(`/api/projects/${projectId}/notes${app ? `?app=${encodeURIComponent(app)}` : ""}`);
+  const { data: notes, failed, reload } = useFetched<Note[]>(`/api/projects/${projectId}/notes${app ? `?app=${encodeURIComponent(app)}` : ""}`);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
@@ -314,7 +315,8 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
         </div>
       )}
 
-      {shown.length === 0 ? (
+      {failed && <LoadFailed what="The notes" {...failed} />}
+      {!notes ? null : shown.length === 0 ? (
         <div className="panel"><EmptyState title={needle || tagFilter ? "No note matches." : "No notes yet."} /></div>
       ) : (
         <ul className="list card">

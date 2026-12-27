@@ -3,6 +3,7 @@ import type { LogEntry } from "@/lib/store/types";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { useLive } from "@/lib/useLive";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadFailed } from "../ui/LoadFailed";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
@@ -18,28 +19,32 @@ import { useFetched } from "../ui/useFetched";
 const IS_CLAUDE = /^(ai|claude|assistant|bot)$/i;
 
 export function ActivityTab({ projectId }: { projectId: string }) {
-  const { data, reload } = useFetched<LogEntry[]>(`/api/projects/${projectId}/log`);
+  const { data: log, failed, reload } = useFetched<LogEntry[]>(`/api/projects/${projectId}/log`);
   useLive({ areas: ["log"], projectId }, reload);
 
-  if (data === undefined) return <Spinner label="Loading activity" />;
-  const log = data ?? [];
-  if (log.length === 0) return <div className="panel"><EmptyState title="Nothing logged yet." body="Prompts and the work done on them appear here." /></div>;
   return (
-    <ol className="list card" aria-live="polite">
-      {log.map((e) => {
-        const actor = e.actor.trim();
-        return (
-          <li key={e.id} className="row is-top">
-            <div className="row-main">
-              <span className="row-meta">
-                <span className="log-who">{IS_CLAUDE.test(actor) ? "Claude" : actor === "you" ? "You" : actor}</span>
-                <RelativeTime iso={e.createdAt} />
-              </span>
-              <MarkdownViewer value={e.action} rich className="scroll-box" />
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+    <div className="stack">
+      {log === undefined && <Spinner label="Loading activity" />}
+      {failed && <LoadFailed what="The activity" {...failed} />}
+      {log?.length === 0 && <div className="panel"><EmptyState title="Nothing logged yet." body="Prompts and the work done on them appear here." /></div>}
+      {log && log.length > 0 && (
+        <ol className="list card" aria-live="polite">
+          {log.map((e) => {
+            const actor = e.actor.trim();
+            return (
+              <li key={e.id} className="row is-top">
+                <div className="row-main">
+                  <span className="row-meta">
+                    <span className="log-who">{IS_CLAUDE.test(actor) ? "Claude" : actor === "you" ? "You" : actor}</span>
+                    <RelativeTime iso={e.createdAt} />
+                  </span>
+                  <MarkdownViewer value={e.action} rich className="scroll-box" />
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
   );
 }

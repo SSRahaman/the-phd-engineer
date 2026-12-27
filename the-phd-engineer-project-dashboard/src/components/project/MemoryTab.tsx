@@ -7,6 +7,7 @@ import { AppScopePicker, useBenchApps } from "../AppScope";
 import { MarkdownEditor } from "../MarkdownEditor";
 import { toast } from "../Toaster";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadFailed } from "../ui/LoadFailed";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
@@ -47,14 +48,15 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
     <div className="stack">
       {apps.length > 0 && <div className="toolbar"><AppScopePicker apps={apps} value={app} onChange={setApp} noun="memory" /></div>}
 
-      <section className="panel stack-sm" aria-labelledby="memory-add">
+      <section className="panel stack-sm" aria-labelledby="memory-add" data-empty={!content || undefined}>
         <h2 id="memory-add" className="section-title">New entry</h2>
         <MarkdownEditor value={content} onChange={setContent} rows={6} placeholder="A fact that is not obvious from the code" projectId={projectId} />
         <div><button type="button" className="btn btn-primary" disabled={busy || !content.trim()} onClick={() => void add()}><Plus size={14} aria-hidden /> Add to memory</button></div>
       </section>
 
       {kept.data === undefined && <Spinner label="Loading memory" />}
-      {kept.data !== undefined && entries.length === 0 && <div className="panel"><EmptyState title="Nothing in memory yet." /></div>}
+      {kept.failed && <LoadFailed what="The memory" {...kept.failed} />}
+      {kept.data?.length === 0 && <div className="panel"><EmptyState title="Nothing in memory yet." /></div>}
       {entries.length > 0 && (
         <ul className="list card">
           {entries.map((m) => (
@@ -71,6 +73,7 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
         </ul>
       )}
 
+      {removed.failed && !kept.failed && <LoadFailed what="The removed entries" line {...removed.failed} />}
       {gone.length > 0 && (
         <details>
           <summary className="link">Removed ({gone.length})</summary>

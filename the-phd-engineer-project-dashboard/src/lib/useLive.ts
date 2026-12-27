@@ -32,9 +32,13 @@ export function useLive(filter: LiveFilter, onEvent: (ev: LiveEvent) => void): v
   }, [areas, projectId, live]);
 }
 
-/** Someone may have typed words here that are not saved. Loading the page again would lose them. */
+/**
+ * Someone may have typed words here that are not saved. Loading the page again would lose them.
+ * A form that is always on the page says itself when nothing is typed in it (`data-empty`). Without that, Memory
+ * and the SOP would never be read again by themselves (#card1370).
+ */
 export const mayBeWriting = (): boolean =>
-  !!document.querySelector('dialog[open], [role="dialog"], textarea, [contenteditable="true"], input:focus');
+  !!document.querySelector('dialog[open], [role="dialog"], textarea:not([data-empty] *), [contenteditable="true"], input:focus, textarea:focus');
 
 /** Latest release the server named on the shared connection. No second connection or polling. */
 export function useLiveRevision(): string | null {
