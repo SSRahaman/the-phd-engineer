@@ -16,6 +16,7 @@ computer runs 0.3.6: it repeats an adding call that got no answer, and an older 
 | #card1351, #card1352 | **Settings → Backup:** the whole workspace as one checked file, and the credentials in a second one locked with a passphrase | `Backup.md`, `src/lib/backup/README.md`, ADR-021 in `ARCHITECTURE.md` |
 | #card1407 | A computer asks in the background only where a person switched it on. The update switches off what an older release had switched on | `Documentation sync.md`, `../the-phd-engineer/test/background-sync.test.mjs` |
 | #card1410 | A broken-off answer is a failure. A session that ended without a line is sent with the next one. Claude starts with the copy on the computer, its age first | `Claude session sync.md`, `../the-phd-engineer/test/bad-line.test.mjs` |
+| #card1569, #card1575 | **Mark offline** stops a computer with an access key too: `phd` names its computer with every request. When a conversation differs from the dashboard's copy, `phd sync` prints two ways out that work | `Claude calls.md`, `Claude session sync.md`, `test/devicePause.test.ts`, `../the-phd-engineer/test/two-computers.test.mjs` |
 | #card1437, #card1557 to #card1561 | Saving and syncing a skill: nothing goes that nobody agreed to, no file leaves or comes back without a word, and the answer says what happened | `Skills.md`, "Mended with agent 0.3.6" |
 | #card1562 to #card1565 | The project form and `phd_update_project` name what they began from. Deleting for good leaves nothing. The Prompt tab says why a used skill is not in it. A long line no longer stops the server | `Deleting for good.md`, `src/lib/bin.ts`, `test/projectForm.test.ts`, `test/longText.test.ts` |
 | #card1574 | Nine small faults, among them two pages after pressing Save twice, and a Drive window wider than a phone | `Drafts.md`, `test/staleSaves.test.ts`, `test/binSuite.ts` |
@@ -44,8 +45,8 @@ it. Then it comes to `main` and this table moves up:
 
 | Branch | Cards | What it is about |
 |---|---|---|
-| `part-j-restore` | #card1353 | loading a backup into a new dashboard, on a Mac mini too |
-| `part-m-found` | #card1566 to #card1571 | what the second readers of the first release found beside their cards |
+| `part-i-backup` | #card1353 | loading a backup into a new dashboard, on a Mac mini too |
+| `part-m-found` | #card1566 to #card1568, #card1570, #card1571 | what the second readers of the first release found beside their cards |
 
 To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
 `review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs` makes the documentation's pictures.
