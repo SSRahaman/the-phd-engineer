@@ -46,7 +46,7 @@ You can move a card or rewrite its text at any time. Claude cannot undo it by ac
 | Move a card to **Done** | Moves it to **Testing** | The card stays in **Done**. Claude is told where it is and who moved it. |
 | Rewrite a description, or a step in **SOP** | Sends a text it began before yours | Your text stays. Claude is given it and asked to add its part. |
 
-This covers the lane, the description and the steps in **SOP**, and the description, the setup steps and the two texts for Claude under **Overview → Edit**. For the title, the tags and the priority, the last change counts.
+This covers the lane and the description of a card, the steps in **SOP**, and the project’s description, setup steps and two texts for Claude under **Overview → Edit**. For the title, the tags and the priority of a card, the last change counts.
 
 **If the connection drops** while Claude adds a card or a note, Claude may send it again. Within 10 minutes the dashboard keeps it once. To see what happened to a card, open it and read **History**.
 
@@ -169,7 +169,7 @@ The percentages measure the size of recognized source files in bytes. They say n
 
 ## Check whether a computer is up to date with GitHub
 
-First [save the repository address and account](03-github.md) in the dashboard. On the computer, use the [linked folder](05-connect-mac.md) for that same repository. Your Git branch must track a branch on GitHub.
+First [save the repository address and account](03-github.md) in the dashboard. On the computer, use the [linked folder](05-connect-mac.md) for that same repository. Its Git branch must track a branch on GitHub. In a folder that came from GitHub with `git clone`, it does.
 
 1. In Terminal inside that folder, run `phd status`. Check the project before continuing.
 2. Run `phd git --fetch`. This gets the latest Git history and reports the state of this computer. It leaves your working files in place.
@@ -196,11 +196,11 @@ In **Committed differences**, **A** means added on the device, **M** means modif
 
 ## Ask Claude to keep the instructions current
 
-The standing SOP, project prompts and fetch reminders ask Claude to maintain both kinds of documentation. Try this after a feature change.
+At every start, Claude is told to keep two sets of pages up to date: one for developers and one for the people who use your product. After a change you can also ask for it, for example like this.
 
 > Update the developer page with the change, setup steps and tests. Update the user page with the exact steps and a current screenshot. Review outdated pages. Run phd docs sync and tell me about any conflicts.
 
-Check both audiences in [Knowledge → Docs](08-knowledge.md). A sync confirms that the files agree. Read the pages to check that the instructions still match what the product does.
+Look at both sets in [Knowledge → Docs](08-knowledge.md), under **For developers** and **For users**. A sync confirms only that the files agree. Read the pages to check that they still match what the product does.
 
 ---
 
