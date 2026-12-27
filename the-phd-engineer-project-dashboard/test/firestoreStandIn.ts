@@ -16,7 +16,8 @@ import { resetConfigCache } from "../src/lib/config";
   - an inequality and an order skip documents without the field, and an inequality one with another type
   - at most 30 values in `in`, 500 writes and 10 MiB in a commit, 1 MiB in a document
   - a commit is all or nothing: 6 = exists already, 5 = nothing to update, 9 = changed since it was read
-  - an update keeps the fields it does not name. `FieldValue.delete()` takes one away, in an update only
+  - an update keeps the fields it does not name. `FieldValue.delete()` takes one away, in an update only. There
+    `a.b` is the field b of the map a, and to take away what is not there changes nothing
   - `serverTimestamp()` is the moment a commit REACHES the server. It becomes visible later
   - when the answer to a commit gets lost, the client sends that commit again, and a transaction runs again as a whole
 */
@@ -89,7 +90,11 @@ export class FirestoreStandIn {
     const put = (ref: Ref, data: Data, base: Data, at: number, next: Map<string, Version | null>) => {
       const merged: Data = { ...base };
       for (const [k, v] of Object.entries(data)) {
-        if (takesAway(v)) delete merged[k];
+        const [map, inner] = k.split(".");
+        if (inner) {
+          if (!takesAway(v)) throw fail(12, "the stand-in can only take a field of a map away");
+          if (merged[map]) merged[map] = Object.fromEntries(Object.entries(merged[map] as Data).filter(([f]) => f !== inner));
+        } else if (takesAway(v)) delete merged[k];
         else if (v !== undefined) merged[k] = v instanceof FieldValue ? stamp(at) : v;
       }
       if (sizeOf(merged) > 1_048_576) throw fail(3, "a document may not be larger than 1 MiB");

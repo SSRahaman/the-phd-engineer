@@ -376,7 +376,13 @@ export class FirestoreRows implements RowDriver {
       const patch = Object.fromEntries(Object.entries(op.patch).filter(([, v]) => v !== undefined).map(([k, v]) => [k, cell(v)]));
       const simple = !BLOB_TABLES.has(op.table)
         || (cur != null && !Object.keys(patch).some((c) => c in had || BLOB_COLUMNS[op.table]?.includes(c)) && sizeOf(patch) < 100_000);
-      if (simple) { prims.push({ kind: "update", ref, data: stamped(op.table, patch), bytes: sizeOf(patch), since }); continue; }
+      if (simple) {
+        // A larger save may have moved one of these fields to parts since the row was read. The count has to go,
+        // or every reader would go on getting the parts (#card1411). To take away what is not there does nothing.
+        const inParts = BLOB_TABLES.has(op.table) ? Object.fromEntries(Object.keys(patch).map((c) => [`_blobs.${c}`, FieldValue.delete()])) : {};
+        prims.push({ kind: "update", ref, data: { ...stamped(op.table, patch), ...inParts }, bytes: sizeOf(patch), since });
+        continue;
+      }
       if (!cur) throw Object.assign(new Error("missing"), { code: 5 });
       // Re-pack the whole row: the patch brings or changes a big value. A column in parts that it does not name
       // keeps them (split() carries the counts over via `had`), and an older text left beside them does not come back.

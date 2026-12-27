@@ -95,6 +95,17 @@ test("a text in parts is not replaced by an older one left in its row", async ()
   assert.equal((await store.getDoc(page.id))?.content, long);
 });
 
+test("a short text saved while a very long one of the same page is stored is the one that stays", async () => {
+  const { db, store, project } = await workspace(), long = "x".repeat(800_000);
+  const page = await store.createDoc({ projectId: project, kind: "dev", title: "Guide", content: "first" });
+  await whileSaving(db, () => store.updateDoc(page.id, { content: "the last words" }), () => store.updateDoc(page.id, { content: long }));
+  assert.equal((await store.getDoc(page.id))?.content, "the last words");
+  // A save that does not name the text leaves it, in its row or in parts.
+  await whileSaving(db, () => store.updateDoc(page.id, { title: "Manual" }), () => store.updateDoc(page.id, { content: long }));
+  const now = await store.getDoc(page.id);
+  assert.deepEqual([now?.title, now?.content === long], ["Manual", true]);
+});
+
 test("a description is not refused because its card got another place meanwhile", async () => {
   const { db, driver, store, lanes } = await workspace();
   const card = await store.createCard({ columnId: lanes[0].id, title: "Login", body: "first" });

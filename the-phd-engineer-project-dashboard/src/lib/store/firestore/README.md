@@ -16,7 +16,8 @@ role, the database and the condition — because a project-wide grant is the wro
 ## Writing a row (`rows.ts`)
 
 - **An ordinary save sends the fields it names** and no others, so two people who change different fields never
-  undo each other. Where a value may lie in parts, the row is read once before the write.
+  undo each other. Where a value may lie in parts, the row is read once before the write. The save also takes the part
+  count of its fields away: a longer text stored in between lies in parts, and would be read instead of the newer one.
 - **A large value makes the whole row be packed again:** a project's index, a save of more than 100 KB, a column
   that lies in parts. Such a row is stored only if nobody has changed it since it was read. When somebody has, it
   is read and packed again, up to ten times, and then the caller gets an error that says it was not saved. Without
