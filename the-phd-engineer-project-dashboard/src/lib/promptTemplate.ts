@@ -411,9 +411,9 @@ export async function saveTemplate(projectId: string, patch: { before?: string; 
   try { const buf = await getObjectStore().get(KEY(projectId, app)); if (buf) stored = JSON.parse(buf.toString("utf8")); } catch { /* first save */ }
   for (const [began, mine, now] of [[was.before, patch.before, savedText(stored.before, stored.beforeExtra)], [was.after, patch.after, savedText(stored.after, stored.afterExtra)]])
     if (began !== undefined && now !== began && now !== mine) throw new StaleDoc();
-  const next = {
-    before: patch.before !== undefined ? patch.before : stored.before,
-    after: patch.after !== undefined ? patch.after : stored.after,
+  const next: Stored = {
+    ...(patch.before !== undefined ? { before: patch.before } : { before: stored.before, beforeExtra: stored.beforeExtra }),
+    ...(patch.after !== undefined ? { after: patch.after } : { after: stored.after, afterExtra: stored.afterExtra }),
     updatedAt: new Date().toISOString(),
   };
   await getObjectStore().put(KEY(projectId, app), JSON.stringify(next), "application/json");

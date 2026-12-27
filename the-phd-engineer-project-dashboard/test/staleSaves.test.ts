@@ -14,7 +14,7 @@ process.env.PHD_OBJECTS_BACKEND = "fs";
 process.env.PHD_DATA_DIR = dir;
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
-const { getStore, resetStores } = await import("../src/lib/store");
+const { getObjectStore, getStore, resetStores } = await import("../src/lib/store");
 const note = await import("../src/app/api/notes/[id]/route");
 const page = await import("../src/app/api/docs/[id]/route");
 const template = await import("../src/app/api/projects/[id]/template/route");
@@ -95,6 +95,41 @@ const others: [string, () => Promise<{ first: string; save: Save; there: () => P
     const { POST } = await import("../src/app/api/drive/doc/route");
     const { GET } = await import("../src/app/api/drive/[id]/route");
     const save = saver((req) => POST(req), "", "POST"), made = await save({ name: "plan.md", content: "# Plan" });
+test("a save of one part of the prompt keeps the text that was added to the other part long ago", async () => {
+  const { id } = await (await getStore()).createProject({ name: "Vega", slug: "vega" });
+  const save = saver(template.PUT, id, "PUT");
+  await getObjectStore().put(`prompt-templates/${id}.json`, JSON.stringify({ beforeExtra: "Read the brief.", afterExtra: "Call the shop." }), "application/json");
+  const { body } = await save({ before: "mine", beforeWas: "Read the brief." });
+  assert.deepEqual([body.before, body.afterSaved], ["mine", "Call the shop."]);
+  assert.match(body.after, /\n\nCall the shop\.$/);
+  const both = (await save({ after: "ours", afterWas: "Call the shop." })).body;
+  assert.deepEqual([both.before, both.after], ["mine", "ours"]);
+  assert.equal((await save({ before: "" })).body.beforeSaved, "", "a part that is emptied does not go back to the old text");
+});
+
+test("a Drive file that was renamed or moved while somebody edited it is saved where it is now", async () => {
+  const drive = await import("../src/app/api/drive/doc/route"), one = await import("../src/app/api/drive/[id]/route");
+  const store = await getStore(), save = saver((req) => drive.POST(req), "", "POST");
+  const words = async (id: string) => ((await (await one.GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id }) })).json()) as { content: string }).content;
+  const { id } = (await save({ name: "plan.md", content: "# Plan" })).body, folder = await store.createDriveFolder({ parentId: null, name: "Archive" });
+  await store.updateDriveNode(id, { name: "Plan (final).md", parentId: folder.id });
+  const { body } = await save({ id, parentId: null, name: "plan.md", content: "# Plan\n\nMine", was: "# Plan" });
+  assert.deepEqual([body.id, body.name, body.parentId], [id, "Plan (final).md", folder.id]);
+  assert.equal(await words(id), "# Plan\n\nMine");
+  assert.deepEqual((await store.listDrive(null)).filter((n) => n.kind === "file"), [], "no second file");
+
+  // Another file with the same name in the same folder is not the one that is saved.
+  const twin = (await save({ name: "twin.md", content: "the other one", parentId: folder.id })).body;
+  await store.updateDriveNode(twin.id, { name: "Plan (final).md" });
+  await save({ id, parentId: folder.id, name: "Plan (final).md", content: "again" });
+  assert.deepEqual([await words(id), await words(twin.id)], ["again", "the other one"]);
+
+  // Deleted meanwhile, with its folder: the words are saved as a file that can be seen.
+  await store.deleteDriveNode(folder.id);
+  const anew = (await save({ id, parentId: folder.id, name: "Plan (final).md", content: "last", was: "again" })).body;
+  assert.deepEqual([anew.parentId, await words(anew.id)], [null, "last"]);
+});
+
     const there = async () => ((await (await GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id: made.body.id }) })).json()) as { content: string }).content;
     return { first: "# Plan", there, save: (content, was) => save({ id: made.body.id, name: "plan.md", content, was }) };
   }],

@@ -750,8 +750,11 @@ export interface DataStore {
   drivePath(id: string): Promise<DriveNode[]>;               // breadcrumb: root → node
   driveSubtree(id: string): Promise<DriveNode[]>;            // node + all descendants (recursive delete)
   createDriveFolder(input: { parentId: string | null; name: string; color?: string | null; addedBy?: string }): Promise<DriveNode>;
-  /** Upsert a file on (parentId, name) so re-uploading keeps the id + object key. Key = drive/{id}. */
-  upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode>;
+  /**
+   * Upsert a file on (parentId, name) so re-uploading keeps the id + object key. Key = drive/{id}.
+   * With `id`, that file, whatever its name and folder are now: they stay. When it is gone, as without `id`.
+   */
+  upsertDriveFile(input: { id?: string; parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode>;
   updateDriveNode(id: string, patch: { name?: string; color?: string | null; parentId?: string | null }): Promise<DriveNode | null>;
   deleteDriveNode(id: string): Promise<void>;
 

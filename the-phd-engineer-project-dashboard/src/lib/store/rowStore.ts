@@ -1153,9 +1153,10 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "drive_nodes", row }]);
     return toDrive(row);
   }
-  async upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode> {
+  async upsertDriveFile(input: { id?: string; parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode> {
     const ts = now();
-    const existing = (await this.d.find("drive_nodes", { parent_id: input.parentId, name: input.name, kind: "file" }, { limit: 1 }))[0];
+    const existing = (input.id && await this.d.get("drive_nodes", input.id))
+      || (await this.d.find("drive_nodes", { parent_id: input.parentId, name: input.name, kind: "file" }, { limit: 1 }))[0];
     if (existing) {
       // >>> WHY the key stays: the object key is drive/{id} (keyed by NODE id, not name), so a
       // re-upload / rename can never collide with another file's bytes.
