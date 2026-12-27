@@ -13,23 +13,26 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 
 ## Save a decision
 
-1. Choose **Memory** and scroll to **New entry**.
-2. Write one short decision and the reason for it. Try “Use the existing contact form. It already sends messages to the right inbox.”
-3. Choose **Add to memory**. Look for your sentence in the list.
-4. Come back when the decision changes. Correct the old entry so that the two instructions cannot conflict.
+1. Choose **Memory**.
+2. Under **New entry**, write one short decision and the reason for it. Try “Use the existing contact form. It already sends messages to the right inbox.”
+3. Choose **Add to memory**. Your sentence is now in the list below.
 
-![A practice project’s Memory page with a space for a new entry](screen%20shots/memory.png)
+![The Memory of a project with a new entry typed and the button Add to memory](screen%20shots/memory-entry.webp)
+
+An entry cannot be changed. When a decision changes, add the new one and choose the bin beside the old one, so that the two cannot conflict. The old entry moves to **Removed** at the end of the page. You can restore it there.
 
 **On a Frappe bench**, use the **App** menu to choose where a note belongs. Claude reads the notes of the app it works in, then the notes of the whole bench. Put a decision that holds for every app under **The bench itself**, so that you write it once.
 
 ## Write a page of instructions
 
-1. Open **Docs**. Select **For users** for someone using your product or **For developers** for someone building it.
-2. Choose **New page**. Give the page a short title, such as **Send a message**.
-3. Write the steps in the order someone would do them. Finish with what the person should see. For example, “Choose Contact, fill in the form and press Send. Look for a confirmation.”
-4. Choose **Save page**. Reopen the page under the same audience and check that the instructions are complete.
+1. Open **Docs**. The pages are below the box **Project sync**. Select **For users** for someone using your product or **For developers** for someone building it.
+2. Choose **New page**.
+3. Type a short title. Below it, write the steps in the order someone would do them. Finish with what the person should see.
+4. Choose **Save page**. The page is now in the list under **Pages**. Read it once more and check that the instructions are complete.
 
-**If you leave before you save**, your words stay in this browser for 30 days. Open the page again, or choose **New page** when you see **A new page is not saved yet**. Then save, or choose **Discard**. If someone else saved the page meanwhile, you see both texts and choose which one stays.
+![A new page for users with its title, three steps and the button Save page](screen%20shots/docs-new-page.webp)
+
+**If you leave before you save**, your words stay in this browser for 30 days. Open **Docs** or the page you were changing again, and they are there. If you opened another page meanwhile, you see **A new page is not saved yet**. Choose **New page** to go on. Then save, or choose **Discard**. If someone else saved the page meanwhile, you see both texts and choose which one stays.
 
 **To format a page, type these signs.** The preview shows the result. Only a link to another page keeps its brackets there. It works after you choose **Save page**.
 
@@ -44,12 +47,14 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 
 ## Find a page in its folder
 
-1. Open **Docs** and choose the audience. The list under **Pages** follows the folders inside your `phd documentation` folder. Select a folder to open it. Select it again to close it.
-2. Choose **Expand all** to see every page, or **Collapse all** to see only the folders. These appear when there are at least two folders.
-3. Type a word in **Search pages** to look through titles and folder names together. For example, “sales refund” finds the **Refund** page in the **Sales app** folder.
-4. Choose a page. The line above the text shows its folder and when it was last updated.
+1. Open **Docs** and go to the list below the box **Project sync**.
+2. Choose **For users** or **For developers**. The list under **Pages** follows the folders inside your `phd documentation` folder.
+3. Select a folder to open it, then select a page. The line above the text shows its folder and when it was last updated. Select the folder again to close it.
+4. To find a page, type a word in **Search pages**. It looks through titles and folder names together. For example, “orders refund” finds the page **Refund** in the folder **Orders**.
 
-![Docs for a practice bench, with the Sales app folder open and its Returns folder inside](screen%20shots/docs-folders.png)
+![The user pages of a project, with the folder Orders open and one of its pages shown](screen%20shots/docs-read.webp)
+
+**Expand all** shows every page, and **Collapse all** shows only the folders. They appear when there are at least two folders.
 
 **On a Frappe bench**, Docs opens on **The bench itself**. That is where `phd docs sync` puts the pages, in one folder for each app. Use the **App** menu for pages you wrote in the dashboard for a single app.
 
@@ -57,11 +62,12 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 
 ## Read a page in full screen
 
-1. Open a saved page and select the **expand** icon on the right, shown as two diagonal arrows. Press **Escape** or the **×** in the corner to return.
-2. While writing Markdown, use the **eye** to preview your text or **Side by side** to see your writing and the preview together. Use the expand button for more space.
-3. Press **Escape** to leave full screen. Use the pencil to continue writing. If the page has a **Save** button, save your work before leaving the page.
+1. Open a saved page and select the icon with two diagonal arrows on the right.
+2. To return, press **Escape** or choose the **×** in the corner.
 
-![A Markdown page with headings, steps and a table in full screen](screen%20shots/markdown-reader.png)
+![A page in full screen with headings, steps and a table, and the × that closes it](screen%20shots/docs-full-screen.webp)
+
+While you write Markdown, use the **eye** to preview your text or **Side by side** to see your writing and the preview together. The two arrows give you more space here too. Press **Escape** to leave full screen, and use the pencil to continue writing. If the page has a **Save** button, save your work before you leave.
 
 ## Keep a ZIP copy on your computer
 
@@ -71,13 +77,15 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 
 ## Share only the pages a reader needs
 
-1. To share one page, open it in **Knowledge → Docs**. Choose **Share docs**.
+1. Open **Knowledge → Docs**. To share one page, open that page first. Then choose **Share docs**.
 2. Enter the exact email address the reader uses with Google.
 3. Under **Pages to share**, choose **Only this page**. For a whole guide choose **User documentation**, **Developer documentation** or **Both audiences**. An audience includes later pages too. Check the project or app selection.
-4. Tick **Allow ZIP download of these pages** only if you want a ZIP button in the guest view. Leave it off for online reading. Readers can still copy what they see.
-5. Choose **Grant view access**, then **Copy link** beside the reader’s email. Send them the link yourself. There is no automatic email.
+4. Choose **Grant view access**. The reader now stands below, under **People with access**.
+5. Choose **Copy link** beside the reader’s email. Send them the link yourself. There is no automatic email.
 
-![Share docs with a single page selected and the optional ZIP download enabled](screen%20shots/share-access.png)
+![The window Share docs with an email address, the pages to share and Grant view access](screen%20shots/share-docs.webp)
+
+Before step 4, tick **Allow ZIP download of these pages** only if you want a ZIP button in the guest view. Leave it off for online reading. Readers can still copy what they see.
 
 See [Guest Portal](10-access.md) to check what a reader sees or to stop sharing.
 
@@ -109,7 +117,7 @@ Keep passwords, access tokens and setup codes out of project notes and instructi
 
 Open **Knowledge → Docs** at the project level. If you are viewing an individual app, return to the whole project. **Project sync** shows the same reference for every linked computer.
 
-![Two checkouts of the same project, with one paused and the other fully synced](screen%20shots/docs-sync.png)
+![Two computers with the same project, one marked offline and the other fully synced](screen%20shots/docs-sync.webp)
 
 | What you see | What it means |
 |---|---|
@@ -156,8 +164,9 @@ phd documentation/
 ```
 
    The dashboard shows the same folders and writes `sales_app` as **Sales app**. Pages follow their file names, so start a name with `01-`, `02-` to set the order. `README.md` always comes first in its folder.
-5. Run `phd docs sync` in the linked Git folder. Open **Knowledge → Docs**. Choose each audience and check its page. Use **Refresh status** to see the latest device reports.
-6. Open the same project on another linked computer. The new pages arrive when you start Claude Code there. Use `phd docs pull` to get them at once.
+5. Run `phd docs sync` in the linked Git folder. Terminal says **Synced** and how many files were uploaded.
+6. Open **Knowledge → Docs**. Choose each audience and check its page. **Refresh status** shows the latest report of each computer.
+7. Open the same project on another linked computer. The new pages arrive when you start Claude Code there. Use `phd docs pull` to get them at once.
 
 Use Markdown text and PNG, JPEG, GIF or WebP screenshots. Keep each page under 100,000 characters and each picture under 5.5 MB. A larger file is left out and named, and the others still sync. Remove sensitive details from pictures first.
 
@@ -187,7 +196,7 @@ Use `phd pull` to continue a full conversation. Use Git to move source code betw
 
 ## Handle a conflict or deletion safely
 
-1. Run `phd docs status`. Copy any local text you want to keep to a safe place outside the project.
+1. Run `phd docs status`. It names each file that needs a decision, and says what to do. Copy any local text you want to keep to a safe place outside the project.
 2. Compare the named file with the page in **Knowledge → Docs**. Older files and conflicting changes cannot silently replace the newer cloud version.
 3. To take the cloud versions for **all** conflicts, run `phd docs pull --accept-cloud`. Terminal prints the backup location for files it replaces or removes. Merge any edits you still need into the current pages.
 4. Run `phd docs sync` again. Look for **Synced** in Terminal and **Fully synced** in the dashboard.

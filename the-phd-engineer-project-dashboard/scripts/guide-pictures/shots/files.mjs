@@ -35,6 +35,12 @@ async function addPages(app, computer, projectId, root, pages) {
   }
 }
 
+/** What a computer says after `phd docs sync`, when both copies are the same. */
+async function reportSync(app, computer, projectId, root) {
+  const address = `/api/projects/${projectId}/docs/sync`, now = new Date().toISOString(), { files, version, contextVersion } = await app.get(address);
+  await app.post(address, { deviceId: computer.id, root, git: true, status: "Synced", branch: "main", commit: "4f2a9c1e", localAt: now, contextAt: now, contextVersion, version, count: files.length }, { token: computer.token });
+}
+
 /** Signs the made-up guest in with the made-up Google (outside.mjs). The browser gets this cookie beside the owner's. */
 async function guestCookie(app) {
   const step = (address, cookie = "") => fetch(app.base + address, { redirect: "manual", headers: { cookie } });
@@ -68,8 +74,8 @@ You should see "Thank you for your message".
   "dev documentation/01-contact-form.md": "# The contact form\n",
 };
 
-/** "1 min ago" depends on how long the pictures take. With this it is the same in every run. */
-const NOW = [["\\d+ min ago", "just now"]];
+/** What depends on the moment of a run, so that a picture is the same in the next one. */
+const NOW = [["\\d+ min ago", "just now"], ["\\d+[/.]\\d+[/.]\\d{4}, \\d+:\\d\\d:\\d\\d( [AP]M)?", "27/12/2026, 10:15:00"]];
 
 async function prepare(app, w) {
   const picture = (address, bytes) => app.post(address, bytes, { type: "image/png" });
@@ -88,12 +94,16 @@ async function prepare(app, w) {
   await put(handover.id, "Price list.pdf", PDF);
   await put(handover.id, "Shop front.png", SHOP_FRONT);
   await addPages(app, w.computers.home, w.site.id, "/Users/alex/Work/website", PAGES);
+  await app.post(`/api/projects/${w.site.id}/memory`, { content: "Sunday stands first in the opening hours. Customers ask for it most." });
+  // Last, because a computer is up to date only until something changes in the project.
+  await reportSync(app, w.computers.home, w.site.id, "/Users/alex/Work/website");
+  await reportSync(app, w.computers.office, w.site.id, "/Users/alex/Projects/website");
+  await app.patch(`/api/devices/${w.computers.office.id}`, { offline: true });
   app.cookies.push(await guestCookie(app));
-  return { designs, handover };
 }
 
-/** Knowledge → Docs with the user pages, the folder Orders open and its page Refund shown. */
-const docs = (w) => `/projects/${w.site.id}?tab=knowledge&sub=docs`;
+const knowledge = (sub) => (w) => `/projects/${w.site.id}?tab=knowledge&sub=${sub}`, docs = knowledge("docs");
+/** The user pages, with the folder Orders open and its page Refund shown. */
 async function openRefund(s) {
   await s.click("For developers");
   await s.click("For users");
@@ -135,10 +145,39 @@ const files = {
       crop: { of: { window: true }, by: 16 },
     },
     {
+      name: "memory-entry", open: knowledge("memory"), size: [740, 720], rewrite: NOW,
+      act: async (s) => { await s.type({ css: "main textarea" }, "Use the existing contact form. It already sends messages to the right inbox."); },
+      marks: [{ target: "Memory", number: 1 }, { target: { css: "main textarea" }, number: 2, side: "right" }, { target: "Add to memory", number: 3 }],
+      crop: { of: ["Memory", "Add to memory", { css: "main textarea" }, "Remove this entry"], by: 24 },
+    },
+    {
+      name: "docs-full-screen", open: docs, size: [740, 520], rewrite: NOW,
+      act: async (s) => { await s.click("For developers"); await s.click("For users"); await s.click("Send a message"); await s.click("Read in full screen"); },
+      marks: [{ target: "Close", number: 2, side: "before" }],
+    },
+    {
+      name: "docs-sync", open: docs, size: [740, 900], rewrite: NOW,
+      crop: { of: { css: "section[aria-label='Project sync']" }, by: 12 },
+    },
+    {
       name: "search-box", open: "/", size: [1040, 720],
       act: async (s) => { await s.click({ text: "Search" }); await s.type({ css: "input[aria-label='Search the workspace']" }, "opening"); await s.until({ text: "Sessions" }); },
       marks: [{ target: { css: "input[aria-label='Search the workspace']" }, number: 2, side: "right" }, { target: { css: "[role=option]" }, number: 3, side: "right" }],
       crop: { of: { window: true }, by: 12 },
+    },
+    // The last one of Docs: its unsaved words are there again when Docs opens the next time.
+    {
+      name: "docs-new-page", open: docs, size: [740, 760], rewrite: NOW,
+      act: async (s) => {
+        await s.click("For developers");
+        await s.click("For users");
+        await s.click("New page");
+        await s.type({ field: "Title" }, "Change your order");
+        await s.type({ css: "main textarea" }, "You can change an order until we send it.\n\n1. Open **My orders**.\n2. Choose the order and press **Change**.\n3. Press **Save**.\n\nYou should see \"Your order is changed\".");
+        await s.scroll("Save page", "end");
+      },
+      marks: [{ target: "For users", number: 1 }, { target: "New page", number: 2 }, { target: { css: "main .field input" }, number: 3, side: "right" }, { target: "Save page", number: 4 }],
+      crop: { of: ["For users", "New page", "Save page"], by: 20 },
     },
   ],
 };
