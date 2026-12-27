@@ -15,10 +15,11 @@ for storage and transfers.
 3. A Terminal window opens. It checks the Mac and asks for **your Mac password once**. That
    password is typed into macOS's own `sudo`, in Terminal; the browser never sees it.
 4. It downloads the pinned Node (checked against `versions.env`), then your browser opens the
-   **setup wizard**: seven short pages.
+   **setup wizard**: eight short pages.
 
 | Page | You choose |
 |---|---|
+| New or a backup | Start empty, or [with a backup](#load-a-downloaded-backup) that you downloaded from another dashboard |
 | Sign-in | Email and password is on at first. Add Google and GitHub sign-in with a client ID and secret; the page shows the redirect address to register with each. Optionally, only these emails may sign in. Once the dashboard runs, the owner switches each way in on or off in **Access → Sign-in** |
 | Database | [PostgreSQL](#postgresql) is selected for a new installation. SQLite remains available. Later runs keep the installed database |
 | Where data lives | Select the database disk and the nightly backup disk independently |
@@ -38,11 +39,13 @@ host or comes from another site, so a web page cannot reach it through a name of
 reaches your browser through a file only you can read, never through a command line other users
 could see. Secrets you type on the page (OAuth client secrets, S3 keys, a tunnel token) stay in the
 wizard's memory until `setup.sh` asks for that secret by name; they then go straight into the
-selected secret store. For Google Cloud Storage the wizard takes the path to a local credentials
+selected secret store. The passphrase of a credentials file goes the same way, is used once and is
+stored nowhere. For Google Cloud Storage the wizard takes the path to a local credentials
 file. The installer makes a private copy for the service.
 
-> **Browser check.** All seven steps ran in Chrome at 390, 820 and 1440 pixels on an
-> Apple M1 Max MacBook Pro running macOS 27.0.1. The harness also drives its state, preview and
+> **Browser check.** Seven of the steps ran in Chrome at 390, 820 and 1440 pixels on an
+> Apple M1 Max MacBook Pro running macOS 27.0.1. The first step, "New or a backup", came later and was
+> looked at in Chrome at 390 and 1440 pixels, light and dark. The harness also drives its state, preview and
 > install paths. A Finder-launched install and the real Mac mini services remain separate checks in
 > [Checked on a Mac](#checked-on-a-mac).
 
@@ -357,12 +360,88 @@ SQLite. (`docs/designs/macmini.md` §1, critic's note.)
 
 ## Move the data
 
+**From a dashboard on Google Cloud, or from another computer:**
+[load a downloaded backup](#load-a-downloaded-backup).
+
 **To another disk:** the steps are at the end of [An external SSD](#an-external-ssd).
 
 **To another database** (SQLite to PostgreSQL, or back): the setup refuses to change the database of
-an installed Mac, because the new one would start empty beside the old one. No tool copies a
-workspace from one to the other yet: **Settings → Backup** downloads it, and what loads it is not
-built. Until then, choose once.
+an installed Mac, because the new one would start empty beside the old one. A downloaded backup fits
+both, so the way is: download the backup and the credentials file, check them, remove the dashboard with
+[`uninstall --purge-data`](#update-roll-back-uninstall), and install it again with the other `--db` and
+`--restore-from`. This was not tried as one piece yet, so keep the final backup of the uninstall.
+
+### Load a downloaded backup
+
+An owner downloads a backup of everything under **Settings → Backup**
+([how](../../../phd%20documentation/user%20documentation/12-backup.md)). This loads it here: into a
+new dashboard, or in the place of the one that is on this Mac.
+
+**In the wizard.** Copy both files into Downloads on the Mac, double-click `Setup PhD Engineer`, and
+choose **With a backup that I downloaded** on the first page.
+
+**In Terminal**, on a new Mac or on one that has the dashboard:
+
+```sh
+bash deploy/macmini/setup.sh --restore-from ~/Downloads/phd-backup-2026-12-27.tar.gz \
+     --restore-credentials ~/Downloads/phd-credentials-2026-12-27.txt
+```
+
+It asks for the passphrase of the credentials file (hidden). With `--dry-run` it reads the whole backup and
+changes nothing; on a new Mac, which has no Node of the kit yet, it only says what it would do. On a Mac that has an older version of the dashboard, run `setup.sh update` first; the
+setup says so.
+
+| | |
+|---|---|
+| **Checked first** | The whole file, before the setup makes an account, a folder for data or a service. On a new Mac it fetches Node before that, because Node reads the file. A file that is cut, damaged or of another kind stops the setup |
+| **Names** | Two files whose names differ only in capital letters, or in the way an accent is typed. A Mac's disk cannot hold both. The setup finds them when the dashboard is installed and nothing is loaded yet (`--dry-run` does not): it names them and stops. Move one to another folder in the old dashboard (the project's **Files** tab, **Assets**), download again and run the same command |
+| **Replaced** | Everything that this dashboard has, after you type the word `replace`. Nothing is merged. Without a Terminal, `--replace-data` says yes |
+| **Kept** | What was here before. SQLite: `data/replaced-<time>/`. PostgreSQL: the schema `phd_replaced_<time>`. Files: `objects/replaced-<time>/`, or the same name in the bucket. The output names them. Delete them when you are sure: they take as much room as before |
+| **Compared** | The number of entries in every table and the number and size of the files, in the backup and on this Mac. The list is printed |
+| **Stopped in the middle** | The dashboard has all of the old data or all of the new. Run the same command again |
+
+The dashboard is stopped while the backup is written, and started again afterwards, also when the backup
+was not loaded. The disk needs room for the new data beside the old.
+
+**The credentials file** brings the passwords and the git sign-ins. The git sign-ins are locked again with
+the secret of this Mac. The setup also offers three settings of the old dashboard: Google sign-in, GitHub
+sign-in, and the list of addresses that may sign up. It takes only what you say yes to, or what you name
+with `--restore-settings google,github,emails`. For Google and GitHub, register the new address with them
+([Claim your workspace](#claim-your-workspace)). Other settings are named and not taken.
+
+**Without the credentials file** the setup code becomes the password of the owner
+(`sudo /opt/phd/bin/phdctl setup-code` shows it). Sign in with it and choose a new one under
+**Access → Password**. Remove and invite the other people again under **Access**; their work stays. Add
+the git sign-ins again under **Settings → Git credentials**.
+
+**When nobody had to sign in to the old dashboard**, the backup has no owner. Open
+`https://<address>/setup` and type the setup code, as on a new dashboard. The setup says so at its end.
+
+**Afterwards.** The setup ends with this list, filled in for your backup:
+
+1. Open the address and sign in.
+2. On each computer that uses `phd`, run `phd login --url https://<address>`. Then run `phd link` in the
+   folder of each project: its file `.phd.json` still names the old dashboard.
+3. Open **Settings → Cloud**. It shows whether everything works.
+4. The old dashboard still runs with its own data. Stop using it, or the two will differ.
+
+**Back to what was here before.** `<time>` is in the output of the restore. The first command for the
+files is needed only when the output named a folder for them:
+
+```sh
+T=<time>                                      # as in replaced-20261227T074428Z, without "replaced-"
+D=/opt/phd/data; F=$D/objects                 # on a disk: /Volumes/<disk>/PhDEngineer/data and .../objects
+N=replaced-$(date -u +%Y%m%dT%H%M%SZ)         # what the backup brought goes here
+sudo launchctl bootout system/com.phdengineer.app
+sudo -u _phd sh -c 'cd "$1" && mkdir "$3" && for d in "replaced-$2"/*; do [ ! -e "${d##*/}" ] || mv "${d##*/}" "$3/"; mv "$d" .; done' _ "$F" "$T" "$N"
+# SQLite:
+sudo -u _phd sh -c 'cd "$1" && mkdir -p "$3" && mv phd-store.sqlite* "$3/" && mv "replaced-$2/phd-store.sqlite" .' _ "$D" "$T" "$N"
+# or PostgreSQL (the <time> in small letters):
+PG=/opt/homebrew/opt/postgresql@$(sudo cat /opt/phd/pgdata/PG_VERSION)/bin
+sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -1 -c "ALTER SCHEMA phd RENAME TO phd_loaded" -c "ALTER SCHEMA phd_replaced_<time> RENAME TO phd"
+sudo launchctl bootstrap system /Library/LaunchDaemons/com.phdengineer.app.plist
+sudo /opt/phd/bin/phdctl check
+```
 
 ## Remote control of the Mac
 
@@ -419,6 +498,7 @@ and changes nothing.
 | 1 | Checks the Mac: Apple silicon, macOS version, you are an administrator, the clone, the Command Line Tools, free space |
 | 1b | Where the data lives: lists external disks and asks (above); checks the format; turns owners on |
 | 2 | Downloads Node 26 (and cloudflared or Caddy when chosen; a newer copy already there is kept, never downgraded), checks each against the SHA-256 in `versions.env`, unpacks it root-owned under `/opt/phd/runtime`. A mismatch stops the run before anything is unpacked |
+| 2b | With `--restore-from`: reads the whole backup, opens the credentials file, and stops here when something is wrong |
 | 3 | Creates three hidden users with no password and no shell: `_phd` runs the app, `_phdproxy` runs the tunnel or Caddy, `_phdbuild` runs `npm ci` and the build |
 | 4 | Creates `/opt/phd` (below) |
 | 5 | SQLite: nothing to install; the app creates its file on first start. PostgreSQL: Homebrew (if missing) and `postgresql@19` (or the major an existing cluster was made with), the cluster, its settings, the ledger `etc/programs.env` ([above](#postgresql)) |
@@ -426,6 +506,7 @@ and changes nothing.
 | 7 | Writes the settings file and generates the secrets on this Mac (never rotated once made) |
 | 8 | Sets up the way in: `tailscale serve`, or the tunnel, or Caddy |
 | 9 | Installs the background jobs (launchd): PostgreSQL first when chosen (then makes the database `phd`), the app, the tunnel or Caddy, the daily clean-up, the hourly Drive backup call, the nightly local backup |
+| 9b | With `--restore-from`: stops the app, [loads the backup](#load-a-downloaded-backup), compares the counts, starts the app |
 | 10 | Switches to the new release (on an update: a backup first, and a roll-back by itself if the new release does not answer) |
 | 11–16 | The Mac: never sleeps and restarts after a power cut, firewall and stealth mode on, SSH keys only (when SSH is on and you have a key), automatic security updates, FileVault advice, Time Machine exclusions for the live database |
 | 17 | Checks the app over `127.0.0.1` and through its address, and prints what is left for you |
@@ -460,6 +541,9 @@ environment of the program that needs them.
 At the end the setup offers to show the **setup code** on the screen; it is never written to the
 log. Or later: `sudo /opt/phd/bin/phdctl setup-code`. Open `https://<address>/setup`, type the
 code and choose your email and password: you are the owner, and the code stops working.
+
+After [loading a backup](#load-a-downloaded-backup) there is nothing to claim: the workspace has its owner,
+and `/setup` stays closed. Sign in instead.
 
 Then, from **Access**, invite people. Google or GitHub sign-in: run the wizard again, or the setup with
 `--google-client-id ID` or `--github-client-id ID` (the secret is asked for, hidden) and register
@@ -547,8 +631,8 @@ delete the local copies. Time Machine is the defence.
 
 Besides these, **Settings → Backup** downloads everything as one file, from this Mac or from a dashboard
 on Google Cloud ([steps](../../../phd%20documentation/user%20documentation/12-backup.md)). It is the way
-to bring a cloud dashboard here, but nothing loads such a file yet. The restore below takes the nightly
-copies only.
+to bring a cloud dashboard here: [load a downloaded backup](#load-a-downloaded-backup). The steps below
+are for the nightly copies, which that command does not read.
 
 Restore (the live data is moved aside, never deleted). The paths below are the Mac's own; with the
 database or the files on a disk, use `/Volumes/<disk>/PhDEngineer/data` or `.../objects` instead
@@ -592,7 +676,8 @@ rename, the restore — the rows of the dump came back, the later row and table 
 number and all 28 tables were there. `pg_restore --clean` alone is not used: it cannot drop a schema
 that holds a table the dump does not know.)
 
-**A new Mac.** Run the setup there, stop the app, and restore as above. Copy the secrets too: a new
+**A new Mac.** While the old one still runs, download a backup and its credentials file and
+[load them](#load-a-downloaded-backup). From a nightly copy: run the setup there, stop the app, and restore as above. Copy the secrets too: a new
 `PHD_SECRET` signs everyone out and makes stored git credentials unreadable. Time Machine keeps the
 System keychain; or export each item with `sudo security find-generic-password -s
 com.phdengineer.PHD_SECRET -w /Library/Keychains/System.keychain` onto an encrypted disk image.
@@ -632,6 +717,10 @@ com.phdengineer.PHD_SECRET -w /Library/Keychains/System.keychain` onto an encryp
 --port N                         the app's loopback port (default 4319)
 --secrets keychain|file          the System keychain (default) or a root-only 0600 file
 --allowed-emails LIST            only these may sign in
+--restore-from FILE              load a downloaded backup, in the place of what is here ("Load a downloaded backup" above)
+--restore-credentials FILE       its credentials file; the passphrase is asked for, hidden
+--restore-settings LIST          take these of its settings without asking: google, github, emails
+--replace-data                   say yes to the replacing without typing the word
 --google-client-id ID  --github-client-id ID
 --remote-login on|off            Remote Login (SSH), keys only, over Tailscale (above); absent: left as it is
 --authorized-key "ssh-ed25519 …" add one PUBLIC key to ~/.ssh/authorized_keys
@@ -670,12 +759,18 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | "the cluster … is PostgreSQL 17: it keeps running on postgresql@17" | nothing is wrong: the cluster stays on its own major. To move it to 19, follow [A cluster keeps its major](#postgresql) |
 | "runtime/node is node … newer than the … in versions.env: kept" | this clone is older than the one that installed that Node: `git pull`, then run the setup again |
 | "the store backup failed (above), so nothing was deleted" | with PostgreSQL, run `bash deploy/macmini/setup.sh --no-pull` first so its server runs, then the purge again; or `--no-backup` if you are sure |
+| "The dashboard is using this database now" while a backup is loaded | another program has the database open. Close it, then run the same command again |
+| "the dashboard stays stopped until the whole backup is here" | the new data is loaded, and a file could not be moved: a folder may not be changed, or the bucket did not answer. The line above names it. Put that right and run the same command again: it goes on from there |
+| "Another restore into this dashboard is running" | wait until the first one has ended, then look at the dashboard. The second one changed nothing |
+| "… cannot be loaded (the reason is above)" | the backup is cut or damaged. Download it again |
+| "the backup was not loaded (the reason is above)" | nothing was changed. If two of its files cannot be on one disk, move one to another folder in the old dashboard (the project's **Files** tab, **Assets**) and download the backup again |
+| "the dashboard on this Mac is older than this step" | `bash deploy/macmini/setup.sh update`, then the command with `--restore-from` again |
 | "the final backup cannot go to …" | choose a folder outside `/opt/phd` and outside the disk's `PhDEngineer/` with `--save-backup-to` |
 
 ## Checked on a Mac
 
-On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **294 checks** with
-simulated service accounts. It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
+On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **330 checks** with
+simulated service accounts (27 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
 checksums and Git, and substitutes commands that would change this Mac. Both modes require the
 macOS sandbox, Python 3 from the developer tools and a Node executable.
 
@@ -693,6 +788,11 @@ the kit’s wrapper, a private Unix socket, peer authentication and `fsync_write
 a local HTTPS endpoint with Caddy, the production dashboard, setup, login, writing two projects,
 `pg_dump`, checksum verification, restore into a separate database, fast shutdown and restart.
 Google Storage and S3 used local test servers. Real bucket access still needs provider credentials.
+
+On 27 December 2026 the same PostgreSQL took a [downloaded backup](#load-a-downloaded-backup), empty and
+filled, with the command that the setup runs. The commands that bring the old data back were run as they
+stand above, on SQLite and on PostgreSQL. In the harness the backup goes into SQLite. A restore through the
+setup into PostgreSQL, with the real background jobs, remains for the target Mac mini.
 
 ### Checks on the target Mac mini
 
@@ -739,8 +839,9 @@ Google Storage and S3 used local test servers. Real bucket access still needs pr
 | `versions.env` | Node, cloudflared and Caddy: version, address and SHA-256 (Node 26.15.1 and cloudflared 2026.12.2 checked 20 Dec 2026; Caddy 2.11.9, still the newest that day); the PostgreSQL formula for a new cluster (`postgresql@19`); Homebrew's installer by commit and SHA-256 (checked 20 Dec 2026). The least a run installs, never a ceiling |
 | `lib/common.sh` | paths, users, output, `act` (every change goes through it, so a dry run shows all), `render`, launchd helpers |
 | `lib/secrets.sh` | the only code that reads or writes a secret |
+| `lib/credentials.mjs` | says what a backup's credentials file holds, by name, and hands one value of it to a pipe |
 | `lib/disks.sh` | external disks: the list, the format, the marker file, "is it really there" |
-| `bin/phd-start.sh` | started by launchd as root: reads the secrets, starts Node as `_phd` on 127.0.0.1 with the body guard |
+| `bin/phd-start.sh` | started by launchd as root: reads the secrets, starts Node as `_phd` on 127.0.0.1 with the body guard. `phd-start.sh restore` loads a backup with the same settings, secrets and user |
 | `bin/phd-tunnel.sh` | the same for cloudflared |
 | `bin/phd-cron.sh` | the scheduled calls into the app, over 127.0.0.1, the secret on curl's stdin |
 | `bin/phd-store-backup.sh` | the nightly copy (SQLite's online copy, or `pg_dump`) |

@@ -51,7 +51,7 @@ function Workspace() {
           <dt>Not in it</dt>
           <dd>Passwords, git tokens and the settings that connect this dashboard to Google, GitHub or a storage service. They have their own file below. Browser sign-ins, access tokens and invitations are in neither file: after a restore, people sign in again and computers are connected again.</dd>
           <dt>What for</dt>
-          <dd>A copy that is yours, and the way to move to another computer. Loading it into a new dashboard comes in a later version.</dd>
+          <dd>A copy that is yours, and the way to move to a Mac mini of your own. The setup of the Mac asks for it.</dd>
           <dt>Keep it safe</dt>
           <dd>Anyone who has the file can read all of it, also what was written in Claude sessions. Keep it where only you can open it.</dd>
           <dt>Time</dt>

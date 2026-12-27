@@ -5,6 +5,10 @@
 #   launchd ─▶ this script (root) ─▶ sudo -u _phd ─▶ node --require ./server/bodyGuard.cjs server.js
 #                     └─ appends Node's output to /opt/phd/logs/app.log, one line at a time
 #
+# `phd-start.sh restore ARGS…` starts scripts/backup-restore.mjs in the server's place, with the same settings and
+# secrets and as the same user, and its output goes to the caller (#card1353). setup.sh --restore-from stops the app
+# before it and starts it afterwards. A passphrase comes on its standard input, never among ARGS.
+#
 # >>> WHY not UserName in the plist: a job launchd starts as _phd could not read a root-only secret.
 #     The secrets stay in a root-only store (System keychain, or a root 0600 file) and exist in
 #     clear only in the environment of the Node process.
@@ -18,6 +22,8 @@
 set -euo pipefail
 set +x
 umask 077
+
+RESTORE=""; if [ "${1:-}" = restore ]; then RESTORE=1; shift; fi
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/common.sh
@@ -71,6 +77,7 @@ case "${HOSTNAME:-}" in 127.0.0.1|::1) ;; *) die "HOSTNAME in $ENV_FILE must be 
 for k in PHD_DISK_DB PHD_DISK_FILES PHD_DISK_BACKUPS; do
   d="$(read_kv "$ENV_FILE" "$k")"
   [ -z "$d" ] || disk_ready "$d" && continue
+  [ -z "$RESTORE" ] || die "the disk $(basename "$d") is not connected. Connect it and run the command again"
   printf '%s phd-start: waiting for the disk %s (%s): not connected, or its %s/%s is missing\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$d")" "$k" "$DISK_DIR_NAME" "$DISK_MARKER" >> "$PHD_HOME/logs/app.log"
   sleep 50
@@ -95,6 +102,12 @@ APP="$PHD_HOME/current"
 LOG="$PHD_HOME/logs/app.log"
 [ -x "$NODE" ] || die "Node is missing at $NODE — run deploy/macmini/setup.sh again"
 [ -f "$APP/server.js" ] && [ -f "$APP/server/bodyGuard.cjs" ] || die "no release at $APP — run deploy/macmini/setup.sh update"
+if [ -n "$RESTORE" ]; then
+  # The sources stand in the release beside the server and use its packages (setup.sh step_build).
+  cd "$APP/restore" 2>/dev/null || die "this release cannot load a backup — run deploy/macmini/setup.sh update"
+  exec sudo -n -E -H -u "$SERVICE_USER" -- /bin/sh -c 'umask 077; exec "$@"' phd-restore \
+    "$NODE" --no-warnings --import ./test/resolve-ts.mjs scripts/backup-restore.mjs "$@"
+fi
 cd "$APP"
 
 

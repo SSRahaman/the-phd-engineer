@@ -10,7 +10,7 @@ It is loaded only when this backend is chosen.
 
 | File | What it is | State |
 | --- | --- | --- |
-| `pool.ts` | Opens a pool, refuses the databases and schemas it must not write to, creates the tables, runs the migrations, refuses the characters PostgreSQL cannot store. One pool per database and schema per process (`sharedPg`). | built |
+| `pool.ts` | Opens a pool, refuses the databases and schemas it must not write to, creates the tables, runs the migrations, refuses the characters PostgreSQL cannot store. One pool per database and schema per process (`sharedPg`). One of its connections stays open, so that a restore sees that a dashboard is running. | built |
 | `rows.ts` | `PgRows` — the `RowDriver` (`../rows.ts`). The whole `DataStore` runs on it. | built |
 | `docs.ts` | `PgDocStore` — the `DocStore` (`../docs.ts`), in the same schema. | built |
 | `../sqlShared.ts` | Name checks, the key rule, the stored shape of a row, the indexed columns — shared with SQLite, so a workspace moves between the two row for row. | built |

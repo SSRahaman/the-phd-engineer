@@ -47,17 +47,24 @@ function held(): Held {
 }
 
 /** Where the SQLite file is: as given when absolute (or `:memory:`), else under the data dir. */
-function sqliteFile(): string {
+export function sqliteFile(): string {
   const file = loadConfig().db.file || DEFAULT_SQLITE_FILE;
   return file === ":memory:" || path.isAbsolute(file) ? file : dataPath(file);
+}
+
+/** Where the files are when they are kept in a folder (`fs`). */
+export function objectsDir(): string {
+  const rel = loadConfig().objects.dir || "objects";
+  return path.isAbsolute(rel) ? rel : dataPath(rel);
 }
 
 /**
  * Where the PostgreSQL database is. Read HERE, where the connection is opened, and nowhere else:
  * the URL may hold a password, so it is never copied into the config object (config.ts keeps
- * secrets out of it), never logged and never returned.
+ * secrets out of it), never logged and never returned to a caller of the app.
+ * >>> The one other place that opens a connection is a restore (lib/backup/target.ts).
  */
-function pgTarget(): { url: string; schema: string } {
+export function pgTarget(): { url: string; schema: string } {
   return { url: (process.env.PHD_DATABASE_URL || "").trim(), schema: pgSchemaSetting() };
 }
 
@@ -147,10 +154,8 @@ export function resetStores(): void {
 async function buildObjects(): Promise<ObjectStore> {
   const cfg = loadConfig();
   switch (cfg.objects.backend) {
-    case "fs": {
-      const rel = cfg.objects.dir || "objects";
-      return new FsObjectStore(path.isAbsolute(rel) ? rel : dataPath(rel));
-    }
+    case "fs":
+      return new FsObjectStore(objectsDir());
     case "gcs":
       return (await import("./gcsObjects")).makeGcsObjectStore();
     case "s3":

@@ -48,7 +48,9 @@ case "${PHD_DB_BACKEND:-sqlite}" in
   *) echo "store backup: PHD_DB_BACKEND=${PHD_DB_BACKEND} is not kept on this Mac; nothing to back up here"; exit 0 ;;
 esac
 if [ -d "$OBJ_PARENT/$OBJ" ]; then
-  tar -C "$OBJ_PARENT" --exclude '.tmp-*' -czf "$out/objects.tar.gz" "$OBJ"
+  # What a restore put aside or left half done (src/lib/backup/target.ts) would double every copy.
+  # >>> RULE: with ^ and the folder's name, so only at the top. A person's own file may be called replaced-….
+  tar -C "$OBJ_PARENT" --exclude '.tmp-*' --exclude "^$OBJ/replaced-*Z" --exclude "^$OBJ/restoring-*Z" -czf "$out/objects.tar.gz" "$OBJ"
 fi
 ( cd "$out" && shasum -a 256 ./* > SHA256SUMS )
 mv -- "$out" "$final"

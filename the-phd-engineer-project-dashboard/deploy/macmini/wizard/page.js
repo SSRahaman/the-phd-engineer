@@ -11,10 +11,11 @@
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
   const form = $("#wizard");
-  const STEPS = ["signin", "database", "places", "files", "reach", "remote", "summary"];
-  const NAMES = { signin: "Sign-in", database: "Database", places: "Where data lives", files: "File storage", reach: "How to reach it", remote: "Remote control", summary: "Review and install" };
+  const STEPS = ["start", "signin", "database", "places", "files", "reach", "remote", "summary"];
+  const NAMES = { start: "New or a backup", signin: "Sign-in", database: "Database", places: "Where data lives", files: "File storage", reach: "How to reach it", remote: "Remote control", summary: "Review and install" };
   /** Which step holds each field, so an error on the summary can lead back to it. */
   const FIELD_STEP = {
+    restore_from: "start", restore_credentials: "start", restore_passphrase: "start", replace_data: "start",
     google_client_id: "signin", google_client_secret: "signin", github_client_id: "signin", github_client_secret: "signin", allowed_emails: "signin",
     db: "database", db_disk: "places", files_disk: "files", gcs_bucket: "files", gcs_credentials: "files", backups_disk: "places",
     objects: "files", s3_bucket: "files", s3_region: "files", s3_endpoint: "files", s3_access_key_id: "files", s3_secret_access_key: "files",
@@ -22,7 +23,7 @@
     remote_login: "remote", authorized_key: "remote", screen_sharing: "remote", port: "summary", secrets: "summary",
   };
   let facts = null;
-  let current = "signin";
+  let current = "start";
 
   async function api(path, body) {
     const init = { method: body === undefined ? "GET" : "POST", headers: { "x-phd-wizard-key": KEY } };
@@ -36,7 +37,7 @@
 
   // ── steps ──────────────────────────────────────────────────────────────────────────────────────────
   function show(step) {
-    if (!STEPS.includes(step)) step = "signin";
+    if (!STEPS.includes(step)) step = "start";
     current = step;
     for (const s of STEPS) $(`#${s}`).hidden = s !== step;
     for (const a of $$("[data-goto]")) { if (a.dataset.goto === step) a.setAttribute("aria-current", "step"); else a.removeAttribute("aria-current"); }
@@ -64,6 +65,12 @@
     for (const group of ["remote_login", "screen_sharing"]) {
       for (const r of $$(`input[name="${group}"]`)) if (r.dataset.show) $(`#${r.dataset.show}`).hidden = !r.checked;
     }
+    const backup = value("start_with") === "backup";
+    $("#backup-fields").hidden = !backup;
+    $("#credentials-fields").hidden = !value("restore_credentials").trim();
+    $("#replace-field").hidden = !(facts && facts.previous.DB);
+    $("#signin-new").hidden = backup;
+    $("#signin-backup").hidden = !backup;
     const proxy = value("proxy");
     for (const r of $$('input[name="proxy"]')) $(`#${r.dataset.panel}`).hidden = r.value !== proxy;
     const storage = value("objects");
@@ -180,6 +187,7 @@
       else if (el.type === "checkbox") { if (el.checked) out[el.name] = "on"; }
       else out[el.name] = el.value;
     }
+    if (out.start_with !== "backup") for (const k of Object.keys(out)) { if (k.startsWith("restore_") || k === "replace_data") delete out[k]; }
     if (out.objects !== "ssd") delete out.files_disk;
     if (out.objects !== "gcs") { delete out.gcs_credentials; delete out.gcs_bucket; }
     if (!["s3", "utho"].includes(out.objects)) {
@@ -189,14 +197,17 @@
   }
   function choicesList(f) {
     const label = (name) => { const r = form.querySelector(`input[name="${name}"]:checked`); if (!r) return ""; const l = r.closest("label"); return (l.querySelector("strong") || l.querySelector("span")).textContent.trim(); };
-    const signin = ["Email and password", f.google_on && "Google", f.github_on && "GitHub"].filter(Boolean).join(", ");
+    const taken = (name) => f.start_with === "backup" && (f.restore_credentials || "").trim() && f[`restore_${name}`];
+    const signin = [f.start_with === "backup" ? "as in the backup" : "Email and password", (f.google_on || taken("google")) && "Google", (f.github_on || taken("github")) && "GitHub"].filter(Boolean).join(", ");
     const files = {
       fs: "This Mac", ssd: "External SSD · " + (label("files_disk") || "choose a disk"),
       gcs: "Google Cloud Storage · " + (f.gcs_bucket || "choose a bucket"),
       utho: "Utho · Noida, India · " + (f.s3_bucket || "choose a bucket"),
       s3: "S3 · " + (f.s3_bucket || "choose a bucket"),
     };
+    const file = (name) => (f[name] || "").trim().split("/").pop();
     const rows = [
+      ["Starts with", f.start_with !== "backup" ? "no backup" : `${file("restore_from") || "choose a backup"}${file("restore_credentials") ? ` and ${file("restore_credentials")}` : ""}`],
       ["Sign-in", signin], ["Database", label("db")],
       ["Database lives on", label("db_disk")], ["Files", files[f.objects]],
       ["Nightly copies on", label("backups_disk")],
@@ -216,7 +227,7 @@
     const ul = document.createElement("ul");
     for (const e of errors) {
       const li = document.createElement("li"); const a = document.createElement("a"); a.href = "#";
-      const step = FIELD_STEP[e.field] || "signin";
+      const step = FIELD_STEP[e.field] || "start";
       a.textContent = `${NAMES[step]}: ${e.message}`;
       a.addEventListener("click", (ev) => { ev.preventDefault(); show(step); const el = document.getElementById(e.field) || form.querySelector(`[name="${e.field}"]`); if (el) el.focus(); });
       const el = document.getElementById(e.field); if (el) el.setAttribute("aria-invalid", "true");
@@ -231,9 +242,12 @@
     try {
       const { data } = await api("/api/plan", { form: f });
       $("#command").textContent = data.command || "";
-      $("#secret-names").textContent = data.secretNames && data.secretNames.length
-        ? `Not in the command: ${data.secretNames.join(", ")}. Each is handed to setup.sh on its input when it asks for it, and goes straight into the store.`
-        : "No secret is typed on this page; the ones the app needs are made on this Mac.";
+      const typed = data.secretNames || [], stored = typed.filter((n) => n !== "PHD_RESTORE_PASSPHRASE");
+      $("#secret-names").textContent = [
+        stored.length && `Not in the command: ${stored.join(", ")}. Each is handed to setup.sh on its input when it asks for it, and goes straight into the store.`,
+        stored.length < typed.length && "Not in the command: the passphrase. It is handed to setup.sh once, and it is not stored.",
+        !typed.length && "No secret is typed on this page; the ones the app needs are made on this Mac.",
+      ].filter(Boolean).join(" ");
       showErrors(data.errors || []);
       lastPlanOk = !(data.errors || []).length;
       $("#install").disabled = $("#preview").disabled = !lastPlanOk;
@@ -264,7 +278,9 @@
     if (dryRun) p.textContent = code === 0 ? "The preview ran: above is what Install would do. Nothing was changed." : "The preview stopped; the reason is at the end of the output. Change the answer it names and preview again.";
     else if (code === 0) {
       const host = value("proxy") === "tailscale" ? (facts && facts.tailscale) || "your Tailscale address" : value("domain");
-      p.textContent = `Installed. Open https://${host}/setup, and type the one-time setup code. To see it, type in Terminal:  sudo /opt/phd/bin/phdctl setup-code   The list "What is left for you" above names the steps that are yours. This wizard closes in a few seconds.`;
+      p.textContent = value("start_with") === "backup"
+        ? `Your backup is loaded. Open https://${host} and sign in. The list "What is left for you" above says how, and what to run on your other computers. This wizard closes in a few seconds.`
+        : `Installed. Open https://${host}/setup, and type the one-time setup code. To see it, type in Terminal:  sudo /opt/phd/bin/phdctl setup-code   The list "What is left for you" above names the steps that are yours. This wizard closes in a few seconds.`;
     } else p.textContent = "The install stopped; the reason is at the end of the output (and in ~/Library/Logs/PhDEngineer). Fix it and press Install again: every step checks first, so a second run picks up where this one stopped.";
     r.append(p);
     $("#install").disabled = $("#preview").disabled = false; $("#close").disabled = false;
@@ -273,6 +289,6 @@
   $("#install").addEventListener("click", () => startRun(false));
   $("#close").addEventListener("click", async () => { try { await api("/api/close", {}); } catch { /* closed */ } closed(); });
 
-  show((location.hash || "#signin").slice(1));
+  show((location.hash || "#start").slice(1));
   loadFacts(true);
 })();

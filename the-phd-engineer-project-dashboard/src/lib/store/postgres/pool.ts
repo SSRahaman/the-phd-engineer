@@ -275,14 +275,19 @@ export async function ensureSchema(db: PgDb, opts: { version?: number; migration
 
 // ── opening, and one handle per database and schema per process ──────────────────────────────────
 
+/** What a dashboard calls itself on the server. A restore looks for this name to see whether one is running (lib/backup/target.ts). */
+export const dashboardName = (schema: string): string => `phd-engineer ${schema}`;
+
 /**
- * Open a pool on `url` and make `schema` ready.
+ * Open a pool on `url`, for the tables in `schema`. Nothing is made there: `openPg` does that. A restore looks first.
  * >>> `allowExitOnIdle`: a process with nothing left to do (a script, a test) may end while
  * connections sit idle; the server never runs out of things to do.
+ * >>> `min: 1`: one connection stays open while nobody uses the dashboard. It is how a restore sees that one is
+ * running. The keep-alive is for a server on another computer: a line that broke while idle is found and dropped.
  * >>> The `error` listener is not optional: a connection that drops while idle (the server
  * restarted) is reported on the pool, and an unheard `error` event ends the Node process.
  */
-export async function openPg(url: string, schema: string): Promise<PgDb> {
+export async function connectPg(url: string, schema: string, name = dashboardName(schema)): Promise<PgDb> {
   if (!url) throw new Error("PHD_DATABASE_URL is not set: PHD_DB_BACKEND=postgres needs the address of the PostgreSQL database (for example postgresql:///phd?host=/opt/phd/run on the Mac mini)");
   schemaName(schema);
   const { default: pg } = await import("pg");
@@ -295,9 +300,14 @@ export async function openPg(url: string, schema: string): Promise<PgDb> {
   if (!pg.defaults.user) {
     try { pg.defaults.user = os.userInfo().username; } catch { /* no account name: the URL must give one */ }
   }
-  const pool = new pg.Pool({ connectionString: url, max: 10, allowExitOnIdle: true, application_name: "phd-engineer" });
+  const pool = new pg.Pool({ connectionString: url, min: 1, max: 10, allowExitOnIdle: true, keepAlive: true, keepAliveInitialDelayMillis: 60_000, application_name: name });
   pool.on("error", (err) => { console.error(`[store] a PostgreSQL connection was lost: ${(reachable(err) as Error).message}`); });
-  const db = new PgDb(pool, schema);
+  return new PgDb(pool, schema);
+}
+
+/** The same, with `schema` made ready. */
+export async function openPg(url: string, schema: string): Promise<PgDb> {
+  const db = await connectPg(url, schema);
   try {
     await ensureSchema(db);
   } catch (err) {

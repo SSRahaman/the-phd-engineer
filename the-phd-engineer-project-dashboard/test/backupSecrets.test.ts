@@ -87,6 +87,8 @@ test("a new place that seals or hashes a credential is looked at here first", as
   assert.deepEqual([...calls].sort(), [
     "encryptSecret: lib/forgeAuth.ts",
     "hashPassword: app/api/access/password/route.ts", "hashPassword: lib/auth/crypto.ts", "hashPassword: lib/auth/signIn.ts",
-    "sealForgeToken: app/api/settings/forge/route.ts", "sealForgeToken: lib/githubCredentials.ts",
+    // The restore puts both back into the fields that WITHHELD names.
+    "hashPassword: lib/backup/restore.ts",
+    "sealForgeToken: app/api/settings/forge/route.ts", "sealForgeToken: lib/backup/restore.ts", "sealForgeToken: lib/githubCredentials.ts",
   ]);
 });

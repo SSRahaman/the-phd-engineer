@@ -168,7 +168,7 @@ test("launchd templates: no secret, no '--' inside a comment, the app job starts
 });
 
 test("the kit's scripts are valid bash", () => {
-  const scripts = ["setup.sh", "update.sh", "Setup PhD Engineer.command", ...fs.readdirSync(path.join(KIT, "bin")).map((f) => `bin/${f}`), ...fs.readdirSync(path.join(KIT, "lib")).map((f) => `lib/${f}`)];
+  const scripts = ["setup.sh", "update.sh", "Setup PhD Engineer.command", ...fs.readdirSync(path.join(KIT, "bin")).map((f) => `bin/${f}`), ...fs.readdirSync(path.join(KIT, "lib")).filter((f) => f.endsWith(".sh")).map((f) => `lib/${f}`)];
   for (const s of scripts) {
     const r = spawnSync("bash", ["-n", path.join(KIT, s)], { encoding: "utf8" });
     assert.equal(r.status, 0, `${s}: ${r.stderr}`);
@@ -229,7 +229,7 @@ test("the Mac mini kit has no Docker or other container runtime", () => {
 
 // ── the setup wizard ──────────────────────────────────────────────────────────────────────────────────
 type Plan = { args: string[]; secrets: Record<string, string>; errors: { field: string; message: string }[] };
-type Flags = { buildPlan: (form: Record<string, unknown>, facts: { disks: string[]; previous?: Record<string, string> }) => Plan; commandLine: (a: string[]) => string; TYPED_SECRETS: string[] };
+type Flags = { buildPlan: (form: Record<string, unknown>, facts: { disks: string[]; previous?: Record<string, string> }) => Plan; commandLine: (a: string[]) => string; TYPED_SECRETS: string[]; PASSPHRASE: string };
 // A path in a variable: the module is plain JavaScript run by the Mac's pinned Node, not part of the app.
 const flagsPath = path.join(KIT, "wizard/flags.mjs");
 const flags = () => import(flagsPath) as Promise<Flags>;
@@ -277,7 +277,31 @@ test("wizard: an unknown database, a changed database, an unlisted disk, a moved
   assert.ok(!buildPlan({}, { disks: [] }).args.includes("--remote-login"), "remote control is left alone unless chosen");
 });
 
-test("wizard: setup.sh's request for a secret is the line the server answers", () => {
+test("wizard: a downloaded backup, its credentials file and a clear yes on a Mac that has data", async () => {
+  const { buildPlan, commandLine, PASSPHRASE } = await flags();
+  const plan = (form: Record<string, unknown>, previous: Record<string, string> = {}) => buildPlan({ start_with: "backup", ...form }, { disks: [], previous });
+  const restore = (args: string[]) => args.slice(0, args.indexOf("--db"));
+  const alone = plan({ restore_from: "phd-backup-2026-12-27.tar.gz" });
+  assert.deepEqual([restore(alone.args), alone.errors, alone.secrets], [["--restore-from", "~/Downloads/phd-backup-2026-12-27.tar.gz"], [], {}], "a name alone is one in Downloads");
+
+  const words = " müde Lampe, 47 Stufen ";
+  const both = plan({ restore_from: "/Volumes/T7/My backup.tar.gz", restore_credentials: "~/c.txt", restore_passphrase: words, restore_google: "on", restore_emails: "on" });
+  assert.deepEqual([restore(both.args), both.errors], [["--restore-from", "/Volumes/T7/My backup.tar.gz", "--restore-credentials", "~/c.txt", "--restore-settings", "google,emails"], []]);
+  assert.deepEqual(both.secrets, { [PASSPHRASE]: words }, "as it was typed, spaces too");
+  assert.ok(!commandLine(both.args).includes("Lampe") && commandLine(both.args).includes("'/Volumes/T7/My backup.tar.gz'"));
+
+  const wrong = (form: Record<string, unknown>, previous?: Record<string, string>) => plan(form, previous).errors.map((e) => e.field);
+  assert.deepEqual(wrong({}), ["restore_from"]);
+  assert.deepEqual(wrong({ restore_from: "relative/x.tar.gz" }), ["restore_from"]);
+  assert.deepEqual(wrong({ restore_from: "x.tar.gz", restore_credentials: "c.txt" }), ["restore_passphrase"]);
+  assert.deepEqual(wrong({ restore_from: "x.tar.gz", restore_credentials: "c.txt", restore_passphrase: "w", restore_google: "on", google_on: "on", google_client_id: "id" }), ["google_client_id"], "one Google sign-in, not two");
+  for (const replace_data of [undefined, "", "yes"]) assert.deepEqual(wrong({ restore_from: "x.tar.gz", replace_data }, { DB: "sqlite" }), ["replace_data"]);
+  assert.deepEqual(plan({ restore_from: "x.tar.gz", replace_data: " Replace " }, { DB: "sqlite" }).args.slice(2, 3), ["--replace-data"]);
+  assert.ok(!alone.args.includes("--replace-data"), "a new Mac has nothing to replace");
+  assert.deepEqual(restore(buildPlan({ start_with: "new", restore_from: "x.tar.gz", replace_data: "replace" }, { disks: [] }).args), [], "a file that was typed and then not chosen is left out");
+});
+
+test("wizard: setup.sh's request for a secret is the line the server answers", async () => {
   const setup = read("setup.sh");
   const fmt = /printf '(secret wanted: %s \(from the setup wizard\))\\n' "\$name"/.exec(setup);
   assert.ok(fmt, "setup.sh no longer prints the secret request line");
@@ -287,6 +311,8 @@ test("wizard: setup.sh's request for a secret is the line the server answers", (
   const regex = new Function(`return ${re[1]}`)() as RegExp;
   const m = regex.exec(fmt[1].replace("%s", "GOOGLE_OAUTH_CLIENT_SECRET"));
   assert.equal(m?.[1], "GOOGLE_OAUTH_CLIENT_SECRET");
+  const asked = /printf '(secret wanted: PHD_RESTORE_PASSPHRASE [^']*)\\n'/.exec(setup);
+  assert.equal(asked && regex.exec(asked[1])?.[1], (await flags()).PASSPHRASE, "the passphrase of a credentials file is asked for in the same way");
 });
 
 test("wizard: the page's fields are exactly the ones flags.mjs reads", () => {
@@ -296,7 +322,8 @@ test("wizard: the page's fields are exactly the ones flags.mjs reads", () => {
   const read_ = new Set([...src.matchAll(/\bf\(`?"?([a-z0-9_]+)"?`?\)/g)].map((m) => m[1]));
   for (const p of ["google", "github"]) for (const k of ["on", "client_id", "client_secret"]) read_.add(`${p}_${k}`);
   for (const k of ["db_disk", "files_disk", "backups_disk"]) read_.add(k);           // read in a loop
-  for (const k of ["s3_access_key_id", "s3_secret_access_key", "tunnel_token"]) read_.add(k); // read by secret()
+  for (const k of ["s3_access_key_id", "s3_secret_access_key", "tunnel_token", "restore_passphrase"]) read_.add(k); // read by secret(), or as it was typed
+  for (const k of ["restore_google", "restore_github", "restore_emails"]) read_.add(k);
   read_.delete("field"); // f(field): the loop and secret() above
   for (const k of onPage) assert.ok(read_.has(k), `the page has a field ${k} that flags.mjs never reads`);
   for (const k of read_) if (!["db_disk", "files_disk", "backups_disk"].includes(k)) assert.ok(onPage.has(k), `flags.mjs reads ${k}, which the page does not have`);

@@ -55,7 +55,10 @@ export async function askHidden(question) {
   });
 }
 
-async function wholeText(chunks) {
+/** What is wrong with the file itself, or undefined: a passphrase that does not fit says nothing about the file. */
+export const verdict = (e) => (e instanceof BackupError ? { cut: "This backup is NOT complete. ", damaged: "This file is DAMAGED. " }[e.kind] : undefined);
+
+export async function wholeText(chunks) {
   const all = [];
   for await (const chunk of chunks) all.push(chunk);
   return Buffer.concat(all).toString("utf8");
@@ -83,8 +86,7 @@ export async function main(args, { say = console.log, ask = askHidden, open = cr
     return 0;
   } catch (e) {
     if (!(e instanceof BackupError)) { say(`The file could not be read: ${e.message}`); return 1; }
-    const verdict = { cut: "This backup is NOT complete. ", damaged: "This file is DAMAGED. " }[e.kind];
-    say(verdict ? `${verdict}${e.message}\nDo not rely on it. Download it again.` : e.message);
+    say(verdict(e) ? `${verdict(e)}${e.message}\nDo not rely on it. Download it again.` : e.message);
     return 1;
   }
 }

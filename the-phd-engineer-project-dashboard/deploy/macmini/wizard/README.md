@@ -24,6 +24,11 @@ wizard` → `node wizard/server.mjs --setup setup.sh --open`. The guide for the 
   setup wizard)` when it needs one; the server writes that value, one line, to setup.sh's stdin and
   drops it. The line is a protocol: `SECRET_REQUEST` in `server.mjs` and `secret_from_tty` in
   `setup.sh` change together (`test/macmini.test.ts` holds them to each other).
+- **The passphrase of a backup's credentials file goes the same way** (`PASSPHRASE` in `flags.mjs`), but it is
+  not a secret of the store: `setup.sh` asks for it by the same line, uses it and forgets it. Keep it out of
+  `TYPED_SECRETS`, which `lib/secrets.sh` has to know.
+- **A backup replaces a dashboard only after a typed word.** On a Mac that has one, `flags.mjs` gives
+  `--replace-data` when the person typed `replace`, and an error for that field otherwise.
 - **`setup.sh` is the authority.** `flags.mjs` repeats its checks only so the page can point at the
   field. A value that passes here and not there stops the run with setup.sh's own message.
 - **Field names.** Every `<input name>` on the page is read by `flags.mjs` and the other way round
@@ -45,6 +50,8 @@ Host, `localhost`, foreign Origin, cross-site), the page and its headers, the st
 without errors, a dry run, a full install with three typed secrets while process arguments are
 watched for them, the store's contents, and the close. macOS does not expose another process's
 environment to this watcher; the source and test contracts still check that secrets travel on stdin.
+Section 15 loads a made-up backup through the wizard: the preview reads it and changes nothing, the install
+loads it, and the passphrase is in no argument and in no file.
 `test/macmini.test.ts` checks
 `flags.mjs` directly and the contracts between the files.
 
@@ -53,14 +60,15 @@ Both harness modes use `test/kit.sb`, a fresh folder under `/private/tmp` and lo
 helper to drop privileges to the fixture users without leaving the sandbox. The only executable
 exempted from the sandbox is the read-only `/bin/ps` for the argument checks.
 
-Chrome on macOS 27.0.1 displayed all seven pages at 390, 820 and 1440 pixels. Checks covered
+Chrome on macOS 27.0.1 displayed seven of the pages at 390, 820 and 1440 pixels. The first one, "New or a
+backup", came later and was looked at in Chrome at 390, 1000 and 1440 pixels, in light and dark. Checks covered
 keyboard navigation, focus, visibility of the active step, the review command, dry run and close.
 The browser checks used sample volumes and service responses. Safari, Finder and VoiceOver remain
 to be checked.
 
 ## File storage
 
-Step 3 chooses database and backup disks. Step 4 puts all file destinations together. This Mac and
+Step 4 chooses database and backup disks. Step 5 puts all file destinations together. This Mac and
 external SSD both use `fs`. The latter requires a selected, eligible volume. Google Cloud Storage
 uses `gcs` with an existing bucket and a path to a local ADC configuration. Utho Noida uses `s3`
 with the provider endpoint. The generic S3 fields accept another region or endpoint. Cloud choices

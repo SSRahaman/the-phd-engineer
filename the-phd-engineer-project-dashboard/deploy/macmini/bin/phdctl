@@ -59,7 +59,7 @@ case "$cmd" in
     # to the workspace: it is shown to the person at this Mac and is never copied anywhere else.
     tty_ok || die "setup-code needs a terminal (it is never written to a log or a pipe)"
     secret_exists PHD_SETUP_CODE || die "no setup code is stored"
-    { printf '\n  One-time setup code:  '; secret_get PHD_SETUP_CODE; printf '\n\n  Type it on %s/setup. It stops working once the owner exists.\n\n' "$(read_kv "$PHD_HOME/etc/phd.env" PHD_PUBLIC_URL)"; } > /dev/tty
+    { printf '\n  One-time setup code:  '; secret_get PHD_SETUP_CODE; printf '\n\n  A new dashboard: type it on %s/setup. It stops working there once the owner exists.\n  After a restored backup: when the setup said that this code is your password now, sign in with it and choose a new one.\n\n' "$(read_kv "$PHD_HOME/etc/phd.env" PHD_PUBLIC_URL)"; } > /dev/tty
     ;;
   restart) launchctl kickstart -k "system/$LABEL_PREFIX.app" ;;
   logs)

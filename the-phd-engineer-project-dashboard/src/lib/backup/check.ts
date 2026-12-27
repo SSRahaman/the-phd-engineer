@@ -50,7 +50,11 @@ export async function* unpacked(file: AsyncIterable<Uint8Array>): AsyncGenerator
 /** The files under meta/ are held whole. The index is the largest: about 23 MB for 100,000 files. */
 const MAX_META = 256 * 1024 * 1024;
 
-export async function checkBackup(file: AsyncIterable<Uint8Array>): Promise<BackupContents> {
+/** Is handed the data and the stored files while they are checked. >>> RULE: it reads a body to its end or not at all. */
+export type Take = (name: string, size: number, body: AsyncIterable<Uint8Array>) => Promise<void>;
+
+/** `take` is for the restore, so that what it writes went through the same check in the same moment (#card1353). */
+export async function checkBackup(file: AsyncIterable<Uint8Array>, take?: Take): Promise<BackupContents> {
   /** What was read, a line for each file: size, checksum, number of lines, name. */
   const seen: string[] = [];
   const say = (l: Pick<IndexLine, "path" | "bytes" | "sha256" | "count">) => `${l.bytes} ${l.sha256} ${l.count ?? "-"} ${l.path}`;
@@ -80,11 +84,16 @@ export async function checkBackup(file: AsyncIterable<Uint8Array>): Promise<Back
       if (meta && entry.size > MAX_META) throw new BackupError("damaged", `"${entry.name}" is far too large.`);
       const kept: Buffer[] = [];
       let count = 0;
-      for await (const chunk of entry.body) {
-        hash.update(chunk);
-        if (meta) kept.push(chunk);
-        if (data) for (let at = chunk.indexOf(10); at >= 0; at = chunk.indexOf(10, at + 1)) count++;
-      }
+      const body = (async function* () {
+        for await (const chunk of entry.body) {
+          hash.update(chunk);
+          if (meta) kept.push(chunk);
+          if (data) for (let at = chunk.indexOf(10); at >= 0; at = chunk.indexOf(10, at + 1)) count++;
+          yield chunk;
+        }
+      })();
+      if (take && (data || entry.name.startsWith("objects/"))) await take(entry.name, entry.size, body);
+      while (!(await body.next()).done);   // what nobody took
       last = entry.name;
       const sha256 = hash.digest("hex"), text = meta ? Buffer.concat(kept).toString("utf8") : "";
       switch (entry.name) {

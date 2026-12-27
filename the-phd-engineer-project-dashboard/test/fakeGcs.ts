@@ -5,7 +5,8 @@ import { GcsObjectStore } from "../src/lib/store/gcsObjects";
 
 /*
   A small stand-in for Cloud Storage, in this process: storing an object, looking it up, reading it,
-  deleting it and listing. That is all a walk over the files needs (the backup, `listAfter`).
+  copying it, deleting it and listing. That is all a walk over the files needs (the backup, `listAfter`),
+  and a restore.
 
   >>> WHY, when test/objects.test.ts already runs on fake-gcs-server: that server is a download, so on
   most computers the Cloud Storage half of the suite is skipped, and the live dashboard runs on Cloud
@@ -17,6 +18,8 @@ import { GcsObjectStore } from "../src/lib/store/gcsObjects";
 
 export interface FakeGcs {
   store: GcsObjectStore;
+  /** For a dashboard in another process: STORAGE_EMULATOR_HOST. Its bucket is "phd-test". */
+  address: string;
   objects: Map<string, { body: Buffer; updated: string }>;
   /** Every request, as `METHOD path?query`, decoded. */
   log: string[];
@@ -45,6 +48,13 @@ export async function startFakeGcs(prefix?: string): Promise<FakeGcs> {
       const o = objects.get(name)!;
       return { name, size: String(o.body.length), updated: o.updated, crc32c: crc32c(o.body), generation: "1", metageneration: "1" };
     };
+    if (url.pathname.startsWith("/upload/") && url.searchParams.get("uploadType") === "resumable") {
+      // From a stream: the client asks for an address first, then sends the bytes there in one request.
+      if (req.method === "POST") { res.writeHead(200, { location: `http://${req.headers.host}${req.url}&upload_id=1` }); res.end(); return; }
+      const name = url.searchParams.get("name")!;
+      objects.set(name, { body: Buffer.concat(chunks), updated: new Date().toISOString() });
+      return json(200, meta(name));
+    }
     if (url.pathname.startsWith("/upload/")) {
       // multipart/related: the metadata, then the bytes
       const body = Buffer.concat(chunks);
@@ -54,6 +64,13 @@ export async function startFakeGcs(prefix?: string): Promise<FakeGcs> {
       const name = url.searchParams.get("name")!;
       objects.set(name, { body: Buffer.from(body.subarray(from, body.lastIndexOf(`\r\n${boundary}--`))), updated: new Date().toISOString() });
       return json(200, meta(name));
+    }
+    const copy = /^\/storage\/v1\/b\/[^/]+\/o\/([^/]+)\/rewriteTo\/b\/[^/]+\/o\/([^/]+)$/.exec(url.pathname);
+    if (copy) {
+      const [from, to] = copy.slice(1).map(decodeURIComponent), source = objects.get(from);
+      if (!source) return json(404, { error: { code: 404, message: `No such object: ${from}` } });
+      objects.set(to, { body: source.body, updated: new Date().toISOString() });
+      return json(200, { done: true, resource: meta(to) });
     }
     const name = decodeURIComponent(/^\/storage\/v1\/b\/[^/]+\/o\/?(.*)$/.exec(url.pathname)?.[1] ?? "");
     if (!name) {
@@ -74,13 +91,13 @@ export async function startFakeGcs(prefix?: string): Promise<FakeGcs> {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   // The client reads the address once, when it is made.
-  const saved = process.env.STORAGE_EMULATOR_HOST;
-  process.env.STORAGE_EMULATOR_HOST = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const saved = process.env.STORAGE_EMULATOR_HOST, address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.STORAGE_EMULATOR_HOST = address;
   let store: GcsObjectStore;
   try { store = new GcsObjectStore({ bucket: "phd-test", projectId: "demo-phd", prefix }); }
   finally { if (saved === undefined) delete process.env.STORAGE_EMULATOR_HOST; else process.env.STORAGE_EMULATOR_HOST = saved; }
   return {
-    store, objects,
+    store, address, objects,
     get log() { return state.log; },
     get before() { return state.before; },
     set before(fn) { state.before = fn; },

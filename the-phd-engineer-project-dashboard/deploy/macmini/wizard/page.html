@@ -20,6 +20,7 @@
 <div class="shell">
   <nav class="steps" aria-label="Setup steps">
     <ol id="step-list">
+      <li><a href="#start" data-goto="start">New or a backup</a></li>
       <li><a href="#signin" data-goto="signin">Sign-in</a></li>
       <li><a href="#database" data-goto="database">Database</a></li>
       <li><a href="#places" data-goto="places">Where data lives</a></li>
@@ -40,9 +41,42 @@
 
     <form id="wizard" novalidate autocomplete="off">
 
-      <section class="step" id="signin" aria-labelledby="h-signin">
+      <section class="step" id="start" aria-labelledby="h-start">
+        <h2 class="section-title" id="h-start">Start new, or with a backup</h2>
+        <p class="muted">A backup brings your projects, cards, pages, files and people from another dashboard.</p>
+        <fieldset class="group">
+          <legend class="sr-only">Start with</legend>
+          <label class="choice"><input type="radio" name="start_with" value="new" checked>
+            <span><strong>Without a backup</strong><span class="muted"> · A new dashboard starts empty. One that is already here keeps its data.</span></span></label>
+          <label class="choice"><input type="radio" name="start_with" value="backup">
+            <span><strong>With a backup that I downloaded</strong><span class="muted"> · From Settings, Backup in the old dashboard.</span></span></label>
+        </fieldset>
+        <div class="sub" id="backup-fields" hidden>
+          <div class="field"><label class="label" for="restore_from">The backup</label><input class="input mono" id="restore_from" name="restore_from" placeholder="~/Downloads/phd-backup-2026-12-27.tar.gz" autocomplete="off" spellcheck="false">
+            <p class="hint">Its name is enough when it is in Downloads. Otherwise select the file in Finder, press Option-Command-C, and paste here.</p></div>
+          <div class="field"><label class="label" for="restore_credentials">The credentials file <span class="meta">(optional)</span></label><input class="input mono" id="restore_credentials" name="restore_credentials" placeholder="~/Downloads/phd-credentials-2026-12-27.txt" autocomplete="off" spellcheck="false">
+            <p class="hint">With it people keep their passwords, and your git sign-ins work. Without it the setup code becomes the owner's password, and you add the git sign-ins again.</p></div>
+          <div class="fields" id="credentials-fields" hidden>
+            <div class="field"><label class="label" for="restore_passphrase">Its passphrase</label><input class="input mono" type="password" id="restore_passphrase" name="restore_passphrase" autocomplete="new-password" spellcheck="false">
+              <p class="hint">You chose it when you downloaded the file. It is used once and is not stored.</p></div>
+            <fieldset class="group">
+              <legend class="label">Also use from the credentials file</legend>
+              <label class="check"><input type="checkbox" name="restore_google"> The old Google sign-in</label>
+              <label class="check"><input type="checkbox" name="restore_github"> The old GitHub sign-in</label>
+              <label class="check"><input type="checkbox" name="restore_emails"> The list of people who may sign up</label>
+            </fieldset>
+          </div>
+          <div class="notice notice-warn fields" id="replace-field" hidden>
+            <p><strong>This Mac has a dashboard already.</strong> The backup takes the place of all its data. Nothing is merged. What is there now is kept beside it.</p>
+            <div class="field"><label class="label" for="replace_data">Type the word <code>replace</code> to allow this</label><input class="input mono" id="replace_data" name="replace_data" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="step" id="signin" aria-labelledby="h-signin" hidden>
         <h2 class="section-title" id="h-signin">How people sign in</h2>
-        <p class="notice"><strong>Email and password</strong> is on at first (later you can switch any way in on or off in the dashboard, under Access, Sign-in). After the install you open <code>/setup</code>, type the one-time setup code, and choose your own email and password: you become the owner.</p>
+        <p class="notice" id="signin-new"><strong>Email and password</strong> is on at first (later you can switch any way in on or off in the dashboard, under Access, Sign-in). After the install you open <code>/setup</code>, type the one-time setup code, and choose your own email and password: you become the owner.</p>
+        <p class="notice" id="signin-backup" hidden>The backup brings its people and its sign-in settings. You need this page only to add Google or GitHub with a client of your own. The end of the install says how you sign in.</p>
 
         <fieldset class="group">
           <legend class="label">Also allow</legend>
