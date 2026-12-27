@@ -294,11 +294,14 @@ To put a picture in a text, drop it into the editor, paste it or choose **Insert
     title: "Read, download and share documents",
     body: `### Read a document
 
-1. Open a project and choose **Knowledge → Docs**.
-2. Select a folder to open or close it, then select a page. **Expand all** opens every folder.
-3. To find a page, type part of its title or folder in **Search pages**.
+1. Open a project and choose **Knowledge → Docs**. The pages are below the box **Project sync**.
+2. Choose **For users** or **For developers**.
+3. Select a folder to open it, then select a page. **Expand all** opens every folder.
+4. To find a page, type part of its title or folder in **Search pages**.
 
-The expand button beside a text shows it on the full screen, in a narrow column that is easier to read. Press Escape to go back.
+![The user pages of a project, with the folder Orders open and one of its pages shown](/guide/docs-read.webp)
+
+The button with two arrows beside a text shows it on the full screen, in a narrow column that is easier to read. Press Escape to go back.
 
 The list follows the folders in \`phd documentation\` on your computer. \`README.md\` comes first. Start file names with \`01-\`, \`02-\` to choose the order. On a Frappe bench, keep one folder for each app.
 
@@ -313,7 +316,10 @@ A guest can read what you share and nothing else. Only the owner can share.
 1. Choose **Share docs** or **Share project** in the project, or **Share folder** in an open **Drive** folder.
 2. Type the exact email address of the person's Google account.
 3. For documents, choose one page, the user pages, the developer pages or both. Pages you add later to a shared group are included.
-4. Choose **Grant view access**, then **Copy link**. Send the link yourself.
+4. Choose **Grant view access**. The person now stands below, under **People with access**.
+5. Choose **Copy link** beside the person, and send the link yourself.
+
+![The window Share docs with an email address, the pages to share and Grant view access](/guide/share-docs.webp)
 
 The guest opens the link, or chooses **Open Guest Portal** on the sign-in page, and signs in with that Google account.
 

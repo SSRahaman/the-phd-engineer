@@ -92,6 +92,15 @@ async function prepare(app, w) {
   return { designs, handover };
 }
 
+/** Knowledge → Docs with the user pages, the folder Orders open and its page Refund shown. */
+const docs = (w) => `/projects/${w.site.id}?tab=knowledge&sub=docs`;
+async function openRefund(s) {
+  await s.click("For developers");
+  await s.click("For users");
+  await s.click({ text: "Orders" });
+  await s.click("Refund");
+}
+
 const files = {
   prepare,
   shots: [
@@ -106,6 +115,24 @@ const files = {
       act: async (s) => { await s.click({ text: "Unused only" }); await s.click({ field: "Select Old banner.png" }); await s.rest(); },
       marks: [{ target: { text: "Unused only" }, number: 2 }, { target: { field: "Select Old banner.png" }, number: 3, side: "below" }, { target: "Delete 1 file", number: 4 }],
       crop: { of: [{ text: "All projects" }, "Clean up unused", { field: "Select Old banner.png" }], by: 34 },
+    },
+    {
+      name: "docs-read", open: docs, size: [740, 800], rewrite: NOW,
+      act: async (s) => { await openRefund(s); await s.scroll("For users"); },
+      marks: [{ target: "For users", number: 2 }, { target: { css: "button[aria-expanded=true]" }, number: 3 }, { target: { css: "input[aria-label='Search pages']" }, number: 4 }],
+      crop: { of: ["For users", "New page", { text: "Send a message" }], by: 36 },
+    },
+    {
+      name: "share-docs", open: docs, size: [740, 720], rewrite: NOW,
+      act: async (s) => {
+        await openRefund(s);
+        await s.click("Share docs");
+        await s.type({ field: "Google account email" }, "reader@example.com");
+        await s.click("Only this page · Refund");
+        await s.click("User documentation");
+      },
+      marks: [{ target: { css: "[role=dialog] input[type=email]" }, number: 2, side: "right" }, { target: "User documentation", number: 3, side: "right" }, { target: "Grant view access", number: 4 }],
+      crop: { of: { window: true }, by: 16 },
     },
   ],
 };
