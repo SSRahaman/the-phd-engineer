@@ -33,7 +33,7 @@ A dashboard from before that knows no such address answers 404. `phd` then goes 
 
 ## Which list stays
 
-There is one list for each branch of an app, for the last four branches. Lists of two branches are never compared: two people on two branches would tell everybody that functions come and go, all day.
+There is one list for each branch of an app, for the last ten branches. Lists of two branches are never compared: two people on two branches would tell everybody that functions come and go, all day.
 
 On one branch, two computers can have different code. `phd` sends its last 50 commits with a list, and the server decides by them (`saveAppApi`):
 

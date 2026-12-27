@@ -31,8 +31,12 @@ import type { Project } from "./store/types";
 
 /** The same numbers as in the agent (`API_LIMITS` in its lib/index/frappeApi.mjs). One choice more: the last one is "…" when phd cut them. */
 const MAX = { functions: 300, docTypes: 200, fields: 80, args: 40, choices: 41, commits: 50 };
-/** Lists that are kept: for the branches of one app, and for a whole project. The oldest go first. */
-const MAX_BRANCHES = 4, MAX_LISTS = 40;
+/**
+ * Lists that are kept: for the branches of one app, and for a whole project. The oldest go first.
+ * >>> WHY ten: with four, a week of feature branches took the place of the main branch. Its next list was a first one then, and
+ * nobody heard what the merges had changed.
+ */
+const MAX_BRANCHES = 10, MAX_LISTS = 60;
 /** The store takes 900,000 bytes. A letter can take three, and most of a list is names. */
 const MAX_LIST_CHARS = 450_000;
 const LISTS = "appApis", NEWS = "apiNews";

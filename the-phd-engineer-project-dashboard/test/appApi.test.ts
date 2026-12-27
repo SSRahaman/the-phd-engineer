@@ -205,9 +205,17 @@ test("two people on two branches do not send each other messages", async () => {
   assert.deepEqual([(await get(bench)).api.branch, (await get(bench, "?branch=main")).api.functions.length], ["next", 1]);
   await put(bench, list([fn("a"), fn("draft")]));      // merged
   assert.match((await log(phone)).join(), /on branch `main`:\n\n- New function `shop_api\.api\.draft`/);
-  for (const branch of ["b1", "b2", "b3", "b4", "b5"]) await put(bench, list([fn(branch)], [], { branch }));
-  assert.deepEqual((await get(bench)).lists.map((l: { branch: string }) => l.branch), ["b5", "b4", "b3", "b2"], "the last four of an app");
-  assert.equal((await (await getDocStore()).query(projectFacets(bench))).length, 5, "and nothing of the others is left");
+});
+
+test("a few feature branches do not make the list of the main branch a first one again", async () => {
+  await put(bench, list([fn("a")]));
+  for (let i = 1; i <= 8; i++) await put(bench, list([fn("a"), fn("b")], [], { branch: `feature-${i}` }));
+  await put(bench, list([fn("a"), fn("b")]));
+  assert.match((await log(phone))[0], /New function `shop_api\.api\.b`/);
+  for (let i = 9; i <= 30; i++) await put(bench, list([fn("a")], [], { branch: `feature-${i}` }));
+  const { lists } = await get(bench), docs = await getDocStore();
+  assert.deepEqual([lists.length, lists[0].branch, lists[9].branch], [10, "feature-30", "feature-21"], "the last ten");
+  assert.equal((await docs.query(projectFacets(bench))).length, 11, "and nothing of the others is left");
 });
 
 test("a computer that has not pulled does not tell everybody that new functions are gone", async () => {
