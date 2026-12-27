@@ -95,6 +95,6 @@ No page deletes a lane or a board today, only `DELETE /api/columns/ID` and `DELE
 
 A caller can send `fromColumnId`, the lane it saw the card in. When the card is in another one by now, the answer is 409 and nothing is moved. Claude’s moves send it. The board does not yet: a person drags the card they see.
 
-When a move fails, the card goes back to its old place at once, and a message says so. The board is read again as well, but that fails too when the connection is gone. A request that gets no answer is given up after 30 seconds (`LIMIT_MS`). A move that waited behind such a one gets 10 seconds (`NEXT_MS`), so that three moves on a dead line are not held up for a minute and a half. If only the answer was lost, the next read shows the card in its new lane.
+When a move fails, the card goes back to its old place at once, and a message says so. The board is read again as well, but that fails too when the connection is gone. A request that gets no answer is given up after 30 seconds (`LIMIT_MS`). A move that waited behind such a one gets 10 seconds (`NEXT_MS`), so that three moves on a dead line are not held up for a minute and a half. Behind a move whose line broke off, a move keeps its 30 seconds, because the server may be asleep still. If only the answer was lost, the next read shows the card in its new lane.
 
 To test, turn the network off in the browser’s tools and drag a card to another lane. The card returns and the message names the connection.

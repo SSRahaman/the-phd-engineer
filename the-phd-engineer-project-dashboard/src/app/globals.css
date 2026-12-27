@@ -267,7 +267,7 @@ button.row-title { text-align: left; }
 .row.is-selected { background: var(--accent-soft); }
 .row-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0%; min-width: 0; text-align: left; }
 .row-title { font-weight: 500; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
-.row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); font-size: var(--text-xs); color: var(--muted); min-width: 0; }
+.row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); font-size: var(--text-xs); color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 /* The separator trails its item, so a line that wraps never starts with a dot. */
 .row-meta > :not(:last-child):not(.badge)::after { content: "·"; margin-left: var(--s-2); color: var(--line-strong); }
 .row-end { display: flex; align-items: center; gap: var(--s-3); flex: none; font-size: var(--text-xs); color: var(--muted); }
@@ -277,7 +277,7 @@ button.row-title { text-align: left; }
 @media (max-width: 640px) {
   .list > .row.forge-account { flex-direction: column; align-items: stretch; padding-inline: 0; }
   .forge-account .row-main { flex-basis: auto; }
-  .forge-account .row-meta { row-gap: var(--s-1); overflow-wrap: anywhere; }
+  .forge-account .row-meta { row-gap: var(--s-1); }
   .forge-account .row-end { justify-content: space-between; }
 }
 

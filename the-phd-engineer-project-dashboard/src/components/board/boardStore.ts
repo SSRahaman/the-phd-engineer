@@ -20,8 +20,10 @@ export type BoardStore = ReturnType<typeof boardStore>;
 const onTheWay = new Map<string, Promise<Reply>>();
 
 /**
- * How long a move waits for its answer when the one before it reached nobody. >>> WHY shorter: a line that hangs gives no
+ * How long a move waits for its answer when the one before it waited in vain. >>> WHY shorter: a line that hangs gives no
  * error, and of three moves the last went back after a minute and a half. A server that was asleep is awake by then.
+ * >>> RULE: not behind a move whose line broke off. That is known at once, the server may be asleep still, and cards
+ * went back that it had moved (#card1655).
  */
 const NEXT_MS = 10_000;
 
@@ -82,7 +84,7 @@ export function boardStore(initial: BoardData) {
     draw();
     let going: Promise<Reply> | undefined;
     const go = (last?: Reply | Event) => (going ??= send("PATCH", `/api/cards/${m.cardId}`, { toColumnId: m.laneId, toPosition: m.at, note },
-      last && "status" in last && last.status === 0 ? NEXT_MS : LIMIT_MS));
+      last && "late" in last && last.late ? NEXT_MS : LIMIT_MS));
     const before = onTheWay.get(initial.id), sent = before ? before.then(go) : go();
     onTheWay.set(initial.id, sent);
     window.addEventListener("pagehide", go);

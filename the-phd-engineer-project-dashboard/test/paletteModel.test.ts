@@ -201,13 +201,15 @@ test("an excerpt is cut into marked and plain pieces that always join back to th
 });
 
 test("what a screen reader is told: the count, that more exist, that something may be missing, and nothing while typing", () => {
-  const base = { query: "deploy", loading: false, failed: false, total: 3, shown: 3, partial: false };
+  const base = { query: "deploy", loading: false, failed: "", total: 3, shown: 3, partial: false };
   assert.equal(announce(base), "3 results.");
   assert.equal(announce({ ...base, total: 1, shown: 1 }), "1 result.");
   assert.equal(announce({ ...base, total: 57, shown: 20 }), "57 results, the best 20 shown.");
   assert.equal(announce({ ...base, partial: true }), "3 results. Some results may be missing.");
   assert.equal(announce({ ...base, total: 0, shown: 0 }), "No results.");
-  assert.equal(announce({ ...base, failed: true, shown: 0 }), "", "\"No results\" would be wrong, and the message says it itself");
+  const gone = { ...base, failed: "The results could not be loaded. Your sign-in has ended. Sign in again.", total: 0, shown: 0 };
+  assert.equal(announce(gone), gone.failed, "\"No results\" would be wrong. The message comes on the page together with its region, and that is often not read out");
+  assert.equal(announce({ ...gone, loading: true }), "", "silent while it is asked again, so that a second failure is heard too");
   // a count read out on every keystroke would talk over the person typing
   assert.equal(announce({ ...base, loading: true }), "");
   assert.equal(announce({ ...base, query: "  " }), "");

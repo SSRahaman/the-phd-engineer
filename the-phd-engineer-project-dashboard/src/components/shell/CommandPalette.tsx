@@ -12,7 +12,7 @@ import {
 import type { SearchKind } from "@/lib/search/rank";
 import { useRuntime } from "../RuntimeProvider";
 import { Kbd } from "../ui/Kbd";
-import { LoadFailed } from "../ui/LoadFailed";
+import { LoadFailed, why } from "../ui/LoadFailed";
 import { Spinner } from "../ui/Spinner";
 import { getJson } from "../ui/useFetched";
 import { useHydrated } from "../ui/useHydrated";
@@ -148,7 +148,7 @@ function Palette({ mac, onClose }: { mac: boolean; onClose: () => void }) {
   const at = rows.length === 0 ? -1 : Math.min(active, rows.length - 1);
   const optionId = (i: number) => `${listId}-o${i}`;
   const activeId = at >= 0 ? optionId(at) : undefined;
-  const failed = typed && !stale && answer.failed !== null;
+  const failed = typed && !stale && answer.failed !== null, again = answer.turn !== turn;
   const pageCount = rows.filter((r) => r.kind === "page").length;
   const total = typed ? pageCount + answer.total : rows.length;
 
@@ -245,13 +245,14 @@ function Palette({ mac, onClose }: { mac: boolean; onClose: () => void }) {
             button goes away as soon as there is an answer. */}
         {failed && (
           <div className="palette-failed" onMouseDown={(e) => e.preventDefault()}>
-            <LoadFailed what="The results" line stale={false} status={answer.failed!} busy={answer.turn !== turn} onRetry={() => { field.current?.focus(); setTurn((n) => n + 1); }} />
+            <LoadFailed what="The results" line silent stale={false} status={answer.failed!} busy={again} onRetry={() => { field.current?.focus(); setTurn((n) => n + 1); }} />
           </div>
         )}
 
-        {/* What a screen reader hears when the list changes. Silent while the answer is on its way. */}
+        {/* What a screen reader hears when the list changes. Silent while the answer is on its way.
+            >>> RULE: a failure too is read out here. A region that comes on the page together with its words often stays unread (#card1655). */}
         <div className="sr-only" role="status" aria-live="polite">
-          {announce({ query: asked, loading: stale, failed, total, shown: rows.length, partial: answer.partial })}
+          {announce({ query: asked, loading: stale || again, failed: failed ? `The results could not be loaded. ${why(answer.failed!)}` : "", total, shown: rows.length, partial: answer.partial })}
         </div>
 
         <div className="palette-foot">

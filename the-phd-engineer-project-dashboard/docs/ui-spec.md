@@ -162,7 +162,8 @@ never broken: a table with no room scrolls inside itself.
 - `Tabs({ tabs, value, onChange, param? })` — `.tabs`; with `param` it syncs to the URL (`?tab=x`) so a
   reload or a shared link lands on the same tab. `SubTabs` — same API, `.subtabs`.
 - `EmptyState({ icon?, title, body?, action? })`.
-- `LoadFailed({ what, line?, ...failed })` — in place of a list that could not be loaded, with **Try again** (§6).
+- `LoadFailed({ what, line?, silent?, ...failed })` — in place of a list that could not be loaded, with **Try again** (§6).
+  `silent` where the page reads the words out itself, in a live region that was there before.
 - `Badge({ tone, children })`, `StatusDot({ tone, label })`.
 - `Field({ label, hint?, error?, children })`.
 - `Dialog({ open, onClose, title, children, footer })`, `Drawer({ open, onClose, title, children })` — focus
@@ -255,8 +256,8 @@ One box that finds anything in the workspace and jumps to any page. Design: `doc
   under the list ("Not searched just now: …", "Only the newest part was searched: …"). A failure
   says why under the list, with **Try again** beside it (`LoadFailed`), and the page rows still work.
 - **Screen readers.** The field is a `combobox` that controls a `listbox` of `option`s in labelled
-  `group`s; the selected option is announced through `aria-activedescendant`; the count is spoken from
-  a polite live region once the answer is in, and never while typing. The button names its key with
+  `group`s; the selected option is announced through `aria-activedescendant`; the count, or why it
+  failed, is spoken from a polite live region once the answer is in, and never while typing. The button names its key with
   `aria-keyshortcuts`.
 - **Copy.** Keys are written in words (`Kbd`): "Up", "Down", "Enter", "Esc", "Ctrl K".
 

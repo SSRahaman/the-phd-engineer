@@ -195,6 +195,8 @@ test("a screen asks the server through the helpers, which notice that the sign-i
   assert.equal(said(409, "Another project has that name."), "Another project has that name.", "the server knows why");
   assert.equal(said(401, "unauthorized"), "The project was not deleted. Your sign-in has ended. Sign in again.", "not a word for programs, and not \"try again\"");
   assert.match(said(404, "not found"), /This was deleted meanwhile/);
+  assert.equal(said(404, "This folder was deleted meanwhile. Choose another folder."), "This folder was deleted meanwhile. Choose another folder.", "the server knows what is gone and what helps");
+  assert.equal(said(403, 'forbidden — this needs the "admin" permission'), "The project was not deleted. You do not have permission for this.", "a word for programs");
   assert.match(said(0), /The server could not be reached/);
   assert.equal(said(500), failure("The project was not deleted.", { ok: false, status: 500, data: null, error: null }));
 });

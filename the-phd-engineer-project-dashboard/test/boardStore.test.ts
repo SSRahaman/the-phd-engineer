@@ -14,7 +14,7 @@ import type { CardInfo } from "../src/lib/store/types";
   What the board shows while moves and answers cross each other (#card1371). The server is a stand-in that answers when
   the test says so, in any order: that is what a slow line and a quick hand do.
 */
-interface Request { line: string; body: { toColumnId?: string; toPosition?: number | "end" } | null; keepalive?: boolean; answer(status: number, data?: unknown): Promise<void>; drop(): Promise<void> }
+interface Request { line: string; body: { toColumnId?: string; toPosition?: number | "end" } | null; keepalive?: boolean; answer(status: number, data?: unknown): Promise<void>; drop(): Promise<void>; giveUp(): Promise<void> }
 let sent: Request[] = [];
 const settle = () => new Promise<void>((r) => { setImmediate(r); });
 /** Longer than the board waits for more events before it asks. */
@@ -24,6 +24,7 @@ globalThis.fetch = ((url: string, init?: RequestInit) => new Promise<Response>((
     line: `${init?.method ?? "GET"} ${url}`, body: init?.body ? JSON.parse(String(init.body)) : null, keepalive: init?.keepalive,
     answer: (status, data = {}) => { resolve(new Response(JSON.stringify(data), { status })); return settle(); },
     drop: () => { reject(new TypeError("Failed to fetch")); return settle(); },
+    giveUp: () => { reject(new DOMException("signal timed out", "TimeoutError")); return settle(); },
   });
 })) as typeof fetch;
 /** React asks for the document of the page and for its frames, and the stream of live updates for whether it is seen. */
@@ -185,11 +186,17 @@ test("moves behind one that reached nobody do not wait half a minute each (#card
   t.mock.method(AbortSignal, "timeout", (ms: number) => { limits.push(ms); return new AbortController().signal; });
   const { store } = open();
   void store.move(to("a1", "work")); void store.move(to("a2", "work")); void store.move(to("a3", "work")); void store.move(to("a3", "test"));
-  await sent[0].drop();
-  await sent[1].drop();
+  await sent[0].giveUp();
+  await sent[1].giveUp();
   await sent[2].answer(200);
   await sent[3].answer(200);
   assert.deepEqual(limits.slice(0, 4), [30_000, 10_000, 10_000, 30_000], "a server that was asleep has had its time to start");
+  await last().answer(200, start);
+  limits.length = 0; sent = [];
+  void store.move(to("a1", "test")); void store.move(to("a2", "test"));
+  await sent[0].drop();
+  await sent[1].answer(200);
+  assert.deepEqual(limits.slice(0, 2), [30_000, 30_000], "the line broke off at once, so the server may be asleep still: given up after 10 seconds, the card went back although it was moved");
 });
 
 test("a page that is closed sends the moves that still wait, each once", async () => {
