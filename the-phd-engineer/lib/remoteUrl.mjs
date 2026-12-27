@@ -14,6 +14,7 @@
 /** What stands where a login name belongs and is a key of GitHub, GitLab or Bitbucket. */
 export const KEY = /^(?:gh[opsur]_|github_pat_|gl(?:pat|oas|dt|rt|cbt|ptt|ft|imt|agent|wt|soat|ffct)-|ATBB|ATATT|(?:x-access-token|x-token-auth|x-oauth-basic|oauth2|private-token)$|[0-9a-f]{40}$)/i;
 const login = (name) => (name && !KEY.test(name) ? `${name}@` : "");
+export { withoutAlias };
 
 /**
  * → a credential-free URL, or null when there is nothing safe / meaningful to report.

@@ -192,9 +192,11 @@ async function notSet(ctx, root, login, read) {
   process.exitCode = 1;
   const a = read.addresses[0], why = (what) => `\n  ${warn("!")} The account was not set, because this folder has ${what}`;
   if (a?.kind === "ssh") {
-    const to = a.host.includes(".") ? `${a.host}${a.path}` : (await ofProject(ctx, root))?.chosen?.repository ?? "github.com/<owner>/<repository>.git";
+    // `git@github-work:…` is a name from ~/.ssh/config. The dashboard may know the repository, else the name itself tells the service
+    const service = /git(?:hub|lab)/i.exec(a.host)?.[0].toLowerCase();
+    const to = a.host.includes(".") ? `${a.host}${a.path}` : (await ofProject(ctx, root))?.chosen?.repository ?? (service ? `${service}.com${a.path}` : "github.com/<owner>/<repository>.git");
     say(`${why("an address with an SSH key, and that key decides it")}.\n    With an address like this one, the login name decides:\n      ${b(`git remote ${read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${to}`))}`)}\n`);
-    return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: a.host.includes(".") ? a.path : "" })}\n`);
+    return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: to.includes("<") ? "" : to.slice(to.indexOf("/")) })}\n`);
   }
   const known = (await ofProject(ctx, root))?.chosen?.repository, own = known ?? `github.com/${login}/${nameOnline(root)}`;
   const host = own.split("/")[0], at = own.slice(host.length + 1), site = host === "github.com" ? "GitHub" : host;

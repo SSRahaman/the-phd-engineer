@@ -25,7 +25,7 @@ import { Fail, printable } from "./log.mjs";
 import { home } from "./paths.mjs";
 import { activeLink } from "./project.mjs";
 import { pushesIn } from "./pushCommand.mjs";
-import { KEY } from "./remoteUrl.mjs";
+import { KEY, withoutAlias } from "./remoteUrl.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
 const DAY = 24 * 60 * 60_000;
@@ -53,7 +53,7 @@ const saysNobody = (s) => NOBODY.test(s) || (/^[^\s:@]+@[^\s:@]+\.[^\s:@]+$/.tes
  * >>> RULE: an `@` behind the host means that the address was put together wrongly. A key can stand anywhere in it, so nothing of it is told.
  */
 export function addressParts(url) {
-  const s = String(url ?? "").trim(), nowhere = { kind: "other", login: null, protocol: null, host: null, path: null };
+  const s = withoutAlias(String(url ?? "").trim()), nowhere = { kind: "other", login: null, protocol: null, host: null, path: null };
   const web = /^(https?):\/\/((?:[^/?#\s]*@)?[\p{L}\p{N}._:[\]-]+)(\/[^?#\s]*)?$/iu.exec(s);
   if (web) {
     if (web[3]?.includes("@")) return nowhere;
