@@ -26,6 +26,11 @@ export function explainRetired(feature: string, trashRow: { label?: unknown }): 
   return `“${String(trashRow.label ?? "This item")}” can't come back — ${feature} were removed from the dashboard, so there is nowhere to restore it to. Delete it from the bin instead.`;
 }
 
+/** An asset that was deleted before 27 Dec 2026, and whose bytes went when a newer file got its storage name (#card1581). */
+export function explainOverwritten(trashRow: { label?: unknown }): string {
+  return `“${String(trashRow.label ?? "This item")}” can't come back. A newer file was stored over it under the same name before 27 Dec 2026, so nothing of it is left. Delete it from the bin instead.`;
+}
+
 export function explainRestoreFailure(e: unknown, trashRow: { kind?: unknown; label?: unknown; origin?: unknown }): string {
   const raw = e instanceof Error ? e.message : String(e);
   const what = `“${String(trashRow.label ?? "This item")}”`;

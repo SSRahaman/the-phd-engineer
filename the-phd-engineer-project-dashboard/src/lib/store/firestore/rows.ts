@@ -324,7 +324,8 @@ export class FirestoreRows implements RowDriver {
     if (!ops.length) return;
     let prims: Prim[];
     try {
-      // A refused commit has stored nothing, and a write with a condition fits in one. So nothing is stored twice.
+      // A refused commit has stored nothing, and a write with a condition fits in one, so nothing is stored twice. Only a large
+      // folder of the Drive does not. A refusal in the middle is a StaleDoc on the next round, because its first rows are gone.
       for (let tries = 1; ; tries++) {
         prims = await this.pack(ops);
         try { await this.commit(prims); break; }

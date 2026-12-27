@@ -210,6 +210,25 @@ test("a save that is turned away again and again gives up and says so", async ()
   assert.deepEqual([now?.description, now?.fileCount], [`saved ${tries}`, null], "what the others saved is there, and nothing of the index");
 });
 
+test("a file whose answer gets lost is stored once, and the Bin has only what was there before (#card1581)", async () => {
+  const { db, store, project } = await workspace(), folder = (await store.createDriveFolder({ parentId: null, name: "Plans" })).id;
+  const send = { drive: (key: string) => store.upsertDriveFile({ parentId: folder, name: "plan.txt", key, contentType: "text/plain", size: 5 }),
+    asset: (key: string) => store.upsertAsset({ projectId: project, folder: "docs", name: "plan.txt", key, contentType: "text/plain", size: 5 }) };
+  for (const [kind, save] of Object.entries(send)) {
+    const kept: string[] = [];
+    for (const n of [1, 2, 3]) {
+      let lost = false;
+      db.loses = (paths) => !lost && (lost = paths.some((p) => /drive_nodes|project_assets/.test(p)));
+      const { replaced } = await save(`${kind}/${n}`);
+      assert.deepEqual([lost, replaced], [true, n > 1]);
+      if (n > 1) kept.push(`${kind}/${n - 1}`);
+    }
+    const [now] = kind === "drive" ? (await store.listDrive(folder)).map((f) => f.objectKey) : (await store.listAssets(project, "docs")).map((a) => a.key);
+    const inBin = (await store.rawRead("trash", 0, 10)).filter((t) => t.kind === kind).map((t) => (Object.values(JSON.parse(String(t.snapshot))) as Array<Array<{ object_key: string }>>)[0][0].object_key);
+    assert.deepEqual([now, inBin.sort()], [`${kind}/3`, kept]);
+  }
+});
+
 test("an ordinary save reads and writes a few rows and no list", async () => {
   const { db, store, project, lanes } = await workspace();
   const card = (await store.createCard({ columnId: lanes[0].id, title: "Login", body: "first" })).id;

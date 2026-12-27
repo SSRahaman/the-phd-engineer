@@ -18,7 +18,7 @@ import {
   toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
-import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
+import { RestoreBlocked, explainOverwritten, explainRestoreFailure, explainRetired } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
 import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -726,6 +726,8 @@ export class RowStore implements DataStore {
     const tables = restorableTables(snap).filter((table) => table !== "project_items");
     const ops: RowOp[] = [], inDrive = t.kind === "drive" ? snap.drive_nodes?.[0] : undefined, file = RowStore.fileIn(t, snap);
     let atTop: true | undefined;
+    // Before #card1581 a file uploaded again under its name had the storage name of the deleted one. This would come back with its bytes.
+    if (file?.project_id && (await this.d.find("project_assets", { object_key: str(file.object_key) })).some((r) => r.id !== file.id)) throw new RestoreBlocked(explainOverwritten(t));
     try {
       // The folder was deleted for good, so nothing can bring it back, and this could never leave the Bin.
       if (inDrive?.parent_id && (await this.folderGone(String(inDrive.parent_id)))) { inDrive.parent_id = null; atTop = true; }
@@ -773,7 +775,8 @@ export class RowStore implements DataStore {
   }
   /** Is this folder of the Drive neither there nor in the Bin, alone or inside another one? */
   private async folderGone(fid: string): Promise<boolean> {
-    if (await this.d.get("drive_nodes", fid)) return false;
+    if (await this.d.get("drive_nodes", fid) || (await this.d.find("trash", { entity_id: fid }, { limit: 1, omit: ["snapshot"] })).length) return false;
+    // Not in an entry of its own. It can be inside another folder's, and only the words of the entries say so.
     return !(await this.d.find("trash", { kind: "drive" })).some((t) => (JSON.parse(String(t.snapshot)) as Record<string, Row[]>).drive_nodes?.some((r) => r.id === fid));
   }
   /** The one asset or Drive file that this entry is about. A folder, and a project with its assets, have none. */
@@ -1022,8 +1025,14 @@ export class RowStore implements DataStore {
         ? [this.replacedOp(kind, there, by), { op: "update" as const, table, id: String(there.id), patch: { object_key, content_type, size, updated_at: ts }, expectedUpdatedAt: str(there.updated_at) }]
         : [{ op: "insert" as const, table, row: next }])]);
     } catch (e) {
+      const taken = /UNIQUE constraint failed/.test(String(e));
+      if (!taken && !isStaleDoc(e) && !isMissingRow(e)) throw e;
+      // The answer to a write can get lost. It is sent again then, and refused because it is stored. >>> RULE: without this look,
+      // the next try would put the new version itself into the Bin.
+      const [stored] = await this.filesNamed(row, String(row.name));
+      if (stored?.object_key === object_key) return { row: stored, replaced: !!there };
       // The file, or its folder, is replaced, renamed, moved or deleted in this moment. What is there now decides.
-      if ((isStaleDoc(e) || isMissingRow(e)) && tries > 1) return this.putFile(kind, row, more, by, tries - 1);
+      if (!taken && tries > 1) return this.putFile(kind, row, more, by, tries - 1);
       throw e;
     }
     return { row: next, replaced: !!there };

@@ -152,6 +152,16 @@ test("a replaced file that is deleted for good takes its own bytes along, and no
   await clear();
 });
 
+test("an asset from before that lost its bytes to a newer file says so, and does not come back with that one's", async () => {
+  // Until 27 Dec 2026 a file that was uploaded again after its deletion got the same storage name.
+  const key = `assets/${projectId}/docs/logo.txt`, save = async (words: string) => { await objects.put(key, words, "text/plain"); return store.upsertAsset({ projectId, folder: "docs", name: "logo.txt", key, contentType: "text/plain", size: words.length }); };
+  await store.deleteAsset((await save("the first logo")).id);
+  const live = await save("the newer logo"), [entry] = await store.listTrash();
+  assert.match((await restore(entry)).error ?? "", /^“logo\.txt” can't come back\. A newer file was stored over it/);
+  assert.deepEqual((await store.listAssets(projectId, "docs")).map((a) => a.id), [live.id]);
+  await clear();
+});
+
 const saveDoc = async (body: object) => read(await docs.POST(new Request("http://localhost/api/drive/doc", { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) })));
 test("an edit of a text changes the file itself: no entry in the Bin, and the older bytes go", async () => {
   const made = await saveDoc({ name: "plan.md", content: "one", was: "" });
