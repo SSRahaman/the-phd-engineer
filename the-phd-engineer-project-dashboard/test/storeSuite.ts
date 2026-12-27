@@ -660,7 +660,7 @@ export function storeSuite(h: StoreHarness): void {
     await store.deleteProject(project.id);
     const entries = new Map((await store.listTrash()).map((e) => [e.kind, e]));
     assert.deepEqual([...entries.keys()].sort(), ["card", "connection", "note", "project"]);
-    for (const [kind, says] of [["card", "Its project"], ["note", "Its project"], ["connection", "The project it leads to"]] as const) {
+    for (const [kind, says] of [["card", "Its project “Harbour”"], ["note", "Its project “Harbour”"], ["connection", "The project it leads to, “Harbour”,"]] as const) {
       await assert.rejects(store.restoreTrash(entries.get(kind)!.id), (e: unknown) => e instanceof RestoreBlocked && e.message.includes(`can't come back yet. ${says} is in the Bin too.`), kind);
     }
     for (const kind of ["project", "card", "note", "connection"] as const) assert.ok(await store.restoreTrash(entries.get(kind)!.id), kind);
@@ -670,6 +670,42 @@ export function storeSuite(h: StoreHarness): void {
     const whole = (await store.listTrash()).find((e) => e.kind === "project")!;
     await store.purgeTrash(whole.id); await store.forgetProject(project.id);
     assert.equal(await driver.count("trash"), 0, "deleted for good, it takes them along");
+  });
+
+  t("a connection to a project that was deleted for good does not keep the other one in the Bin", async (store) => {
+    for (const end of ["it starts from", "it leads to"]) {
+      const kept = await store.createProject({ name: `Atlas ${end}`, slug: `atlas-${end}` }), gone = await store.createProject({ name: `Beacon ${end}`, slug: `beacon-${end}` });
+      const [from, to] = end === "it starts from" ? [kept, gone] : [gone, kept];
+      await store.addAppConnection({ projectId: from.id, appRef: "shop", connectedId: to.id });
+      await store.createNote({ projectId: kept.id, title: "Why", content: "Because." });
+      await store.deleteProject(kept.id); await store.deleteProject(gone.id);          // the connection is in the entry of the first one
+      const [whole, other] = [kept, gone].map((p) => p.id), entry = async (pid: string) => (await store.listTrash()).find((e) => e.entityId === pid)!;
+      await assert.rejects(store.restoreTrash((await entry(whole)).id), (e: unknown) => e instanceof RestoreBlocked
+        && e.message === `“${kept.name}” can't come back yet. It is connected to “${gone.name}”, which is in the Bin too. Restore “${gone.name}” first, then try again.`, "while the other one can come back");
+      await store.purgeTrash((await entry(other)).id); await store.forgetProject(other);
+      assert.ok(await store.restoreTrash((await entry(whole)).id), `the project ${end}`);
+      assert.deepEqual([(await store.listNotes(whole)).map((n) => n.title), await store.listAppConnections(whole)], [["Why"], []]);
+    }
+  });
+
+  t("the entry of a connection says that the project it leads to was deleted for good", async (store) => {
+    const from = await store.createProject({ name: "Atlas", slug: "atlas" }), to = await store.createProject({ name: "Beacon", slug: "beacon" });
+    const link = await store.addAppConnection({ projectId: from.id, appRef: "shop", connectedId: to.id });
+    await store.deleteAppConnection(link.id); await store.deleteProject(to.id);
+    const entry = async (id: string) => (await store.listTrash()).find((e) => e.entityId === id)!;
+    await store.purgeTrash((await entry(to.id)).id); await store.forgetProject(to.id);
+    await assert.rejects(store.restoreTrash((await entry(link.id)).id), (e: unknown) => e instanceof RestoreBlocked && / can't come back\. The project it leads to was deleted for good\. Delete it from the bin instead\.$/.test(e.message));
+  });
+
+  t("a project comes back when the newer one of its name was renamed", async (store) => {
+    const old = await store.createProject({ name: "Harbour", slug: "harbour" });
+    await store.deleteProject(old.id);
+    const newer = await store.createProject({ name: "Harbour", slug: "harbour" }), [entry] = await store.listTrash();
+    await assert.rejects(store.restoreTrash(entry.id), (e: unknown) => e instanceof RestoreBlocked && /Rename or remove that first/.test(e.message));
+    await store.updateProject(newer.id, { name: "Harbour of today" });
+    assert.ok(await store.restoreTrash(entry.id), "what the sentence said to do was done");
+    assert.deepEqual([(await store.getProject(old.id))!.name, (await store.getProject(newer.id))!.name], ["Harbour", "Harbour of today"]);
+    assert.notEqual((await store.getProject(old.id))!.slug, (await store.getProject(newer.id))!.slug);
   });
 
   t("a project binned BEFORE mind-maps were removed still restores", async (store, driver) => {

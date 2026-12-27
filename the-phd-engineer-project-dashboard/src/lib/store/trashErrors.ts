@@ -31,15 +31,21 @@ export function explainOverwritten(trashRow: { label?: unknown }): string {
   return `“${String(trashRow.label ?? "This item")}” can't come back. A newer file was stored over it under the same name before 27 Dec 2026, so nothing of it is left. Delete it from the bin instead.`;
 }
 
-/** `projectGone`: the project of this entry is not there. It is in the Bin, because its entries go with it when it is deleted for good. */
-export function explainRestoreFailure(e: unknown, trashRow: { kind?: unknown; label?: unknown; origin?: unknown }, projectGone = false): string {
+/** The entry of a connection between two projects, of which the other one was deleted for good. */
+export function explainLeadsNowhere(trashRow: { label?: unknown }): string {
+  return `“${String(trashRow.label ?? "This item")}” can't come back. The project it leads to was deleted for good. Delete it from the bin instead.`;
+}
+
+/** `project`: the one in the Bin that has to come back first. `own` when the entry belongs to it, not when it is only connected to it. */
+export function explainRestoreFailure(e: unknown, trashRow: { kind?: unknown; label?: unknown; origin?: unknown }, project?: { name: string; own: boolean }): string {
   const raw = e instanceof Error ? e.message : String(e);
   const what = `“${String(trashRow.label ?? "This item")}”`;
   if (isStaleDoc(e)) return `${what} is no longer in the bin. It was restored or deleted for good a moment ago.`;
   if (/FOREIGN KEY/i.test(raw)) {
-    const first = projectGone ? "Its project is in the Bin too. Restore the project first"
-      : trashRow.kind === "drive" ? "Its folder in the Drive is in the Bin too. Restore the folder first"
-      : trashRow.kind === "connection" ? "The project it leads to is in the Bin too. Restore that project first" : "";
+    const first = project?.own ? `Its project “${project.name}” is in the Bin too. Restore the project first`
+      : project && trashRow.kind === "project" ? `It is connected to “${project.name}”, which is in the Bin too. Restore “${project.name}” first`
+      : project ? `The project it leads to, “${project.name}”, is in the Bin too. Restore that project first`
+      : trashRow.kind === "drive" ? "Its folder in the Drive is in the Bin too. Restore the folder first" : "";
     if (first) return `${what} can't come back yet. ${first}, then try again.`;
     const where = trashRow.origin ? ` It used to live in ${String(trashRow.origin)}.` : "";
     return `${what} can't come back yet — what it belonged to is gone.${where} Restore that first, then try again.`;
