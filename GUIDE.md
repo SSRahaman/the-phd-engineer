@@ -41,13 +41,14 @@ You need a Google account and a Google Cloud project with billing turned on.
 1. Open [`the-phd-engineer-project-dashboard/deploy/README.md`](the-phd-engineer-project-dashboard/deploy/README.md)
    and press **Open in Cloud Shell**. A terminal opens in your browser with everything
    already in it. Nothing to install.
-2. Run this one line (put in your project name and a region such as `europe-west1`):
+2. Run this one line (put in the ID of your project, not its name, and a region such as `europe-west1`):
 
    ```sh
    ./deploy/deploy.sh --project YOUR-PROJECT --region YOUR-REGION
    ```
 
-3. Wait for the word **Done**. It prints two things. Keep both:
+3. It shows what it will make and asks **Create what is missing and deploy?** Type `y` and press Return.
+4. Wait for the word **Done**. It prints two things. Keep both:
    - the **address** of your dashboard;
    - a one-time **setup code**.
 

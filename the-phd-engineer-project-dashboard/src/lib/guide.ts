@@ -699,10 +699,11 @@ A token is a secret like a password. Paste it only into the program that needs i
 You need a Google account and a Google Cloud project with billing turned on. Google Cloud is the service that runs the website for you.
 
 1. Open the page \`deploy/README.md\` in this app's GitHub repository and choose **Open in Cloud Shell**. Cloud Shell is a Terminal in your browser. It gets the code for you, so there is nothing to install.
-2. In the \`the-phd-engineer-project-dashboard\` folder, run this command. Put in your own project name and region.
+2. Run the command below in the folder that opens, \`the-phd-engineer-project-dashboard\`. Put in the ID of your Google Cloud project and a region near you, such as \`europe-west1\`. The ID stands beside the name in your list of projects.
+3. It shows what it will make and asks **Create what is missing and deploy?** Type \`y\` and press Return. The first time takes a few minutes.
 
 \`\`\`
-./deploy/deploy.sh --project <your Google Cloud project> --region <region>
+./deploy/deploy.sh --project <ID of your project> --region <region>
 \`\`\`
 
 **You should see** the word **Done**, the address of your dashboard and a one-time **setup code**. Continue with [People and access](/guide?section=first-run).
