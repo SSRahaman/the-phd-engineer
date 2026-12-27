@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import { freeName } from "../fileName";
+import { plural } from "../fmt";
 import { stripTags, withoutEndSlashes } from "../longText";
 import { imageKey } from "./bucketLayout";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
@@ -429,7 +430,7 @@ export class RowStore implements DataStore {
     const snapshot: Record<string, Row[]> = { projects: [project], boards, board_columns: cols, cards, card_moves: moves, ...owned, app_connections: [...conns.values()] };
     const members = await this.d.find("project_group_members", { project_id: pid });
     await this.d.write([
-      this.trashOp("project", pid, String(project.name || "Project"), null, `${boards.length} boards · ${cards.length} cards · ${owned.project_notes.length} notes`, snapshot),
+      this.trashOp("project", pid, String(project.name || "Project"), null, `${plural(boards.length, "board")} · ${plural(cards.length, "card")} · ${plural(owned.project_notes.length, "note")}`, snapshot),
       ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), ...this.del("boards", boards),
       ...PROJECT_OWNED.flatMap((t) => this.del(t, owned[t])),
       ...this.del("app_connections", [...conns.values()]), ...this.del("project_group_members", members),
@@ -1414,7 +1415,7 @@ export class RowStore implements DataStore {
     if (!board) return;
     const { cols, cards, moves } = await this.boardContents([bid]);
     await this.d.write([
-      this.trashOp("board", bid, String(board.title || "Board"), str(board.project_id), `${cols.length} lanes · ${cards.length} cards`, { boards: [board], board_columns: cols, cards, card_moves: moves }),
+      this.trashOp("board", bid, String(board.title || "Board"), str(board.project_id), `${plural(cols.length, "lane")} · ${plural(cards.length, "card")}`, { boards: [board], board_columns: cols, cards, card_moves: moves }),
       ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), { op: "delete", table: "boards", id: bid },
     ]);
     await this.placeLate(cols);
@@ -1447,7 +1448,7 @@ export class RowStore implements DataStore {
     const held = tries > 1 && cards.length + moves.length <= 380;
     try {
       await this.d.write([
-        this.trashOp("column", cid, String(col.title || "Lane"), str(board?.project_id), `${(board?.title as string) ?? "Board"} · ${cards.length} cards`, { board_columns: [col], cards, card_moves: moves }),
+        this.trashOp("column", cid, String(col.title || "Lane"), str(board?.project_id), `${(board?.title as string) ?? "Board"} · ${plural(cards.length, "card")}`, { board_columns: [col], cards, card_moves: moves }),
         ...this.del("card_moves", moves),
         ...cards.map((c): RowOp => ({ op: "delete", table: "cards", id: c.id as string, expectedUpdatedAt: held ? str(c.updated_at) ?? undefined : undefined })),
         { op: "delete", table: "board_columns", id: cid },

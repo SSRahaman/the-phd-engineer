@@ -249,7 +249,7 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
     }
     // After the first refusal the line beside the title says it. A message after every pause would be noise.
     if (asked || !edit.waiting) {
-      toast(reply.status === 404 ? "The note was deleted, so it was not saved. Your text is still here. Copy it, or restore the note from the Bin."
+      toast(reply.status === 404 ? "The note was deleted, so it was not saved. Your text is still here. Copy it, or look for the note in the Bin."
         : failure("The note was not saved.", reply), "error");
     }
     edit.wait();

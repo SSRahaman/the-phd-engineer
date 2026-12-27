@@ -13,13 +13,13 @@ import { draftOf, keepDraft, settleDraft } from "./drafts";
 export interface PromptDraft { text: string; revision: string | null }
 export interface PromptView { text: string; status: string; conflict?: PromptDraft; retry?: boolean }
 
-const TOO_LARGE = "Draft too large to sync. Shorten it or copy it before leaving.", NOT_YOU = "Reload after signing in.";
+const TOO_LARGE = "Draft too large to sync. Shorten it or copy it before leaving.", NOT_YOU = "Reload after signing in.", DELETED = "This project was deleted. Copy your text before leaving.";
 /**
  * What the page says when the server answered and refused.
  * >>> RULE: a refusal is not a lost line (#card1555). The same words get the same answer, so nothing asks again by
  * itself. It was asked every ten seconds for ever.
  */
-const REFUSED: Record<number, string> = { 400: TOO_LARGE, 413: TOO_LARGE, 401: NOT_YOU, 403: NOT_YOU, 404: "Project not found." };
+const REFUSED: Record<number, string> = { 400: TOO_LARGE, 413: TOO_LARGE, 401: NOT_YOU, 403: NOT_YOU, 404: DELETED };
 
 /**
  * >>> WHY: until 27 Dec 2026 a tab that opened Sessions first did not know who was signed in (#card1555). It kept the
