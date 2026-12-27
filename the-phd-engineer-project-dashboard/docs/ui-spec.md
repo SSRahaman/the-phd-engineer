@@ -154,6 +154,7 @@ never broken: a table with no room scrolls inside itself.
 - `Tabs({ tabs, value, onChange, param? })` — `.tabs`; with `param` it syncs to the URL (`?tab=x`) so a
   reload or a shared link lands on the same tab. `SubTabs` — same API, `.subtabs`.
 - `EmptyState({ icon?, title, body?, action? })`.
+- `LoadFailed({ what, line?, ...failed })` — in place of a list that could not be loaded, with **Try again** (§6).
 - `Badge({ tone, children })`, `StatusDot({ tone, label })`.
 - `Field({ label, hint?, error?, children })`.
 - `Dialog({ open, onClose, title, children, footer })`, `Drawer({ open, onClose, title, children })` — focus
@@ -344,6 +345,13 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - Helper text only when a consequence is not obvious (destructive, irreversible, security-relevant,
   or "shown once"); one line, under the control.
 - Empty state = one sentence + one action ("No cards yet." [Add card]).
+- **An empty state stands only where an answer said that there is nothing.** A person who reads "Nothing in
+  memory yet" after a request that failed believes that the work is gone (#card1370). While it loads, show a
+  `Spinner`. When it failed, show `LoadFailed`: what could not be loaded, why, and **Try again** beside it. A
+  count follows the same rule: no number until it is known.
+- What was on the screen stays when it could not be read again, with one line that says so.
+- **An editor opens only when the stored text is known.** An empty one after a request that failed replaces what
+  was written with the first words saved in it.
 - Errors: what happened + what to do next. Never a raw exception string.
 - Times are relative with the absolute time on hover; dates `13 Dec 2026`.
 - Numbers get units and context ("267 files · indexed 4 min ago by macbook").
@@ -359,6 +367,10 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   option, an unselected tab) is not a Tab stop and is not counted as one by the trap.
 - Loading inside a page that is open: keep the previous content and show a small `Spinner` in the
   header; skeletons only for first paint of a long list. Never a full-page spinner.
+- While the server cannot be reached, one line at the top of the page says it (`shell/ServerAway`). When it is
+  back, the open page reads again by itself, once. Never under words that somebody may be typing: that read is
+  owed, and made when the editor is closed. A form that is always on the page marks itself with `data-empty`
+  while nothing is typed in it, or the page around it would never be read again.
 - A press never looks lost. When the next page takes longer than 0.2 seconds, a line runs along the top
   of the window and the old page fades until the new one is there (`shell/PageWait.tsx`). That covers
   the menu, links, the search palette and Back. No page has a `loading.tsx`: React keeps such a frame for

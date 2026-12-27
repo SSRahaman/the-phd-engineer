@@ -41,8 +41,13 @@ return <>
 </>;
 ```
 
+`useFetched(url, first)` shows `first`, which the server has rendered, and asks for nothing until `reload()`.
+`anyFailed(a, b)` makes one message of several lists that are one part of the page. A form that is always on the
+page sets `data-empty` on its section while nothing is typed in it (`mayBeWriting` in `lib/useLive.ts`).
+
 When the connection was gone it reads once more by itself ([lib/liveConnection.ts](../../lib/liveConnection.ts)).
-A list with a request of its own calls `noAnswer()` when nobody answered, and listens with `useLive`.
+A list with a request of its own uses `getJson()`, which has the server looked for when nobody answered, and
+listens with `useLive`.
 
 Other hooks and constants: `useModal(ref, open, onClose)` (focus trap, Esc, scroll lock — used by
 `Dialog`, `Drawer` and the command palette; an element with `tabindex="-1"` is not a Tab stop

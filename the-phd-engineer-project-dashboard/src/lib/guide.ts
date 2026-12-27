@@ -683,6 +683,7 @@ The Bin does not help if the database itself is lost. Turn on Google Cloud's own
 | The **Code** tab is old or empty | Run \`phd index\` and \`phd git\` in the project folder |
 | A document shows a conflict | See [Control background sync](/guide?section=sync), under **If two copies differ** |
 | A card, file or project is gone | Look in the [Bin](/bin) |
+| **Could not be loaded**, or **The server cannot be reached** | Your work is still there. Check the internet connection. The page reads again by itself when the connection is back, or choose **Try again** |
 | The website is slow or shows an error | The owner opens **Settings → Cloud**, which checks each part |
 
 **Asking someone for help?** Send the exact message and what you did just before. Remove passwords, tokens and setup codes first.`,
