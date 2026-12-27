@@ -160,6 +160,9 @@ never broken: a table with no room scrolls inside itself.
   trap, Esc closes, backdrop click closes, `aria-modal`.
 - `RelativeTime({ iso })` — "4 min ago", absolute time in `title`; one formatter (`lib/fmt.ts`).
 - `CopyButton({ text, label? })`, `Spinner`, `Kbd`.
+- `useDraft` / `useEdit` with `Unsaved` and `OtherText` (`src/components/`) — a field where a person writes more
+  than a word. The words stay until they are saved, **Cancel** becomes **Discard**, and nobody's text is replaced
+  without a question ([Drafts](drafts.md)).
 - Existing house components stay and are restyled: `Dropdown`, `MultiSelect`, `ConfirmButton`
   (two-step destructive), `Tooltip`, `Toaster` (`toast()`), `ProjectPicker`, `AppScope`.
 

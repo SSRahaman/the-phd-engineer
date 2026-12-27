@@ -129,7 +129,7 @@ export function OverviewTab({ project: p, canAssignAccounts, index, openCards, o
         <ConnectionsPanel project={{ id: p.id, name: p.name, groupId: p.groupId, groupRole: p.groupRole }} onUpdate={onChanged} />
       )}
 
-      {/* Mounted only while open: each opening starts from what is stored now, and a live refresh never resets a form being typed in. */}
+      {/* Mounted only while open: each opening starts from what is stored now and what was typed and not saved. */}
       {editing && <ProjectForm project={p} canAssignAccounts={canAssignAccounts} open onClose={() => setEditing(false)} onSaved={onChanged} />}
     </div>
   );

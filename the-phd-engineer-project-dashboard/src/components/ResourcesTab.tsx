@@ -1,12 +1,17 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, ImageUp, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { clearDrafts } from "@/lib/drafts";
 import { GcpGlyph, invalidateGcpIconOverrides } from "@/lib/icons/GcpGlyph";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { MarkdownEditor } from "./MarkdownEditor";
+import { MarkdownViewer } from "./MarkdownViewer";
 import { PromptButton } from "./PromptButton";
 import { toast } from "./Toaster";
+import { OtherText, Unsaved } from "./Unsaved";
+import { failure, send } from "./board/api";
+import { useDraftOwner, useEdit } from "./useDraft";
 import { Badge } from "./ui/Badge";
 import { Spinner } from "./ui/Spinner";
 import { useFileDrop } from "./ui/useFileDrop";
@@ -131,34 +136,29 @@ function IconArtwork({ code, name }: { code: string; name: string }) {
   );
 }
 
-/** One product's notes. */
+/** One product's notes. What is typed stays in this browser until the server has it (docs/drafts.md). */
 function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
-  const [md, setMd] = useState("");
-  const [initial, setInitial] = useState("");
-  const [busy, setBusy] = useState(true);
-  const dirty = md !== initial;
   const url = `/api/resources/${encodeURIComponent(entry.code)}`;
-
-  useEffect(() => {
-    let alive = true;
-    fetch(`/api/resources/${encodeURIComponent(entry.code)}`)
-      .then((r) => r.json())
-      .then((j) => { if (alive) { setMd(j.markdown ?? ""); setInitial(j.markdown ?? ""); } })
-      .catch(() => { if (alive) toast("The notes could not be loaded. Reload the page to try again.", "error"); })
-      .finally(() => { if (alive) setBusy(false); });
-    return () => { alive = false; };
-  }, [entry.code]);
+  const { data, reload, setData } = useFetched<{ markdown: string }>(url);
+  const edit = useEdit(`resource/${entry.code}`, data?.markdown ?? "", !!data);
+  const owner = useDraftOwner();
+  const [busy, setBusy] = useState(false);
 
   async function save() {
+    const sent = edit.read();
+    if (!sent) return;
     setBusy(true);
-    const res = await fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ markdown: md }) }).catch(() => null);
+    const reply = await send<{ markdown: string }>("PUT", url, { markdown: sent.value, was: sent.was });
     setBusy(false);
-    if (!res?.ok) return toast("The notes were not saved. Check the connection and try again.", "error");
-    setInitial(md);
+    if (reply.data) { setData(reply.data); if (!edit.saved(sent, reply.data.markdown)) edit.wait(); return; }
+    edit.wait();
+    if (reply.status === 409) reload();
+    toast(failure("The notes were not saved.", reply), "error");
   }
   async function removeProduct() {
     const res = await fetch(url, { method: "DELETE" }).catch(() => null);
     if (!res?.ok) return toast("The product was not removed. Try again.", "error");
+    clearDrafts(owner, `resource/${entry.code}`);
     onBack();
   }
 
@@ -174,10 +174,14 @@ function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
         <span className="cluster push-end">
           {entry.origin === "gcp" && <IconArtwork code={entry.code} name={entry.name} />}
           {entry.origin === "custom" && <ConfirmButton className="btn btn-sm btn-danger" question={`Remove ${entry.name} and its notes?`} confirmLabel="Remove" onConfirm={() => void removeProduct()}><Trash2 size={14} aria-hidden /> Remove</ConfirmButton>}
-          <button type="button" className="btn btn-sm btn-primary" disabled={busy || !dirty} onClick={() => void save()}>{dirty ? "Save" : "Saved"}</button>
+          {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} onDiscard={edit.discard} />}
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy || !edit.now || edit.changed || !data} onClick={() => void save()}>{edit.now ? "Save" : "Saved"}</button>
         </span>
       </div>
-      <MarkdownEditor value={md} onChange={setMd} rows={20} placeholder="What it is. When to use it. When not to use it." />
+      {edit.changed && <OtherText what="the notes" onKeep={edit.keep} onUse={edit.discard}><MarkdownViewer value={data?.markdown ?? ""} /></OtherText>}
+      {data === null && <div className="cluster"><p role="alert">The notes could not be loaded.</p><button type="button" className="btn btn-sm" onClick={reload}>Try again</button></div>}
+      {data || edit.now ? <MarkdownEditor value={edit.value} onChange={edit.type} rows={20} placeholder="What it is. When to use it. When not to use it." />
+        : data === undefined && <Spinner label="Loading the notes" />}
     </div>
   );
 }

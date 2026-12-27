@@ -9,7 +9,7 @@ export const LIMIT_MS = 30_000;
 export interface Reply<T = unknown> { ok: boolean; status: number; data: T | null; error: string | null }
 
 /** `limit`: longer where the server has much to do first. Given up too early, a delete is called failed and happens all the same. */
-export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown, limit = LIMIT_MS): Promise<Reply<T>> {
+export async function send<T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELETE", url: string, body?: unknown, limit = LIMIT_MS): Promise<Reply<T>> {
   try {
     const res = await fetch(url, {
       method,
@@ -30,7 +30,7 @@ export async function send<T = unknown>(method: "POST" | "PATCH" | "DELETE", url
 export function failure(what: string, reply: Reply): string {
   if (reply.status === 0) return `${what} The server could not be reached. Check the connection and try again.`;
   if (reply.status === 401 || reply.status === 403) return `${what} You do not have permission for this, or your sign-in has expired.`;
-  if (reply.status === 409) return `${what} Someone changed it after you began. Copy your text, choose Cancel, and add it to the new version.`;
+  if (reply.status === 409) return `${what} Someone changed it after you began. Choose which text to keep.`;
   if (reply.status === 413) return `${what} It is too large to save. Shorten it or remove an image.`;
   return `${what} Try again.`;
 }

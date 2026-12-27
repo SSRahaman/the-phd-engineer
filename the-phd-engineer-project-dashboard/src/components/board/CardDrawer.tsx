@@ -10,9 +10,13 @@ import { ConfirmButton } from "../ConfirmButton";
 import { Dropdown } from "../Dropdown";
 import { RichEditor } from "../RichEditor";
 import { toast } from "../Toaster";
+import { OtherText, Unsaved } from "../Unsaved";
+import { useDraft, useDraftOwner, useEdit } from "../useDraft";
 import { CopyButton } from "../ui/CopyButton";
 import { Drawer } from "../ui/Drawer";
 import { Field } from "../ui/Field";
+import { clearDrafts } from "@/lib/drafts";
+import { CardField } from "./CardField";
 import { CardHistory } from "./CardHistory";
 import { failure, send } from "./api";
 import { isBlank, reworkLane } from "./model";
@@ -36,8 +40,9 @@ import { isBlank, reworkLane } from "./model";
   written reason, so the history, the feedback and the reasoning stay attached instead of being
   orphaned by a new card.
 
-  >>> A live update must not clobber what is being typed: the title and tags fields follow the
-  card only while they are not being edited; the description and feedback are explicit drafts.
+  >>> RULE: what a person types here stays until the server has it or they throw it away (#card1372). Title,
+  tags, description and note each keep their words in the browser (../useDraft.ts), so closing the panel, a
+  reload, a lost line and a refused save lose nothing. No change from elsewhere replaces them.
 */
 
 const KINDS = [{ value: "", label: "None" }, { value: "task", label: "Task" }, { value: "bug", label: "Bug" }];
@@ -73,20 +78,30 @@ export function CardDrawer({ card, lanes, apps, projectId, onClose, onChanged, o
   );
 }
 
-/** A text field that follows the card's value until someone is typing in it. */
-function useDraft(saved: string): { value: string; set: (v: string) => void; editing: (on: boolean) => void } {
-  const [value, setValue] = useState(saved);
-  const [seen, setSeen] = useState(saved);
-  const [busy, setBusy] = useState(false);
-  if (saved !== seen && !busy) { setSeen(saved); setValue(saved); }
-  return { value, set: setValue, editing: setBusy };
+/** The tags in a line of them. */
+const tagsIn = (line: string) => [...new Set(line.split(",").map((t) => t.trim()).filter(Boolean))];
+const sameText = (a: string, b: string) => a === b || (isBlank(a) && isBlank(b));
+
+/**
+ * The button that opens an editor gets the focus back when the editor closes (#card1373), unless the person
+ * went on to another field while the save was under way. It is a new button then, so it takes the focus itself:
+ * `[section, autoFocus of the button, call this as the editor closes]`.
+ */
+function useFocusBack() {
+  const section = useRef<HTMLElement>(null);
+  const [back, setBack] = useState(false);
+  const closing = () => { const at = document.activeElement, here = section.current; setBack(!at || !here || at.contains(here) || here.contains(at)); };
+  return [section, back, closing] as const;
 }
 
-function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }: {
+function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, onMove }: {
   card: CardInfo; lanes: BoardColumn[]; apps: string[]; projectId: string | null;
   onClose: () => void; onChanged: () => void;
   onMove: (card: CardInfo, toLaneId: string, note?: string) => Promise<boolean>;
 }) {
+  // A save answers with the whole card. That one is shown until the board has been read again.
+  const [answered, setAnswered] = useState<Card | null>(null);
+  const card: CardInfo = answered && answered.updatedAt > listed.updatedAt ? { ...answered, columnId: listed.columnId, position: listed.position } : listed;
   const lane = lanes.find((l) => l.id === card.columnId) ?? null;
   const done = doneLane(lanes);
   const isDone = !!done && done.id === card.columnId;
@@ -95,8 +110,7 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
   const backlog = backlogLane(lanes);
 
   const [busy, setBusy] = useState(false);
-  const title = useDraft(card.title);
-  const tags = useDraft(card.tags.join(", "));
+  const owner = useDraftOwner();
 
   // ── history ──
   const [moves, setMoves] = useState<CardMove[] | null>(null);
@@ -121,26 +135,25 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
     const reply = await send<Card>("PATCH", `/api/cards/${card.id}`, body);
     if (!reply.ok) {
       toast(failure(`${what} was not saved.`, reply), "error");
-      if (reply.status === 409) onChanged(); // the newer text is there when the editor closes
+      if (reply.status === 409) onChanged(); // brings what is there now, for the person to compare
       return null;
     }
     // Every edit answers with the whole card, so the text need not be asked for again.
     const saved = reply.data;
-    if (saved) text.keep({ id: card.id, title: saved.title, content: saved.body ?? "", updatedAt: saved.updatedAt });
+    if (saved) { setAnswered(saved); text.keep({ id: card.id, title: saved.title, content: saved.body ?? "", updatedAt: saved.updatedAt }); }
     onChanged(); loadHistory();
     return saved;
   }
-  async function saveTitle() {
-    title.editing(false);
-    const next = title.value.trim();
-    if (!next) { title.set(card.title); return; }
-    if (next !== card.title && !(await patch({ title: next }, "The title"))) title.set(card.title);
+  const allTags = card.tags.join(", ");
+  async function saveTitle(value: string, was: string): Promise<string | null> {
+    const next = value.trim();
+    if (!next || next === was) return card.title;     // a card has a title: an emptied one comes back
+    return (await patch({ title: next, titleWas: was }, "The title"))?.title ?? null;
   }
-  async function saveTags() {
-    tags.editing(false);
-    const next = [...new Set(tags.value.split(",").map((t) => t.trim()).filter(Boolean))];
-    if (next.join("\n") === card.tags.join("\n")) { tags.set(card.tags.join(", ")); return; }
-    if (!(await patch({ tags: next }, "The tags"))) tags.set(card.tags.join(", "));
+  async function saveTags(value: string, was: string): Promise<string | null> {
+    const next = tagsIn(value);
+    if (next.join("\n") === tagsIn(was).join("\n")) return allTags;
+    return (await patch({ tags: next, tagsWas: was === allTags ? card.tags : tagsIn(was) }, "The tags"))?.tags.join(", ") ?? null;
   }
   async function move(toLaneId: string) {
     if (!toLaneId || toLaneId === card.columnId) return;
@@ -148,33 +161,60 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
   }
 
   // ── description ──
-  // >>> RULE: a draft remembers the text it began with (`was`), and the save sends it along. Claude may
-  // write a new description while a person has the editor open, and must not lose it without a word.
-  const [draft, setDraft] = useState<{ value: string; was: string } | null>(null);
+  const draft = useEdit(`card/${card.id}/text`, body, text.latest, sameText);
+  const [opened, setOpened] = useState(false);
+  const editing = opened || !!draft.now;       // unsaved words open the editor by themselves
+  const [textSection, focusEdit, leavingText] = useFocusBack();
+  function closeEditor() { leavingText(); setOpened(false); }
   async function saveBody() {
-    if (!draft) return;
+    const sent = draft.read();
+    if (!sent) { closeEditor(); return; }
     setBusy(true);
-    const saved = await patch({ body: isBlank(draft.value) ? "" : draft.value, bodyWas: draft.was }, "The description");
+    const saved = await patch({ body: isBlank(sent.value) ? "" : sent.value, bodyWas: sent.was }, "The description");
     setBusy(false);
-    if (saved) setDraft(null);
+    if (saved && draft.saved(sent, saved.body ?? "")) closeEditor();
+    else draft.wait();                         // refused, or typed on while the answer was on its way
   }
 
   // ── feedback, accept, rework, reopen ──
+  // >>> RULE: a note stays on screen until it is sent or thrown away, whatever lane the card goes to meanwhile. It
+  // knows the lane it was begun in, so the person is told of the move (#card1372).
+  const note = useDraft<{ html: string; lane: string }>(`card/${card.id}/note`);
   const [writing, setWriting] = useState(false);
-  const [note, setNote] = useState("");
-  const empty = isBlank(note);
-  const composing = writing || isUat;
+  const [leaving, setLeaving] = useState(false); // accepted or reopened: the note is on its way with the card
+  const empty = !note.now;
+  const composing = !leaving && (writing || isUat || !!note.now);
+  const begun = lanes.find((l) => l.id === note.now?.lane);
+  /** "from UAT to Testing": where the card went after the note was begun. */
+  const strayed = begun && lane && begun !== lane && `from ${begun.title} to ${lane.title}`;
+  const [noteSection, focusWrite, leavingNote] = useFocusBack();
+  function writeNote(html: string) { setWriting(true); note.set(isBlank(html) ? null : { html, lane: note.now?.lane ?? card.columnId }); }
+  function closeNote() { leavingNote(); setWriting(false); }
+  /** The note was sent. What was typed since stays, and then the editor stays open too. */
+  function noteSent(sent: { html: string; lane: string }) { if (note.saved(sent, (since) => since)) closeNote(); else note.wait(); }
 
   async function sendFeedback(rework: boolean) {
-    if (empty) return;
+    const sent = note.read();
+    if (!sent) return;
     if (rework && !back) { toast("This board has no lane to send the card back to.", "error"); return; }
     setBusy(true);
-    const reply = await send("POST", `/api/cards/${card.id}/feedback`, { note, rework, toColumnId: rework ? back?.id : undefined });
+    const reply = await send("POST", `/api/cards/${card.id}/feedback`, { note: sent.html, rework, toColumnId: rework ? back?.id : undefined });
     setBusy(false);
-    if (!reply.ok) { toast(failure("The feedback was not saved.", reply), "error"); return; }
-    setNote(""); setWriting(false);
+    if (!reply.ok) { note.wait(); toast(failure("The feedback was not saved.", reply), "error"); return; }
+    noteSent(sent);
     toast(rework ? `Sent back to ${back?.title}.` : "Feedback saved.", "success");
     onChanged(); loadHistory();
+  }
+  /** Moves the card with the note as the reason. While that is under way the note is not on screen, so nothing is typed behind it. */
+  async function moveWith(to: BoardColumn, reason: (html: string | null) => string): Promise<boolean> {
+    const sent = note.read();
+    leavingNote();
+    setBusy(true); setLeaving(true);
+    const ok = await onMove(card, to.id, reason(sent && sent.html));
+    setBusy(false); setLeaving(false);
+    if (!ok) note.wait();
+    else if (sent) noteSent(sent);
+    return ok;
   }
   /*
     >>> ACCEPT is the human's call alone (Claude is barred from moving anything to the last lane),
@@ -182,37 +222,30 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
     with the same shape. A note is optional — approval must not be gated behind writing one.
   */
   async function accept() {
-    if (!done) return;
-    setBusy(true);
-    const ok = await onMove(card, done.id, empty ? ACCEPTED : note);
-    setBusy(false);
-    if (ok) { toast(`Accepted. Moved to ${done.title}.`, "success"); onClose(); }
+    if (!done || !(await moveWith(done, (html) => html ?? ACCEPTED))) return;
+    toast(`#${card.ref || card.id.slice(0, 8)} accepted and moved to ${done.title}.`, "success");
+    closePanel();
   }
   async function reopen() {
-    if (!backlog || empty) return;
-    setBusy(true);
-    const ok = await onMove(card, backlog.id, `<p><strong>Reopened</strong></p>${note}`);
-    setBusy(false);
     // The drawer stays open: the reopen entry is the first line of the card's next chapter.
-    if (ok) { setNote(""); setWriting(false); loadHistory(); }
+    if (backlog && !empty && (await moveWith(backlog, (html) => `<p><strong>Reopened</strong></p>${html}`))) loadHistory();
   }
   async function remove() {
     setBusy(true);
     const reply = await send("DELETE", `/api/cards/${card.id}`);
     setBusy(false);
     if (!reply.ok) { toast(failure("The card was not deleted.", reply), "error"); return; }
+    clearDrafts(owner, `card/${card.id}/`);
     toast("Card moved to the Bin.", "success");
-    onClose(); onChanged();
+    closePanel(); onChanged();
   }
+  /** Only while this card is still the one on screen. A slow answer closed the card opened since, with the words in it. */
+  function closePanel() { if (alive.current) onClose(); }
 
   return (
     <div className="stack-lg">
       <div className="stack">
-        <Field label="Title">
-          <input className="input" value={title.value} maxLength={300}
-            onChange={(e) => title.set(e.target.value)} onFocus={() => title.editing(true)} onBlur={() => void saveTitle()}
-            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
-        </Field>
+        <CardField label="Title" thing={`card/${card.id}/title`} there={card.title} save={saveTitle} maxLength={300} />
         <div className="field-grid">
           <Field label="Lane">
             <Dropdown value={card.columnId} onChange={(v) => void move(v)} options={lanes.map((l) => ({ value: l.id, label: l.title }))} />
@@ -237,73 +270,57 @@ function CardDetail({ card, lanes, apps, projectId, onClose, onChanged, onMove }
             </Field>
           )}
         </div>
-        <Field label="Tags">
-          <input className="input" value={tags.value} placeholder="Comma-separated" autoCapitalize="none"
-            onChange={(e) => tags.set(e.target.value)} onFocus={() => tags.editing(true)} onBlur={() => void saveTags()}
-            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
-        </Field>
+        <CardField label="Tags" thing={`card/${card.id}/tags`} there={allTags} save={saveTags} placeholder="Comma-separated" autoCapitalize="none" />
       </div>
 
-      <section className="stack-sm" aria-labelledby="card-description">
+      <section ref={textSection} className="stack-sm" aria-labelledby="card-description">
         <div className="spread">
           <h3 id="card-description" className="section-title">Description</h3>
-          {!draft && text.copy && <button type="button" className="btn btn-sm" disabled={!text.latest} onClick={() => setDraft({ value: body, was: body })}>{body ? "Edit" : "Add description"}</button>}
+          {editing ? !draft.changed && <Unsaved waiting={draft.waiting} kept={draft.kept} />
+            : text.copy && <button type="button" autoFocus={focusEdit} className="btn btn-sm" disabled={!text.latest} onClick={() => setOpened(true)}>{body ? "Edit" : "Add description"}</button>}
         </div>
-        {draft ? (
+        {text.failed && <div className="cluster"><p role="alert">{text.copy ? "The newest description could not be loaded. You see the earlier one." : "The description could not be loaded."}</p><button type="button" className="btn btn-sm" onClick={text.retry}>Try again</button></div>}
+        {editing ? (
           <>
-            <RichEditor projectId={projectId} value={draft.value} onChange={(value) => setDraft((d) => d && { ...d, value })} placeholder="What needs doing, why, and how to tell it is done" />
+            {draft.changed && (
+              <OtherText what="the description" onKeep={draft.keep} onUse={() => { draft.discard(); closeEditor(); }}>
+                {body ? <MarkdownViewer value={body} rich title="Description" /> : <p className="muted">No description.</p>}
+              </OtherText>
+            )}
+            <RichEditor projectId={projectId} autoFocus={opened} value={draft.value} onChange={(value) => { setOpened(true); draft.type(value); }} placeholder="What needs doing, why, and how to tell it is done" />
             <div className="cluster">
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void saveBody()}>Save description</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
+              <button type="button" className="btn btn-primary" disabled={busy || draft.changed} onClick={() => void saveBody()}>Save description</button>
+              <button type="button" className="btn" disabled={busy} onClick={() => { draft.discard(); closeEditor(); }}>{draft.waiting ? "Discard" : "Cancel"}</button>
             </div>
           </>
-        ) : (
+        ) : body ? <MarkdownViewer value={body} rich title="Description" />
+          : text.copy ? <p className="muted">No description.</p>
+          : !text.failed && <p className="muted" role="status">Loading the description…</p>}
+      </section>
+
+      <section ref={noteSection} className="stack-sm" aria-labelledby="card-note">
+        <div className="spread">
+          <h3 id="card-note" className="section-title">{isDone ? "Done" : isUat ? "Review" : "Feedback"}</h3>
+          {composing ? !strayed && <Unsaved waiting={note.waiting} kept={note.kept} />
+            : <button type="button" autoFocus={focusWrite} className="btn btn-sm" disabled={isDone && !backlog} onClick={() => setWriting(true)}>{isDone ? "Reopen" : "Write feedback"}</button>}
+        </div>
+        {composing && (
           <>
-            {text.failed && <div className="cluster"><p role="alert">{text.copy ? "The newest description could not be loaded. You see the earlier one." : "The description could not be loaded."}</p><button type="button" className="btn btn-sm" onClick={text.retry}>Try again</button></div>}
-            {body ? <MarkdownViewer value={body} rich title="Description" />
-              : text.copy ? <p className="muted">No description.</p>
-              : !text.failed && <p className="muted" role="status">Loading the description…</p>}
+            {strayed && <p className="notice" role="status">The card moved {strayed} after you began to write. Your note is not saved yet.</p>}
+            <RichEditor projectId={projectId} autoFocus={writing} value={note.now?.html ?? ""} onChange={writeNote}
+              placeholder={isDone ? "What is being taken further, and why now" : isUat ? "What you found in review" : "What Claude should know about this card"} />
+            {isDone && <p className="hint">Reopening needs a reason. It is kept on this card, above its existing history.</p>}
+            <div className="cluster">
+              {isDone && <button type="button" className="btn btn-primary" disabled={busy || empty || !backlog} onClick={() => void reopen()}>Reopen into {backlog?.title}</button>}
+              {isUat && <button type="button" className="btn btn-primary" disabled={busy || !done} onClick={() => void accept()}>Accept</button>}
+              {isUat && <button type="button" className="btn" disabled={busy || empty || !back} onClick={() => void sendFeedback(true)}>Request rework</button>}
+              {!isDone && <button type="button" className={isUat ? "btn" : "btn btn-primary"} disabled={busy || empty} onClick={() => void sendFeedback(false)}>Save feedback</button>}
+              {(!isUat || note.waiting) && <button type="button" className="btn" disabled={busy} onClick={() => { note.set(null); closeNote(); }}>{note.waiting ? "Discard" : "Cancel"}</button>}
+            </div>
+            {isUat && <p className="hint">Accept moves the card to {done?.title ?? "the last lane"}. Rework needs feedback and sends it back to {back?.title ?? "the work lane"}.</p>}
           </>
         )}
       </section>
-
-      {isDone ? (
-        <section className="stack-sm" aria-labelledby="card-reopen">
-          <div className="spread">
-            <h3 id="card-reopen" className="section-title">Done</h3>
-            {!writing && <button type="button" className="btn btn-sm" disabled={!backlog} onClick={() => setWriting(true)}>Reopen</button>}
-          </div>
-          {writing && (
-            <>
-              <RichEditor projectId={projectId} value={note} onChange={setNote} placeholder="What is being taken further, and why now" />
-              <p className="hint">Reopening needs a reason. It is kept on this card, above its existing history.</p>
-              <div className="cluster">
-                <button type="button" className="btn btn-primary" disabled={busy || empty} onClick={() => void reopen()}>Reopen into {backlog?.title}</button>
-                <button type="button" className="btn" disabled={busy} onClick={() => { setWriting(false); setNote(""); }}>Cancel</button>
-              </div>
-            </>
-          )}
-        </section>
-      ) : (
-        <section className="stack-sm" aria-labelledby="card-feedback">
-          <div className="spread">
-            <h3 id="card-feedback" className="section-title">{isUat ? "Review" : "Feedback"}</h3>
-            {!composing && <button type="button" className="btn btn-sm" onClick={() => setWriting(true)}>Write feedback</button>}
-          </div>
-          {composing && (
-            <>
-              <RichEditor projectId={projectId} value={note} onChange={setNote} placeholder={isUat ? "What you found in review" : "What Claude should know about this card"} />
-              <div className="cluster">
-                {isUat && <button type="button" className="btn btn-primary" disabled={busy || !done} onClick={() => void accept()}>Accept</button>}
-                {isUat && <button type="button" className="btn" disabled={busy || empty || !back} onClick={() => void sendFeedback(true)}>Request rework</button>}
-                <button type="button" className={isUat ? "btn" : "btn btn-primary"} disabled={busy || empty} onClick={() => void sendFeedback(false)}>Save feedback</button>
-                {!isUat && <button type="button" className="btn" disabled={busy} onClick={() => { setWriting(false); setNote(""); }}>Cancel</button>}
-              </div>
-              {isUat && <p className="hint">Accept moves the card to {done?.title ?? "the last lane"}. Rework needs feedback and sends it back to {back?.title ?? "the work lane"}.</p>}
-            </>
-          )}
-        </section>
-      )}
 
       <section className="stack-sm" aria-labelledby="card-history">
         <h3 id="card-history" className="section-title">History</h3>

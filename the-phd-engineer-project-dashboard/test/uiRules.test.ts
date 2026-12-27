@@ -72,7 +72,9 @@ test("the project form sends what the person changed and nothing else", async ()
   assert.deepEqual(changedFields(opened, { ...opened, homepage: " https://example.org " }), { homepage: "https://example.org" }, "newer words of Claude's stay");
   assert.deepEqual(changedFields(opened, { ...opened, description: "" }), { description: "" }, "an emptied field is a change");
   assert.deepEqual(changedFields(opened, { ...opened, name: "Shop " }), {}, "a space at the end is none");
-  assert.match(readFileSync(join(ROOT, "src/components/project/ProjectForm.tsx"), "utf8"), /changedFields\(opened\.form, form\)/);
+  const form = readFileSync(join(ROOT, "src/components/project/ProjectForm.tsx"), "utf8");
+  assert.match(form, /changedFields\(sent\.was as Form, sent\.value as Form\)/, "compared with what each field was when the person began with it");
+  assert.match(form, /\{ \.\.\.body, was: sent!\.was \}/, "and the server is told, so that it can refuse");
 });
 
 test("an error from the store is known by its name", () => {

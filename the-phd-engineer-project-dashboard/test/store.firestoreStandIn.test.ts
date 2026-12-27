@@ -140,7 +140,7 @@ test("a value whose part is really missing is an error after a few tries, not a 
 test("a description is not refused because its card got another place meanwhile", async () => {
   const { db, driver, store, lanes } = await workspace();
   const card = await store.createCard({ columnId: lanes[0].id, title: "Login", body: "first" });
-  const saved = await whileSaving(db, () => store.updateCard(card.id, { body: "second" }, "you", "first"), () => driver.write([{ op: "update", table: "cards", id: card.id, patch: { position: 7 } }]));
+  const saved = await whileSaving(db, () => store.updateCard(card.id, { body: "second" }, "you", { body: "first" }), () => driver.write([{ op: "update", table: "cards", id: card.id, patch: { position: 7 } }]));
   assert.equal(saved?.body, "second");
   const now = await store.getCard(card.id);
   assert.deepEqual([now?.body, now?.position], ["second", 7]);

@@ -175,6 +175,13 @@ test("a save says the description has changed, and nothing is lost", async () =>
   assert.equal((await answered(textRoute.GET(request("GET", "/api/cards/x/text"), at(waiting)))).content, "<p>Claude's text</p>");
   assert.equal((await save({ body: "<p>Both</p>", bodyWas: "<p>Claude's text</p>" })).status, 200);
   assert.equal((await save({ priority: "high" })).status, 200, "nothing else needs the description");
+  // The title and the tags are checked the same way (#card1372).
+  await tools.get("phd_update_card")!.run({ card: waiting, title: "Claude's title" });
+  assert.equal((await save({ title: "Mine", titleWas: "Waiting" })).status, 409);
+  assert.equal((await save({ tags: ["mine"], tagsWas: ["an older tag"] })).status, 409);
+  const card = await answered(save({ title: "Waiting", titleWas: "Claude's title", tags: ["auth"], tagsWas: ["auth", "safari"] }));
+  assert.deepEqual([card.title, card.tags], ["Waiting", ["auth"]]);
+  assert.equal((await save({ title: "Waiting", titleWas: "Claude's title", tags: ["auth", "safari"] })).status, 200, "the same words again are no conflict");
 });
 
 test("a stale save is explained whichever copy of the store's code answers", async () => {

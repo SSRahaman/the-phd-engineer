@@ -2,6 +2,7 @@
 import { ShareAccess } from "./ShareAccess";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Download, File as FileIcon, FileImage, FileText, Folder, FolderPlus, LayoutGrid, List, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { clearDrafts } from "@/lib/drafts";
 import { humanBytes, plural } from "@/lib/fmt";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { ConfirmButton } from "./ConfirmButton";
@@ -10,6 +11,8 @@ import { MarkdownEditor } from "./MarkdownEditor";
 import { MultiSelect } from "./MultiSelect";
 import { PromptButton } from "./PromptButton";
 import { toast } from "./Toaster";
+import { OtherText, Unsaved } from "./Unsaved";
+import { failure, send as request } from "./board/api";
 import { Dialog } from "./ui/Dialog";
 import { EmptyState } from "./ui/EmptyState";
 import { PageHeader } from "./ui/PageHeader";
@@ -17,6 +20,7 @@ import { RelativeTime } from "./ui/RelativeTime";
 import { useFileDrop } from "./ui/useFileDrop";
 import { useFetched } from "./ui/useFetched";
 import { useHydrated } from "./ui/useHydrated";
+import { useDraftOwner, useEdit } from "./useDraft";
 
 /*
   Drive — the workspace's own files and folders, kept in object storage. Markdown opens in a
@@ -75,7 +79,8 @@ export function DriveManager() {
   const [sortDir, setSortDir] = useState<1 | -1>(1);
   const [chosenView, setChosenView] = useState<"grid" | "list" | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
-  const [preview, setPreview] = useState<{ node: Node; content?: string; draft: string | null } | null>(null);
+  const [preview, setPreview] = useState<OpenFile | null>(null);
+  const owner = useDraftOwner();
   const picker = useRef<HTMLInputElement>(null);
   const [receipt, setReceipt] = useState("");
 
@@ -151,16 +156,11 @@ export function DriveManager() {
   }
   async function open(n: Node) {
     if (n.kind === "folder") { go(n.id); return; }
-    if (!isText(n)) { setPreview({ node: n, draft: null }); return; }
+    if (!isText(n)) { setPreview({ node: n }); return; }
     const r = await fetch(`/api/drive/${n.id}`).catch(() => null);
     const d = r?.ok ? ((await r.json()) as { content?: string }) : null;
     if (!d) { toast("The file could not be opened. Try again.", "error"); return; }
-    setPreview({ node: n, content: d.content ?? "", draft: null });
-  }
-  async function saveDoc() {
-    if (!preview || preview.draft === null) return;
-    const { node, draft } = preview;
-    if (await send("/api/drive/doc", { parentId: node.parentId, name: node.name, content: draft })) { setPreview({ node, content: draft, draft: null }); reload(); }
+    setPreview({ node: n, content: d.content ?? "" });
   }
   async function rename() {
     const r = renaming;
@@ -172,6 +172,7 @@ export function DriveManager() {
     const res = await fetch(`/api/drive/${n.id}`, { method: "DELETE" }).catch(() => null);
     if (!res?.ok) { toast(`${n.name} was not deleted. Try again.`, "error"); return; }
     if (preview?.node.id === n.id) setPreview(null);
+    clearDrafts(owner, `drive/${n.id}`);
     reload();
   }
 
@@ -188,7 +189,6 @@ export function DriveManager() {
     </span>
   );
 
-  const p = preview;
   return (
     <div className={`page drive-workspace${over ? " is-over" : ""}`} {...handlers}>
       <PageHeader title="Drive"
@@ -271,31 +271,63 @@ export function DriveManager() {
         </div>
       </div>
 
-      <Dialog open={p !== null} onClose={() => setPreview(null)} title={p?.node.name ?? "File"} wide
-        footer={p && (
-          p.draft !== null ? (
-            <>
-              <button type="button" className="btn" onClick={() => setPreview({ ...p, draft: null })}>Cancel</button>
-              <button type="button" className="btn btn-primary" onClick={() => void saveDoc()}>Save</button>
-            </>
-          ) : (
-            <>
-              <a className="btn" href={`/api/drive/${p.node.id}/raw?download=1`}><Download size={14} aria-hidden /> Download</a>
-              {isMd(p.node) && <button type="button" className="btn btn-primary" onClick={() => setPreview({ ...p, draft: p.content ?? "" })}><Pencil size={14} aria-hidden /> Edit</button>}
-            </>
-          )
-        )}>
-        {p && (
-          <div className="stack">
-            {p.draft !== null ? <MarkdownEditor value={p.draft} onChange={(draft) => setPreview({ ...p, draft })} rows={18} />
-              : isImg(p.node) ? <img className="preview-img" src={`/api/drive/${p.node.id}/raw`} alt={p.node.name} />
-              : isMd(p.node) ? <MarkdownViewer value={p.content ?? ""} />
-              : p.content !== undefined ? <pre className="pre">{p.content}</pre>
-              : <p className="muted">This kind of file has no preview. It is {humanBytes(p.node.size)}.</p>}
-            <p className="meta">Added <RelativeTime iso={p.node.createdAt} /> by {who(p.node)}, modified <RelativeTime iso={p.node.updatedAt} /></p>
-          </div>
-        )}
-      </Dialog>
+      {preview && (
+        <FileDialog key={preview.node.id} file={preview} onClose={() => setPreview(null)} onStale={() => void open(preview.node)}
+          onSaved={(content) => { setPreview((now) => (now?.node.id === preview.node.id ? { ...now, content } : now)); reload(); }} />
+      )}
     </div>
+  );
+}
+
+interface OpenFile { node: Node; content?: string }
+
+/** An open file. A markdown file can be edited, and what is typed stays in this browser until the server has it (docs/drafts.md). */
+function FileDialog({ file: { node, content }, onClose, onSaved, onStale }: {
+  file: OpenFile; onClose: () => void;
+  onSaved: (content: string) => void;
+  /** The server has another text than the one these words began from. */
+  onStale: () => void;
+}) {
+  const edit = useEdit(`drive/${node.id}`, content ?? "", content !== undefined);
+  const [opened, setOpened] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const editing = isMd(node) && (opened || !!edit.now);        // unsaved words open the editor by themselves
+
+  async function save() {
+    const sent = edit.read();
+    if (!sent) { setOpened(false); return; }
+    setBusy(true);
+    const reply = await request("POST", "/api/drive/doc", { id: node.id, parentId: node.parentId, name: node.name, content: sent.value, was: sent.was });
+    setBusy(false);
+    if (reply.ok) { onSaved(sent.value); if (edit.saved(sent, sent.value)) setOpened(false); else edit.wait(); return; }
+    edit.wait();
+    if (reply.status === 409) onStale();
+    toast(failure("The file was not saved.", reply), "error");
+  }
+
+  return (
+    <Dialog open onClose={onClose} title={node.name} wide
+      footer={editing ? (
+        <>
+          {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} />}
+          <button type="button" className="btn" disabled={busy} onClick={() => { edit.discard(); setOpened(false); }}>{edit.waiting ? "Discard" : "Cancel"}</button>
+          <button type="button" className="btn btn-primary" disabled={busy || edit.changed} onClick={() => void save()}>Save</button>
+        </>
+      ) : (
+        <>
+          <a className="btn" href={`/api/drive/${node.id}/raw?download=1`}><Download size={14} aria-hidden /> Download</a>
+          {isMd(node) && <button type="button" className="btn btn-primary" onClick={() => setOpened(true)}><Pencil size={14} aria-hidden /> Edit</button>}
+        </>
+      )}>
+      <div className="stack">
+        {edit.changed && <OtherText what="the file" onKeep={edit.keep} onUse={() => { edit.discard(); setOpened(false); }}><MarkdownViewer value={content ?? ""} /></OtherText>}
+        {editing ? <MarkdownEditor value={edit.value} onChange={(text) => { setOpened(true); edit.type(text); }} rows={18} />
+          : isImg(node) ? <img className="preview-img" src={`/api/drive/${node.id}/raw`} alt={node.name} />
+          : isMd(node) ? <MarkdownViewer value={content ?? ""} />
+          : content !== undefined ? <pre className="pre">{content}</pre>
+          : <p className="muted">This kind of file has no preview. It is {humanBytes(node.size)}.</p>}
+        <p className="meta">Added <RelativeTime iso={node.createdAt} /> by {who(node)}, modified <RelativeTime iso={node.updatedAt} /></p>
+      </div>
+    </Dialog>
   );
 }

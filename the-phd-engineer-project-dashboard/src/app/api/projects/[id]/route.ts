@@ -4,7 +4,7 @@ import { getStore } from "@/lib/store";
 import { benchRoot } from "@/lib/projectPaths";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, readJson, savedSince } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,7 +18,10 @@ export async function GET(req: Request, ctx: Ctx) {
   return p ? json(servedProject(p, !(await guard(req, "admin")))) : fail("project not found", 404);
 }
 
-/** Update editable metadata. Body: subset of { name, rootPath, description, repoUrl, forgeCredentialId, githubUrl, gitlabUrl, homepage, setupGuide, philosophies }. */
+/**
+ * Update editable metadata. Body: subset of { name, rootPath, description, repoUrl, forgeCredentialId, githubUrl, gitlabUrl, homepage, setupGuide, philosophies }.
+ * `was` holds what those fields were when the edit began: 409 with the code "changed", and nothing saved, when one is another by now.
+ */
 export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
@@ -102,6 +105,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
       if (bench) { patch.rootPath = `${bench.replace(/[/\\]+$/, "")}/apps/${patch.frappeApp}`; if (!eff.benchPath) patch.benchPath = bench; }
     }
   }
+  // After the checks above, so that a refusal here tells nobody what an admin has chosen.
+  const was = ((b as { was?: unknown }).was ?? {}) as Record<string, unknown>, stored = current as unknown as Record<string, string | null | undefined>;
+  if (Object.keys(patch).some((k) => savedSince(was[k], stored[k] ?? "", patch[k] ?? ""))) return json({ error: "Someone changed this project after you began. Choose which text to keep.", code: "changed" }, 409);
   try {
     const updated = await store.updateProject(id, patch);
     if (!updated) return fail("project not found", 404);

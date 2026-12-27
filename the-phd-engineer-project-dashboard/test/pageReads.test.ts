@@ -109,7 +109,7 @@ test("Home shows when a finished card was edited or commented on, and still read
   const { id } = await store.createCard({ columnId: done, title: "Login", body: "<p>Old</p>" });
   const news: Record<string, () => Promise<unknown>> = {
     "an edit": () => store.updateCard(id, { title: "Sign in" }, "you"),
-    "a new description": () => store.updateCard(id, { body: "<p>New</p>" }, "you", "<p>Old</p>"),
+    "a new description": () => store.updateCard(id, { body: "<p>New</p>" }, "you", { body: "<p>Old</p>" }),
     "a person's note": () => store.addCardFeedback({ cardId: id, note: "The total is wrong", by: "you" }),
     "a note from Claude": () => store.addCardFeedback({ cardId: id, note: "Looked at it", by: "ai" }),
     "a comment on accepting it twice": () => store.moveCard(id, done, "end", { note: "Good", by: "you" }),

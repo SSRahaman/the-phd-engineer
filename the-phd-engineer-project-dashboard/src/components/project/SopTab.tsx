@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ClipboardCopy, Pencil, Plus, Trash2 } from "lucide-react";
+import { clearDrafts } from "@/lib/drafts";
 import type { SopStep } from "@/lib/store/types";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "../AppScope";
@@ -8,6 +9,9 @@ import { ConfirmButton } from "../ConfirmButton";
 import { MarkdownEditor } from "../MarkdownEditor";
 import { StandingRules } from "../StandingRules";
 import { toast } from "../Toaster";
+import { OtherText, Unsaved } from "../Unsaved";
+import { failure, send as request, type Reply } from "../board/api";
+import { addWords, useDraft, useDraftOwner, useEdit } from "../useDraft";
 import { EmptyState } from "../ui/EmptyState";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
@@ -22,11 +26,13 @@ import { useFetched } from "../ui/useFetched";
   >>> On a bench (Frappe) project an app can add steps of its own; the picker scopes every read and
   write. Claude follows the bench's steps in every app (lib/projectSop.ts), so they are shown with
   the app's, without buttons: a change there would reach every app.
+
+  >>> RULE: a new step and an edit stay in this browser until the server has them (docs/drafts.md, #card1372).
 */
 
 interface StepDraft { text: string; dirRef: string; skillRef: string }
 const EMPTY: StepDraft = { text: "", dirRef: "", skillRef: "" };
-const JSON_HEADERS = { "content-type": "application/json" };
+const draftOf = (s: SopStep): StepDraft => ({ text: s.text, dirRef: s.dirRef ?? "", skillRef: s.skillRef ?? "" });
 
 function StepFields({ draft, onChange, projectId }: { draft: StepDraft; onChange: (d: StepDraft) => void; projectId: string }) {
   return (
@@ -61,27 +67,26 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
   const q = app ? `?app=${encodeURIComponent(app)}` : "";
   const { data: steps, reload } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
   const { data: shared } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
-  const [draft, setDraft] = useState<StepDraft>(EMPTY);
-  const [edit, setEdit] = useState<{ id: string; draft: StepDraft } | null>(null);
+  const words = useDraft<StepDraft>(`project/${projectId}/sop${q}`);
+  const form = useRef<HTMLElement>(null);
+  const owner = useDraftOwner();
   const [busy, setBusy] = useState(false);
 
-  async function send(url: string, method: string, body?: unknown): Promise<boolean> {
+  async function send(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<Reply<SopStep>> {
     setBusy(true);
-    const res = await fetch(url, { method, headers: body ? JSON_HEADERS : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
+    const reply = await request<SopStep>(method, url, body);
     setBusy(false);
-    if (!res?.ok) { toast("The step was not saved. Check the connection and try again.", "error"); return false; }
-    reload();
-    return true;
+    if (!reply.ok) toast(failure(method === "DELETE" ? "The step was not deleted." : "The step was not saved.", reply), "error");
+    // Also after a 409: the person compares the text that is there now.
+    if (reply.ok || reply.status === 409) reload();
+    return reply;
   }
-  async function add() {
-    if (!draft.text.trim()) return;
-    const ok = await send(`/api/projects/${projectId}/sop`, "POST", { text: draft.text.trim(), dirRef: draft.dirRef.trim() || undefined, skillRef: draft.skillRef.trim() || undefined, app: app || undefined });
-    if (ok) setDraft(EMPTY);
-  }
-  async function saveEdit() {
-    if (!edit || !edit.draft.text.trim()) return;
-    const ok = await send(`/api/sop/${edit.id}`, "PATCH", { text: edit.draft.text, dirRef: edit.draft.dirRef.trim() || null, skillRef: edit.draft.skillRef.trim() || null });
-    if (ok) setEdit(null);
+  const add = () => addWords(words, form.current,
+    async ({ text, dirRef, skillRef }) => (await send("POST", `/api/projects/${projectId}/sop`, { text: text.trim(), dirRef: dirRef.trim() || undefined, skillRef: skillRef.trim() || undefined, app: app || undefined })).ok,
+    // The folder and the skill of the last step are not those of the next one.
+    (since, sent) => ({ ...since, dirRef: since.dirRef === sent.dirRef ? "" : since.dirRef, skillRef: since.skillRef === sent.skillRef ? "" : since.skillRef }));
+  async function remove(step: SopStep) {
+    if ((await send("DELETE", `/api/sop/${step.id}`)).ok) clearDrafts(owner, `step/${step.id}`);
   }
   async function copyBriefing() {
     const r = await fetch(`/api/projects/${projectId}/briefing?format=md${app ? `&app=${encodeURIComponent(app)}` : ""}`).catch(() => null);
@@ -93,7 +98,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
   return (
     <div className="stack">
       <div className="toolbar">
-        <AppScopePicker apps={apps} value={app} onChange={(v) => { setApp(v); setEdit(null); }} noun="SOP" />
+        <AppScopePicker apps={apps} value={app} onChange={setApp} noun="SOP" />
         {steps === undefined && <Spinner label="Loading the SOP" />}
         <button type="button" className="btn push-end" onClick={() => void copyBriefing()}><ClipboardCopy size={14} aria-hidden /> Copy for Claude</button>
       </div>
@@ -123,36 +128,61 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
       )}
       {steps && steps.length > 0 && (
         <ol className="list card">
-          {steps.map((s, i) => (
-            <li key={s.id} className="row is-top">
-              <span className="step-n" aria-hidden>{i + 1}</span>
-              {edit?.id === s.id ? (
-                <div className="row-main stack-sm">
-                  <StepFields draft={edit.draft} onChange={(d) => setEdit({ id: s.id, draft: d })} projectId={projectId} />
-                  <div className="cluster">
-                    <button type="button" className="btn btn-primary" disabled={busy || !edit.draft.text.trim()} onClick={() => void saveEdit()}>Save step</button>
-                    <button type="button" className="btn" onClick={() => setEdit(null)}>Cancel</button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <StepText step={s} />
-                  <span className="row-end is-inline step-actions">
-                    <button type="button" className="icon-btn" aria-label={`Edit step ${i + 1}`} onClick={() => setEdit({ id: s.id, draft: { text: s.text, dirRef: s.dirRef ?? "", skillRef: s.skillRef ?? "" } })}><Pencil size={14} /></button>
-                    <ConfirmButton className="icon-btn" aria-label={`Delete step ${i + 1}`} question="Delete this step?" confirmLabel="Delete" onConfirm={() => void send(`/api/sop/${s.id}`, "DELETE")}><Trash2 size={14} /></ConfirmButton>
-                  </span>
-                </>
-              )}
-            </li>
-          ))}
+          {steps.map((s, i) => <Step key={s.id} step={s} n={i + 1} projectId={projectId} busy={busy} send={send} onDelete={() => void remove(s)} />)}
         </ol>
       )}
 
-      <section className="panel stack-sm" aria-labelledby="sop-add">
+      <section ref={form} className="panel stack-sm" aria-labelledby="sop-add">
         <h2 id="sop-add" className="section-title">New step</h2>
-        <StepFields draft={draft} onChange={setDraft} projectId={projectId} />
-        <div><button type="button" className="btn btn-primary" disabled={busy || !draft.text.trim()} onClick={() => void add()}><Plus size={14} aria-hidden /> Add step</button></div>
+        <StepFields key={app} draft={words.now ?? EMPTY} onChange={(d) => words.set(d.text || d.dirRef || d.skillRef ? d : null)} projectId={projectId} />
+        <div className="cluster">
+          <button type="button" className="btn btn-primary" disabled={busy || !words.now?.text.trim()} onClick={() => void add()}><Plus size={14} aria-hidden /> Add step</button>
+          <Unsaved waiting={words.waiting} kept={words.kept} onDiscard={() => words.set(null)} />
+        </div>
       </section>
     </div>
+  );
+}
+
+/** One step, and its editor. */
+function Step({ step, n, projectId, busy, send, onDelete }: {
+  step: SopStep; n: number; projectId: string; busy: boolean;
+  send: (method: "PATCH", url: string, body: unknown) => Promise<Reply<SopStep>>;
+  onDelete: () => void;
+}) {
+  const edit = useEdit<StepDraft>(`step/${step.id}`, draftOf(step));
+  const [open, setOpen] = useState(false);
+
+  async function save() {
+    const sent = edit.read();
+    if (!sent) { setOpen(false); return; }
+    const { value, was } = sent;
+    const { data } = await send("PATCH", `/api/sop/${step.id}`, { text: value.text, textWas: was.text, dirRef: value.dirRef.trim() || null, skillRef: value.skillRef.trim() || null });
+    if (data && edit.saved(sent, draftOf(data))) setOpen(false); else edit.wait();
+  }
+
+  return (
+    <li className="row is-top">
+      <span className="step-n" aria-hidden>{n}</span>
+      {open || edit.now ? (                     // unsaved words open the editor by themselves
+        <div className="row-main stack-sm">
+          {edit.changed && <OtherText what="the step" onKeep={edit.keep} onUse={() => { edit.discard(); setOpen(false); }}><StepText step={step} /></OtherText>}
+          <StepFields draft={edit.value} onChange={(d) => { setOpen(true); edit.type(d); }} projectId={projectId} />
+          <div className="cluster">
+            <button type="button" className="btn btn-primary" disabled={busy || edit.changed || !edit.value.text.trim()} onClick={() => void save()}>Save step</button>
+            <button type="button" className="btn" onClick={() => { edit.discard(); setOpen(false); }}>{edit.waiting ? "Discard" : "Cancel"}</button>
+            {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} />}
+          </div>
+        </div>
+      ) : (
+        <>
+          <StepText step={step} />
+          <span className="row-end is-inline step-actions">
+            <button type="button" className="icon-btn" aria-label={`Edit step ${n}`} onClick={() => setOpen(true)}><Pencil size={14} /></button>
+            <ConfirmButton className="icon-btn" aria-label={`Delete step ${n}`} question="Delete this step?" confirmLabel="Delete" onConfirm={onDelete}><Trash2 size={14} /></ConfirmButton>
+          </span>
+        </>
+      )}
+    </li>
   );
 }

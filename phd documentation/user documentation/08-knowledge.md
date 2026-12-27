@@ -29,6 +29,8 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects),
 3. Write the steps in the order someone would do them. Finish with what the person should see. For example, “Choose Contact, fill in the form and press Send. Look for a confirmation.”
 4. Choose **Save page**. Reopen the page under the same audience and check that the instructions are complete.
 
+**If you leave before you save**, your words stay in this browser for 30 days. Open the page again, or choose **New page** when you see **A new page is not saved yet**. Then save, or choose **Discard**. If someone else saved the page meanwhile, you see both texts and choose which one stays.
+
 **To format a page, type these signs.** The preview shows the result. Only a link to another page keeps its brackets there. It works after you choose **Save page**.
 
 | Type this | To get |
@@ -90,8 +92,10 @@ See [Guest Portal](10-access.md) to check what a reader sees or to stop sharing.
 
 1. Choose **Notes → New document** for a formatted page. Choose **New markdown note** if you like writing with plain-text headings and lists.
 2. Add a title and a short observation. For example, “Phone test — the button was visible, but the form was too wide.”
-3. Choose **Create note** the first time. Existing notes save as you type. Before leaving, use **Save now** if needed and wait for confirmation, then choose **Done**.
+3. Choose **Create note** the first time. After that the note saves as you type. Choose **Done** when you are finished.
 4. Put any work that needs doing on a [board card](02-board.md). A note alone can be easy to overlook.
+
+**All notes** leads back to the list at any time. A note marked **Some words are not saved yet** has words that only this browser knows. Open it and choose **Save now** once you are online.
 
 ## Plan a larger goal
 

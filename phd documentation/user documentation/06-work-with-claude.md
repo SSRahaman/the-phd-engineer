@@ -58,6 +58,10 @@ To ask for one skill by name, type `//` in the request and choose it. When Claud
 
 **If your Mac shuts down**, another computer can recover only what reached the dashboard. If you saw **Saving…** or **Saved in this browser only**, reopen the original browser profile and project when you can. Choose **Retry** once you are online. Clearing browser data can erase unsent changes.
 
+**“Reload after signing in.”** You were signed out, or somebody else signed in with this browser. Your words are still here. Sign in with your account and reload the page.
+
+**If you change part 1 or 3**, choose **Save**. Until then your changes stay in this browser, and you see **Not saved yet** when you come back.
+
 **If two computers edited the same request**, open **View dashboard draft** and compare the text. Copy anything you want to keep before choosing **Keep my draft** or **Use dashboard draft**.
 
 ## See what your computer reported

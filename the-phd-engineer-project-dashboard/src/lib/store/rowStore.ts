@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
-  DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
+  DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, CardWas, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
   IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DocHash, DriveNode, ProjectGroup, GroupMember, TrashEntry,
   NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo, AddedKind,
@@ -635,19 +635,19 @@ export class RowStore implements DataStore {
     const r = await this.d.get("project_notes", nid);
     return r ? toNote(r) : null;
   }
-  async createNote(input: { projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; tags?: string[] }) {
+  async createNote(input: { projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }) {
     const ts = now();
     const row: Row = {
       id: id(), project_id: input.projectId, app_ref: trimOrNull(input.appRef), title: input.title, content: input.content,
       format: input.format === "doc" ? "doc" : "md", doc_json: input.doc ? JSON.stringify(input.doc) : null,
-      header: null, footer: null, tags: JSON.stringify(input.tags ?? []), page_numbers: 0, pinned: 0, created_at: ts, updated_at: ts,
+      header: input.header ?? null, footer: input.footer ?? null, tags: JSON.stringify(input.tags ?? []), page_numbers: input.pageNumbers ? 1 : 0, pinned: 0, created_at: ts, updated_at: ts,
     };
     await this.d.write([{ op: "insert", table: "project_notes", row }]);
     return toNote(row);
   }
-  async updateNote(nid: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }) {
+  async updateNote(nid: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }, base?: string) {
     // >>> `format` is deliberately NOT patchable — it is chosen at creation and locked.
-    const set: Row = { updated_at: now() };
+    const set: Row = {};
     if (patch.title !== undefined) set.title = patch.title;
     if (patch.content !== undefined) set.content = patch.content;
     if (patch.pinned !== undefined) set.pinned = patch.pinned ? 1 : 0;
@@ -656,8 +656,20 @@ export class RowStore implements DataStore {
     if (patch.footer !== undefined) set.footer = patch.footer;
     if (patch.tags !== undefined) set.tags = JSON.stringify(patch.tags);
     if (patch.pageNumbers !== undefined) set.page_numbers = patch.pageNumbers ? 1 : 0;
-    const next = await this.patch("project_notes", nid, set);
-    return next ? toNote(next) : null;
+    if (base === undefined) {
+      const next = await this.patch("project_notes", nid, { ...set, updated_at: now() });
+      return next ? toNote(next) : null;
+    }
+    const r = await this.d.get("project_notes", nid);
+    if (!r) return null;
+    // A save whose answer was lost is sent again. What is there already is no conflict.
+    if (Object.entries(set).every(([column, value]) => value === (r[column] ?? null))) return toNote(r);
+    if (base !== r.updated_at) throw new StaleDoc();
+    set.updated_at = now();
+    return this.unlessGone("project_notes", nid, async () => {
+      await this.d.write([{ op: "update", table: "project_notes", id: nid, patch: set, expectedUpdatedAt: base }]);
+      return toNote({ ...r, ...set });
+    });
   }
   async deleteNote(nid: string) {
     const r = await this.d.get("project_notes", nid);
@@ -1259,11 +1271,13 @@ export class RowStore implements DataStore {
     return toCard(row);
   }
   async getCard(cid: string) { const r = await this.d.get("cards", cid); return r ? toCard(r) : null; }
-  async updateCard(cid: string, patch: CardPatch, by?: string, bodyWas?: string, tries = 10): Promise<Card | null> {
+  async updateCard(cid: string, patch: CardPatch, by?: string, was: CardWas = {}, tries = 10): Promise<Card | null> {
     const r = await this.d.get("cards", cid);
     if (!r) return null;
     const cur = toCard(r);
-    if (bodyWas !== undefined && bodyWas !== (cur.body ?? "")) throw new StaleDoc();
+    const seen = (["title", "body", "tags"] as const).filter((k) => was[k] !== undefined);
+    const holds = (k: keyof CardWas, words: CardWas) => JSON.stringify(words[k] ?? "") === JSON.stringify(cur[k] ?? "");
+    if (seen.some((k) => !holds(k, was) && !holds(k, patch))) throw new StaleDoc();
     const set: Row = { updated_at: now() };
     if (patch.title != null) set.title = patch.title;
     if (patch.body !== undefined) set.body = patch.body;
@@ -1272,14 +1286,14 @@ export class RowStore implements DataStore {
     if (patch.appRef !== undefined) set.app_ref = trimOrNull(patch.appRef);
     if (patch.kind !== undefined) set.kind = toCardKind(patch.kind);
     const note = cardEditNote(cur, patch), lane = note ? await this.d.get("board_columns", r.column_id as string) : null;
-    const edit: RowOp = { op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt: bodyWas === undefined ? undefined : String(r.updated_at) };
+    const edit: RowOp = { op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt: seen.length ? String(r.updated_at) : undefined };
     return this.unlessGone("cards", cid, async () => {
       if (note) await this.writeEvent([edit], this.eventRow(cid, "edit", null, null, note, by ?? "ai"), lane);
       else await this.d.write([edit]);
       return toCard({ ...r, ...set });
     }).catch((e) => {
       // A move or a note in this moment changes the card's time as well. Only another text is a reason to refuse.
-      if (isStaleDoc(e) && tries > 1) return this.updateCard(cid, patch, by, bodyWas, tries - 1);
+      if (isStaleDoc(e) && tries > 1) return this.updateCard(cid, patch, by, was, tries - 1);
       throw e;
     });
   }

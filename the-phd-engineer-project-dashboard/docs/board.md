@@ -34,9 +34,15 @@ A lane is drawn to its end after a card was added to it, so that the new card is
 
 To test, use a board with more than 50 cards in one lane. Drag a card below the last one shown and check that it stays on screen. Search for a card that is not drawn. Open a card, edit its description and save. Pick up the 49th card with **Space** and press the down arrow four times: it stays in its lane.
 
+## What is typed in a card is kept
+
+The title, the tags, the description, the note under **Review** and a new card stay in the browser until the server has them. Closing the panel in any way, a reload, a lost connection and a refused save do not touch them. [Drafts](drafts.md) explains how, and what a new field has to do.
+
+**Escape** in a longer text leaves the editor, and the next one closes the panel (`src/components/ui/useModal.ts`). A menu or a question that is open takes a press of its own. **Edit** puts the cursor into the editor, and **Save** and **Cancel** give the focus back to **Edit**.
+
 ## Two people write one description
 
-A draft remembers the text it began with and sends it along (`bodyWas`). When the card holds another text by then, usually Claude’s, the answer is 409 and nothing is saved. The editor stays open with what was typed, and a message says what to do. A move of the card in the meantime does not matter. `phd_update_card` is held to the same: Claude names the version of the text it began with (see [Claude’s calls](../../phd%20documentation/dev%20documentation/Claude%20calls.md)). A caller that sends no `bodyWas` replaces the text as before.
+An edit remembers the text it began with and sends it along (`titleWas`, `bodyWas`, `tagsWas`). When the card holds another text by then, usually Claude’s, the answer is 409 and nothing is saved. The panel shows the other text, and the person keeps theirs or takes the other. A move of the card in the meantime does not matter. `phd_update_card` is held to the same: Claude names the version of the text it began with (see [Claude’s calls](../../phd%20documentation/dev%20documentation/Claude%20calls.md)). A caller that sends no older text replaces it as before.
 
 ## Which lane and which place a dragged card gets
 

@@ -1,0 +1,245 @@
+import { afterEach, beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+
+/*
+  Words a person typed that the server does not have yet (#card1372, lib/drafts.ts).
+
+  Each tab of a browser is a copy of the module here. They share one stand-in for the browser's
+  storage, and a write in one tab is told to the others, as a browser does it.
+*/
+
+type Module = typeof import("../src/lib/drafts");
+type Listener = (e: { key?: string | null; preventDefault?: () => void }) => void;
+
+class Tab {
+  listeners = new Map<string, Set<Listener>>();
+  addEventListener(type: string, fn: Listener) { this.listeners.set(type, (this.listeners.get(type) ?? new Set()).add(fn)); }
+  removeEventListener(type: string, fn: Listener) { this.listeners.get(type)?.delete(fn); }
+  fire(type: string, e: Parameters<Listener>[0]) { for (const fn of this.listeners.get(type) ?? []) fn(e); }
+  /** Would the browser ask before this page goes? */
+  asks() { let asked = false; this.fire("beforeunload", { preventDefault: () => { asked = true; } }); return asked; }
+}
+
+const disk = new Map<string, string>();
+let room = Infinity, forbidden = false, tabs: { page: Tab; drafts: Module }[] = [], current: Tab, copies = 0;
+const storage = {
+  get length() { return disk.size; },
+  key: (i: number) => [...disk.keys()][i] ?? null,
+  getItem: (k: string) => disk.get(k) ?? null,
+  setItem(k: string, v: string) {
+    if (v.length > room) throw new DOMException("full", "QuotaExceededError");
+    disk.set(k, v);
+    for (const t of tabs) if (t.page !== current) t.page.fire("storage", { key: k });
+  },
+  removeItem(k: string) { if (disk.delete(k)) for (const t of tabs) if (t.page !== current) t.page.fire("storage", { key: k }); },
+};
+Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { if (forbidden) throw new DOMException("denied", "SecurityError"); return storage; } });
+
+/** A tab of this browser. `as` runs what a person does in it. */
+async function openTab() {
+  const page = new Tab();
+  const load = `../src/lib/drafts.ts?tab=${++copies}`;
+  const drafts = (await import(load)) as Module;
+  tabs.push({ page, drafts });
+  const as = <R>(f: (d: Module) => R): R => { current = page; Object.assign(globalThis, { window: page }); return f(drafts); };
+  return { page, as };
+}
+const DAY = 86_400_000;
+/** Everything the browser holds for one thing, whoever it belongs to. */
+const stored = (thing: string) => [...disk.keys()].filter((k) => k.includes(thing));
+const age = (thing: string, days: number) => { for (const k of stored(thing)) disk.set(k, disk.get(k)!.replace(/"at":\d+/, `"at":${Date.now() - days * DAY}`)); };
+
+beforeEach(() => { disk.clear(); room = Infinity; forbidden = false; tabs = []; });
+afterEach(() => { tabs = []; });
+
+test("what was typed is there after a reload, until the server has it or the person throws it away", async () => {
+  const before = await openTab();
+  before.as((d) => d.keepDraft("ada", "card/1/text", { value: "half a sentence", was: "old" }));
+  const after = await openTab();
+  assert.deepEqual(after.as((d) => d.draftOf("ada", "card/1/text")?.value), { value: "half a sentence", was: "old" });
+  after.as((d) => d.keepDraft("ada", "card/1/text", null));
+  assert.equal(after.as((d) => d.draftOf("ada", "card/1/text")), null);
+  assert.equal((await openTab()).as((d) => d.draftOf("ada", "card/1/text")), null);
+  assert.equal(disk.size, 0);
+});
+
+test("a draft belongs to one person and one thing", async () => {
+  const t = await openTab();
+  t.as((d) => d.keepDraft("ada", "card/1/text", "for Ada"));
+  t.as((d) => {
+    assert.equal(d.draftOf("ben", "card/1/text"), null, "somebody else who signs in here is not shown it");
+    assert.equal(d.draftOf("ada", "card/2/text"), null);
+    assert.equal(d.draftOf("", "card/1/text"), null, "nobody is signed in");
+    assert.equal(d.draftOf("local", "card/1/text"), null);
+  });
+  assert.equal((await openTab()).as((d) => d.draftOf("ada", "card/1/text")?.value), "for Ada", "Ada finds it when she signs in again");
+});
+
+test("with nobody signed in the words stay on the page and are not stored", async () => {
+  const t = await openTab();
+  t.as((d) => {
+    assert.equal(d.keepDraft("", "card/1/text", "words"), false);
+    assert.equal(d.draftOf("", "card/1/text")?.value, "words");
+  });
+  assert.equal(disk.size, 0);
+});
+
+test("words typed after Save stay when the save is answered (#card1372, 2)", async () => {
+  const t = await openTab();
+  t.as((d) => {
+    const sent = { value: "first", was: "old" };
+    d.keepDraft("ada", "card/1/text", sent);
+    assert.equal(d.settleDraft("ada", "card/1/text", sent, (now) => ({ ...now, was: "first" })), true, "nothing was typed since");
+    assert.equal(d.draftOf("ada", "card/1/text"), null);
+
+    d.keepDraft("ada", "card/1/text", sent);
+    d.keepDraft("ada", "card/1/text", { value: "first second", was: "old" });
+    assert.equal(d.settleDraft("ada", "card/1/text", sent, (now) => ({ ...now, was: "first" })), false);
+    assert.deepEqual(d.draftOf("ada", "card/1/text")?.value, { value: "first second", was: "first" }, "and they go on from what the server has now");
+  });
+});
+
+test("words thrown away while a save is under way do not come back with its answer", async () => {
+  const t = await openTab();
+  t.as((d) => {
+    d.keepDraft("ada", "card/1/text", "sent");
+    d.keepDraft("ada", "card/1/text", null);
+    assert.equal(d.settleDraft("ada", "card/1/text", "sent", (now) => now), true);
+    assert.equal(d.draftOf("ada", "card/1/text"), null);
+  });
+});
+
+test("the words of a new note go on under the note's own name once it exists", async () => {
+  const t = await openTab();
+  t.as((d) => {
+    d.keepDraft("ada", "project/1/note/md", { title: "Plan" });
+    d.keepDraft("ada", "project/1/note/md", { title: "Plan B" });
+    assert.equal(d.settleDraft("ada", "project/1/note/md", { title: "Plan" }, (now) => ({ ...now, id: "n1" }), "note/n1"), false);
+    assert.equal(d.draftOf("ada", "project/1/note/md"), null);
+    assert.deepEqual(d.draftOf("ada", "note/n1")?.value, { title: "Plan B", id: "n1" });
+  });
+});
+
+test("a full or forbidden storage does not stop the typing, and the page asks before it goes", async () => {
+  for (const [name, close, open] of [
+    ["full", () => { room = 20; }, () => { room = Infinity; }],
+    ["forbidden", () => { forbidden = true; }, () => { forbidden = false; }],
+  ] as const) {
+    const t = await openTab();
+    close();
+    t.as((d) => {
+      assert.equal(d.keepDraft("ada", "card/1/text", "a long sentence that does not fit"), false, name);
+      assert.equal(d.draftOf("ada", "card/1/text")?.value, "a long sentence that does not fit", name);
+      assert.equal(d.draftOf("ada", "card/1/text")?.kept, false, name);
+    });
+    assert.equal(t.page.asks(), true, name);
+    open();
+    t.as((d) => assert.equal(d.keepDraft("ada", "card/1/text", "a long sentence that does not fit!"), true, `${name}: there is room again`));
+    assert.equal(t.page.asks(), false, name);
+    t.as((d) => d.keepDraft("ada", "card/1/text", null));
+  }
+});
+
+test("the last words that did fit are better than none after a reload", async () => {
+  const t = await openTab();
+  t.as((d) => d.keepDraft("ada", "card/1/text", "short"));
+  room = 20;
+  t.as((d) => d.keepDraft("ada", "card/1/text", "a much longer sentence"));
+  assert.equal((await openTab()).as((d) => d.draftOf("ada", "card/1/text")?.value), "short");
+  t.as((d) => d.keepDraft("ada", "card/1/text", null));
+  assert.equal(disk.size, 0, "and they go with the rest once it is saved or thrown away");
+});
+
+test("another tab's words are never thrown away by a save here", async () => {
+  const [a, b] = [await openTab(), await openTab()];
+  a.as((d) => d.keepDraft("ada", "card/1/text", "from A"));
+  b.as((d) => d.keepDraft("ada", "card/1/text", "from B"));
+  assert.equal(a.as((d) => d.draftOf("ada", "card/1/text")?.value), "from A", "words typed here stay on this page");
+  a.as((d) => d.settleDraft("ada", "card/1/text", "from A", (now) => now));
+  assert.equal(b.as((d) => d.draftOf("ada", "card/1/text")?.value), "from B");
+  assert.equal((await openTab()).as((d) => d.draftOf("ada", "card/1/text")?.value), "from B");
+});
+
+test("words that were only found here follow the tab they are typed in", async () => {
+  const [a, b] = [await openTab(), await openTab()];
+  a.as((d) => d.keepDraft("ada", "card/1/text", "one"));
+  assert.equal(b.as((d) => d.draftOf("ada", "card/1/text")?.value), "one");
+  let told = 0;
+  b.as((d) => d.watchDrafts(() => { told++; }));
+  a.as((d) => d.keepDraft("ada", "card/1/text", "one two"));
+  assert.equal(b.as((d) => d.draftOf("ada", "card/1/text")?.value), "one two");
+  a.as((d) => d.keepDraft("ada", "card/1/text", null));
+  assert.equal(b.as((d) => d.draftOf("ada", "card/1/text")), null, "saved there: no editor with old words stays open here");
+  assert.equal(told, 2);
+});
+
+test("a page is told of every change, and the same words are the same object until then", async () => {
+  const t = await openTab();
+  let told = 0;
+  const stop = t.as((d) => d.watchDrafts(() => { told++; }));
+  t.as((d) => d.keepDraft("ada", "card/1/text", { value: "x" }));
+  assert.equal(told, 1);
+  t.as((d) => assert.equal(d.draftOf("ada", "card/1/text"), d.draftOf("ada", "card/1/text")));
+  stop();
+  t.as((d) => d.keepDraft("ada", "card/1/text", null));
+  assert.equal(told, 1);
+});
+
+test("the field says that words are not saved once they were left alone or refused, not while they are first typed", async () => {
+  const t = await openTab();
+  t.as((d) => {
+    const waiting = () => d.draftOf("ada", "card/1/text")?.waiting;
+    d.keepDraft("ada", "card/1/text", "ha");
+    assert.equal(waiting(), false, "the person is writing");
+    d.waitDraft("ada", "card/1/text");
+    assert.equal(waiting(), true, "the panel was closed, or the save was refused");
+    d.keepDraft("ada", "card/1/text", "half");
+    assert.equal(waiting(), true, "and it stays until they are saved or thrown away");
+    d.keepDraft("ada", "card/1/text", null);
+    d.keepDraft("ada", "card/1/text", "new words");
+    assert.equal(waiting(), false);
+    d.waitDraft("ada", "card/2/text");
+    assert.equal(d.draftOf("ada", "card/2/text"), null, "nothing was typed there");
+  });
+  assert.equal((await openTab()).as((d) => d.draftOf("ada", "card/1/text")?.waiting), true, "found after a reload");
+});
+
+test("what belongs to a deleted card goes with it, and nothing else", async () => {
+  const before = await openTab();
+  before.as((d) => {
+    for (const thing of ["card/1/text", "card/1/title", "card/12/text", "note/1"]) d.keepDraft("ada", thing, thing);
+    d.keepDraft("ben", "card/1/text", "Ben's");
+  });
+  const t = await openTab();
+  t.as((d) => d.clearDrafts("ada", "card/1/"));
+  t.as((d) => assert.deepEqual(["card/1/text", "card/1/title", "card/12/text", "note/1"].map((x) => d.draftOf("ada", x)?.value ?? null), [null, null, "card/12/text", "note/1"]));
+  assert.equal(t.as((d) => d.draftOf("ben", "card/1/text")?.value), "Ben's");
+});
+
+test("a draft older than 30 days is not shown and is cleared away, whoever it belongs to", async () => {
+  const before = await openTab();
+  before.as((d) => {
+    d.keepDraft("ada", "card/old/text", "old"); d.keepDraft("ben", "card/older/text", "older"); d.keepDraft("ada", "card/young/text", "young");
+    assert.equal(d.DRAFT_DAYS, 30);
+  });
+  age("card/old/", 31); age("card/older/", 400); age("card/young/", 29);
+  disk.set("phd:draft:ada:card/broken/text", "{not json"); disk.set("another-app", "stays");
+  const t = await openTab();
+  assert.equal(t.as((d) => d.draftOf("ada", "card/old/text")), null);
+  t.as((d) => d.watchDrafts(() => {}));
+  assert.deepEqual([...disk.keys()].sort(), ["another-app", "phd:draft:ada:card/young/text"]);
+  assert.equal(t.as((d) => d.draftOf("ada", "card/young/text")?.value), "young");
+});
+
+test("a request kept by the release before is found under its new name", async () => {
+  const url = "/api/projects/p1/template/draft?app=shop";
+  disk.set(`phd:request:ada:${url}`, JSON.stringify({ text: "Please update the guide", revision: null }));
+  disk.set(`phd:request:local:${url}`, JSON.stringify({ text: "typed as nobody", revision: null }));
+  const t = await openTab();
+  t.as((d) => {
+    d.watchDrafts(() => {});
+    assert.deepEqual(d.draftOf("ada", url)?.value, { text: "Please update the guide", revision: null });
+    assert.deepEqual(d.draftOf("local", url)?.value, { text: "typed as nobody", revision: null });
+  });
+  assert.equal([...disk.keys()].some((k) => k.startsWith("phd:request:")), false);
+});

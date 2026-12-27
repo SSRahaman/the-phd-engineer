@@ -6,10 +6,13 @@ import { MarkdownEditor } from "./MarkdownEditor";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { recommendSkills } from "@/lib/stackSkills";
 import { toast } from "./Toaster";
+import { OtherText, Unsaved } from "./Unsaved";
+import { failure, send } from "./board/api";
 import { NoIndex } from "./project/NoIndex";
 import { Badge } from "./ui/Badge";
 import { RelativeTime } from "./ui/RelativeTime";
 import { useFetched } from "./ui/useFetched";
+import { useEdit } from "./useDraft";
 
 /*
   Stack — every dependency the index found, with its version and a cheatsheet.
@@ -24,11 +27,9 @@ interface Tech { name: string; kind: string }
 
 export function StackTab({ projectId, libraries, tech = [] }: { projectId: string; libraries: Library[]; tech?: Tech[] }) {
   const skills = useMemo(() => recommendSkills([...tech.map((t) => t.name), ...libraries.map((l) => l.name)]), [tech, libraries]);
-  const { data: custom, reload } = useFetched<Cheatsheet[]>(`/api/projects/${projectId}/cheatsheets`);
+  const { data: custom, reload, setData } = useFetched<Cheatsheet[]>(`/api/projects/${projectId}/cheatsheets`);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const q = query.trim().toLowerCase();
   const shown = libraries.filter((l) => !q || l.name.toLowerCase().includes(q));
@@ -37,16 +38,6 @@ export function StackTab({ projectId, libraries, tech = [] }: { projectId: strin
     ["Libraries", shown.filter((l) => l.kind === "library" && !l.dev)],
     ["Tools", shown.filter((l) => l.kind === "tool" || (l.dev && l.kind !== "framework"))],
   ];
-
-  async function save(lib: Library) {
-    if (draft === null) return;
-    setBusy(true);
-    const res = await fetch(`/api/projects/${projectId}/cheatsheets`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ library: lib.name, content: draft, version: lib.version }) }).catch(() => null);
-    setBusy(false);
-    if (!res?.ok) { toast("The cheatsheet was not saved. Check the connection and try again.", "error"); return; }
-    setDraft(null);
-    reload();
-  }
 
   return (
     <div className="stack">
@@ -78,8 +69,6 @@ export function StackTab({ projectId, libraries, tech = [] }: { projectId: strin
               <ul className="list card">
                 {libs.map((l) => {
                   const mine = custom?.find((c) => c.library === l.name) ?? null;
-                  const bundled = getBundledCheatsheet(l.name);
-                  const sheet = mine?.content || bundled;
                   const isOpen = open === l.name;
                   return (
                     <li key={l.name + l.source}>
@@ -94,30 +83,12 @@ export function StackTab({ projectId, libraries, tech = [] }: { projectId: strin
                         </span>
                         <span className="row-end is-inline">
                           {l.url && <a className="icon-btn" href={l.url} target="_blank" rel="noreferrer" aria-label={`${l.name} in its registry, opens in a new tab`}><ExternalLink size={14} /></a>}
-                          <button type="button" className="btn btn-sm" aria-expanded={isOpen} onClick={() => { setOpen(isOpen ? null : l.name); setDraft(null); }}>Cheatsheet</button>
+                          <button type="button" className="btn btn-sm" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : l.name)}>Cheatsheet</button>
                         </span>
                       </div>
                       {isOpen && (
-                        <div className="row-detail stack-sm">
-                          {draft !== null ? (
-                            <>
-                              <MarkdownEditor rows={12} placeholder={`Cheatsheet for ${l.name}`} value={draft} onChange={setDraft} />
-                              <div className="cluster">
-                                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void save(l)}>Save cheatsheet</button>
-                                <button type="button" className="btn" onClick={() => setDraft(null)}>Cancel</button>
-                              </div>
-                            </>
-                          ) : (
-                            <>
-                              {sheet ? <MarkdownViewer value={sheet} /> : <p className="muted">No cheatsheet for this dependency.</p>}
-                              <div className="cluster">
-                                <button type="button" className="btn btn-sm" onClick={() => setDraft(mine?.content || bundled || `## ${l.name} ${l.version}\n- `)}><Pencil size={13} aria-hidden /> {mine ? "Edit" : "Write your own"}</button>
-                                {mine && <span className="meta">Updated <RelativeTime iso={mine.updatedAt} />{mine.version ? `, written for ${mine.version}` : ""}</span>}
-                                {!mine && bundled && <span className="meta">Bundled cheatsheet</span>}
-                              </div>
-                            </>
-                          )}
-                        </div>
+                        <Sheet projectId={projectId} lib={l} mine={mine} known={!!custom} onStale={reload}
+                          onSaved={(sheet) => setData((all) => [...(all ?? []).filter((c) => c.library !== sheet.library), sheet])} />
                       )}
                     </li>
                   );
@@ -127,6 +98,63 @@ export function StackTab({ projectId, libraries, tech = [] }: { projectId: strin
           ))}
         </>
       )}
+    </div>
+  );
+}
+
+/** The cheatsheet of one dependency, and its editor. What is typed stays in this browser until the server has it (docs/drafts.md). */
+function Sheet({ projectId, lib, mine, known, onSaved, onStale }: {
+  projectId: string; lib: Library; mine: Cheatsheet | null;
+  /** The project's own cheatsheets are loaded, so `mine` is what the server has. */
+  known: boolean;
+  onSaved: (sheet: Cheatsheet) => void; onStale: () => void;
+}) {
+  const bundled = getBundledCheatsheet(lib.name), stored = mine?.content ?? "";
+  const start = stored || bundled || `## ${lib.name} ${lib.version}\n- `;
+  const edit = useEdit(`project/${projectId}/cheatsheet/${lib.name}`, stored, known);
+  // The editor is open with this text: the one shown before, or one the person has emptied. Neither is an edit yet.
+  const [open, setOpen] = useState<{ text: string; of: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const text = edit.now?.value ?? (open?.of === stored ? open.text : start);
+
+  async function save() {
+    const sent = edit.read();
+    if (!sent) { setOpen(null); return; }
+    setBusy(true);
+    const reply = await send<Cheatsheet>("POST", `/api/projects/${projectId}/cheatsheets`, { library: lib.name, content: sent.value, version: lib.version, was: sent.was });
+    setBusy(false);
+    if (reply.data) {
+      onSaved(reply.data);
+      if (edit.saved(sent, reply.data.content)) setOpen(null); else edit.wait();
+      return;
+    }
+    edit.wait();
+    if (reply.status === 409) onStale();
+    toast(failure("The cheatsheet was not saved.", reply), "error");
+  }
+  function close() { edit.discard(); setOpen(null); }
+
+  if (!open && !edit.now) {
+    return (
+      <div className="row-detail stack-sm">
+        {stored || bundled ? <MarkdownViewer value={start} /> : <p className="muted">No cheatsheet for this dependency.</p>}
+        <div className="cluster">
+          <button type="button" className="btn btn-sm" onClick={() => setOpen({ text: start, of: stored })}><Pencil size={13} aria-hidden /> {mine ? "Edit" : "Write your own"}</button>
+          {mine && <span className="meta">Updated <RelativeTime iso={mine.updatedAt} />{mine.version ? `, written for ${mine.version}` : ""}</span>}
+          {!mine && bundled && <span className="meta">Bundled cheatsheet</span>}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="row-detail stack-sm">
+      {edit.changed && <OtherText what="the cheatsheet" onKeep={edit.keep} onUse={close}><MarkdownViewer value={start} /></OtherText>}
+      <MarkdownEditor rows={12} placeholder={`Cheatsheet for ${lib.name}`} value={text} onChange={(typed) => { setOpen({ text: typed, of: stored }); edit.type(typed === start ? stored : typed); }} />
+      <div className="cluster">
+        <button type="button" className="btn btn-primary" disabled={busy || edit.changed || !text.trim()} onClick={() => void save()}>Save cheatsheet</button>
+        <button type="button" className="btn" onClick={close}>{edit.waiting ? "Discard" : "Cancel"}</button>
+        {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} />}
+      </div>
     </div>
   );
 }
