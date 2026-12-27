@@ -53,5 +53,7 @@ backup:restore`). The Mac kit runs both scripts from its release: `deploy/macmin
 7. `meta/summary.json` has the numbers to compare with afterwards.
 8. **RULE:** the new data is built beside the old, which stays in use until one step puts the new in its place. What
    was there is kept. `test/backupRestoreKill.test.ts` stops a restore before each kind of change.
-9. **RULE:** a value that comes from a backup is data of a stranger. A table, collection or name that no backup may
-   hold is refused (`placeOf` in `restore.ts`), also when every checksum is right.
+9. **RULE:** one restore into a dashboard at a time. The command holds a lock (`DatabasePlace.only`) from its first look
+   to its end. Without it two of them would build their new data in one place.
+10. **RULE:** a value that comes from a backup is data of a stranger. A table, collection or name that no backup may
+    hold is refused (`placeOf` in `restore.ts`), also when every checksum is right.
