@@ -1,6 +1,7 @@
 /** What `phd index` and `phd git` tell of a Frappe bench with several apps of one's own (#card1657, #card1659). */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
+import { renameSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { scanBench } from "../lib/index/frappe.mjs";
 import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
@@ -53,6 +54,16 @@ test("without a project app the index holds the apps of one's own, and nothing e
   assert.deepEqual(sent.docs.files, ["apps/sales_app/README.md"], "paths begin at the bench, where Claude works");
 });
 
+test("a bench whose copy of Frappe is a link is a bench all the same", async () => {
+  // `bench get-app --soft-link` puts a link into `apps/`, and so does a person who keeps Frappe in one place for all benches.
+  const { bench, env, run, index } = await linkedBench("Linked Frappe");
+  const kept = path.join(env.HOME, "frappe");
+  renameSync(path.join(bench, "apps", "frappe"), kept);
+  symlinkSync(kept, path.join(bench, "apps", "frappe"));
+  await run("index");
+  assert.deepEqual(index().index.dirTree.children.map((c) => c.path).sort(), ["apps/hr_tools", "apps/sales_app"], "and nothing else of the bench");
+});
+
 test("a bench with stock apps only has an empty index, and phd index says what to do next", async () => {
   const box = sandbox(), env = { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN };
   const bench = writeTree(path.join(box.root, "frappe-bench"), { Procfile: "web: bench serve\n", "sites/apps.txt": "frappe\n" });
@@ -62,7 +73,13 @@ test("a bench with stock apps only has an empty index, and phd index says what t
   await run("link", "--create", "New bench");
   assert.match(await run("index"), /This bench has no app of your own yet, so the index is empty\. Make your first app with bench new-app, then run phd index again/);
   makeRepo(path.join(bench, "apps", "hr_tools"), box.env, { "hr_tools/hooks.py": "x = 1\n" });
-  assert.doesNotMatch(await run("index"), /no app of your own/);
+  assert.doesNotMatch(await run("index"), /no app of your own/i);
+  const kept = path.join(env.HOME, "hr_tools");
+  renameSync(path.join(bench, "apps", "hr_tools"), kept);
+  symlinkSync(kept, path.join(bench, "apps", "hr_tools"));
+  const linked = await run("index");
+  assert.doesNotMatch(linked, /no app of your own/i, "it has one, and phd follows no link");
+  assert.match(linked, /hr_tools: a link to a folder somewhere else, so it is not in the index\. Run phd link and then phd index in that folder/);
 });
 
 test("a project that is no bench but has a folder apps keeps its whole index", async () => {

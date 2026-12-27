@@ -14,11 +14,14 @@ export function NoIndex({ title = "No device has indexed this project yet." }: {
   );
 }
 
-/** A new bench holds stock apps only, and `phd` never indexes those. Its index is there and empty, so another run changes nothing (#card1659). */
+/**
+ * A new bench holds stock apps only, and `phd` never indexes those. Its index is there and empty, so another run changes nothing (#card1659).
+ * "was found": an app that is a link into the bench is not in the report, and the page cannot know of it. `phd index` names it.
+ */
 export function NoOwnApp() {
   return (
     <div className="panel">
-      <EmptyState title="This bench has no app of your own yet." body={<>Stock apps are not shown here. Make your first app with <code className="code">{"bench\u00a0new-app"}</code>, then run <code className="code">{"phd\u00a0index"}</code> in the bench folder.</>} />
+      <EmptyState title="No app of your own was found in this bench." body={<>Stock apps are not shown here. Make your first app with <code className="code">{"bench\u00a0new-app"}</code>, then run <code className="code">{"phd\u00a0index"}</code> in the bench folder.</>} />
     </div>
   );
 }

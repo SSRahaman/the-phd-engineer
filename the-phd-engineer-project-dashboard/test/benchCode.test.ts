@@ -37,7 +37,7 @@ const draw = await (async () => {
 })();
 
 test("a bench with stock apps only says what to do next, and never to run phd index once more", () => {
-  const says = (sub: string, shown: Shown) => draw(sub, shown).includes("This bench has no app of your own yet.");
+  const says = (sub: string, shown: Shown) => draw(sub, shown).includes("No app of your own was found in this bench.");
   for (const sub of ["features", "directory"]) {
     assert.ok(says(sub, { framework: "frappe", fileCount: 0 }), sub);
     assert.ok(!says(sub, { framework: "frappe", fileCount: 4 }), `${sub} of a bench with an app`);
