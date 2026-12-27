@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { changedFields } from "@/lib/changedFields";
 import type { Project } from "@/lib/store/types";
-import { failure } from "../board/api";
+import { failure, LIMIT_MS } from "../board/api";
 import { MarkdownEditor } from "../MarkdownEditor";
 import { BuiltOn } from "./BuiltOn";
 import { AccountName, RepositoryAccount } from "../RepositoryAccount";
@@ -69,7 +69,7 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
     const body = sent ? changedFields(sent.was as Form, sent.value as Form) : {};
     if (!Object.keys(body).length) { draft.set(null); onClose(); return; }
     setBusy(true); setError("");
-    const res = await fetch(`/api/projects/${project.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, was: sent!.was }) }).catch(() => null);
+    const res = await fetch(`/api/projects/${project.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, was: sent!.was }), signal: AbortSignal.timeout(LIMIT_MS) }).catch(() => null);
     const answer = (await res?.json().catch(() => null)) as (Project & { error?: string; code?: string }) | null;
     setBusy(false);
     if (!res?.ok) {
@@ -77,9 +77,10 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
       if (left) keep(left);                             // typed back while it was on its way: nothing to save
       draft.wait();
       if (answer?.code === "changed") onSaved();        // reads the page again, so the form can show the other text
-      setError(res?.status === 401 || res?.status === 403 ? failure("The project was not saved.", { ok: false, status: res.status, data: null, error: null })
-        : res?.status === 409 && answer?.code !== "changed" ? "Another project already has that name. Choose a different one."
-          : answer?.error || "The project was not saved. Check the connection and try again.");
+      const status = res?.status ?? 0, plain = failure("The project was not saved.", { ok: false, status, data: null, error: null });
+      setError(status === 401 || status === 403 ? plain                      // the server's own words for these are for programs
+        : status === 409 && answer?.code !== "changed" ? "Another project already has that name. Choose a different one."
+          : answer?.error || plain);
       return;
     }
     setAnswered(answer);

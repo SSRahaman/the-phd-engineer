@@ -8,6 +8,7 @@ import { MarkdownEditor } from "../MarkdownEditor";
 import { toast } from "../Toaster";
 import { Unsaved } from "../Unsaved";
 import { addWords, useDraft } from "../useDraft";
+import { failure, send as request } from "../board/api";
 import { EmptyState } from "../ui/EmptyState";
 import { LoadFailed } from "../ui/LoadFailed";
 import { RelativeTime } from "../ui/RelativeTime";
@@ -34,11 +35,11 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
 
   const reload = () => { kept.reload(); removed.reload(); };
 
-  async function send(url: string, method: string, body?: unknown): Promise<boolean> {
+  async function send(url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<boolean> {
     setBusy(true);
-    const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
+    const reply = await request(method, url, body);
     setBusy(false);
-    if (!res?.ok) { toast("That was not saved. Check the connection and try again.", "error"); return false; }
+    if (!reply.ok) { toast(failure("That was not saved.", reply), "error"); return false; }
     reload();
     return true;
   }

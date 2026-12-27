@@ -11,6 +11,7 @@ import { MarkdownEditor } from "./MarkdownEditor";
 import { StandingRules } from "./StandingRules";
 import { UsedSkillsPanel } from "./UsedSkillsPanel";
 import { toast } from "./Toaster";
+import { failure, send } from "./board/api";
 import { Badge } from "./ui/Badge";
 import { CopyButton } from "./ui/CopyButton";
 import { LoadFailed } from "./ui/LoadFailed";
@@ -174,15 +175,15 @@ function PromptPart({ which, title, copyText, t, projectId, app, reload, onSaved
     const sent = edit.read();
     if (!sent) { setOpen(null); return; }
     setBusy(true);
-    const res = await fetch(`/api/projects/${projectId}/template`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ [which]: sent.value, [`${which}Was`]: sent.was, app: app || undefined }) }).catch(() => null);
+    const reply = await send<TemplateState>("PUT", `/api/projects/${projectId}/template`, { [which]: sent.value, [`${which}Was`]: sent.was, app: app || undefined });
     setBusy(false);
-    if (!res?.ok) {
+    if (!reply.data) {
       edit.wait();
-      toast(res?.status === 409 ? "Someone changed this part after you began." : "That part was not saved. Check the connection and try again.", "error");
-      if (res?.status === 409) reload();
+      toast(reply.status === 409 ? "Someone changed this part after you began." : failure("That part was not saved.", reply), "error");
+      if (reply.status === 409) reload();
       return;
     }
-    const answer = (await res.json()) as TemplateState;
+    const answer = reply.data;
     if (edit.saved(sent, answer[`${which}Saved`] ?? sent.value)) setOpen(null); else edit.wait();
     onSaved(answer);
   }
