@@ -32,7 +32,11 @@ An entry cannot be changed. When a decision changes, add the new one and choose 
 
 ![A new page for users with its title, three steps and the button Save page](screen%20shots/docs-new-page.webp)
 
-**If you leave before you save**, your words stay in this browser for 30 days. Open **Docs** or the page you were changing again, and they are there. If you opened another page meanwhile, you see **A new page is not saved yet**. Choose **New page** to go on. Then save, or choose **Discard**. If someone else saved the page meanwhile, you see both texts and choose which one stays.
+**If you leave before you save**, your words stay in this browser for 30 days. Open **Docs** or the page you were changing again, and they are there. If you opened another page meanwhile, you see **A new page is not saved yet**. Choose **New page** to go on. Then save, or choose **Discard**.
+
+**To change a page later**, open it and choose the pencil to the right of its title. Finish with **Save page**.
+
+**If someone else changed the page meanwhile**, your text is not saved yet, and a box says so. **See the other text** shows theirs. **Use the other text** drops yours. To keep yours, choose **Keep my text**, then **Save page** once more. It takes the place of theirs.
 
 **To format a page, type these signs.** The preview shows the result. Only a link to another page keeps its brackets there. It works after you choose **Save page**.
 
