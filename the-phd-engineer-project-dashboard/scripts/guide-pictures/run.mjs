@@ -97,7 +97,8 @@ async function take(group, wanted, look) {
         if (shot.terminal) await stage.html(terminalPage(shot.terminal, shot.folder ?? "website"));
         else await stage.open(typeof shot.open === "function" ? shot.open(w) : shot.open);
         await shot.act?.(stage, w);
-        await stage.rewrite([[app.base.replace("localhost", "(?:localhost|127\\.0\\.0\\.1)"), "https://your-dashboard.example.com"], ...(shot.rewrite ?? [])]);
+        // Everything here was made just now, however long the pictures before this one took.
+        await stage.rewrite([[app.base.replace("localhost", "(?:localhost|127\\.0\\.0\\.1)"), "https://your-dashboard.example.com"], ["\\d+ min ago", "just now"], ...(shot.rewrite ?? [])]);
         await stage.rest();
         if (shot.marks) await stage.mark(shot.marks);
         const clip = await clipOf(stage, shot.terminal ? { crop: { css: ".window" } } : shot, size);
