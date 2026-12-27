@@ -41,7 +41,7 @@ Anyone who can write a card, or share a page, writes Markdown. `mdInline.ts` esc
 
 **`<ref>` in Markdown is a word.** Cards, notes on cards, rules and notes on connections arrive as HTML, from the editor, or as Markdown, from Claude. `isHtml` in `sanitize.ts` tells them apart, for everybody who stores, shows, searches or hands on such a text.
 
-- **Stored:** `cleanText` cleans HTML and keeps Markdown as it was typed. Until #card1660 both were cleaned: “run `git clone <url>`” lost its address, and a card with `<style>` and `</style>` lost every step between them.
+- **Stored:** `cleanText` cleans HTML and keeps Markdown as it was typed. Until #card1660 both were cleaned: “run `git clone <url>`” lost its address, and a card with `<style>` and `</style>` lost every step between them. What is no text is stored as no text: a list sent as `body` would keep its whole board from opening.
 - **Handed to Claude:** `textWords` takes the tags out of HTML and leaves Markdown whole. A rule such as “name the branch `fix/<card>`” reached Claude and `.phd/SOP.md` without its last word. `sopHashOf` gives the file of such a project a new number, so its computers write it again. All other files stay as they are.
 - **Shown:** only through `renderRich` or `editorHtml`, because stored Markdown can hold any tag. `test/angleBrackets.test.ts` tries the dangerous ones.
 

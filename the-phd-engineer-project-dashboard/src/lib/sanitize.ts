@@ -26,8 +26,9 @@ export const isHtml = (src: string): boolean => HTML_START.test(src);
  * >>> WHY: `<ref>` in Markdown is a word. Cleaned as HTML, "run `git clone <url>`" lost its address, and a card with
  * `<style>` and `</style>` lost all steps between them, for good (#card1660).
  * >>> RESTRICTION: Markdown is stored with every tag in it. Show it only through `renderRich` or `editorHtml`.
+ * >>> RULE: what is no text becomes no text, as `sanitizeHtml` does it. A list sent as `body` was stored, and its board did not open.
  */
-export const cleanText = (text: string): string => (isHtml(text) ? sanitizeHtml(text) : text);
+export const cleanText = (text: unknown): string => (typeof text !== "string" ? "" : isHtml(text) ? sanitizeHtml(text) : text);
 
 /** The words of a stored text, for Claude or for one line: HTML without its tags, Markdown as it was typed. */
 export const textWords = (text: string): string => (isHtml(text) ? stripTags(text) : text);
@@ -52,7 +53,7 @@ const SIZED = new Set(["td", "th", "col", "colgroup"]);
 const COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)|[a-z]{3,20})$/;
 
 /** A card's description, or a note on a card, as it is stored. */
-export const cardText = (text: string): string => cleanText(text).slice(0, 40000);
+export const cardText = (text: unknown): string => cleanText(text).slice(0, 40000);
 
 export function sanitizeHtml(html: unknown): string {
   if (typeof html !== "string" || !html) return "";

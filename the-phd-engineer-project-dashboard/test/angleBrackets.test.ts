@@ -55,6 +55,18 @@ test("Markdown is stored as it was typed, and HTML is cleaned as before", () => 
   assert.equal(cardText("a".repeat(50_000)).length, 40_000);
 });
 
+test("a body that is no text is not stored: a list in its place kept the whole board from opening", async () => {
+  const store = await getStore();
+  const p = await project("Harbour list");
+  const [board] = await store.listBoards(p.id), [lane] = await store.listColumns(board.id);
+  for (const body of [["one", "two"], { one: 1 }, 7, true]) {
+    const made = await (await cards.POST(send("POST", { columnId: lane.id, title: "Orders", body }))).json();
+    assert.ok(!made.body, JSON.stringify(made.body));
+    assert.ok(!(await (await card.PATCH(send("PATCH", { body }), at(made.id))).json()).body, JSON.stringify(body));
+    assert.equal((await feedback.POST(send("POST", { note: body }), at(made.id))).status, 400, JSON.stringify(body));
+  }
+});
+
 test("no text brings a program into the page or the editor, wherever it stands", () => {
   for (const bad of ["<script>bad()</script>", '<img src=x onerror="bad()">', '<svg onload="bad()">', '<a href="javascript:bad()">x</a>', '<iframe src="https://example.com"></iframe>', "<style>*{display:none}</style>"]) {
     for (const text of [bad, `Words first ${bad}`, `\`code\` ${bad}`, `- ${bad}`, `| a |\n|---|\n| ${bad} |`, `<p>${bad}</p>`, `<p>x</p>\n\n${bad}`]) {
