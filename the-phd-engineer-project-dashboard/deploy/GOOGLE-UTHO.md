@@ -269,10 +269,10 @@ The same guard works in the other direction, from Utho back to Cloud Storage.
 
 **The download is built, the way back is not.** **Settings → Backup** downloads everything the
 workspace holds, the database and the files in Utho, as one checked file, and the credentials as a
-second one behind a passphrase ([steps](../../phd%20documentation/user%20documentation/12-backup.md)).
-The command that loads them on the Mac is still open ([docs/build/README.md](../docs/build/README.md),
-item 1). Until it exists, a downloaded backup is a copy that you can check and read, beside Firestore's
-own backups ([README.md](README.md#backups)) and whatever copies of the bucket you make in Utho.
+second one behind a passphrase. The command that loads them on the Mac is still open
+([docs/build/README.md](../docs/build/README.md), item 1). Until it exists, a downloaded backup is a
+copy that you can check and read, beside Firestore's own backups ([README.md](README.md#backups) has
+the steps for both) and whatever copies of the bucket you make in Utho.
 
 ## What was not run
 
