@@ -118,7 +118,7 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 ### Once per Mac or Linux computer
 
-Make sure Node.js 18 or newer, Git and Claude Code are installed. Open **Connect** on your dashboard. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
+Make sure Node.js 18 or newer, Git and Claude Code are installed ([how to check](phd%20documentation/user%20documentation/05-connect-mac.md#before-you-start)). Open **Connect** on your dashboard. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
 1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. The two commands in that line are steps 3 and 4. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write `~/.bashrc` in place of `~/.zshrc`.

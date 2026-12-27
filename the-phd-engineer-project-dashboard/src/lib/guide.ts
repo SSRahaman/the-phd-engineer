@@ -431,9 +431,13 @@ Apps marked **Stock app, read-only** belong to Frappe. Claude reads them and nev
 
 ### Before you start
 
-You need a Mac or a Linux computer with Claude Code, Git and Node.js 18 or newer. Node.js is a free program that the helper needs. To check it, open Terminal, type \`node --version\` and press Return. A number such as \`v22.1.0\` is right. If Terminal says **command not found**, get Node.js from [nodejs.org](https://nodejs.org), open a new Terminal window and check again.
+You need a Mac or a Linux computer with Claude Code, Git and Node.js 18 or newer. Node.js is a free program that the helper needs.
 
-**To open Terminal on a Mac**, press Command and Space, type Terminal and press Return.
+1. Open Terminal. On a Mac, press Command and Space, type Terminal and press Return.
+2. Type \`node --version\` and press Return. A number such as \`v22.1.0\` is right.
+3. Do the same with \`git --version\` and with \`claude --version\`.
+
+If Terminal says **command not found**, install that program first. Node.js comes from [nodejs.org](https://nodejs.org). Then open a new Terminal window and check again.
 
 ### Once for each computer
 

@@ -22,7 +22,7 @@ You need Node.js 18 or newer, Git and Claude Code on the computer.
 2. Type `node --version` and press **Return**. A number such as `v22.1.0` is right.
 3. Do the same with `git --version` and with `claude --version`.
 
-If Terminal says **command not found**, install that program first. Then open a new Terminal window and check again.
+If Terminal says **command not found**, install that program first. Node.js comes from [nodejs.org](https://nodejs.org). Then open a new Terminal window and check again.
 
 ## Once for each computer
 
