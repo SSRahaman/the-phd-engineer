@@ -279,6 +279,30 @@ test("a home folder kept in Git is never led to GitHub; one that has an address 
   } finally { rmSync(path.join(house, ".git"), { recursive: true, force: true }); }
 });
 
+test("a link that phd up to 0.3.6 wrote into a new service or app says nothing about it: the project around it is not its own", async () => {
+  repo(top, "https://demo-work@github.com/demo-work/my-product.git", "p_master");
+  fake.accounts.p_master = { project: { repository: "github.com/demo-work/my-product", account: "demo-work" } };
+  const web = repo(path.join(top, "website"), null, "p_master");
+  let r = await phd(web, "git", "account", "demo-shop");
+  assert.match(r.stdout, /git remote add origin https:\/\/demo-shop@github\.com\/demo-shop\/website\.git\n[\s\S]*\n {2}Afterwards run phd link --all in the folder My product\./);
+  assert.doesNotMatch(r.stdout, /my-product/);
+  // a second working copy of the project has the link rightly, and no address when the project has none
+  git(top, box.env, "remote", "remove", "origin"); git(top, box.env, "add", ".phd.json"); git(top, box.env, "commit", "-qm", "link");
+  git(top, box.env, "worktree", "add", "-q", path.join(top, "fix"));
+  assert.match((await phd(path.join(top, "fix"), "git", "account", "demo-work")).stdout, /git remote add origin https:\/\/demo-work@github\.com\/demo-work\/my-product\.git\n/);
+
+  benchApp("sales_app"); link(bench, "p_bench");
+  const app = link(benchApp("hr_tools"), "p_bench"), crm = link(benchApp("crm_plus", ["upstream", "https://demo-work@github.com/demo-shop/crm_plus.git"]), "p_bench");
+  r = await phd(app, "git", "account", "demo-shop");
+  assert.match(r.stdout, /git remote add origin https:\/\/demo-shop@github\.com\/demo-shop\/hr_tools\.git\n[\s\S]*\n {2}Afterwards run phd git here\./);
+  assert.doesNotMatch(r.stdout, /sales_app/);
+  // the account that was chosen for the app counts there, in each place that compares
+  assert.match((await phd(crm, "git", "account")).stdout, /^\n {2}crm_plus {2}[\s\S]*project +demo-shop, another account than this folder uses/);
+  assert.match((await phd(crm, "status")).stdout, /Git uses demo-work in this folder, and the project uses demo-shop/);
+  assert.match(word(await push(crm, "git push"))?.permissionDecisionReason ?? "", /go out as demo-work, but crm_plus uses demo-shop\./);
+  assert.match(await start(crm), /Git account: a push from apps\/crm_plus to github\.com\/demo-shop\/crm_plus goes out as demo-work, but crm_plus uses demo-shop/);
+});
+
 test("a folder without a repository of its own: the one above is named when it holds this folder, and left alone when it does not", async () => {
   // what `phd link --all` makes of a bench: a repository that leaves the apps out. This app came from `bench new-app --no-git`
   repo(bench, null, "p_bench"); writeFileSync(path.join(bench, ".gitignore"), "/*\n!/.gitignore\n!/.phd.json\n");

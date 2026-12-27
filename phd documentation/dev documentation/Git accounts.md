@@ -48,6 +48,8 @@ A folder can lie in a repository that leaves it out. `phd link --all` gives a be
 
 **A home folder never gets these steps** (`wholeHome` in `lib/services.mjs`). Some people keep their settings files in Git, so the home folder is a repository. The three steps would then put everything on GitHub. One that has an address already takes its account as every other folder does.
 
+**A `.phd.json` in such a folder can say the same wrong thing.** `phd link` up to 0.3.6 wrote the project of the folder around it into a new service or app. So a link that names the project of the folder above does not make the choice its own, unless both are working copies of one repository (`commonGitDir`). For an app, `benchScope` in `lib/project.mjs` decides, as it does for the memory: the account chosen for the app counts in `phd git account`, `phd status`, the brief and the word before a push.
+
 ## Who keeps the password
 
 phd never sees it. Git asks for it and hands it to the programs that `credential.helper` names. Three things can be the case, and `whyAskedAgain` tells them apart. It reads the names of the programs in Git's order, where an empty one takes away those before it, and starts none.

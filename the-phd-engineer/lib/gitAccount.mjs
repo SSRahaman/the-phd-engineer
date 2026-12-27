@@ -23,7 +23,7 @@ import { gitEnv, SAFE_CONFIG } from "./git.mjs";
 import { isAppName } from "./index/frappe.mjs";
 import { Fail, printable } from "./log.mjs";
 import { home } from "./paths.mjs";
-import { activeLink } from "./project.mjs";
+import { activeLink, benchScope } from "./project.mjs";
 import { pushesIn } from "./pushCommand.mjs";
 import { KEY, withoutAlias } from "./remoteUrl.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
@@ -298,9 +298,6 @@ export function chosenFor(accounts, app = null) {
  */
 export const otherAccount = (read, chosen) => read?.addresses.find((a) => a.login && sameRepository(a, chosen) && !same(a.login, chosen.account)) ?? null;
 export const sameRepository = (a, chosen) => same(a?.repository, chosen?.repository);
-/** The app of a bench that `dir` is in, by its place. The bench is the linked folder: an app with a link of its own is a project. */
-export const appIn = (link, dir) => /^apps[\\/]([^\\/]+)/.exec(path.relative(link.root, dir))?.[1] ?? null;
-
 /**
  * Whose accounts are to be asked for at the start of a session: this project's and those of the services below its folder,
  * each once a day. `project` is what the brief says: when that is not what was kept, the choice has changed since.
@@ -317,7 +314,7 @@ export function accountsDue(state, { root, projectId, links, project = null, app
 /** For `phd status` and `phd doctor`: `{ uses, chosen }` when this folder and its project have different accounts, else null. `api` null: from the last answer only. */
 export async function differsHere({ api, env, cwd, link }) {
   const accounts = (api && await askAccounts({ api, env, projectId: link.project }).catch(() => null)) ?? knownAccounts(readState(env), link.project);
-  const chosen = chosenFor(accounts, appIn(link, path.resolve(cwd))), other = chosen && otherAccount(await readAccount(cwd), chosen);
+  const { app } = await benchScope(link.root, cwd), chosen = chosenFor(accounts, app), other = chosen && otherAccount(await readAccount(cwd), chosen);
   return other ? { uses: other.login, chosen: chosen.account } : null;
 }
 
@@ -356,7 +353,7 @@ export async function wordBeforePush(input, env = process.env) {
     const { link } = activeLink(dir, cfg);
     const accounts = link && knownAccounts(state, link.project);
     if (!accounts) return null;
-    const app = appIn(link, dir), chosen = chosenFor(accounts, app);
+    const { app } = await benchScope(link.root, dir), chosen = chosenFor(accounts, app);
     const read = chosen && await readAccount(dir, { remote }), other = read && !read.guessed && otherAccount(read, chosen);      // for a guess Git itself stops
     if (!other) return null;
     const own = app && chosen === accounts.apps[app], away = path.relative(cwd, dir), where = away.startsWith("..") ? dir : away;

@@ -11,14 +11,14 @@ import path from "node:path";
 import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
-import { closedRepository, repoRoot, repoState } from "../git.mjs";
-import { addressFor, appIn, askAccounts, chosenFor, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken, whyAskedAgain } from "../gitAccount.mjs";
-import { benchContext, isBench, scanBench } from "../index/frappe.mjs";
+import { closedRepository, commonGitDir, repoRoot, repoState } from "../git.mjs";
+import { addressFor, askAccounts, chosenFor, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken, whyAskedAgain } from "../gitAccount.mjs";
+import { benchContext, scanBench } from "../index/frappe.mjs";
 import { findOnPath } from "../install.mjs";
 import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
-import { activeLink } from "../project.mjs";
+import { activeLink, benchScope } from "../project.mjs";
 import { appLinks, few, findServices, holdsServices, LEFT, masterFolder, wholeHome } from "../services.mjs";
 import { readState } from "../state.mjs";
 import { ask, interactive, notOpened } from "./context.mjs";
@@ -79,6 +79,7 @@ function typed(args) {
  * compare: not signed in, not linked, or a dashboard that does not know the question. `old` says how old a kept answer is.
  * `own`: the choice was made for this very folder. >>> RULE: a repository inside a linked folder (`around`) is a new service, and one in a
  * bench a new app, until the dashboard knows it. Taken for the project around it, it was told to go into the repository of that project.
+ * A `.phd.json` with the project of the folder around it changes nothing: `phd link` up to 0.3.6 wrote one into a new service or app.
  * @param {{ answers: Map<string, Promise<object | null>>, silent?: boolean }} asked   one question for each project, also when
  *   it has many apps, and none after the first without an answer: thirty services would wait thirty times
  */
@@ -90,12 +91,14 @@ async function ofProject({ env, cwd }, dir, asked = { answers: new Map() }) {
   if (!asked.answers.has(id)) asked.answers.set(id, asked.silent ? kept() : askAccounts({ api: clientFor(cfg, env, { timeoutMs: 8000 }), env, projectId: id }).catch(kept));
   const line = liveLine();
   line.show("  asking the dashboard…");
-  const accounts = await asked.answers.get(id), at = appIn(link, dir);
+  const accounts = await asked.answers.get(id), { bench, app: at } = await benchScope(link.root, dir);
   line.clear();
   if (!accounts?.answered) return null;
-  const app = at && sameFolder(path.join(link.root, "apps", at), dir) && await isBench(link.root) ? at : null, linked = sameFolder(link.root, dir);
+  const app = at && sameFolder(path.join(bench, "apps", at), dir) ? at : null, above = activeLink(path.dirname(link.root), cfg).link;
+  // a second working copy inside the project has the same link rightly
+  const astray = !app && above?.project === id && await commonGitDir(link.root) !== await commonGitDir(above.root), linked = !astray && sameFolder(link.root, dir);
   const own = app ? Object.hasOwn(accounts.apps, app) : linked, name = app ?? (linked ? readState(env).projects[id]?.name : null) ?? null;
-  return { app, own, around: app || linked ? null : link.root, name, chosen: app && !own ? null : chosenFor(accounts, app), old: accounts.old ?? null };
+  return { app, own, around: app || linked ? null : astray ? above.root : link.root, name, chosen: app && !own ? null : chosenFor(accounts, app), old: accounts.old ?? null };
 }
 
 /* ── phd git account ──────────────────────────────────────────────────────────────────── */

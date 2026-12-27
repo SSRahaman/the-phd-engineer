@@ -196,7 +196,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // Devices about this release, and then nothing here shows that an older one was in use.
     const line = endUnaskedSync(env, cfg) ? SWITCHED_OFF.join(" ") : "";
     startReceiver(env, cfg);                              // only where a person switched background sync on
-    const { app } = await benchScope(root, cwd);
+    const { app, bench } = await benchScope(root, cwd);
     const state = readState(env);
     // housekeeping that must not cost the hook anything: make sure the dashboard knows this device and this checkout
     const unknown = !isRegistered(state, cfg, env) || state.links?.[root]?.projectId !== projectId || !state.links[root].posted;
@@ -229,7 +229,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // The one about memory points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
     // >>> RULE: they get the time that is left. Git can be slow, and waiting for it once cost the whole brief (#card1612).
     const notes = (await Promise.all([
-      accountNote({ api, env, root, app, projectId, project: brief.project }),
+      accountNote({ api, env, root: app ? bench : root, app, projectId, project: brief.project }),
       text.includes("Memory on this bench") && missingMemory(root, app ?? brief.project?.frappeApp ?? null).then(memoryNote),
     ].map((n) => within(Promise.resolve(n).catch((e) => debug("note:", e?.message)), deadline - Date.now())))).filter(Boolean).join("\n\n");
     return context(event, notes ? `${clamp(text, CONTEXT_CAP - notes.length - 2)}\n\n${notes}` : clamp(text, CONTEXT_CAP), line);
