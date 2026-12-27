@@ -81,10 +81,12 @@ Reading them back — `phd pull` (`lib/pull.mjs`), read scope:
 
 ## What the device computes and pushes — `lib/push.mjs`
 
+`phd index` in a bench sends `facets/frappe` first. The answers to the facets and to `git/snapshot` name the project app of now (`frappeApp`, or `null`), and that app is indexed. A dashboard before #card1659 leaves it out: then what `phd link` heard counts.
+
 | call | body |
 |---|---|
-| `PUT /api/projects/{id}/index` | `{ index: ProjectIndex, deviceId, deviceName, root }` — tree, tech stack, libraries, features, docs, dependency graph (`lib/index/`) |
-| `PUT /api/projects/{id}/git/snapshot` | `{ deviceId, deviceName, at, repos: [GitRepoState] }` — one repo, or one per app on a Frappe bench (`app` names it). Each: `{ app, root, isRepo, branch, detached, upstream, remoteUrl, host, webUrl, ahead, behind, fetchedAt, dirty, changed: [{ code, path }] (≤ 200), changedCount, lastCommit, log (≤ 40) }`. Commit `subject` / `author` have control, bidi and invisible characters removed; `hash` / `short` are hex and `date` is an ISO date (or empty) — a commit message cannot shift one field into another. When the repository's own config could not be checked, `changed` is empty (status was not run). |
+| `PUT /api/projects/{id}/index` | `{ index: ProjectIndex, deviceId, deviceName, root, bench? }` — tree, tech stack, libraries, features, docs, dependency graph (`lib/index/`). `bench`: the command ran in the bench, so the app in `root` is what the person asked for. Without it, `409` for the code of one app when the project is the whole bench or another app (#card1657) |
+| `PUT /api/projects/{id}/git/snapshot` | `{ deviceId, deviceName, at, repos: [GitRepoState] }` — one repo, or one per app on a Frappe bench (`app` names it). Each: `{ app, root, isRepo, branch, detached, upstream, remoteUrl, host, webUrl, ahead, behind, fetchedAt, dirty, changed: [{ code, path }] (≤ 200), changedCount, lastCommit, log (≤ 40) }`. Commit `subject` / `author` have control, bidi and invisible characters removed; `hash` / `short` are hex and `date` is an ISO date (or empty) — a commit message cannot shift one field into another. When the repository's own config could not be checked, `changed` is empty (status was not run). `kept: true` in the answer: this was one app of a linked bench, and the report of the whole bench stays |
 | `PUT /api/projects/{id}/facets/rust` | `{ deviceId, deviceName, data: { workspaceRoot, toolchain, edition, msrv, crates: [{ name, version, path, kinds, edition, features, uses, binaries }], dependencies: [{ name, version }], profiles } }` |
 | `PUT /api/projects/{id}/facets/frappe` | `{ deviceId, deviceName, data: { bench, apps: [{ name, version, branch, core, remoteUrl, modules }], sites } }` |
 
