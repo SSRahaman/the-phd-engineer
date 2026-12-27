@@ -9,7 +9,7 @@ export const digest = (s: string | Buffer) => createHash("sha256").update(s).dig
 import { documentationRemoved as deleted } from "../store/collections";
 export { documentationReports as reports, documentationRemoved as deleted } from "../store/collections";
 export const fileId = (project: string, path: string) => "file-" + digest(project + "\0" + path.normalize("NFC").toLowerCase());
-export const imageKey = (project: string, sha: string) => "documentation/" + project + "/" + sha;
+export { imageKey } from "../store/bucketLayout";
 export const imageTypes: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 
 export function docPath(doc: DocInfo) {
