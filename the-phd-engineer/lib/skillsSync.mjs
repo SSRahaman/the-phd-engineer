@@ -219,8 +219,7 @@ async function bring(c) {
   if (pub && !check && from !== marker) writeMarker(c.dir, from);
   // one direction a run: nothing is sent now, and a yes that came with it (`add`) is used up
   if (libraryMoved) {
-    const r = await download(c, from), restored = r.outcome === "updated" ? s.missing.filter((p) => c.theirs.has(skillPathKey(p))) : [];
-    return { ...r, ...names, ...(restored.length ? { restored } : {}), own: [...s.own, ...s.joined], again: !!(s.joined.length || (c.add && s.own.length) || c.waits?.brought.length || c.waits?.out.length) };
+    return { ...(await download(c, from)), ...names, own: [...s.own, ...s.joined], again: !!(s.joined.length || (c.add && s.own.length) || c.waits?.brought.length || c.waits?.out.length) };
   }
 
   const next = nextVersion(c, s), settled = next.digest === c.waits?.digest, toSend = !settled && next.digest !== pub?.digest;

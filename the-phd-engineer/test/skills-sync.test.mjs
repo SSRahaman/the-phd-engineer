@@ -727,6 +727,22 @@ test("an update that puts a deleted file back names it (#card1560)", async () =>
   assert.match(r.stdout, /put back, missing here: references\/guide\.md/, "deleted here, and here again with the new text");
 });
 
+test("a small install: a file that is missing here has become a large one, so it stays in the cloud and nothing says that it was put back, or removed (#card1561)", async () => {
+  await small();
+  rmSync(at("old.md"));
+  publishV(2, { ...V1, "data/big.txt": BIG, "old.md": `${BIG}more` });
+  for (const args of [["--check"], []]) assert.match((await sync("field-notes", ...args)).stdout, /the same here and in the library v2/, "what the check says is what happens");
+  publishV(3, { ...V1, "data/big.txt": BIG }); await sync("field-notes");
+  rmSync(at("old.md"));
+  publishV(4, { ...V1, "SKILL.md": md("# Fourth"), "data/big.txt": BIG, "old.md": `${BIG}more` });
+  for (const args of [["update", "field-notes", "--check"], ["sync", "field-notes", "--check"], ["sync", "field-notes"]]) {
+    const r = await runCli(["skills", ...args], { env: box.env, cwd: box.root });
+    assert.match(r.stdout, /v3 → v4/);
+    assert.doesNotMatch(r.stdout, /put back|removed/, args.join(" "));
+  }
+  assert.ok(!("old.md" in here()));
+});
+
 test("a link in the place of a file that only the waiting version has is not taken for a deleted file (#card1560)", async () => {
   await installed();
   put({ "topics/a.md": "a\n" }); await sync("field-notes", "--add");

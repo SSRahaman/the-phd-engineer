@@ -432,7 +432,8 @@ function respell(dir, rel) {
  * @param {NodeJS.ProcessEnv | null} [o.env]   when given, files that a version sent from here leaves out are not put back while it waits for the owner (`removalNow`)
  * @param {{ seq: number, dropped?: string[] } | null} [o.leave]  that version, when the caller knows it. It counts while it is newer than the published one
  * @param {(e: { step: "download", done: number, of: number, bytes: number, ofBytes: number }) => void} [o.onProgress]
- * @returns {Promise<{ name: string, outcome: "installed" | "updated" | "current" | "skipped" | "gone" | "absent", from?: string, to?: string, why?: string, paths?: string[], way?: string | null, written?: number, renamed?: number, removed?: number, cloud?: number, bytes?: number, lite?: boolean, pending?: boolean }>}
+ * @returns {Promise<{ name: string, outcome: "installed" | "updated" | "current" | "skipped" | "gone" | "absent", from?: string, to?: string, why?: string, paths?: string[], way?: string | null, written?: number, renamed?: number, removed?: number, restored?: string[], cloud?: number, bytes?: number, lite?: boolean, pending?: boolean }>}
+ *   `restored`: those of the written files that were missing here
  */
 export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true, matchExisting = false, as = null, manifest = null, env = null, leave = null, onProgress }) {
   const n = checkSkillName(name);
@@ -524,7 +525,9 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     if (upToDate) return { name, outcome: "current", to: marker.label, lite };
     const outcome = marker ? "updated" : "installed";
     const bytes = toWrite.reduce((sum, f) => sum + f.size, 0);
-    if (check) return { name, outcome, pending: true, from: marker?.label, to: m.label, written: toWrite.length, renamed: renames.length, removed: toRemove.length, cloud, bytes, lite };
+    const restored = toWrite.map((f) => f.path).filter((p) => gone.has(skillPathKey(p))), back = restored.length ? { restored } : {};
+    // a file that is gone from the disk already is not one that the update removes
+    if (check) return { name, outcome, pending: true, from: marker?.label, to: m.label, written: toWrite.length, renamed: renames.length, removed: toRemove.filter((p) => !missing.has(p)).length, ...back, cloud, bytes, lite };
 
     const record = markerFor({ library: api.url, name, version: m, files: wanted, lite });
 
@@ -590,7 +593,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
       }
       pruneEmpty(dir, [...toRemove, ...renames.map((r) => r.from)]);
       writeMarker(dir, record);
-      return { name, outcome, from: marker?.label, to: m.label, written: toWrite.length, renamed: renames.length, removed, cloud, bytes, lite };
+      return { name, outcome, from: marker?.label, to: m.label, written: toWrite.length, renamed: renames.length, removed, ...back, cloud, bytes, lite };
     } finally {
       rmSync(staging, { recursive: true, force: true });
     }
