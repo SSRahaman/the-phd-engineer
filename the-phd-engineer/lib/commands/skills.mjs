@@ -32,7 +32,7 @@ import { loadRegistry } from "../stacksRegistry.mjs";
 import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, leftOut, localState, Refused, removeSkill, reportInstalls, skillsRoot, SkillsBusy, sweepStaging, withSkillsLock } from "../skillsLibrary.mjs";
 import { checkSkillName, skillPathKey } from "../skillPaths.mjs";
 import { asKeys, lastSent, rememberSent } from "../skillsNote.mjs";
-import { againstPublished, flagText, PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
+import { againstPublished, flagText, MOVED, PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
 import { syncSkill } from "../skillsSync.mjs";
 import { liveLine, plural, skillProgress } from "../progress.mjs";
 import { backgroundSync, startReceiver } from "../receiver.mjs";
@@ -104,7 +104,7 @@ function printResults(results, { check = false } = {}) {
       say(`  ${bad("✗")} ${name}  skipped${where}: ${printable(r.why ?? "")}`);
       if (r.paths?.length) say(`      ${some(r.paths)}`);
       if (r.way) say(dim(`      ${r.way}.`));
-      if (r.paths?.length) say(`      ${dim("to replace them with the library's files: add --force")}`);
+      if (r.force) say(`      ${dim("to replace them with the library's files: add --force")}`);
     }
   }
   return skipped;
@@ -469,7 +469,7 @@ async function fetchCmd(argv, ctx) {
   say("");
   if (r.outcome === "absent") { say(`  ${dim("·")} ${title}  is not installed ${SCOPE_WORD[scope]}  ${dim(scope === "user" ? "(in this repository: add --project)" : "(for you: leave --project out)")}\n`); process.exitCode = 1; return; }
   if (r.outcome === "gone") { say(`  ${warn("!")} ${title}  is not in the library any more ${dim("(your copy stays where it is)")}\n`); process.exitCode = 1; return; }
-  if (r.outcome === "skipped") { say(`  ${bad("✗")} ${title}  ${printable(r.why ?? "")}\n`); process.exitCode = 1; return; }
+  if (r.outcome === "skipped") { say(`  ${bad("✗")} ${title}  ${printable(r.why ?? "")}${r.way ? dim(`\n      ${r.way}.`) : ""}\n`); process.exitCode = 1; return; }
   if (r.outcome === "listed") {
     if (!r.cloud.length) return say(`  ${ok("✓")} ${title}  ${dim(printable(r.label))}  every file is on this machine\n`);
     say(`  ${title}  ${dim(printable(r.label))}  ${plural(r.cloud.length, "file")} left in the cloud ${dim(`(${bytes(r.cloud.reduce((n, f) => n + f.size, 0))})`)}`);
@@ -553,7 +553,7 @@ async function push(argv, ctx) {
     r = await pushSkill({ api, name, note, files: [...read.files, ...against.kept], onProgress: (p) => line.show({ step: "send", ...p }) });
   } catch (e) {
     line.clear();
-    if (e instanceof ApiError && e.code === "sha_mismatch") throw new Fail("a file changed while it was being sent — run the push again when nothing is writing to that folder");
+    if (e instanceof ApiError && e.code === "sha_mismatch") throw refusal(new PushRefused(MOVED.why, [], MOVED.way));
     // the dashboard's own words for a refusal (SKILL.md breaks a rule, the library is full, …)
     // >>> WHY the reasons are printed too: a refused SKILL.md answers "The reasons say what to
     // change." and puts every reason in `reasons`. Printing only the first sentence left the person

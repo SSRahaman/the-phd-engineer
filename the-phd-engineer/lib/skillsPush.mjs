@@ -65,6 +65,9 @@ export class PushRefused extends Error {
   constructor(why, paths = [], way = null) { super(why); this.name = "PushRefused"; this.paths = paths; this.way = way; }
 }
 
+/** A file was written to while it was sent: seen here, or by the dashboard (`sha_mismatch`). */
+export const MOVED = { why: "a file changed while it was being sent", way: "Run this again when nothing is writing to that folder" };
+
 /** SHA-256 and size of one regular file, read through a descriptor that refuses a link. Null: not readable as one. */
 function fingerprint(file) {
   let fd;
@@ -126,14 +129,14 @@ export function listFolder(folder) {
   const keys = new Map();
   for (const f of files) {
     const key = skillPathKey(f.path);
-    if (keys.has(key)) throw new PushRefused("two files differ only in capital letters — on macOS and Windows they would be one file", [keys.get(key), f.path]);
+    if (keys.has(key)) throw new PushRefused("two files differ only in capital letters — on macOS and Windows they would be one file", [keys.get(key), f.path], "Rename one of them, then run this again");
     keys.set(key, f.path);
   }
   for (const f of files) {
     const parts = skillPathKey(f.path).split("/");
     for (let i = 1; i < parts.length; i++) {
       const clash = keys.get(parts.slice(0, i).join("/"));
-      if (clash) throw new PushRefused("one name is a file and, in other capital letters, a folder — on macOS and Windows that cannot exist", [clash, f.path]);
+      if (clash) throw new PushRefused("one name is a file and, in other capital letters, a folder — on macOS and Windows that cannot exist", [clash, f.path], "Rename one of them, then run this again");
     }
   }
   return { root, files, bytes: files.reduce((n, f) => n + f.size, 0), skipped, temps };
@@ -235,7 +238,7 @@ function slice(file, position, length) {
     let got = 0;
     while (got < length) {
       const n = readSync(fd, buf, got, length - got, position + got);
-      if (!n) throw new PushRefused("a file changed while it was being sent — run the push again");
+      if (!n) throw new PushRefused(MOVED.why, [], MOVED.way);
       got += n;
     }
     return buf;

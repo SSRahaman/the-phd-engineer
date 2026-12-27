@@ -60,26 +60,26 @@ import { ApiError } from "./api.mjs";
 import { sameDashboard } from "./config.mjs";
 import { printable } from "./log.mjs";
 import { checkSkillName, isSha256, liteSkips, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
-import { applySkill, fetchFiles, fetchManifest, markerFor, readMarker, Refused, writeMarker } from "./skillsLibrary.mjs";
+import { applySkill, fetchFiles, fetchManifest, markerFor, readMarker, Refused, WAY, writeMarker } from "./skillsLibrary.mjs";
 import { asKeys, lastSent, rememberSent, rememberTold, told } from "./skillsNote.mjs";
-import { listFolder, PushRefused, pushSkill, skillMdProblems, skillText } from "./skillsPush.mjs";
+import { listFolder, MOVED, PushRefused, pushSkill, skillMdProblems, skillText } from "./skillsPush.mjs";
 
 const BUNDLED_MARK = ".phd-bundled";          // lib/install.mjs: a skill `phd setup` put here
 
-const there = (file) => { try { return lstatSync(file); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`cannot be read (${e?.code ?? "error"})`); } };
+const there = (file) => { try { return lstatSync(file); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`cannot be read (${e?.code ?? "error"})`, [], WAY.read); } };
 
 /** The folder as phd may use it: its marker (null when it has none that counts). Null: there is no folder. */
 function folderNow(dir, name, library) {
   const st = there(dir);
   if (!st) return null;
   if (st.isSymbolicLink()) throw new Refused("that folder is a symbolic link (phd never writes through a link). To send what it points at: phd skills push <the real folder>");
-  if (!st.isDirectory()) throw new Refused("a file with that name is in the way");
+  if (!st.isDirectory()) throw new Refused("a file with that name is in the way", [], WAY.move);
   if (there(path.join(dir, BUNDLED_MARK))) throw new Refused(`phd setup installed this skill and keeps it current. To make it your own, delete ${BUNDLED_MARK} in its folder, then run this again`);
   const marker = readMarker(dir);
   if (!marker && there(path.join(dir, SKILL_MARKER_FILE))) throw new Refused(`its ${SKILL_MARKER_FILE} is damaged, so phd cannot tell which version this folder came from. Delete that file and run this again: phd then compares the files themselves`);
   // a folder copied from an installed skill to start a new one carries the other skill's marker
   if (marker?.name !== name) return { marker: null };
-  if (!sameDashboard(marker.library, library)) throw new Refused("it was installed from another dashboard");
+  if (!sameDashboard(marker.library, library)) throw new Refused("it was installed from another dashboard", [], `To use it with this dashboard, delete ${SKILL_MARKER_FILE} in its folder, then run this again`);
   return { marker };
 }
 
@@ -167,7 +167,7 @@ export async function syncSkill({ name, note = null, check = false, add = false,
     if (e instanceof Refused || e instanceof PushRefused) return refused(e.message, { paths: e.paths, way: e.way });
     // the same for every skill: the caller says it once
     if (!(e instanceof ApiError) || e.code === "network" || e.code === "timeout" || e.status === 401 || e.status === 403) throw e;
-    if (e.code === "sha_mismatch") return refused("a file changed while it was being sent", { way: "Run this again when nothing is writing to that folder" });
+    if (e.code === "sha_mismatch") return refused(MOVED.why, { way: MOVED.way });
     const said = typeof e.body?.error === "string" ? e.body.error : null;
     if (e.status >= 500) return refused(`the dashboard could not answer (${said ?? e.status})`, { way: "Try again in a moment: what has arrived is not sent twice" });
     const reasons = Array.isArray(e.body?.reasons) ? e.body.reasons.filter((x) => typeof x === "string") : [];
@@ -367,13 +367,13 @@ function holdsAll({ here, theirs }, { changed, missing, added, renamed }) {
 function refuseIfHidden(c, missing) {
   const left = c.folder.skipped.map((s) => skillPathKey(s.path));
   const hidden = missing.filter((p) => { const key = skillPathKey(p); return left.some((s) => key === s || key.startsWith(`${s}/`)); });
-  if (hidden.length) throw new Refused("something phd cannot read is in the place of a library file (a link, or a file without permission)", hidden, "Move it away, then run this again");
+  if (hidden.length) throw new Refused("something phd cannot read is in the place of a library file (a link, or a file without permission)", hidden, WAY.move);
 }
 
 async function putBack(c, paths) {
   const r = await fetchFiles({ api: c.api, root: c.root, name: c.name, paths, onProgress: c.onProgress });
   const failed = (r.files ?? []).filter((f) => f.outcome === "skipped");
-  if (r.outcome !== "fetched" || failed.length) throw new Refused(`the files missing here could not be put back: ${failed[0]?.why ?? r.why ?? r.outcome}`, failed.length ? failed.map((f) => f.path) : paths, "Run this again");
+  if (r.outcome !== "fetched" || failed.length) throw new Refused(`the files missing here could not be put back: ${failed[0]?.why ?? r.why ?? r.outcome}`, failed.length ? failed.map((f) => f.path) : paths, WAY.again);
 }
 
 /** The library's version comes here. `as`: what the folder is known to be (left out: a new install). */
@@ -388,7 +388,10 @@ async function download(c, as = null) {
 
 /** What the dashboard would refuse about SKILL.md. It reads that file only after every other one arrived, so it is said here, first. */
 function guideProblem({ name, pub }, { guide, removed }) {
-  if (guide?.path !== "SKILL.md") throw new Refused(removed.length && pub ? "SKILL.md cannot leave a skill: that file is what makes a folder one" : "there is no SKILL.md at the top of that folder — that file is what makes a folder a skill");
+  if (guide?.path !== "SKILL.md") {
+    if (removed.length && pub) throw new Refused("SKILL.md cannot leave a skill: that file is what makes a folder one", [], "Run this again without --delete: it puts the file back");
+    throw new Refused("there is no SKILL.md at the top of that folder — that file is what makes a folder a skill");
+  }
   const reasons = guide.abs ? skillMdProblems({ name, skillMd: skillText(guide), size: guide.size }) : [];
   return reasons.length ? { name, outcome: "refused", why: "SKILL.md would not be accepted, so nothing was sent. The reasons say what to change.", reasons } : null;
 }

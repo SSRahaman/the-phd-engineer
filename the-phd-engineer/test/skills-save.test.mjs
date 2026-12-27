@@ -261,14 +261,14 @@ test("a link is never written through: the skill folder, a folder in it, a file 
   mkdirSync(root, { recursive: true });
   symlinkSync(outside, folder);
   let r = await save({ files: list({ "SKILL.md": md("# x") }) });
-  assert.ok(r.error); assert.match(r.text, /symbolic link/);
+  assert.ok(r.error); assert.match(r.text, /symbolic link.*Nothing was written, and nothing was sent\. Choose another name, or the person puts a real folder there\./);
   rmSync(folder);
   writeTree(folder, { "SKILL.md": md() });
   symlinkSync(outside, path.join(folder, "docs"));
   symlinkSync(path.join(outside, "old.md"), path.join(folder, "old.md"));
   for (const p of ["docs/a.md", "old.md"]) {
     r = await save({ files: list({ [p]: "x" }) });
-    assert.ok(r.error, p); assert.match(r.text, /symbolic link/);
+    assert.ok(r.error, p); assert.match(r.text, /symbolic link.*Choose another path, or the person moves it away\./);
   }
   assert.deepEqual(everything(outside), V1);
   assert.equal(fake.pending.size, 0);
@@ -303,7 +303,9 @@ test("a skill phd setup installed, and one of another dashboard, are left alone"
   await installed();
   const file = path.join(folder, SKILL_MARKER_FILE), marker = JSON.parse(readFileSync(file, "utf8"));
   writeFileSync(file, JSON.stringify({ ...marker, library: "https://other.example" }));
-  assert.match((await save({ files: list({ "a.md": "a" }) })).text, /another dashboard/);
+  assert.match((await save({ files: list({ "a.md": "a" }) })).text, /another dashboard\. Nothing was written, and nothing was sent\. The person runs `phd skills sync field-notes` in a terminal: it says what to do\./);
+  writeFileSync(file, "{ not json");
+  assert.match((await save({ files: list({ "a.md": "a" }) })).text, /is damaged.*Nothing was written, and nothing was sent\. The person runs `phd skills sync field-notes` in a terminal: it says what to do\./);
   writeFileSync(path.join(folder, ".phd-bundled"), "");
   assert.match((await save({ files: list({ "a.md": "a" }) })).text, /phd setup installed this skill/);
   assert.deepEqual(readdirSync(folder).includes("a.md"), false);

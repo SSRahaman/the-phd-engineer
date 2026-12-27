@@ -135,6 +135,14 @@ test("the person's own file in that place is never replaced without --force; a l
   assert.deepEqual(fileCalls(), []);
 });
 
+test("a skill of another dashboard: fetch stops and says what to do (#card1561)", async () => {
+  writeFileSync(userDir(SKILL_MARKER_FILE), JSON.stringify({ ...marker(), library: "https://elsewhere.example" }));
+  const r = await skills(["fetch", "big-skill", "data/table.bin"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /it was installed from another dashboard\s+To have it from this one, move the folder away, then install it again\./);
+  assert.deepEqual(fileCalls(), []);
+});
+
 test("bytes that do not match their SHA-256 are refused: no file appears and the marker stays as it was", async () => {
   fake.skillTamper.set("data/table.bin", Buffer.alloc(300_000, 8));
   const before = readFileSync(path.join(userDir(), SKILL_MARKER_FILE), "utf8");

@@ -221,7 +221,7 @@ test("symbolic links: a linked skill folder, a linked folder inside it and a lin
   fake.skills.set("two", { seq: 2, files: { "SKILL.md": "# two\n", "references/a.md": "a2\n" } });
   r = await skills(["update", "two"]);
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /two\s+skipped.*symbolic link/);
+  assert.match(r.stdout, /two\s+skipped.*symbolic link[^✗]*Move it away, then run this again\./);
   assert.deepEqual(readdirSync(path.join(outside, "references")), [], "nothing was written through the linked folder");
 
   // a file inside swapped for a link out
@@ -232,6 +232,8 @@ test("symbolic links: a linked skill folder, a linked folder inside it and a lin
   fake.skills.set("three", { seq: 2, files: { "SKILL.md": "# three\n", "a.md": "a2\n" } });
   r = await skills(["update", "three", "--force"]);
   assert.equal(r.code, 1, "--force does not make phd write through a link");
+  assert.match(r.stdout, /three\s+skipped.*symbolic link[^✗]*a\.md\s+Move it away, then run this again\./);
+  assert.doesNotMatch(r.stdout, /add --force/, "the way on is not the word that was just given");
   assert.equal(readFileSync(path.join(outside, "target.md"), "utf8"), "outside target\n");
   assert.equal(lstatSync(userDir("three", "a.md")).isSymbolicLink(), true);
   // and remove deletes neither the link nor its target

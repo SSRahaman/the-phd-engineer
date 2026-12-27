@@ -15,7 +15,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { createApi } from "../lib/api.mjs";
@@ -338,7 +338,7 @@ test("a file missing here is put back, and leaves the skill only with --delete",
   rmSync(at("SKILL.md"));
   r = await sync("field-notes", "--delete");
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /SKILL\.md cannot leave a skill/);
+  assert.match(r.stdout, /SKILL\.md cannot leave a skill: that file is what makes a folder one\s+Run this again without --delete: it puts the file back\./);
   assert.equal((await sync("field-notes")).code, 0);
   assert.equal(readFileSync(at("SKILL.md"), "utf8"), V1["SKILL.md"], "the guide itself is put back like any other file");
 });
@@ -376,17 +376,36 @@ test("a link in the place of a library file or folder: refused both ways, with -
   assert.deepEqual(readdirSync(path.join(box.root, "elsewhere")), ["guide.md"]);
 });
 
-test("folders phd must not touch: each says why, and nothing is asked of the library", async () => {
+test("a file that gets shorter while it is sent: nothing counts as sent, and the answer says what to do (#card1561)", async () => {
+  await installed();
+  put({ "old.md": "a long new text ".repeat(4000) });
+  fake.slowPaths.set("/api/skills/uploads", 600); fake.reset();
+  const run = sync("field-notes");
+  try {
+    while (!uploads().length) await new Promise((r) => setTimeout(r, 10));
+    put({ "old.md": "short\n" });
+  } finally { await run; fake.slowPaths.clear(); }
+  const r = await run;
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /a file changed while it was being sent\s+Run this again when nothing is writing to that folder\./);
+  assert.equal(fake.pending.size, 0);
+  assert.match((await sync("field-notes")).stdout, /sent v2/);
+  assert.equal(waiting()["old.md"], "short\n");
+});
+
+test("folders phd must not touch: each says why and what to do, and nothing is asked of the library", async () => {
   const cases = [
-    ["a link", /is a symbolic link/, () => { put(V1, path.join(box.root, "real")); mkdirSync(root, { recursive: true }); symlinkSync(path.join(box.root, "real"), folder); }],
-    ["a file", /a file with that name is in the way/, () => { mkdirSync(root, { recursive: true }); writeFileSync(folder, "x"); }],
-    ["phd setup's own", /phd setup installed this skill/, () => put({ ...V1, ".phd-bundled": "Installed by phd setup." })],
-    ["a damaged marker", /is damaged/, () => put({ ...V1, [SKILL_MARKER_FILE]: "{ not json" })],
-    ["another dashboard's", /installed from another dashboard/, () => put({ ...V1, [SKILL_MARKER_FILE]: JSON.stringify({ library: "https://other.example", name: "field-notes", seq: 1, label: "v1", digest: "a".repeat(64), lite: false, files: {} }) })],
+    ["a link", /is a symbolic link .*To send what it points at: phd skills push <the real folder>/, () => { put(V1, path.join(box.root, "real")); mkdirSync(root, { recursive: true }); symlinkSync(path.join(box.root, "real"), folder); }],
+    ["a file", /a file with that name is in the way\s+Move it away, then run this again\./, () => { mkdirSync(root, { recursive: true }); writeFileSync(folder, "x"); }],
+    ["phd setup's own", /phd setup installed this skill.*delete \.phd-bundled in its folder, then run this again/, () => put({ ...V1, ".phd-bundled": "Installed by phd setup." })],
+    ["a damaged marker", /is damaged.*Delete that file and run this again/, () => put({ ...V1, [SKILL_MARKER_FILE]: "{ not json" })],
+    ["another dashboard's", /installed from another dashboard\s+To use it with this dashboard, delete \.phd-skill\.json in its folder, then run this again\./, () => put({ ...V1, [SKILL_MARKER_FILE]: JSON.stringify({ library: "https://other.example", name: "field-notes", seq: 1, label: "v1", digest: "a".repeat(64), lite: false, files: {} }) })],
+    ["one nobody may read", /cannot be read \(EACCES\)\s+Look at the permissions of that folder, then run this again\./, () => { put(V1); chmodSync(folder, 0o000); }],
   ];
   for (const [what, says, arrange] of cases) {
     rmSync(root, { recursive: true, force: true }); arrange(); fake.reset();
     const r = await sync("field-notes");
+    if (what === "one nobody may read") chmodSync(folder, 0o755);
     assert.equal(r.code, 1, what);
     assert.match(r.stdout, says, what);
     assert.equal(fake.requests.filter((q) => q.path.startsWith("/api/skills/field-notes") || q.path.startsWith("/api/skills/uploads")).length, 0, what);

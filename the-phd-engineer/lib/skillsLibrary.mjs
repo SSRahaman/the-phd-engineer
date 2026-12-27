@@ -55,10 +55,17 @@ import { asKeys, lastSent } from "./skillsNote.mjs";
 const SEQ_MAX = 999_999;
 const STAGING_PREFIX = ".phd-staging-";
 
-/** A skill that cannot be touched, with the reason in words for the person, and what to do about it (`way`). Never a crash. */
+/** A skill that cannot be touched, with the reason in words for the person, and what to do about it (`way`; `force`: --force goes past it). Never a crash. */
 export class Refused extends Error {
-  constructor(why, paths = [], way = null) { super(why); this.name = "Refused"; this.paths = paths; this.way = way; }
+  constructor(why, paths = [], way = null, { force = false } = {}) { super(why); this.name = "Refused"; this.paths = paths; this.way = way; this.force = force; }
 }
+
+/** What to do about a stop that several places know. */
+export const WAY = {
+  move: "Move it away, then run this again",
+  again: "Run this again",
+  read: "Look at the permissions of that folder, then run this again",
+};
 
 /** Another phd is changing skill folders on this machine. */
 export class SkillsBusy extends Refused {
@@ -76,7 +83,7 @@ export async function withSkillsLock(env, fn) {
   try { return await fn(lock); } finally { clearInterval(beat); lock.release(); }
 }
 
-const lstatOrNull = (p) => { try { return lstatSync(p); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`cannot be read (${e?.code ?? "error"})`); } };
+const lstatOrNull = (p) => { try { return lstatSync(p); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`cannot be read (${e?.code ?? "error"})`, [], WAY.read); } };
 
 /**
  * Walk `segments` down from `base`. Every level that exists must be a real folder — never a link.
@@ -92,8 +99,8 @@ function walkDown(base, segments, { create = false } = {}) {
       mkdirSync(cur);
       continue;
     }
-    if (st.isSymbolicLink()) throw new Refused("holds a folder that is a symbolic link (phd never writes through a link)");
-    if (!st.isDirectory()) throw new Refused("holds a file where a folder is needed");
+    if (st.isSymbolicLink()) throw new Refused("holds a folder that is a symbolic link (phd never writes through a link)", [], WAY.move);
+    if (!st.isDirectory()) throw new Refused("holds a file where a folder is needed", [], WAY.move);
   }
   return cur;
 }
@@ -117,7 +124,7 @@ export function skillsRoot(scope, { env = process.env, projectRoot = null, creat
   let base;
   try { base = realpathSync(projectRoot); } catch { throw new Refused("the project folder does not exist"); }
   try { return walkDown(base, [".claude", "skills"], { create }); }
-  catch (e) { throw e instanceof Refused ? new Refused(`this project's .claude/skills ${e.message}`) : e; }
+  catch (e) { throw e instanceof Refused ? new Refused(`this project's .claude/skills ${e.message}`, e.paths, e.way) : e; }
 }
 
 /** SHA-256 of a regular file, read in pieces. Null when it is not a regular file (a link, a folder, gone). */
@@ -281,20 +288,20 @@ async function download(api, name, seq, file, dest, count) {
     const res = await api.request("GET", endpoint, { query: { path: file.path, seq, published: 1 }, raw: true, timeoutMs: 900_000, headers: { accept: "application/octet-stream" } });
     if (!res.ok || !res.body) {
       await res.body?.cancel().catch(() => {});
-      throw new Refused(`a file could not be downloaded (the dashboard answered ${res.status})`);
+      throw new Refused(`a file could not be downloaded (the dashboard answered ${res.status})`, [], WAY.again);
     }
     const hash = createHash("sha256"), reader = res.body.getReader();
     for (;;) {
       const { done, value } = await reader.read().catch((e) => { throw brokeOff(e, `GET ${endpoint}`); });
       if (done) break;
-      if (got + value.length > file.size) { await reader.cancel().catch(() => {}); throw new Refused("a file arrived larger than the dashboard said it is"); }
+      if (got + value.length > file.size) { await reader.cancel().catch(() => {}); throw new Refused("a file arrived larger than the dashboard said it is", [], WAY.again); }
       hash.update(value);
       writeSync(fd, value, 0, value.length, got);
       got += value.length;
       count.chunk(value.length);
     }
-    if (got !== file.size) throw new Refused("a file arrived shorter than the dashboard said it is");
-    if (hash.digest("hex") !== file.sha256) throw new Refused("a file arrived with different bytes than its SHA-256 says");
+    if (got !== file.size) throw new Refused("a file arrived shorter than the dashboard said it is", [], WAY.again);
+    if (hash.digest("hex") !== file.sha256) throw new Refused("a file arrived with different bytes than its SHA-256 says", [], WAY.again);
   };
   try {
     if (file.size !== 0 || file.sha256 !== EMPTY_SHA256) {
@@ -395,11 +402,11 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     const st = lstatOrNull(dir);
     let marker = null;
     if (st) {
-      if (st.isSymbolicLink()) throw new Refused("that folder is a symbolic link (phd never writes through a link)");
-      if (!st.isDirectory()) throw new Refused("a file with that name is in the way");
+      if (st.isSymbolicLink()) throw new Refused("that folder is a symbolic link (phd never writes through a link)", [], WAY.move);
+      if (!st.isDirectory()) throw new Refused("a file with that name is in the way", [], WAY.move);
       marker = as ?? readMarker(dir);
       if (marker ? marker.name !== name : !matchExisting || lstatOrNull(path.join(dir, SKILL_MARKER_FILE))) throw new Refused(`that folder is your own (it has no ${SKILL_MARKER_FILE}): phd leaves it alone`);
-      if (marker && !sameDashboard(marker.library, api.url)) throw new Refused("it was installed from another dashboard");
+      if (marker && !sameDashboard(marker.library, api.url)) throw new Refused("it was installed from another dashboard", [], "To have it from this one, move the folder away, then install it again");
     } else if (!install) return { name, outcome: "absent" };
 
     const local = marker ? localState(dir, marker) : { changed: [], missing: [], now: {} };
@@ -414,7 +421,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
       if (!st) return;
       const current = lstatOrNull(dir);
       if (!current?.isDirectory() || current.dev !== st.dev || current.ino !== st.ino ||
-          (!marker && lstatOrNull(path.join(dir, SKILL_MARKER_FILE)))) throw new Refused("the skill folder changed during sync");
+          (!marker && lstatOrNull(path.join(dir, SKILL_MARKER_FILE)))) throw new Refused("the skill folder changed during sync", [], WAY.again);
     };
     checkFolder();
     const lite = wantLite ?? m.bytes > SKILL_LIMITS.liteAboveBytes;
@@ -426,7 +433,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
 
     // The person's edits — NOT a file that already holds this version's bytes (an update cut short).
     const edits = local.changed.filter((p) => !local.now[p] || local.now[p] !== target.get(skillPathKey(p)));
-    if (edits.length && !force) throw new Refused("you changed files in it", edits);
+    if (edits.length && !force) throw new Refused("you changed files in it", edits, null, { force: true });
 
     // what must be fetched: anything that is not already here with these bytes, under its old name or the new one
     const missing = new Set(local.missing), changed = new Set(local.changed);
@@ -459,14 +466,14 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
       const file = path.join(parent, parts.at(-1));
       const t = lstatOrNull(file);
       if (!t) continue;
-      if (t.isSymbolicLink()) throw new Refused("it holds a file that is a symbolic link (phd never writes through a link)", [f.path]);
-      if (!t.isFile()) throw new Refused("it holds a folder where a file is needed", [f.path]);
+      if (t.isSymbolicLink()) throw new Refused("it holds a file that is a symbolic link (phd never writes through a link)", [f.path], WAY.move);
+      if (!t.isFile()) throw new Refused("it holds a folder where a file is needed", [f.path], WAY.move);
       if (marker && nameHere(f) in marker.files) continue;
       // a file there that the marker does not list: this version's own bytes (moved in by an update
       // that was cut short) need nothing; anything else is the person's file
       if (hashFile(file) === f.sha256) inPlace.add(f.path); else own.push(f.path);
     }
-    if (own.length && !force) throw new Refused("it holds files of your own where library files would go", own, "Rename them or move them out of the folder, then run this again");
+    if (own.length && !force) throw new Refused("it holds files of your own where library files would go", own, "Rename them or move them out of the folder, then run this again", { force: true });
     toWrite = toWrite.filter((f) => !inPlace.has(f.path));
 
     if (st && !marker && toWrite.length) throw new Refused("your existing folder does not match the published files");
@@ -499,7 +506,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
         try { renameSync(tree, dir); }
         catch (e) {
           // something took the name while the files were downloading: it is not ours to replace
-          if (["ENOTEMPTY", "EEXIST", "ENOTDIR", "EISDIR", "EPERM", "EACCES"].includes(e?.code)) throw new Refused("a folder or file with that name appeared while it was downloading");
+          if (["ENOTEMPTY", "EEXIST", "ENOTDIR", "EISDIR", "EPERM", "EACCES"].includes(e?.code)) throw new Refused("a folder or file with that name appeared while it was downloading", [], WAY.again);
           throw e;
         }
         return { name, outcome, to: m.label, written: toWrite.length, removed: 0, cloud, bytes, lite };
@@ -514,9 +521,9 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
           const expected = !missing.has(p) && marker?.files[p];
           const present = file && lstatOrNull(file);
           if (present ? !expected || hashFile(file) !== expected : expected)
-            throw new Refused("a local file changed during download", [f.path], "Run this again");
+            throw new Refused("a local file changed during download", [f.path], WAY.again);
         }
-        for (const r of renames) if (taken(r)) throw new Refused("a local file changed during download", [r.to], "Run this again");
+        for (const r of renames) if (taken(r)) throw new Refused("a local file changed during download", [r.to], WAY.again);
       }
       // 2b · an UPDATE: files the new version dropped, then the new names, then the new files, then the marker
       let removed = 0;
@@ -535,7 +542,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
         const parent = walkDown(dir, parts.slice(0, -1), { create: true });
         const file = path.join(parent, parts.at(-1));
         const t = lstatOrNull(file);
-        if (t && !t.isFile()) throw new Refused("it holds something that is not a regular file where a file is needed", [toWrite[i].path]);
+        if (t && !t.isFile()) throw new Refused("it holds something that is not a regular file where a file is needed", [toWrite[i].path], WAY.move);
         renameSync(path.join(staging, String(i)), file);
       }
       pruneEmpty(dir, [...toRemove, ...renames.map((r) => r.from)]);
@@ -545,7 +552,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
       rmSync(staging, { recursive: true, force: true });
     }
   } catch (e) {
-    if (e instanceof Refused) return { name, outcome: "skipped", why: e.message, paths: e.paths, way: e.way };
+    if (e instanceof Refused) return { name, outcome: "skipped", why: e.message, paths: e.paths, way: e.way, force: e.force };
     if (e instanceof ApiError && (e.code === "network" || e.code === "timeout" || e.status === 401 || e.status === 403)) throw e;   // the same for every skill: say it once
     if (e instanceof ApiError) return { name, outcome: "skipped", why: said(e) ?? e.message };
     throw e;
@@ -571,11 +578,11 @@ export async function fetchFiles({ api, root, name, paths = [], force = false, o
     const dir = path.join(root, name);
     const st = lstatOrNull(dir);
     if (!st) return { name, outcome: "absent" };
-    if (st.isSymbolicLink()) throw new Refused("that folder is a symbolic link (phd never writes through a link)");
-    if (!st.isDirectory()) throw new Refused("a file with that name is in the way");
+    if (st.isSymbolicLink()) throw new Refused("that folder is a symbolic link (phd never writes through a link)", [], WAY.move);
+    if (!st.isDirectory()) throw new Refused("a file with that name is in the way", [], WAY.move);
     const marker = readMarker(dir);
     if (!marker || marker.name !== name) throw new Refused(`that folder is your own (it has no ${SKILL_MARKER_FILE}): phd leaves it alone`);
-    if (!sameDashboard(marker.library, api.url)) throw new Refused("it was installed from another dashboard");
+    if (!sameDashboard(marker.library, api.url)) throw new Refused("it was installed from another dashboard", [], "To have it from this one, move the folder away, then install it again");
     const m = await fetchManifest(api, name);
     if (m.gone) return { name, outcome: "gone", why: m.why };
     if (m.digest !== marker.digest) throw new Refused(`the library now publishes ${m.label} and this machine holds ${marker.label} — run \`phd skills update\` first`);
@@ -649,7 +656,7 @@ export async function fetchFiles({ api, root, name, paths = [], force = false, o
     }
     return { name, outcome: "fetched", label: marker.label, files };
   } catch (e) {
-    if (e instanceof Refused) return { name, outcome: "skipped", why: e.message, paths: e.paths };
+    if (e instanceof Refused) return { name, outcome: "skipped", why: e.message, paths: e.paths, way: e.way };
     if (e instanceof ApiError && (e.code === "network" || e.code === "timeout" || e.status === 401 || e.status === 403)) throw e;
     if (e instanceof ApiError) return { name, outcome: "skipped", why: said(e) ?? e.message };
     throw e;

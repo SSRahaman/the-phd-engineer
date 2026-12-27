@@ -39,9 +39,11 @@ const FILE_BYTES = 2_000_000, CALL_BYTES = 8_000_000, NOTE_CHARS = 500;
 const ARGUMENTS = new Set(["name", "files", "remove", "note"]);
 const BUNDLED_MARK = ".phd-bundled";          // lib/install.mjs: a skill `phd setup` put here
 const BY_HAND = "That can run things on this computer, so the person adds it by hand.";
+const ELSEWHERE = "Choose another path, or the person moves it away", PERMISSIONS = "The person looks at its permissions";
+const personLooks = (name) => `The person runs \`phd skills sync ${name}\` in a terminal: it says what to do`;
 
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const there = (file) => { try { return lstatSync(file); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`${path.basename(file)} cannot be read (${e?.code ?? "error"})`); } };
+const there = (file) => { try { return lstatSync(file); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`${path.basename(file)} cannot be read (${e?.code ?? "error"})`, [], PERMISSIONS); } };
 /** The first ten of a list of files, and how many more there are. */
 const some = (paths) => `${paths.slice(0, 10).map((p) => printable(p)).join(", ")}${paths.length > 10 ? ` and ${paths.length - 10} more` : ""}`;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -104,12 +106,12 @@ function refuseIfItRuns(skillMd) {
 function checkFolder(dir, name, url) {
   const st = there(dir);
   if (!st) return null;
-  if (st.isSymbolicLink()) throw new Refused("That skill folder is a symbolic link, and phd never writes through a link");
-  if (!st.isDirectory()) throw new Refused("A file with that name is in the way");
+  if (st.isSymbolicLink()) throw new Refused("That skill folder is a symbolic link, and phd never writes through a link", [], "Choose another name, or the person puts a real folder there");
+  if (!st.isDirectory()) throw new Refused("A file with that name is in the way", [], "Choose another name, or the person moves it away");
   if (there(path.join(dir, BUNDLED_MARK))) throw new Refused("phd setup installed this skill and keeps it current. Choose another name");
   const marker = readMarker(dir);
-  if (!marker && there(path.join(dir, SKILL_MARKER_FILE))) throw new Refused(`Its ${SKILL_MARKER_FILE} is damaged, so phd cannot tell where this folder came from. The person looks at it first`);
-  if (marker && url && !sameDashboard(marker.library, url)) throw new Refused("This skill was installed from another dashboard");
+  if (!marker && there(path.join(dir, SKILL_MARKER_FILE))) throw new Refused(`Its ${SKILL_MARKER_FILE} is damaged, so phd cannot tell where this folder came from`, [], personLooks(name));
+  if (marker && url && !sameDashboard(marker.library, url)) throw new Refused("This skill was installed from another dashboard", [], personLooks(name));
   return marker?.name === name ? marker : null;
 }
 
@@ -119,11 +121,11 @@ function target(dir, rel) {
   for (let i = 0; i <= parts.length; i++) {
     const at = path.join(dir, ...parts.slice(0, i)), st = there(at);
     if (!st) return { file: path.join(dir, ...parts), now: null };
-    if (st.isSymbolicLink()) throw new Refused(`${shown(rel)} goes through a symbolic link, and phd never writes through a link`);
-    if (i < parts.length ? !st.isDirectory() : !st.isFile()) throw new Refused(`Something else is in the place of ${shown(rel)}`);
+    if (st.isSymbolicLink()) throw new Refused(`${shown(rel)} goes through a symbolic link, and phd never writes through a link`, [], ELSEWHERE);
+    if (i < parts.length ? !st.isDirectory() : !st.isFile()) throw new Refused(`Something else is in the place of ${shown(rel)}`, [], ELSEWHERE);
   }
   const file = path.join(dir, ...parts), now = hashFile(file);
-  if (!now) throw new Refused(`${shown(rel)} cannot be read`);
+  if (!now) throw new Refused(`${shown(rel)} cannot be read`, [], PERMISSIONS);
   return { file, now };
 }
 
