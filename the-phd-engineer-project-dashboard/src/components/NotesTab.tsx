@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, FileDown, Pin, Plus, Trash2, X } from "lucide-react";
 import { clearDrafts } from "@/lib/drafts";
 import { plural } from "@/lib/fmt";
+import { stripTags } from "@/lib/longText";
 import {
   type NoteDoc, type NotePage, newPageId, headingOf, isIndexPage, flatPages, resolveIndex, flattenDoc,
 } from "@/lib/noteDoc";
@@ -51,7 +52,7 @@ interface Words { title: string; content: string; doc: NoteDoc; header: string; 
 /** The page of a document that is on the screen. */
 interface Place { tab: number; page: number }
 
-const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const plain = (html: string) => stripTags(html).replace(/\s+/g, " ").trim();
 /** Always the same one: a new document is compared with it. */
 const BLANK_DOC: NoteDoc = { tabs: [{ id: "t1", title: "Tab 1", pages: [{ id: "p1", html: "" }] }] };
 /** The words the server has for a note. For a new note, none. */

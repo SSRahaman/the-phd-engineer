@@ -1,3 +1,4 @@
+import { stripTags } from "@/lib/longText";
 import type { BoardColumn, BoardInfo, CardInfo, CardKind } from "@/lib/store/types";
 
 /*
@@ -149,7 +150,7 @@ export function reworkLane(columns: BoardColumn[]): BoardColumn | null {
 }
 
 /** True when rich text has nothing in it but markup. */
-export const isBlank = (html: string): boolean => !html.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").trim() && !/<img\b/i.test(html);
+export const isBlank = (html: string): boolean => !stripTags(html, "").replace(/&nbsp;/g, " ").trim() && !/<img\b/i.test(html);
 
 /** Who did something, as the UI names them. */
 export const actorName = (by: string): string => (by === "you" ? "You" : /^(ai|claude)$/i.test(by) ? "Claude" : by);

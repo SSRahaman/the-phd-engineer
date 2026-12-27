@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Unlink } from "lucide-react";
+import { stripTags } from "@/lib/longText";
 import { ConfirmButton } from "../ConfirmButton";
 import { Badge } from "../ui/Badge";
 import { useFetched } from "../ui/useFetched";
@@ -45,7 +46,7 @@ export function ConnectionRow({ name, refLabel, app, framework, role, note, path
           {framework && <span>{framework}</span>}
           {path && <span className="mono">{path}</span>}
         </span>
-        {note && <span className="row-meta">{note.replace(/<[^>]+>/g, " ").trim()}</span>}
+        {note && <span className="row-meta">{stripTags(note).trim()}</span>}
       </span>
       <span className="row-end is-inline">
         <ConfirmButton className="icon-btn" aria-label={`Disconnect ${name}`} question={removeQuestion ?? "Disconnect? It moves to the bin."} confirmLabel="Disconnect" onConfirm={onRemove}>
