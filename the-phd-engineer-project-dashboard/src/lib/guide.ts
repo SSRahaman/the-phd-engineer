@@ -236,15 +236,32 @@ You can close or clear a conversation at any time. The next one, on any computer
     title: "Read and continue conversations",
     body: `Every conversation with Claude Code in a linked folder appears in [Sessions](/sessions). You can follow the work from your phone while Claude works on a computer.
 
-- **Find it again.** Give a conversation a name, or mark it with a star. Search looks at the name, first question, folder and computer.
-- **Pictures** that you paste into Claude Code are saved with the project. See **Files**.
-- **Delete** removes the copy here. The conversation on your computer stays.
+### Find a conversation
+
+1. Choose **Sessions** in the menu on the left.
+2. Type a word into **Search sessions**. The search looks at the name, the first question, the folder and the computer.
+3. Choose the conversation.
+
+![The Sessions page, with the search box above the list of conversations](/guide/sessions-find.webp)
+
+**You should see** what you wrote and what Claude answered. In a long conversation, **Go to the latest turn** takes you to its end. Pictures that you pasted into Claude Code are there too, and in **Files**.
+
+### Give a conversation a name
+
+1. Open the conversation and choose the three dots at the top.
+2. Choose **Rename**. Type a name, then choose **Save**.
+
+![An open conversation, with Rename in the menu behind the three dots](/guide/session-rename.webp)
+
+**You should see** the new name here and in the list. The star at the top marks a conversation that you need often. **Delete session** removes the copy here, and the conversation on your computer stays.
 
 ### Continue on another computer
 
 1. On the other computer, open Terminal in the folder of the same project.
 2. Run \`phd pull\`.
 3. Find the line that starts with \`claude --resume\`. Copy that line, paste it into the same window and press Return.
+
+![Terminal after phd pull, with the line to copy that starts with claude --resume](/guide/phd-pull.webp)
 
 **You should see** Claude Code open with the earlier conversation. You can continue only your own conversations. Nothing on this computer is overwritten. If there is newer work here, \`phd\` stops and tells you what to do.
 

@@ -6,6 +6,12 @@ import home from "./home.webp";
 import homeDark from "./home.dark.webp";
 import newProject from "./new-project.webp";
 import newProjectDark from "./new-project.dark.webp";
+import phdPull from "./phd-pull.webp";
+import phdPullDark from "./phd-pull.dark.webp";
+import sessionRename from "./session-rename.webp";
+import sessionRenameDark from "./session-rename.dark.webp";
+import sessionsFind from "./sessions-find.webp";
+import sessionsFindDark from "./sessions-find.dark.webp";
 import sopAddStep from "./sop-add-step.webp";
 import sopAddStepDark from "./sop-add-step.dark.webp";
 import sopEditStep from "./sop-edit-step.webp";
@@ -15,6 +21,9 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/add-card.webp": { light: addCard, dark: addCardDark },
   "/guide/home.webp": { light: home, dark: homeDark },
   "/guide/new-project.webp": { light: newProject, dark: newProjectDark },
+  "/guide/phd-pull.webp": { light: phdPull, dark: phdPullDark },
+  "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
+  "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
   "/guide/sop-add-step.webp": { light: sopAddStep, dark: sopAddStepDark },
   "/guide/sop-edit-step.webp": { light: sopEditStep, dark: sopEditStepDark },
 };
