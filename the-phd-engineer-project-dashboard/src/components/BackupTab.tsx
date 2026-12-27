@@ -83,6 +83,8 @@ interface Made { name: string; file: string; holds: { gitSignIns: number; passwo
 /**
  * >>> RULE: the passphrase and the file are gone from this page once the file is saved. What stays is its name
  * and how many of each thing it holds.
+ * >>> RULE: the two fields have no limit. A browser cuts a pasted text at the limit without a word, and the file
+ * would open only with a part of the passphrase. The server says when one is too long.
  */
 function Credentials() {
   const [passphrase, setPassphrase] = useState("");
@@ -119,11 +121,11 @@ function Credentials() {
         </dl>
         <form className="stack form-narrow" onSubmit={submit} noValidate>
           <Field label="Passphrase" error={err("first")} hint="At least 10 characters. Several words are hard to guess and easy to remember.">
-            <input className="input" type="password" name="passphrase" autoComplete="off" maxLength={256}
+            <input className="input" type="password" name="passphrase" autoComplete="off"
               value={passphrase} onChange={(e) => { setPassphrase(e.target.value); setProblem(null); }} />
           </Field>
           <Field label="Passphrase again" error={err("again")}>
-            <input className="input" type="password" name="passphrase-again" autoComplete="off" maxLength={256}
+            <input className="input" type="password" name="passphrase-again" autoComplete="off"
               value={again} onChange={(e) => { setAgain(e.target.value); setProblem(null); }} />
           </Field>
           {problem?.field === "form" && <p className="error-text" role="alert">{problem.text}</p>}

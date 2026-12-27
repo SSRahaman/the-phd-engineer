@@ -220,6 +220,15 @@ test("on a dashboard without sign-in its owner may, and nobody else", async (t) 
   } finally { process.env.PHD_AUTH = "required"; process.env.PHD_PUBLIC_URL = SITE; }
 });
 
+test("a passphrase that is too long is refused, and the page does not cut it", async () => {
+  // A field with a limit cuts a pasted passphrase without a word. The file would then open only with a part of it.
+  const res = await lock(owner, "müde Lampe klettert ".repeat(15));
+  assert.deepEqual([res.status, await errorOf(res)], [400, "Use at most 256 characters"]);
+  const page = readFileSync(path.join(import.meta.dirname, "../src/components/BackupTab.tsx"), "utf8");
+  assert.equal(page.match(/type="password"/g)?.length, 2);
+  assert.doesNotMatch(page, /maxLength/);
+});
+
 test("the Access page has words for each of these events", () => {
   const page = readFileSync(path.join(import.meta.dirname, "../src/components/access/AuditTab.tsx"), "utf8");
   for (const event of ["backup.download", "backup.done", "backup.broken", "backup.credentials"]) assert.ok(page.includes(`"${event}": "`), event);
