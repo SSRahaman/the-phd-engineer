@@ -83,7 +83,10 @@ async function loadFiles(files: Files, objects: ObjectStore) {
 
 let first: Files;
 before(async () => {
-  await fillWorkspace();
+  const { store, projectId } = await fillWorkspace();
+  // The index of a large project: about 4 MB of text, which Firestore keeps in pieces of 900 KB.
+  const bench = (await store.rawReadAfter("projects", null, 10)).find((r) => r.id === projectId)!;
+  await store.rawWrite("projects", [{ ...bench, tree_json: JSON.stringify(randomBytes(2_000_000).toString("hex")) }]);
   // One that is passed on as it arrives, and enough of them that a list has more than one page.
   await getObjectStore().put("claude/sessions/s1/large.jsonl", randomBytes(9 * 1024 * 1024));
   for (let i = 0; i < 1100; i++) await getObjectStore().put(`skills/blobs/${String(i).padStart(4, "0")}`, `blob ${i}`);
@@ -104,6 +107,8 @@ test("a database in memory, in a SQLite file and in Firestore give the same back
       assert.deepEqual(content(await make(store, docs, getObjectStore())), content(first), kind);
     }
     assert.ok(firestore.reads > 0);
+    const [stored] = (await firestore.collection("phd_projects").get()).docs;
+    assert.ok(stored.data()._blobs.tree_json > 1, "the index was not kept in pieces, so this proved nothing about them");
   } finally { sqlite.close(); }
 });
 
