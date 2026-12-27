@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
-import type { Restored, TrashEntry } from "@/lib/store/types";
+import type { BinEntry } from "@/lib/bin";
+import type { Restored } from "@/lib/store/types";
 import { useLive } from "@/lib/useLive";
 import { usePageShown } from "@/lib/useRefresh";
 import { plural } from "@/lib/fmt";
@@ -26,13 +27,13 @@ import { useFetched } from "./ui/useFetched";
   >>> Live: another device (or Claude) deleting or restoring something re-reads the list.
 */
 
-type Entry = Omit<TrashEntry, "kind"> & { kind: string; /** Restored or deleted for good since the list was read. */ gone?: true };
+type Entry = Omit<BinEntry, "kind"> & { kind: string; /** Restored or deleted for good since the list was read. */ gone?: true };
 
 // A kind not listed here (binned by a feature that has since been removed) still shows, under its
 // stored name — it must stay visible so it can be deleted for good.
 const KIND: Record<string, string> = {
   card: "Card", board: "Board", column: "Lane", project: "Project", doc: "Doc", note: "Note", sop: "SOP step",
-  item: "Item", roadmap: "Roadmap item", asset: "Asset", drive: "Drive file", connection: "Connection",
+  item: "Item", roadmap: "Roadmap item", asset: "Asset", drive: "Drive", connection: "Connection",
 };
 
 /** `most`: how many entries the server sends. With as many there can be older ones. */
@@ -46,6 +47,8 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
   // >>> RULE: a project that is deleted for good takes along what was deleted before it (`forgetProject`), so those rows go too.
   // Nothing reads the list again by itself, and Restore on such a row would find nothing.
   const olderOf = (e: Entry) => (e.kind === "project" ? entries.filter((x) => x.projectId === e.entityId) : []);
+  /** Restoring such an entry is refused: its project has to come back first. */
+  const projectInBin = (e: Entry) => entries.some((x) => x.kind === "project" && x.entityId === e.projectId);
   const drop = (...those: Entry[]) => setData((list) => (list ?? []).map((e) => (those.some((x) => x.id === e.id) ? { ...e, gone: true } : e)));
 
   async function restore(e: Entry) {
@@ -101,6 +104,7 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
                 <span className="row-title">{e.label}</span>
                 <span className="row-meta">
                   <Badge>{KIND[e.kind] ?? e.kind}</Badge>
+                  {e.project && <span>{e.project}{projectInBin(e) && " (in the Bin too)"}</span>}
                   {e.origin && <span>{e.origin}</span>}
                   <span>Deleted by {actorName(e.deletedBy)}</span>
                   <RelativeTime iso={e.deletedAt} />

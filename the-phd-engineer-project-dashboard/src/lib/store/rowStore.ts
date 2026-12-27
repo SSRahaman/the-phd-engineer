@@ -700,9 +700,14 @@ export class RowStore implements DataStore {
    * itself keeps its id, because links, shared folders, the logo and the icons name it.
    * >>> RULE: written together with the new version, which has a storage name of its own. Nothing is stored over a file's bytes.
    */
-  private replacedOp(kind: "asset" | "drive", was: Row, by?: string): RowOp {
+  private async replacedOp(kind: "asset" | "drive", was: Row, by?: string): Promise<RowOp> {
     const table = kind === "asset" ? "project_assets" : "drive_nodes", older = { ...was, id: id() };
-    return this.trashOp(kind, older.id, String(was.name), str(was.project_id), `${was.folder ? `${was.folder} · ` : ""}replaced by a newer file`, { [table]: [older] }, by);
+    return this.trashOp(kind, older.id, String(was.name), str(was.project_id), `${kind === "asset" ? was.folder : await this.placeOf(was)} · replaced by a newer file`, { [table]: [older] }, by);
+  }
+  /** The folders an item of the Drive is in, for the page of the Bin. Every project has a CLAUDE.md there, and the name alone says nothing. */
+  private async placeOf(node: Row): Promise<string> {
+    if (!node.parent_id) return "top of the Drive";
+    return (await this.drivePath(String(node.parent_id))).map((f) => f.name).join(" / ") || "a deleted folder";
   }
   async listTrash(limit = 200, from: "newest" | "oldest" = "newest") {
     return (await this.d.find("trash", undefined, { orderBy: ["deleted_at", from === "oldest" ? "asc" : "desc"], limit: Math.min(limit, 500), omit: ["snapshot"] })).map(toTrash);
@@ -1054,7 +1059,7 @@ export class RowStore implements DataStore {
     const { object_key, content_type, size } = row;
     try {
       await this.d.write([...place, ...(there
-        ? [this.replacedOp(kind, there, by), { op: "update" as const, table, id: String(there.id), patch: { object_key, content_type, size, updated_at: ts }, expectedUpdatedAt: str(there.updated_at) }]
+        ? [await this.replacedOp(kind, there, by), { op: "update" as const, table, id: String(there.id), patch: { object_key, content_type, size, updated_at: ts }, expectedUpdatedAt: str(there.updated_at) }]
         : [{ op: "insert" as const, table, row: next }])]);
     } catch (e) {
       const taken = /UNIQUE constraint failed/.test(String(e));
@@ -1341,7 +1346,7 @@ export class RowStore implements DataStore {
     const left = await this.subtreeRows(nid);
     if (!left.length) return;
     const root = left[0], gone = cut ? await this.goneWith(cut, left) : [], rows = [...left, ...gone];
-    const entry = this.trashOp("drive", nid, String(root.name || "Drive item"), null, root.kind === "folder" ? `folder · ${rows.length - 1} inside` : "file", { drive_nodes: rows });
+    const entry = this.trashOp("drive", nid, String(root.name || "Drive item"), null, `${await this.placeOf(root)}${root.kind === "folder" ? ` · folder with ${plural(rows.length - 1, "item")}` : ""}`, { drive_nodes: rows });
     try {
       await this.d.write([
         ...(gone.length ? this.del("trash", [cut!]) : []), entry,

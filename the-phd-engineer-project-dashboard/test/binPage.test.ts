@@ -14,6 +14,7 @@ process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 const { getStore } = await import("../src/lib/store");
+const { binEntries } = await import("../src/lib/bin");
 const one = await import("../src/app/api/trash/[id]/route");
 
 // ── a stand-in for the page ──
@@ -30,7 +31,7 @@ Object.assign(globalThis, {
   },
 });
 
-type Row = { label: string; press(button: "Restore" | "Delete forever"): Promise<void> };
+type Row = { label: string; about: string[]; press(button: "Restore" | "Delete forever"): Promise<void> };
 type Tree = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
 const ui = await (async () => {
   const { build } = await import("esbuild");
@@ -67,9 +68,10 @@ function find(node: ReactNode, is: (e: Tree) => boolean): Tree[] {
 async function open(): Promise<() => Row[]> {
   let tree!: Tree;
   told.length = 0;
-  await ui.show({ ...box }, { initial: await store.listTrash(500), most: 500 }, (drawn) => { tree = drawn; });
+  await ui.show({ ...box }, { initial: await binEntries(), most: 500 }, (drawn) => { tree = drawn; });
   return () => find(tree, (e) => e.type === "li").map((li) => ({
     label: find(li, (e) => e.props.className === "row-title")[0].props.children as string,
+    about: find(find(li, (e) => e.props.className === "row-meta")[0].props.children, (e) => e.type === "span").map((e) => [e.props.children].flat().filter((x) => typeof x === "string").join("")),
     press: (name) => ui.act(async () => {
       const button = find(li, (e) => e.props.children === name)[0].props, before = told.length;
       (button.onConfirm as () => void ?? button.onClick as () => void)();
@@ -104,4 +106,24 @@ test("Restore of something that has left the Bin says so, and the row goes", asy
   await rows().find((r) => r.label === "Draw the logo")!.press("Restore");
   assert.deepEqual(told, ["Draw the logo is no longer in the Bin. It was restored or deleted for good meanwhile."]);
   assert.deepEqual(rows().map((r) => r.label), await inBin());
+});
+
+test("each line names the project, and the folder of the Drive, that the thing came from (#card1655)", async () => {
+  await deleted("Cedar", "Sign the contract");
+  const live = await store.createProject({ name: "Dune", slug: "dune" }), [lane] = (await store.getBoard((await store.listBoards(live.id))[0].id))!.columns;
+  await store.deleteCard((await store.createCard({ columnId: lane.id, title: "Paint the door" })).id);
+  const plans = await store.createDriveFolder({ parentId: null, name: "Plans" }), year = await store.createDriveFolder({ parentId: plans.id, name: "2026" });
+  const save = (parentId: string | null, key: string) => store.upsertDriveFile({ parentId, name: "CLAUDE.md", key: `drive/${key}`, contentType: "text/plain", size: 5 });
+  const file = await save(year.id, "a");
+  await save(year.id, "b");
+  await store.deleteDriveNode(file.id);
+  await store.deleteDriveNode((await save(null, "c")).id);
+  await store.deleteDriveNode(plans.id);
+  const rows = await open(), about = (label: string) => rows().filter((r) => r.label === label).map((r) => r.about.slice(0, -1));
+  assert.deepEqual(about("Sign the contract"), [["Cedar (in the Bin too)", "Cedar board · To do"]]);
+  assert.deepEqual(about("Paint the door"), [["Dune", "Dune board · To do"]]);
+  assert.deepEqual(about("CLAUDE.md"), [["top of the Drive"], ["Plans / 2026"], ["Plans / 2026 · replaced by a newer file"]]);
+  assert.deepEqual(about("Plans"), [["top of the Drive · folder with 1 item"]]);
+  await rows().find((r) => r.label === "Cedar")!.press("Restore");
+  assert.deepEqual(about("Sign the contract"), [["Cedar", "Cedar board · To do"]], "its project is back");
 });
