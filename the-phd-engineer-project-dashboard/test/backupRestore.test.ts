@@ -205,14 +205,16 @@ test("in a terminal the person types the passphrase, which is not shown, and the
   assert.match(yes.stdout, /The backup is loaded\./);
   for (const { stdout } of [no, yes]) saysNothingSecret(stdout);
   // As the Mac's setup calls it: the passphrase comes through a pipe, what is said goes to a log, the word is typed.
-  const log = path.join(dir, "log.txt"), piped = (then: string) => spawnSync("/usr/bin/expect", ["-c", `set timeout 60; spawn -noecho /bin/sh -c {printf '%s\\n' "$TYPED" | ${process.execPath} --no-warnings --import ./test/resolve-ts.mjs ${RESTORE} ${old.backup} --credentials ${old.credentials} --passphrase-on-stdin --ask-on-terminal > ${log} 2>&1}; expect "Type the word"; ${then}; expect eof; exit [lindex [wait] 3]`],
+  const log = path.join(dir, "log.txt"), piped = (then: string) => spawnSync("/usr/bin/expect", ["-c", `set timeout 60; spawn -noecho /bin/sh -c {printf '%s\\n' "$TYPED" | ${process.execPath} --no-warnings --import ./test/resolve-ts.mjs ${RESTORE} ${old.backup} --credentials ${old.credentials} --passphrase-on-stdin --ask-on-terminal 2>&1 | cat > ${log}}; expect "Type the word"; ${then}; expect eof; exit [lindex [wait] 3]`],
     { cwd: root, encoding: "utf8", timeout: 40_000, env: only({ LC_ALL: "en_US.UTF-8", TERM: "dumb", TYPED: PASSPHRASE, ...env }) });
-  // Ctrl+C at that question. The Mac's setup has stopped the dashboard meanwhile, so nothing may go on waiting.
+  // Ctrl+C at that question. The Mac's setup has stopped the dashboard meanwhile, so nothing may go on waiting. It also
+  // ends the program that writes the log, so the last words of the restore go nowhere.
+  const had = readdirSync(env.PHD_DATA_DIR);
   assert.equal(piped('after 300; send "\\x03"').signal, null, "it still waits for the word");
-  assert.match(readFileSync(log, "utf8"), /This dashboard has: [^]*Stopped\. Nothing was changed\.\n$/);
-  const { status, stdout } = piped('send "replace\\r"');
-  assert.equal(status, 0, stdout + readFileSync(log, "utf8"));
-  assert.match(readFileSync(log, "utf8"), /This dashboard has: [^]*The backup is loaded\./);
+  assert.match(readFileSync(log, "utf8"), /This dashboard has: /);
+  assert.deepEqual(readdirSync(env.PHD_DATA_DIR), had, "nothing is left lying around");
+  const { stdout } = piped('send "replace\\r"');
+  assert.match(readFileSync(log, "utf8"), /This dashboard has: [^]*The backup is loaded\./, stdout);
 });
 
 test("a dashboard that still runs is noticed, and nothing is changed", async () => {

@@ -1,4 +1,5 @@
 import "server-only";
+import { rmSync } from "node:fs";
 import { access, copyFile, link, mkdir, mkdtemp, open, readdir, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -159,7 +160,8 @@ function sqlitePlace(file: string): DatabasePlace {
       const name = `${file}.restore-lock`, lock = new DatabaseSync(name);
       try { lock.exec("BEGIN EXCLUSIVE"); }
       catch (e) { lock.close(); throw /locked/.test((e as Error).message) ? new Error(ANOTHER) : e; }
-      return async () => { await rm(name, { force: true }).catch(() => {}); lock.close(); };
+      // At once, not in a later turn: after a Ctrl+C in the Mac's setup the next line of output already ends the process.
+      return async () => { try { rmSync(name, { force: true }); } finally { lock.close(); } };
     },
     look,
     async build() {
