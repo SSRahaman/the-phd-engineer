@@ -51,6 +51,14 @@ The hook's worker is stopped after a fixed time, so it makes one attempt and lea
 - **A dead connection ends the run.** After three files in a row without an answer, or 100 seconds without any (`SILENCE_MS`), it stops with exit code 1, says how many files are done and names the others. A dashboard that took requests and never answered used to hold it for eleven minutes (#card1410). Only silence counts, so a slow line and any number of files go on. The limit is under two minutes because Claude's shell ends a command then, before it can say how far it got.
 - **Progress goes to stderr, and only to a terminal.** Scripts, pipes and Claude read stdout, which holds the result and every name.
 
+## Which folder of a computer stands for the project
+
+The dashboard keeps one folder of each computer for a project, and it takes pages only from that one. The first session in another copy with the same `.phd.json` takes the place, also in a `git worktree`, which Claude Code makes by itself. Before #card1665 the repository's own folder never got it back: every run there ended with "Another folder is linked on this device", in the hooks without a word, until somebody ran `phd link`.
+
+- **The repository's own folder takes the place back from a worktree of it** at its next run, by hand or from a hook (`takesBack` in `lib/documentation.mjs`).
+- **Any folder takes it once the other one is gone** from the disk, such as a worktree that was removed.
+- **Between two clones a person decides**, with `phd link` in the right one.
+
 ## The copy on this computer
 
 The last sync leaves the project context in `documentation/<key>/context.json` in the config folder. `phd context show` prints it (as a text in a terminal, [CLI output](CLI%20output.md)), and a session that starts while the dashboard does not answer begins with it ([Claude session sync](Claude%20session%20sync.md#a-session-that-starts-without-the-dashboard)).

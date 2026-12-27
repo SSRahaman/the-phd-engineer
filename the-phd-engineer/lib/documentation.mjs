@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { readConfigFile, readJsonFile, writeJsonFile } from "./config.mjs";
-import { documentationGit } from "./git.mjs";
+import { commonGitDir, documentationGit, remoteOf } from "./git.mjs";
 import { lockDir, configDir } from "./paths.mjs";
 import { applySop } from "./sop.mjs";
 import { waitLock } from "./lock.mjs";
@@ -214,6 +214,17 @@ function compare({local, large, remote, known, remove, accept}) {
   return {same,take,send,issues};
 }
 
+/**
+ * The dashboard keeps one folder of each computer for a project. The first session in a second working copy (`git worktree`, which Claude
+ * Code makes by itself) takes that place, and from then on the pages of the project stayed behind until somebody ran `phd link` (#card1665).
+ * So the folder of the repository itself takes it back, and any folder does once the other one is gone. Between two clones a person decides.
+ */
+async function takesBack(root,other) {
+  if (!fs.existsSync(other)) return true;
+  const own = await commonGitDir(root);
+  try { return own === fs.realpathSync(path.join(root,".git")) && own === await commonGitDir(other); } catch { return false; }
+}
+
 /** Three-way comparison against the last common version, keyed by device AND checkout.
  * receive only downloads unambiguous changes. A pull with --accept-cloud explicitly
  * resolves conflicts, retaining copies of every replaced file outside the repository.
@@ -271,7 +282,11 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     onProgress({step:"ask"});
     heard = Date.now();
     let summary = await getManifest();
-    if (summary.registeredRoot && summary.registeredRoot !== root) throw new Error("Another folder is linked on this device. Check Devices before relinking.");
+    if (summary.registeredRoot && summary.registeredRoot !== root) {
+      if (!await takesBack(root,summary.registeredRoot)) throw new Error("Another folder is linked on this device. Check Devices before relinking.");
+      const remoteUrl = await remoteOf(root);
+      await ask(o => api.post("/api/agent/link",{deviceId,projectId,path:root,remoteUrl},o));
+    }
     let remote = cloudFiles(summary);
     const base = setupDocs(root, !previous || mode === "pull");
     const readFolder = () => {

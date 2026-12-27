@@ -17,18 +17,19 @@ function fixture() {
   const page = "dev documentation/test.md";
   const file = path.join(base,page);
   const context = {project:{id:projectId},memory:["first"]};
-  let bytes = "First draft", uploads = 0;
+  let bytes = "First draft", uploads = 0, registeredRoot;
+  const linked = [];
   const api = {
     get:async (_,o)=>{
       if (o.raw) return {ok:true,status:200,headers:new Headers(),body:Buffer.from(bytes)};
       const sha = hash(bytes);
       return {files:[{path:page,id:"doc",hash:sha,updatedAt:"2020-01-01T00:00:00.000Z"}],
-        version:sha, contextVersion:hash(JSON.stringify(context)),context};
+        version:sha, contextVersion:hash(JSON.stringify(context)),context,registeredRoot};
     },
-    post:async ()=>({}),
+    post:async (url,body)=>{if (url === "/api/agent/link") linked.push(registeredRoot = body.path);return {};},
     put:async ()=>{uploads++;throw new Error("unexpected upload");},
   };
-  return {base,file,root,env:box.env,context,uploads:()=>uploads,change:s=>{bytes=s;},
+  return {base,file,root,env:box.env,context,linked,uploads:()=>uploads,change:s=>{bytes=s;},place:dir=>{registeredRoot=dir;},
     sync:(opts={})=>syncDocs({api,cfg,env:box.env,root,projectId,...opts})};
 }
 
@@ -61,6 +62,22 @@ test("older files, a missing folder and a different Git branch never publish",as
   fs.renameSync(t.base,t.base+" moved");
   await assert.rejects(t.sync({remove:true}),/Missing or unsafe/);
   assert.equal(t.uploads(),0);
+});
+
+test("the folder of the project takes its place back from a worktree, and from a folder that is gone (#card1665)",async()=>{
+  const t=fixture(), tree=path.join(t.root,".claude/worktrees/fix"), clone=path.join(t.root,"..","clone");
+  git(t.root,t.env,"worktree","add","-q","-b","fix",tree);
+  git(t.root,t.env,"clone","-q",t.root,clone);
+  t.place(tree);                                  // Claude started in the worktree, so Devices names that folder now
+  assert.equal((await t.sync({auto:true})).status,"Synced");
+  assert.deepEqual(t.linked,[t.root]);
+  await assert.rejects(t.sync({root:tree}),/Another folder is linked/);
+  t.place(clone);                                 // which of two clones it is, a person decides
+  await assert.rejects(t.sync(),/Another folder is linked/);
+  assert.equal(t.linked.length,1);
+  fs.rmSync(clone,{recursive:true});
+  assert.equal((await t.sync()).status,"Synced");
+  assert.deepEqual(t.linked,[t.root,t.root]);
 });
 
 test("the download destination cannot be a symbolic link or an unversioned folder",async()=>{
