@@ -57,16 +57,21 @@ export interface ServiceRow {
 }
 export interface Services { of: "group" | "apps"; rows: ServiceRow[] }
 
+/** The last part of an address or the name of an app, in one spelling: `sales_app` can be in a repository `Sales-App`. */
+const lastPart = (s: string) => s.split("/").pop()!.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
 /**
- * The app that the project's own repository and account belong to: the project app, as a rule.
- * >>> WHY not always: "Set as project app" on a second app leaves both with the first one, because an owner chose the account
- * for that repository. The second one is in a repository of its own then, and nobody may be told that it has this account.
- * Somebody who works in a copy (a fork) of the project's repository is no such case: no other app is in that repository.
+ * The app that the project's own repository and account belong to: the one that is in that repository. Null: to none of them.
+ * >>> WHY not simply the project app: "Set as project app" on a second app leaves both with the first one, because an owner chose
+ * the account for that repository. And a bench can be a repository itself, as `phd link --all` makes it: then they are the
+ * bench's. In both cases nobody may be told that the project app has this account.
+ * Somebody who works in a copy (a fork) is no such case: the copy keeps the name, or the project's repository has the app's.
  */
 export function pairHolder(p: Pick<Project, "repoUrl" | "frappeApp">, apps: BenchApp[]): string | null {
-  const own = repoSlug(p.repoUrl), mine = repoSlug(apps.find((a) => a.name === p.frappeApp)?.webUrl);
-  const first = own && mine && mine !== own ? apps.find((a) => repoSlug(a.webUrl) === own) : null;
-  return first?.name ?? p.frappeApp;
+  const own = repoSlug(p.repoUrl), there = own && apps.find((a) => repoSlug(a.webUrl) === own);   // `apps` begins with the project app
+  if (there) return there.name;
+  const mine = repoSlug(apps.find((a) => a.name === p.frappeApp)?.webUrl);
+  return !own || !mine || [mine, p.frappeApp!].some((s) => lastPart(s) === lastPart(own)) ? p.frappeApp : null;
 }
 
 /** Where a service lives, and the account an owner chose for it. `reported` is the address a computer sent for a whole project. */
@@ -74,12 +79,11 @@ function placeOf(p: Project, app: string | null, apps: BenchApp[], reported: str
   const name = app || p.frappeApp, mine = name === p.frappeApp, found = apps.find((a) => a.name === name)?.webUrl ?? reported;
   // An app no computer has sent is in no known repository. A call for it goes to the project's, but a list must not say so.
   if (!mine && !found && !appAccount(p, app)) return { webUrl: null, accountId: null };
-  if (mine && pairHolder(p, apps) !== name && !appAccount(p, name)) return { webUrl: found, accountId: null };
+  if (name && mine && pairHolder(p, apps) !== name && !appAccount(p, name)) return { webUrl: found, accountId: null };
   const pair = forgeRepo(p, normalizeRepoUrl(found), app);
   if (pair.forgeCredentialId && !pair.refused) return { webUrl: pair.webUrl, accountId: pair.forgeCredentialId };
-  const saved = mine ? normalizeRepoUrl(p.repoUrl).webUrl : null;
-  // A bench can have a repository of its own. Its app is in the one its computer reported.
-  return { webUrl: (p.frappeApp ? found ?? saved : saved ?? found), accountId: null };
+  // The saved address comes first, as in the Git tab: both ask an owner for an account on the same repository.
+  return { webUrl: (mine ? normalizeRepoUrl(p.repoUrl).webUrl : null) ?? found, accountId: null };
 }
 
 /** Says what may be told of these accounts. Each one is read once. */
@@ -214,7 +218,10 @@ export async function agentAccounts(projectId: string): Promise<{ project: GitAc
   const p = await (await getStore()).getProjectInfo(projectId);
   if (!p) return null;
   const [facet, snaps] = await Promise.all([isBench(p) ? getFrappeFacet(p.id) : null, listGitSnapshots(p.id)]);
-  const all = benchApps(p, facet, snaps), own = placeOf(p, null, all, reportsOf(p, null, snaps)[0]?.repo.webUrl);
+  const all = benchApps(p, facet, snaps);
+  // `project` is what the folder of the bench is compared with. When it is a repository itself, the project's own fields are its.
+  const bench = p.frappeApp && !appAccount(p, p.frappeApp) && pairHolder(p, all) === null;
+  const own = bench ? { webUrl: normalizeRepoUrl(p.repoUrl).webUrl, accountId: p.forgeCredentialId } : placeOf(p, null, all, reportsOf(p, null, snaps)[0]?.repo.webUrl);
   const apps = all.filter((a) => !a.stock).map((a) => ({ name: a.name, ...placeOf(p, a.name, all) }));
   const tell = await readAccounts([own.accountId, ...apps.map((a) => a.accountId)]);
   const say = (x: { webUrl: string | null; accountId: string | null }): GitAccount => ({ repository: bare(x.webUrl), account: tell(x.accountId).login });

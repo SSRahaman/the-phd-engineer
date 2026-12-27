@@ -121,7 +121,25 @@ test("the project app stands in the repository its computer reported when the be
   const p = await project("Bench with a repository", { repoUrl: "https://github.com/demo-work/whole-bench" });
   await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app" });
   await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: "https://github.com/demo-work/sales_app" }]);
-  assert.equal((await read(p.id, "apps")).rows[0].webUrl, "https://github.com/demo-work/sales_app");
+  const row = async (of: string) => (await read(p.id, of)).rows.map((r) => [r.webUrl, r.account.login])[0];
+  assert.deepEqual(await row("apps"), ["https://github.com/demo-work/sales_app", null]);
+  // The account of the bench's repository is not the one of the app, and an owner can choose one for the app.
+  await store.updateProject(p.id, { forgeCredentialId: (await account("demo-bench")).id });
+  assert.deepEqual([await row("apps"), await row("group")], [["https://github.com/demo-work/sales_app", null], ["https://github.com/demo-work/sales_app", null]]);
+  const bench = { repository: "github.com/demo-work/whole-bench", account: "demo-bench" };
+  assert.deepEqual(await agentAccounts(p.id), { project: bench, apps: { sales_app: { repository: "github.com/demo-work/sales_app", account: null } } }, "the folder of the bench keeps its own");
+  await store.setAppAccount(p.id, "sales_app", { repoUrl: "https://github.com/demo-work/sales_app", forgeCredentialId: (await account("demo-work")).id });
+  assert.deepEqual([await row("apps"), await row("group")], [["https://github.com/demo-work/sales_app", "demo-work"], ["https://github.com/demo-work/sales_app", "demo-work"]]);
+});
+
+test("a computer that works in a copy with another name leaves the project app its account", async () => {
+  const p = await project("Bench with a renamed copy", { repoUrl: "https://github.com/demo-work/sales-app", forgeCredentialId: (await account("demo-work")).id });
+  await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app" });
+  await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: "https://github.com/demo-private/my-copy", account: "demo-private" }]);
+  const row = async () => (await read(p.id, "apps")).rows.map((r) => [r.webUrl, r.account.login, r.others]);
+  assert.deepEqual(await row(), [["https://github.com/demo-work/sales-app", "demo-work", []]]);
+  await store.updateProject(p.id, { forgeCredentialId: null });
+  assert.deepEqual(await row(), [["https://github.com/demo-work/sales-app", null, []]], "an owner is asked for an account on the saved repository, as in the Git tab, and not on the copy");
 });
 
 test("a bench without a project app says so in the table of a group, and names the computer that sent it", async () => {

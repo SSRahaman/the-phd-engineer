@@ -42,8 +42,13 @@ Keep these rules when you change it:
 
 - **Repository and account are saved together**, for the address that stood in the question. The rows change when a computer reports, so the question keeps the address it began with.
 - **A report never moves an account**, and neither does the name of an app. An app that no computer has sent and that has no account gets none. `__proto__` and `../x` are no names of apps.
-- **The project app has its account in the project's own two fields.** The form on Overview, the Git tab, `phd link` and the release before read those. It gets an entry of its own only when it is in another repository than the project, as in a bench that is a repository itself.
-- **Set as project app moves no account.** The two fields stay with the app they were chosen for (`pairHolder` in `src/lib/services.ts`). The new project app stands in its own repository, without an account, until an owner chooses one. Until then the Git tab still shows the repository of the first app for it.
+- **The project app has its account in the project's own two fields.** The form on Overview, the Git tab, `phd link` and the release before read those. It gets an entry of its own only when it is in another repository than the project.
+- **The two fields belong to the app that is in their repository** (`pairHolder` in `src/lib/services.ts`), and to nobody when none is:
+  - **Set as project app** moves no account. The fields stay with the first app, and the new project app stands in its own repository, without an account, until an owner chooses one.
+  - A bench can be a repository itself, as `phd link --all` makes it. Then the fields are the bench's, and every app has its own entry or none.
+  - Until the new project app has an entry, the Git tab still shows the repository of the two fields for it.
+  - A copy (a fork) of the project's repository has the same name as a rule. So the fields stay with the project app while somebody works in one.
+- **An app has one choice.** When an owner chooses or takes away and the two fields are the app's, an entry from before goes. Else the older one would come back.
 - **An app is looked for in every report**, and in the list of the bench when no report has its address (`reportedRepo`). The newest computer can have the bench without this app, and its pull requests are not those of the project app then.
 - **A deleted account is taken from every app that used it**, and no other one takes its place. When the release before deleted it, the choice is still there, and the row says **Account deleted**.
 - **A renewed account must still reach every app that uses it.** Else the old one stays ([GitHub credential health](GitHub%20credential%20health.md)).

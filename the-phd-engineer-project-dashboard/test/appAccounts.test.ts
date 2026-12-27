@@ -342,6 +342,35 @@ test("when another app is the project app now, the first one still changes its a
   assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, null, entry]);
 });
 
+test("without a project app, the app in the project's repository changes the project's account and gives it back", async () => {
+  const id = await bench();
+  const work = await account("demo-work", "ghp_NOAPP_1"), other = await account("demo-two", "ghp_NOAPP_2");
+  const login = async () => ((await (await servicesRoute.GET(req(`/api/projects/${id}/services?of=apps`, READER), ctx(id))).json()) as { rows: { name: string; account: { login: string | null } }[] }).rows.find((r) => r.name === "sales_app")!.account.login;
+  await (await getStore()).updateProject(id, { repoUrl: SALES, forgeCredentialId: work.id });
+  assert.equal(await login(), "demo-work");
+  assert.equal((await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: other.id })).status, 200);
+  assert.equal(await login(), "demo-two");
+  assert.equal((await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: null })).status, 200);
+  assert.equal(await login(), null, "the account of before does not come back");
+  const p = await project(id);
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, null, {}]);
+});
+
+test("an account that was chosen before the project had a repository is taken away at once, and no second one is under it", async () => {
+  const id = await bench();
+  const work = await account("demo-work", "ghp_TWICE_1"), other = await account("demo-two", "ghp_TWICE_2");
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: work.id });
+  await projectRoute.PATCH(req(`/api/projects/${id}`, MEMBER, "PATCH", { frappeApp: "sales_app" }), ctx(id));
+  // `phd link` saves the repository and the account of the project by itself.
+  await (await getStore()).updateProject(id, { repoUrl: SALES, forgeCredentialId: work.id });
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: other.id });
+  let p = await project(id);
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, other.id, {}], "the form on Overview shows the same choice");
+  await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: null });
+  p = await project(id);
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, null, {}]);
+});
+
 test("a computer that has the bench without an app does not bring another app's pull requests", async () => {
   const id = await bench("sales_app"), store = await getStore();
   const own = await account("demo-work", "ghp_ABSENT");
