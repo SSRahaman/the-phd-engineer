@@ -3,6 +3,7 @@ import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { saveConfig } from "../lib/config.mjs";
 import { handleMessage, LOCAL_TOOLS } from "../lib/mcp.mjs";
 import { CLI, cleanup, makeRepo, sandbox } from "./helpers/fixtures.mjs";
@@ -148,4 +149,23 @@ test("dashboard unreachable, token refused, not signed in: the proxy still start
   saveConfig({ token: null }, box.env);
   assert.match((await req("tools/call", { name: "phd_list_projects" })).error.message, /not signed in.*phd login/);
   assert.equal((await handleMessage({ id: 1, method: "x" }, ctx)).error.code, -32600);
+});
+
+test("a refusal that does not name the call is still the answer to it (#card1410)", async () => {
+  // both as the dashboard sends them: its MCP route for a call of 5 MB, and the gate before it for one of 9 MB
+  for (const [status, body, said] of [
+    [413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, "Request too large"],
+    [413, { error: "body too large — nothing was saved (9.0 MB, limit 8 MB)" }, "body too large — nothing was saved (9.0 MB, limit 8 MB)"],
+    [403, { error: "Device is offline. Resume it in Devices.", code: "device_paused" }, "Device is offline. Resume it in Devices."],
+  ]) {
+    const refusal = { match: /^POST \/api\/mcp$/, status, body, times: 9 };
+    fake.failNext.push(refusal);
+    const c = client({ ...box.env, CLAUDE_PROJECT_DIR: repo }, repo);
+    const init = await c.request("initialize");
+    const call = await Promise.race([c.request("tools/call", { name: "phd_add_drive_doc", arguments: {} }), sleep(3000, "Claude waits for ever")]);
+    await c.close();
+    refusal.times = 0;
+    assert.ok(init.result.instructions.includes(`(${said})`), init.result.instructions);
+    assert.equal(call.error?.message, said, JSON.stringify(call));
+  }
 });

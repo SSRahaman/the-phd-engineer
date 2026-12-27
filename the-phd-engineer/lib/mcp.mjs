@@ -141,7 +141,8 @@ export async function handleMessage(msg, ctx) {
     }
   } else problem = "this machine is not signed in to the dashboard — in a terminal run: phd login";
   if (!isRequest) return null;
-  if (answer?.error) problem = printable(answer.error.message).slice(0, 300);      // it answered, and said no: a computer that is marked offline
+  // it answered, and said no: a computer that is marked offline, a call that is too large
+  if (answer?.error) problem = printable(answer.error.message ?? String(answer.error)).slice(0, 300);
 
   if (msg.method === "tools/list") {
     // local tools are always offered — they are the ones that still work with the dashboard unreachable
@@ -153,10 +154,11 @@ export async function handleMessage(msg, ctx) {
   }
   if (msg.method === "initialize" && !answer?.result) {
     // Starting must not fail because the network is down: come up with the local tools and say why.
-    return { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "phd", version: agentVersion() }, instructions: `The PhD Engineer dashboard is not reachable right now (${problem ?? "no answer"}). Only the local tools are available.` } };
+    return { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: msg.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "phd", version: agentVersion() }, instructions: `The PhD Engineer dashboard is not reachable right now (${problem || "no answer"}). Only the local tools are available.` } };
   }
-  if (answer) return answer;
-  return rpcError(msg.id, -32001, problem ?? "the dashboard returned no answer");
+  // >>> RULE: always under the id of the call. A refusal of the dashboard can come without it, and Claude would wait for ever.
+  if (answer?.result || answer?.error?.code) return { ...answer, id: msg.id };
+  return rpcError(msg.id, -32001, problem || "the dashboard returned no answer");
 }
 
 /** Serve MCP on stdio until stdin closes. */

@@ -37,6 +37,8 @@ It counts as a failed request, never as an empty answer (`lib/api.mjs`). By itse
 | Moves or edits | First read the card. Send it again only if the change is not there |
 | Never left the computer | Nothing was changed |
 
+A refusal that does not name the call (it was too large for the dashboard) reaches Claude under the id of the call. Without the id Claude would wait for ever.
+
 `phd setup` connects Claude to the dashboard directly, without this proxy. There the same rule comes from the dashboard's own instructions and from `SKILL.md`.
 
 ## What the log gets from a prompt
