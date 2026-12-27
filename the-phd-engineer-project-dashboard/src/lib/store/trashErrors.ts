@@ -1,3 +1,5 @@
+import { isStaleDoc } from "./rows";
+
 /**
  * Why a restore could not happen — phrased for the person looking at the Bin, not for a log.
  *
@@ -27,6 +29,7 @@ export function explainRetired(feature: string, trashRow: { label?: unknown }): 
 export function explainRestoreFailure(e: unknown, trashRow: { kind?: unknown; label?: unknown; origin?: unknown }): string {
   const raw = e instanceof Error ? e.message : String(e);
   const what = `“${String(trashRow.label ?? "This item")}”`;
+  if (isStaleDoc(e)) return `${what} is no longer in the bin. It was restored or deleted for good a moment ago.`;
   if (/FOREIGN KEY/i.test(raw)) {
     const where = trashRow.origin ? ` It used to live in ${String(trashRow.origin)}.` : "";
     return `${what} can't come back yet — what it belonged to is gone.${where} Restore that first, then try again.`;

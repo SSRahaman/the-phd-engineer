@@ -231,6 +231,22 @@ test("nothing is removed for a project that is there, or that another entry can 
   assert.deepEqual([...(await heldBy([p.id])).keys()], []);
 });
 
+test("a restore during a deletion for good brings back all of the project, or nothing", async () => {
+  const { RowStore } = await import("../src/lib/store/rowStore");
+  const { id } = await makeProject();
+  await saveTemplate(id, { before: "our rules" });
+  await store.deleteProject(id);
+  const entry = await entryOf(id);
+  // The restore has read the entry and goes on to write. The other person's click is carried out in between.
+  const internals = RowStore.prototype as unknown as { restoredItemOps(...rest: unknown[]): Promise<unknown> }, real = internals.restoredItemOps;
+  const between = mock.method(internals, "restoredItemOps", async function (this: unknown, ...rest: unknown[]) { await purge(entry); return real.apply(this, rest); });
+  const answer = await oneRoute.POST(new Request(`http://localhost/api/trash/${entry}`, { method: "POST", headers: PAGE }), { params: Promise.resolve({ id: entry }) });
+  between.mock.restore();
+  assert.equal(answer.status, 409);
+  assert.match((await answer.json()).error, /no longer in the bin/i);
+  assert.deepEqual([...(await heldBy([id])).keys()], []);
+});
+
 test("one place that fails stops neither the other places nor the other projects, and the next night finishes it", async () => {
   const [a, b] = [await makeProject(), await makeProject()];
   for (const p of [a, b]) { await saveFeatureDocs(p.id, { api: { purpose: "words" } } as never); await saveTemplate(p.id, { before: "our rules" }); await noteUsedSkills(p.id, ["field-notes"], AT); }

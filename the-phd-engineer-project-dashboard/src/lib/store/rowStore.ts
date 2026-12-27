@@ -734,11 +734,14 @@ export class RowStore implements DataStore {
         }
       }
       ops.push(...(await this.restoredItemOps(snap)));
-      ops.push({ op: "delete", table: "trash", id: tid });
-      await this.d.write(ops);
+      // >>> RULE: the entry itself is written first, as it is. When it is gone by now, somebody is deleting it for
+      // good, and what comes back would lose its files, its prompt and its guests (#card1563).
+      await this.d.write([{ op: "update", table: "trash", id: tid, patch: { kind: t.kind }, expectedUpdatedAt: null }, ...ops]);
     } catch (e) {
       throw new RestoreBlocked(explainRestoreFailure(e, t));
     }
+    // Everything is back. An entry that stayed could not take any of it along (`forgetProject`, `unreferenced`).
+    await this.d.write([{ op: "delete", table: "trash", id: tid }]);
     await this.rejoinGroups(snap.projects ?? []);
     // Last, and never an error: everything is back, and a second try would find no bin entry.
     if ((snap.card_moves ?? []).some(RowStore.isHumanNote)) await this.d.bump(HUMAN_NOTES).catch(() => {});
