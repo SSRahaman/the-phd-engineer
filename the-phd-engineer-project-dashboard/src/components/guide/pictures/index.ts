@@ -12,6 +12,12 @@ import sessionRename from "./session-rename.webp";
 import sessionRenameDark from "./session-rename.dark.webp";
 import sessionsFind from "./sessions-find.webp";
 import sessionsFindDark from "./sessions-find.dark.webp";
+import skillAdd from "./skill-add.webp";
+import skillAddDark from "./skill-add.dark.webp";
+import skillPublish from "./skill-publish.webp";
+import skillPublishDark from "./skill-publish.dark.webp";
+import skillsAutoSync from "./skills-auto-sync.webp";
+import skillsAutoSyncDark from "./skills-auto-sync.dark.webp";
 import sopAddStep from "./sop-add-step.webp";
 import sopAddStepDark from "./sop-add-step.dark.webp";
 import sopEditStep from "./sop-edit-step.webp";
@@ -24,6 +30,9 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/phd-pull.webp": { light: phdPull, dark: phdPullDark },
   "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
   "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
+  "/guide/skill-add.webp": { light: skillAdd, dark: skillAddDark },
+  "/guide/skill-publish.webp": { light: skillPublish, dark: skillPublishDark },
+  "/guide/skills-auto-sync.webp": { light: skillsAutoSync, dark: skillsAutoSyncDark },
   "/guide/sop-add-step.webp": { light: sopAddStep, dark: sopAddStepDark },
   "/guide/sop-edit-step.webp": { light: sopEditStep, dark: sopEditStepDark },
 };

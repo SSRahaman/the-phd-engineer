@@ -359,9 +359,14 @@ If a part could not be searched, the box says so.`,
 
 ### Add a skill
 
-1. Choose **Add skill** and drop a folder or a ZIP. If it has no file named \`SKILL.md\`, one is made for you.
-2. Check the name and the list of files, then choose **Add skill**. Keep the tab open until the upload is finished.
-3. A skill from the owner is published at once, unless a safety check needs a look. A skill from anyone else waits until the owner chooses **Publish**. Claude can use it after that.
+1. Open [Skills](/skills) and choose **Add skill**.
+2. Pick your folder with **Choose a folder**, or drop a folder or a ZIP on the box. If it has no file named \`SKILL.md\`, one is made for you.
+3. Check **Skill name** and the number of files. A folder that has a \`SKILL.md\` brings its own name.
+4. Choose **Add skill**. Keep the tab open until the upload is finished.
+
+![The window Add a skill after a folder was picked, with its name and its three files](/guide/skill-add.webp)
+
+**You should see** the page of your skill. A skill from the owner is published at once, unless a safety check needs a look. A skill from anyone else waits until the owner chooses **Publish**. Claude can use it after that.
 
 **Download template** gives you the files to fill in for a new skill.
 
@@ -375,14 +380,26 @@ If a skill is missing, Claude says so and offers to write it.
 
 ### Approve changes
 
-A skill sent by Claude, by a computer or by a team member waits under **Update requests**. Read what changed and choose **Publish**. **Update all** publishes the requests that passed every safety check. The others have to be opened one by one. Only the owner can publish.
+A skill sent by Claude, by a computer or by a team member waits for the owner. Nobody else can publish it.
+
+1. Open [Skills](/skills) and choose **Update requests**.
+2. Choose **Review** and read what changed.
+3. Choose **Publish**, there or in the list.
+
+![The list of update requests, with Review, Reject and Publish beside each one](/guide/skill-publish.webp)
+
+**You should see** the request leave the list. **Reject** turns it down. **Update all** publishes the requests that passed every safety check. The others have to be opened one by one.
 
 ### Put skills on your computers
 
-1. The owner opens **Skills**, marks the skills and chooses **Enable auto-sync**.
-2. On each computer, run \`phd skills auto on\` in any folder.
+1. As the owner, open [Skills](/skills).
+2. Mark the skills.
+3. Choose **Enable auto-sync**.
+4. On each computer, open Terminal and run \`phd skills auto on\` in any folder.
 
-**You should see** the marked skills in Claude Code the next time it starts. **Disable auto-sync** stops new versions and keeps the copies.
+![Two marked skills, with Enable auto-sync above the list](/guide/skills-auto-sync.webp)
+
+**You should see** the word **Auto-sync** beside the skills, and the skills in Claude Code the next time it starts. **Disable auto-sync** stops new versions and keeps the copies.
 
 ### Good to know
 
