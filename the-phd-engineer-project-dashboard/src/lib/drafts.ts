@@ -115,10 +115,11 @@ function question(e: BeforeUnloadEvent): void {
 }
 
 /**
- * The server has `sent`. What was typed since stays, as `rest` makes of it: it goes on from the text the server
- * has now. `as` is the thing's name from now on, for one that was just made. Returns whether nothing is left.
+ * The server has `sent`, or null when it has only a part of it. What was typed since stays, as `rest` makes of it:
+ * it goes on from the text the server has now. `as` is the thing's name from now on, for one that was just made.
+ * Returns whether nothing is left.
  */
-export function settleDraft<T>(owner: string, thing: string, sent: T, rest: (now: T) => T | null, as = thing): boolean {
+export function settleDraft<T>(owner: string, thing: string, sent: T | null, rest: (now: T) => T | null, as = thing): boolean {
   const now = draftOf<T>(owner, thing);
   const left = !now || JSON.stringify(now.value) === JSON.stringify(sent) ? null : rest(now.value);
   if (left === null || as !== thing) keepDraft(owner, thing, null);

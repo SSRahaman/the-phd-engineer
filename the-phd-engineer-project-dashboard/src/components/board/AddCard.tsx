@@ -5,7 +5,7 @@ import type { CardKind } from "@/lib/store/types";
 import { Dropdown } from "../Dropdown";
 import { toast } from "../Toaster";
 import { Unsaved } from "../Unsaved";
-import { useDraft } from "../useDraft";
+import { addWords, useDraft } from "../useDraft";
 import { failure, send } from "./api";
 
 const KINDS = [{ value: "", label: "No type" }, { value: "task", label: "Task" }, { value: "bug", label: "Bug" }];
@@ -27,31 +27,26 @@ export function AddCard({ laneId, laneTitle, defaultKind, app, onAdded }: {
   app: string;
   onAdded: () => void;
 }) {
-  const words = useDraft<{ title: string; kind: string }>(`lane/${laneId}/new`);
+  const words = useDraft<{ text: string; kind: string }>(`lane/${laneId}/new`);
   const [open, setOpen] = useState<boolean | null>(null);    // null: nobody decided yet, so unsaved words open it
   const [chosen, setChosen] = useState<string>(defaultKind ?? "");
   const [busy, setBusy] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const title = words.now?.title ?? "", kind = words.now?.kind ?? chosen;
+  const form = useRef<HTMLFormElement>(null);
+  const title = words.now?.text ?? "", kind = words.now?.kind ?? chosen;
 
-  function type(next: string) { setOpen(true); setChosen(kind); words.set(next ? { title: next, kind } : null); }
+  function type(text: string) { setOpen(true); setChosen(kind); words.set(text ? { text, kind } : null); }
   function choose(next: string) { setChosen(next); if (words.now) words.set({ ...words.now, kind: next }); }
   function cancel() { words.set(null); setOpen(false); }
   async function add() {
-    const sent = words.read(), input = field.current;
-    if (!sent?.title.trim() || busy) return;
-    setOpen(true); setBusy(true);
-    // Marked, so that the next title is typed over this one while it is on its way.
-    input?.focus(); input?.select();
-    const reply = await send("POST", "/api/cards", { columnId: laneId, title: sent.title.trim(), kind: sent.kind || null, app: app || undefined });
-    setBusy(false);
-    if (reply.ok) { words.saved(sent, (since) => (since.title === sent.title ? null : since)); onAdded(); return; }
-    toast(failure("The card was not added.", reply), "error");
-    // Typed over since: the refused title comes back in front, so neither is lost.
-    const since = words.read();
-    if (since && !since.title.startsWith(sent.title)) words.set({ ...since, title: `${sent.title} ${since.title}` });
-    else if (input && document.activeElement === input) input.setSelectionRange(input.value.length, input.value.length);
-    words.wait();
+    if (busy) return;
+    setOpen(true);
+    await addWords(words, form.current, async (sent) => {
+      setBusy(true);
+      const reply = await send("POST", "/api/cards", { columnId: laneId, title: sent.text.trim(), kind: sent.kind || null, app: app || undefined });
+      setBusy(false);
+      if (reply.ok) onAdded(); else toast(failure("The card was not added.", reply), "error");
+      return reply.ok;
+    });
   }
 
   if (!(open ?? !!words.now)) {
@@ -62,9 +57,9 @@ export function AddCard({ laneId, laneTitle, defaultKind, app, onAdded }: {
     );
   }
   return (
-    <form className="add-card" aria-label={`Add a card to ${laneTitle}`} onSubmit={(e) => { e.preventDefault(); void add(); }}
+    <form ref={form} className="add-card" aria-label={`Add a card to ${laneTitle}`} onSubmit={(e) => { e.preventDefault(); void add(); }}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); words.wait(); setOpen(false); } }}>
-      <input ref={field} className="input" autoFocus={!!open} placeholder="Card title" aria-label="Card title" value={title} maxLength={300}
+      <input className="input" autoFocus={!!open} placeholder="Card title" aria-label="Card title" value={title} maxLength={300}
         onChange={(e) => type(e.target.value)} />
       <Unsaved waiting={words.waiting} kept={words.kept} />
       {/* The buttons go under the kind where the lane is narrow. In one line "Add card" was cut off there. */}
