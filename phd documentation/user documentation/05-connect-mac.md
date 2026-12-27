@@ -28,7 +28,7 @@ If Terminal says **command not found**, install that program first. Then open a 
 
 Open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) on that computer. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal with **Command + V** and press **Return**. In many Linux terminals you paste with **Ctrl + Shift + V**. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. Steps 3 and 4 do the rest of that line.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. The two commands in that line are steps 3 and 4.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, give the computer a name if you like, and choose **Approve**.
 4. Run the command under **Set up Claude Code**. It installs the skill, registers the dashboard tools in Claude Code and adds automatic actions called hooks.

@@ -120,7 +120,7 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 Make sure Node.js 18 or newer, Git and Claude Code are installed. Open **Connect** on your dashboard. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. Steps 3 and 4 do the rest of that line. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. The two commands in that line are steps 3 and 4. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
 4. Run the command under **Set up Claude Code**. It enables Claude Code tools, session uploads and Git updates. You can close the browser afterwards.

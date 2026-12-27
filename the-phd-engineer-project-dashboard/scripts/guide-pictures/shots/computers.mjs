@@ -46,19 +46,19 @@ const computers = {
     { name: "doctor-fix", terminal: "doctor-fix" },
     { name: "sync-once", terminal: "sync-once" },
     {
-      name: "devices-update", open: "/devices", size: [1040, 620], rewrite: [SEEN],
+      name: "devices-update", open: "/devices", size: [560, 760], rewrite: [SEEN],
       marks: [{ target: `Update to ${AGENT} in Connect`, number: 1, side: "after" }],
       crop: { of: [{ css: "main h1" }, { css: "main ul.list" }], by: 16 },
     },
     {
-      name: "dashboard-update", open: (w) => `/projects/${w.site.id}?tab=board`, size: [1040, 520],
+      name: "dashboard-update", open: (w) => `/projects/${w.site.id}?tab=board`, size: [640, 560],
       act: async (s) => { await s.type({ field: "Search cards" }, "contact"); await s.run(NEW_VERSION); await s.until("Reload dashboard"); },
       marks: [{ target: "Reload dashboard" }],
       crop: { of: [{ css: ".notice-action" }, { field: "Search cards" }], by: 12 },
     },
     // Last, because Home Mac stays offline after it.
     {
-      name: "device-offline", open: "/devices", size: [1040, 620], rewrite: [SEEN],
+      name: "device-offline", open: "/devices", size: [560, 760], rewrite: [SEEN],
       act: async (s) => { await s.click({ css: `${row("Home Mac")} button[title^="Pause"]` }); await s.until("Resume device"); },
       marks: [{ target: "Mark offline", number: 1 }, { target: "Resume device", number: 2 }],
       crop: { of: [{ css: "main h1" }, { css: "main ul.list" }], by: 16 },

@@ -439,7 +439,7 @@ You need a Mac or a Linux computer with Claude Code, Git and Node.js 18 or newer
 
 Open [Connect](/connect) on that computer. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. Steps 3 and 4 do the rest of that line. The command is private and works for 15 minutes. Reload the page for a new one.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.6 is installed**. The two commands in that line are steps 3 and 4. The command is private and works for 15 minutes. Reload the page for a new one.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write \`~/.bashrc\` in place of \`~/.zshrc\`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
 4. Run the command under **Set up Claude Code**. It adds the rules, the dashboard tools and the PhD Engineer skill to Claude Code.
@@ -601,7 +601,7 @@ If you and the dashboard both changed a page, the sync leaves that file alone an
 1. Open [Devices](/devices) and choose **Mark offline** beside the computer. All sync from it stops.
 2. To go on, choose **Resume device** in the same place.
 
-![Devices with Mark offline beside Office Mac, and Resume device beside Home Mac, which is marked offline](/guide/device-offline.webp)
+![Devices with Mark offline below Office Mac, and Resume device below Home Mac, which is marked offline](/guide/device-offline.webp)
 
 Until you resume it, \`phd\` on that computer says **Device is offline. Resume it in Devices.** Neither \`phd context start\` nor signing in again undoes it. A computer that signed in with an access key needs \`phd\` 0.3.6 or newer for this. With an older one Claude there can still use the dashboard: update it, or revoke the key in [Access](/access).`,
   },
@@ -674,9 +674,9 @@ Under **Access → Sign-in** the owner can turn on email and password, Google an
 
 ### Remove access
 
-Open **Access** and choose the tab.
+Open **Access** and choose the tab. On a phone, swipe the tabs sideways to see them all.
 
-![Access with its tabs, and Sign-ins, Turn off and Remove beside one person](/guide/access-people.webp)
+![Access with the tab People, and Sign-ins, Turn off and Remove below one person](/guide/access-people.webp)
 
 | Tab in Access | What you can stop there |
 |---|---|
