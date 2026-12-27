@@ -113,7 +113,7 @@ To look inside a backup, double-click it on a Mac. `README.txt` in the new folde
 | **Two backup downloads are running already** | Wait for one to finish, or stop one in your browser’s list of downloads. |
 | **Your sign-in has expired** | Reload the page, sign in and start again. |
 | `npm` cannot be found | Install Node.js, open a new Terminal window and repeat the check. |
-| The setup of the Mac names **two files whose names the disk takes for one** | A Mac makes no difference between `Report.pdf` and `report.pdf`. Rename one of them in the old dashboard, download the backup again and start the setup again. |
+| The setup of the Mac names **two files whose names the disk takes for one** | A Mac makes no difference between `Report.pdf` and `report.pdf`. In the old dashboard, open the project’s **Files** tab, then **Assets**, and move one of them to another folder. Download the backup again and start the setup again. |
 | The setup of the Mac stopped in the middle, or the power failed | Start it again with the same files. The Mac has all of the old data or all of the new, never a mixture. |
 
 ---

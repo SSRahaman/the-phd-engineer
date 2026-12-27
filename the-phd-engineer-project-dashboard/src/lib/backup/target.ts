@@ -136,7 +136,11 @@ function sqlitePlace(file: string): DatabasePlace {
     } catch (e) { if (!/locked|busy/i.test((e as Error).message)) throw e; }
     throw new Error(IN_USE);
   };
-  const look: DatabasePlace["look"] = async () => {
+  /** SQLite's numbers for a damaged file (11) and for one that is no database (26). It is what a backup is there for, so say how to go on. */
+  const unreadable = (e: Error & { errcode?: number }) => {
+    throw [11, 26].includes((e.errcode ?? 0) & 255) ? new Error(`The database of this dashboard cannot be read: ${e.message}. Move ${file} and the files beside it whose names begin like that into another folder, then run the command again. Nothing was changed.`) : e;
+  };
+  const read: DatabasePlace["look"] = async () => {
     if (!(await stat(file).catch(absent))) return null;
     const db = await openSqlite(file);
     try {
@@ -145,6 +149,7 @@ function sqlitePlace(file: string): DatabasePlace {
       return found;
     } finally { db.close(); }
   };
+  const look = () => read().catch(unreadable);
   return {
     name: `SQLite, ${file}`,
     /** SQLite's own lock, on an empty file. The system lets go of it when the process ends, however it ends. */

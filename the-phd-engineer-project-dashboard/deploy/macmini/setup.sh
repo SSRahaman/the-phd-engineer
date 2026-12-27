@@ -614,6 +614,9 @@ step_restore() {
   # Its last part, "What to do now", is shown at the very end (summary).
   printf '%s\n' "$RESTORE_PASS" | as_root /bin/bash "$PHD_HOME/bin/phd-start.sh" restore "$@" 2>&1 | tee "$out" | sed -l -e '/^What to do now:/,$d' -e 's/^/  /' || rc=$?
   RESTORE_PASS=""
+  # 3: the new data is there and not whole, as when files still wait (scripts/backup-restore.mjs). >>> The app must not
+  # start: what somebody uploads now would be put aside with the old files by the next run.
+  if [ "$rc" = 3 ]; then APP_DOWN=""; rm -f "$out"; die "the dashboard stays stopped until the whole backup is here (the reason is above). Run the same command again"; fi
   act "start the app" launchd_bootstrap_retry "$LAUNCHD_DIR/$LABEL_PREFIX.app.plist"; APP_DOWN=""
   as_root rm -rf "$RESTORE_DIR"; RESTORE_DIR=""
   RESTORE_NEXT="$(sed -n '/^What to do now:/,$p' "$out" | sed -n -e 's/^  [0-9][0-9]*\. /  - /p' -e 's/^     /    /p')"; rm -f "$out"

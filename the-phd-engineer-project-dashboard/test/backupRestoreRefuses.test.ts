@@ -110,7 +110,8 @@ test("two names that the disk takes for one stop the restore before it starts, a
       assert.match(e.message, /whose names the disk under .+ takes for one and the same\. It ignores upper and lower case and the way an accent is typed\./, what);
       const shown = what.startsWith("a folder") ? ["drive/Photos/", "drive/photos/"] : [a, b];
       assert.ok(shown.every((n) => e.message.includes(`  ${n}\n`)), e.message);
-      return /Rename one of each pair in the old dashboard and download the backup again/.test(e.message);
+      // No page can rename a stored file. Only Assets keep the names that people gave, and there a file can be moved.
+      return /In the old dashboard, move one of each pair to another folder \(the project's Files tab, Assets\), and download the backup again\./.test(e.message);
     });
     // A disk that keeps them apart takes both, and so does a bucket.
     for (const sameName of [async () => false, undefined]) assert.equal((await inspect(open, { ...real, files: { ...real.files, sameName } })).contents.files["drive/"].count, 3);
@@ -146,9 +147,13 @@ test("a row or a file that does not arrive stops the restore, and the dashboard 
     const begun = await files.start(mark);
     return { ...begun, put: async (key: string, body: AsyncIterable<Uint8Array>) => (await begun.put(key, body)) - 1 };
   } } };
+  const noAnswer = async () => { throw new Error("the bucket did not answer"); };
   for (const [to, says] of [[losesARow, /^Not everything arrived: table cards has 1 of 2\.$/], [cutsAFile, /new\.txt was not stored whole/]] as const) {
     await assert.rejects(restore(open, to, await inspect(open, real), null), (e: Error) => says.test(e.message) || assert.fail(e.message));
     assert.equal((await real.database.look())?.rows.cards, 1, "the old card");
     assert.deepEqual(all(), had, "nothing of the new data is left");
   }
+  // After the change-over nothing may say that the old data is still there: only the counting failed.
+  const { uncounted } = await restore(open, { database, files: { ...files, counts: noAnswer } }, await inspect(open, real), null);
+  assert.deepEqual([uncounted, (await real.database.look())?.rows.cards], ["the bucket did not answer", 2]);
 });

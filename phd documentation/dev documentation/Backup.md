@@ -73,7 +73,7 @@ What was there before is kept: `replaced-<time>/` beside the SQLite file and in 
 
 **Settings in the credentials file** are never taken by the command. It names them. `setup.sh` offers those it has a place for: Google sign-in, GitHub sign-in and the list of addresses.
 
-It ends with 0 when the backup is loaded, 1 when it is not, and 2 when it was called in a wrong way or stopped by the person.
+It ends with 0 when the backup is loaded, 1 when it is not, 2 when it was called in a wrong way or stopped by the person, and 3 when the new data is there and not whole: files still wait for the next run, or a number differs from the file. After a 3 `setup.sh` leaves the dashboard stopped: what somebody uploads then would be put aside with the old files.
 
 ## Limits and cost
 

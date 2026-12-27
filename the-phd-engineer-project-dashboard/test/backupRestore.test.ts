@@ -2,8 +2,8 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PG_SKIP, PG_URL, freshSchema } from "./pgHarness";
@@ -205,10 +205,14 @@ test("in a terminal the person types the passphrase, which is not shown, and the
   assert.match(yes.stdout, /The backup is loaded\./);
   for (const { stdout } of [no, yes]) saysNothingSecret(stdout);
   // As the Mac's setup calls it: the passphrase comes through a pipe, what is said goes to a log, the word is typed.
-  const piped = spawnSync("/usr/bin/expect", ["-c", `set timeout 60; spawn -noecho /bin/sh -c {printf '%s\\n' "$TYPED" | ${process.execPath} --no-warnings --import ./test/resolve-ts.mjs ${RESTORE} ${old.backup} --credentials ${old.credentials} --passphrase-on-stdin --ask-on-terminal > ${dir}/log.txt 2>&1}; expect "Type the word"; send "replace\r"; expect eof; exit [lindex [wait] 3]`],
-    { cwd: root, encoding: "utf8", env: only({ LC_ALL: "en_US.UTF-8", TERM: "dumb", TYPED: PASSPHRASE, ...env }) });
-  assert.equal(piped.status, 0, piped.stdout + readFileSync(path.join(dir, "log.txt"), "utf8"));
-  assert.match(readFileSync(path.join(dir, "log.txt"), "utf8"), /This dashboard has: [^]*The backup is loaded\./);
+  const log = path.join(dir, "log.txt"), piped = (then: string) => spawnSync("/usr/bin/expect", ["-c", `set timeout 60; spawn -noecho /bin/sh -c {printf '%s\\n' "$TYPED" | ${process.execPath} --no-warnings --import ./test/resolve-ts.mjs ${RESTORE} ${old.backup} --credentials ${old.credentials} --passphrase-on-stdin --ask-on-terminal > ${log} 2>&1}; expect "Type the word"; ${then}; expect eof; exit [lindex [wait] 3]`],
+    { cwd: root, encoding: "utf8", timeout: 40_000, env: only({ LC_ALL: "en_US.UTF-8", TERM: "dumb", TYPED: PASSPHRASE, ...env }) });
+  // Ctrl+C at that question. The Mac's setup has stopped the dashboard meanwhile, so nothing may go on waiting.
+  assert.equal(piped('after 300; send "\\x03"').signal, null, "it still waits for the word");
+  assert.match(readFileSync(log, "utf8"), /This dashboard has: [^]*Stopped\. Nothing was changed\.\n$/);
+  const { status, stdout } = piped('send "replace\\r"');
+  assert.equal(status, 0, stdout + readFileSync(log, "utf8"));
+  assert.match(readFileSync(log, "utf8"), /This dashboard has: [^]*The backup is loaded\./);
 });
 
 test("a dashboard that still runs is noticed, and nothing is changed", async () => {
@@ -222,6 +226,34 @@ test("a dashboard that still runs is noticed, and nothing is changed", async () 
     assert.match(out, /The dashboard is using this database now\. Stop the dashboard, then run the command again\. Nothing was changed\.\n$/);
   } finally { db.close(); }
   assert.deepEqual((await read(env, "before@example.com", "nothing")).claimed, true);
+});
+
+test("files that cannot be put in their place yet are said as such, and the next run puts them there", async () => {
+  const env = at("waits"), old_ = path.join(env.PHD_DATA_DIR, "objects/drive");
+  await dashboard(env, "small", "Garden");
+  chmodSync(old_, 0o555);   // a folder that may not be changed cannot be moved
+  const first = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
+  assert.equal(first.code, 3, first.out);
+  assert.match(first.out, /The data is loaded, but not all files are in their place yet: EACCES[^]*Run the same command again\. It goes on from here\.\n$/);
+  const still = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
+  assert.deepEqual([still.code, /not all files are in their place yet/.test(still.out), /Nothing was changed/.test(still.out)], [3, true, false], still.out);
+  chmodSync(old_, 0o755);
+  const then = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
+  assert.equal(then.code, 0, then.out);
+  assert.match(then.out, /They are there now, so the backup of .* is loaded\./);
+  await assertSameWorkspace(env);
+});
+
+test("a database that cannot be read any more is not overwritten, and the text says what to do", async () => {
+  const env = at("broken"), file = path.join(env.PHD_DATA_DIR, "phd-store.sqlite");
+  await mkdir(env.PHD_DATA_DIR);
+  writeFileSync(file, randomBytes(9000));
+  const { code, out } = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
+  assert.equal(code, 1, out);
+  assert.match(out, /The database of this dashboard cannot be read: file is not a database\. Move \/.*\/broken\/phd-store\.sqlite and the files beside it whose names begin like that into another folder, then run the command again\. Nothing was changed\.\n$/);
+  await rename(file, path.join(dir, "put-away"));
+  const { code: then, out: said } = await start(env, RESTORE, both(), PASSPHRASE);
+  assert.equal(then, 0, said);
 });
 
 test("the files go into a bucket of the S3 kind as well, and what was there is kept", async () => {

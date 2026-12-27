@@ -394,7 +394,7 @@ setup says so.
 | | |
 |---|---|
 | **Checked first** | The whole file, before the setup makes an account, a folder for data or a service. On a new Mac it fetches Node before that, because Node reads the file. A file that is cut, damaged or of another kind stops the setup |
-| **Names** | Two files whose names differ only in capital letters, or in the way an accent is typed. A Mac's disk cannot hold both. The setup finds them when the dashboard is installed and nothing is loaded yet (`--dry-run` does not): it names them and stops. Rename one in the old dashboard, download again and run the same command |
+| **Names** | Two files whose names differ only in capital letters, or in the way an accent is typed. A Mac's disk cannot hold both. The setup finds them when the dashboard is installed and nothing is loaded yet (`--dry-run` does not): it names them and stops. Move one to another folder in the old dashboard (the project's **Files** tab, **Assets**), download again and run the same command |
 | **Replaced** | Everything that this dashboard has, after you type the word `replace`. Nothing is merged. Without a Terminal, `--replace-data` says yes |
 | **Kept** | What was here before. SQLite: `data/replaced-<time>/`. PostgreSQL: the schema `phd_replaced_<time>`. Files: `objects/replaced-<time>/`, or the same name in the bucket. The output names them. Delete them when you are sure: they take as much room as before |
 | **Compared** | The number of entries in every table and the number and size of the files, in the backup and on this Mac. The list is printed |
@@ -760,14 +760,16 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | "runtime/node is node … newer than the … in versions.env: kept" | this clone is older than the one that installed that Node: `git pull`, then run the setup again |
 | "the store backup failed (above), so nothing was deleted" | with PostgreSQL, run `bash deploy/macmini/setup.sh --no-pull` first so its server runs, then the purge again; or `--no-backup` if you are sure |
 | "The dashboard is using this database now" while a backup is loaded | another program has the database open. Close it, then run the same command again |
+| "the dashboard stays stopped until the whole backup is here" | the new data is loaded, and a file could not be moved: a folder may not be changed, or the bucket did not answer. The line above names it. Put that right and run the same command again: it goes on from there |
 | "Another restore into this dashboard is running" | wait until the first one has ended, then look at the dashboard. The second one changed nothing |
-| "… cannot be loaded (the reason is above)" | the backup is cut or damaged, or two of its files cannot be on one disk: the line above says which. Download it again, or rename the file in the old dashboard first |
+| "… cannot be loaded (the reason is above)" | the backup is cut or damaged. Download it again |
+| "the backup was not loaded (the reason is above)" | nothing was changed. If two of its files cannot be on one disk, move one to another folder in the old dashboard (the project's **Files** tab, **Assets**) and download the backup again |
 | "the dashboard on this Mac is older than this step" | `bash deploy/macmini/setup.sh update`, then the command with `--restore-from` again |
 | "the final backup cannot go to …" | choose a folder outside `/opt/phd` and outside the disk's `PhDEngineer/` with `--save-backup-to` |
 
 ## Checked on a Mac
 
-On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **327 checks** with
+On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **330 checks** with
 simulated service accounts (27 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
 checksums and Git, and substitutes commands that would change this Mac. Both modes require the
 macOS sandbox, Python 3 from the developer tools and a Node executable.

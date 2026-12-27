@@ -955,6 +955,17 @@ restore_run rsyes "" --restore-from "$BK" --replace-data
   && pass "with it the data is replaced, and what was there is kept" || { fail "replace (exit $RC)"; tail -30 "$WORK/out-rsyes.txt"; }
 grep -q "Your password is the setup code now (sudo /opt/phd/bin/phdctl setup-code shows it)" "$WORK/out-rsyes.txt" && grep -q "Add these git sign-ins again" "$WORK/out-rsyes.txt" \
   && pass "without the credentials file it says how to sign in and what to add again" || fail "steps without credentials"
+# A folder that may not be changed cannot be moved: the new data is there, and some of its files wait.
+chmod 555 "$PR/data/objects/drive"; kept="$(ls -d "$PR"/data/replaced-* | wc -l | tr -d ' ')"
+restore_run rswait "" --restore-from "$BK" --replace-data
+[ "$RC" != 0 ] && grep -q "The data is loaded, but not all files are in their place yet" "$WORK/out-rswait.txt" && grep -q "the dashboard stays stopped until the whole backup is here" "$WORK/out-rswait.txt" && ! grep -q "runs with what it had" "$WORK/out-rswait.txt" \
+  && pass "files that could not be moved are said as such" || { fail "waiting files (exit $RC)"; tail -12 "$WORK/out-rswait.txt"; }
+check "and the app is not started with half of its files" test ! -f "$ST/launchd/com.phdengineer.app"
+chmod 755 "$PR"/data/objects/drive "$PR"/data/objects/replaced-*/drive 2>/dev/null
+restore_run rsgoes "" --restore-from "$BK" --replace-data
+[ "$RC" = 0 ] && grep -q "The last restore was stopped before its files were in their place. They are there now" "$WORK/out-rsgoes.txt" && [ -f "$ST/launchd/com.phdengineer.app" ] && [ "$(ls -d "$PR"/data/replaced-* | wc -l | tr -d ' ')" = $((kept + 1)) ] \
+  && pass "the same command again puts them in their place and starts the app" || { fail "the next run (exit $RC)"; tail -20 "$WORK/out-rsgoes.txt"; }
+rm -rf "$(ls -d "$PR"/data/replaced-* | tail -n 1)" "$(ls -d "$PR"/data/objects/replaced-* | tail -n 1)"
 mkdir -p "$PR/data/objects/drive/mine"; echo mine > "$PR/data/objects/drive/mine/replaced-20260101Z"
 PHD_MACMINI_ROOT="$RR" /bin/bash "$PR/bin/phdctl" backup-now > "$WORK/out-rsnight.txt" 2>&1 || fail "backup-now after a restore"
 tar -tzf "$(find "$PR/backups" -name objects.tar.gz | sort | tail -n 1)" > "$WORK/tmp/night.txt"

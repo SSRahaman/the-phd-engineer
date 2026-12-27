@@ -6,8 +6,8 @@
 
   It writes where the environment says that the dashboard keeps its data (PHD_DB_BACKEND and the others, as the
   dashboard is started with), and the dashboard must not run meanwhile. On a Mac mini `setup.sh --restore-from FILE`
-  sees to both. It ends with 0 when the backup is loaded, 1 when it is not, and 2 when it was called in a wrong way
-  or stopped by the person.
+  sees to both. It ends with 0 when the backup is loaded, 1 when it is not, 2 when it was called in a wrong way
+  or stopped by the person, and 3 when the new data is there and not whole: files still wait, or a number differs.
 
   >>> RULE: nothing is written before the whole file was read without a complaint and the person has said yes. Only a
   lock is there from the start, an empty file that goes again: two restores at the same time would mix their data.
@@ -49,8 +49,11 @@ function askWord(question) {
     from = new ReadStream(terminal);
   }
   const input = createInterface({ input: from, output: from === process.stdin ? process.stderr : undefined });
+  // Without an output readline does not listen for Ctrl+C: the terminal sends it to the process.
+  const stop = () => input.close();
+  process.once("SIGINT", stop);
   return new Promise((resolve) => {
-    input.once("close", () => { resolve(null); if (from !== process.stdin) from.destroy(); });
+    input.once("close", () => { process.off("SIGINT", stop); resolve(null); if (from !== process.stdin) from.destroy(); });
     input.question(question, (line) => { resolve(line); input.close(); });
   });
 }
@@ -171,17 +174,17 @@ export async function main(args, { say = console.log, ask = askWord, askPassphra
     } else say("\nThis dashboard is empty.");
 
     say("\nWriting. The dashboard keeps what it has until all of it is written.");
-    const { counts, keptData, keptFiles } = await restore(read("written"), to, inspected, credentials);
+    const { counts, uncounted, keptData, keptFiles } = await restore(read("written"), to, inspected, credentials);
     const wrong = counts.filter((c) => c.file !== c.here), kept = [keptData, keptFiles].filter(Boolean);
-    say(`\nThe backup is loaded.\n\n${table(counts)}\n`);
-    say(wrong.length ? `NOT the same: ${wrong.map((c) => c.what).join(", ")}. Do not use this dashboard yet. Run the command again.\n` : "Everything that is in the backup is here.\n");
+    say(uncounted ? `\nThe backup is loaded. It could not be counted once more: ${uncounted}\n` : `\nThe backup is loaded.\n\n${table(counts)}\n`);
+    if (!uncounted) say(wrong.length ? `NOT the same: ${wrong.map((c) => c.what).join(", ")}. Do not use this dashboard yet. Run the command again.\n` : "Everything that is in the backup is here.\n");
     if (kept.length) say(`What was here before is in\n${kept.map((k) => `  ${k}`).join("\n")}\nDelete it when you are sure that you do not need it.\n`);
     // On the Mac's kit setup.sh has already asked about the settings it has a place for.
     if (!wrong.length) say(next(signIn, onKit ? null : credentials?.settings));
-    return wrong.length ? 1 : 0;
+    return wrong.length ? 3 : 0;
   } catch (e) {
-    if (e instanceof FilesWaiting) say(`The data is loaded, but not all files are in their place yet: ${e.message}\nRun the same command again. It goes on from here.`);
-    else if (verdict(e)) say(`${verdict(e)}${e.message}\nNothing was changed. Download it again.`);
+    if (e instanceof FilesWaiting) { say(`The data is loaded, but not all files are in their place yet: ${e.message}\nRun the same command again. It goes on from here.`); return 3; }
+    if (verdict(e)) say(`${verdict(e)}${e.message}\nNothing was changed. Download it again.`);
     else say(`${e.message}${/(Nothing was changed|changed nothing|had before)\.$/.test(e.message) ? "" : "\nNothing was changed."}`);
     return 1;
   } finally { process.off("SIGINT", stop); await letOthers?.(); }

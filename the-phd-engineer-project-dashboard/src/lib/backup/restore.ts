@@ -119,7 +119,7 @@ export async function inspect(open: Open, to: Places): Promise<Inspected> {
   });
   if (names?.clashes.size) {
     const pairs = [...names.clashes].slice(0, 20).map(([a, b]) => `\n  ${a}\n  ${b}\n`).join("");
-    throw new BackupError("other", `This backup has files whose names the disk under ${to.files.name.replace(/^the folder /, "")} takes for one and the same. It ignores upper and lower case and the way an accent is typed.\n${pairs}${names.clashes.size > 20 ? `\n  and ${names.clashes.size - 20} more pairs\n` : ""}\nRename one of each pair in the old dashboard and download the backup again. Or keep the files on a disk that tells them apart, or in a bucket.`);
+    throw new BackupError("other", `This backup has files whose names the disk under ${to.files.name.replace(/^the folder /, "")} takes for one and the same. It ignores upper and lower case and the way an accent is typed.\n${pairs}${names.clashes.size > 20 ? `\n  and ${names.clashes.size - 20} more pairs\n` : ""}\nIn the old dashboard, move one of each pair to another folder (the project's Files tab, Assets), and download the backup again. Or keep the files on a disk that tells them apart, or in a bucket.`);
   }
   return { contents, people, gitSignIns, signIn };
 }
@@ -171,16 +171,18 @@ function assertSame(counts: Count[]): void {
   if (wrong.length) throw new Error(`Not everything arrived: ${wrong.map((c) => `${c.what} has ${c.here} of ${c.file}`).join(", ")}.`);
 }
 
+/** The new data is in its place and files are still waiting. The next run puts them there (`finishStopped`). */
+export class FilesWaiting extends Error {}
+const finish = (to: Places, mark: string) => to.files.finish(mark).catch((e: Error) => { throw new FilesWaiting(e.message, { cause: e }); });
+
 /** Puts the files of a restore in their place that was stopped after its database was. Resolves what it finished, or null. */
 export async function finishStopped(to: Places): Promise<{ from: Restored; keptFiles: string | null } | null> {
   const from = (await to.database.look())?.restored;
-  return from && (await to.files.waiting(from.mark)) ? { from, keptFiles: await to.files.finish(from.mark) } : null;
+  return from && (await to.files.waiting(from.mark)) ? { from, keptFiles: await finish(to, from.mark) } : null;
 }
 
-export interface Done { counts: Count[]; keptData: string | null; keptFiles: string | null }
-
-/** The new data is in its place and files are still waiting. The next run puts them there (`finishStopped`). */
-export class FilesWaiting extends Error {}
+/** `uncounted`: why the counts could not be asked for once more, as when a bucket did not answer. The backup is loaded all the same. */
+export interface Done { counts: Count[]; uncounted?: string; keptData: string | null; keptFiles: string | null }
 
 /** Everything in the file replaces everything that is there. Until the new data is whole, the old stays as it is. */
 export async function restore(open: Open, to: Places, inspected: Inspected, credentials: Credentials | null): Promise<Done> {
@@ -236,9 +238,11 @@ export async function restore(open: Open, to: Places, inspected: Inspected, cred
       throw e;
     }
   }
-  const keptFiles = await to.files.finish(mark).catch((e: Error) => { throw new FilesWaiting(e.message, { cause: e }); });
-  const now = await to.database.look();
-  // The document that says where the data came from is ours, unless the backup had one of its own.
-  const own = now && now.docs[SETTINGS] === (contents.docs[SETTINGS] ?? 0) + 1 ? { ...now, docs: { ...now.docs, [SETTINGS]: now.docs[SETTINGS] - 1 } } : now;
-  return { counts: compare(contents, own, await to.files.counts()), keptData, keptFiles };
+  const kept = { keptData, keptFiles: await finish(to, mark) };
+  try {
+    const now = await to.database.look();
+    // The document that says where the data came from is ours, unless the backup had one of its own.
+    const own = now && now.docs[SETTINGS] === (contents.docs[SETTINGS] ?? 0) + 1 ? { ...now, docs: { ...now.docs, [SETTINGS]: now.docs[SETTINGS] - 1 } } : now;
+    return { ...kept, counts: compare(contents, own, await to.files.counts()) };
+  } catch (e) { return { ...kept, counts: [], uncounted: (e as Error).message }; }
 }
