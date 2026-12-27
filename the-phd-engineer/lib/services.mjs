@@ -58,13 +58,22 @@ export async function masterFolder(cwd, env) {
   try { house = realpathSync(house); } catch { /* no such folder: nothing holds it */ }
   const tooWide = (dir) => holds(dir, house);
   const bench = await benchAround(here);
-  if (bench && !tooWide(bench)) return { root: bench, bench: true, repository: await isRepository(bench) };
+  if (bench && !tooWide(bench)) return { root: bench, bench: true, repository: await isRepository(bench) || notClosed(bench) };
   if (tooWide(here)) throw new Fail(`${ONE_PRODUCT}, and this is ${sameFolder(here, house) ? "your home folder" : "a folder around your home folder"}`, { fix: RUN_THERE });
   const top = await repoRoot(here);
   // A home folder kept in Git (its settings files) is around everything, and says nothing about this folder.
-  if (!top || tooWide(top)) return { root: here, bench: false, repository: false };
+  if (!top || tooWide(top)) return { root: here, bench: false, repository: notClosed(here) };
   if (!sameFolder(top, here)) throw new Fail(`This folder is a part of the repository ${printable(top)}`, { fix: `run phd link --all in that folder, or in the one around it that holds all services` });
   return { root: top, bench: false, repository: true };
+}
+/**
+ * Stops at a repository that is there and that Git does not open, mostly because it belongs to another user of this computer. Taken for
+ * "none", it would be made a second time. A `git init` that was cut off has not all of these, and the next one repairs it. → false: no repository
+ */
+function notClosed(dir) {
+  const at = path.join(dir, ".git"), there = (name) => existsSync(path.join(at, name));
+  if (isDir(at) ? !["HEAD", "objects", "refs"].every(there) : !existsSync(at)) return false;
+  throw new Fail("Git does not open the repository of this folder", { fix: "run git status here. It says why" });
 }
 async function isRepository(dir) {
   const top = await repoRoot(dir);

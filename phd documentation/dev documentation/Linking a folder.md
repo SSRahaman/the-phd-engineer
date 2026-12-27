@@ -62,6 +62,8 @@ A master folder and its services, or a bench, linked by one command (#card1610).
 - In a bench it is always the bench, wherever in it the command runs. Else it is the top folder of the repository, or the folder itself when there is none.
 - A service is a folder with a Git repository of its own, at most three folders below. `node_modules`, folders that begin with a dot and what is inside a service are not looked at.
 - Left out and named: a folder that holds a program and has no repository, a second clone, a worktree or a copy of a service (`copy`), a bench inside the folder, a link to a repository somewhere else (no link is followed), a repository that Git does not open.
+- Each folder that is left out is named with the next step: `phd link` in it when its `.phd.json` names another dashboard or its project has another folder on this computer, the Bin when the project is gone.
+- A repository that Git does not open, mostly because it belongs to another user of the computer, stops the command when it is the master folder's own or when there is no other (`notClosed`, `nothingToConnect`). It is never taken for "no repository".
 - A bench is known by the framework in `apps/frappe`, also when that is a link to a folder somewhere else (`bench get-app --soft-link`). A bench that is not known as one would get a repository that takes its passwords. An app that is such a link is named in the plan, because the report of a bench follows no link.
 - One repository for everything is one project. The dashboard shows one repository for each project, so a project for each folder of it would show nothing.
 

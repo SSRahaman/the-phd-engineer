@@ -723,6 +723,51 @@ test("the project of a service is in the Bin: it is left out, with what to do, a
   assert.deepEqual([named("New web").groupId, named("New web").groupRole, fake.groups.length], [fake.groups[0].id, "web", 1]);
 });
 
+test("a folder that cannot be linked is named with the next step, and nothing is called linked that is not", async () => {
+  // every folder came with the link of another dashboard
+  let pc = await computer(), top = pc.at("Shop");
+  for (const rel of ["Shop/api", "Shop/web"]) writeFileSync(path.join(pc.service(rel), ".phd.json"), JSON.stringify({ project: "p_other", url: "https://other.example.com" }));
+  writeFileSync(path.join(pc.service("Shop"), ".phd.json"), JSON.stringify({ project: "p_top", url: "https://other.example.com" }));
+  writeFileSync(path.join(top, ".gitignore"), "/api/\n/web/\n");
+  let r = await pc.run(["--all", "--yes"], top);
+  assert.match(r.stdout, /This folder, api and web: to link them to this dashboard instead, run phd link in each of them\.\n/);
+  assert.match(r.stdout, /None of these folders is linked to this dashboard\. Nothing was changed\.\n/);
+  assert.doesNotMatch(r.stdout, /linked already/);
+  assert.deepEqual([r.code, writes(pc.fake)], [0, []]);
+  assert.equal((await pc.run(["--create", "Api"], pc.at("Shop/api"))).code, 0);
+  assert.match((await pc.run(["--all", "--check"], top)).stdout, /api +is linked to Api #proj1/);
+
+  // the project has another folder on this computer: phd link moves it here
+  pc = await computer(); top = pc.at("Shop");
+  const address = "https://github.com/demo-work/api.git", old = pc.service("old/api", { address });
+  assert.equal((await pc.run(["--create", "Orders"], old)).code, 0);
+  pc.service("Shop/api", { address }); pc.service("Shop/web");
+  r = await pc.run(["--all", "--check"], top);
+  assert.match(r.stdout, /api +left out: Orders #proj1 is linked to .*old\/api on this computer/);
+  assert.match(r.stdout, /\n  api: to use this folder instead of the other one, run phd link in it\.\n/);
+  assert.equal((await pc.run([], pc.at("Shop/api"))).code, 0);
+  assert.match((await pc.run(["--all", "--check"], top)).stdout, /api +is linked to Orders #proj1/);
+
+  // Git opens none of the repositories: they belong to another user of the computer, as after sudo git clone
+  pc = await computer(); top = pc.at("Shop");
+  pc.service("Shop/api"); pc.service("Shop/web");
+  const env = { ...pc.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" };
+  r = await runCli(["link", "--all", "--yes"], { env, cwd: top });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Git does not open the repositories in this folder: api and web\n +fix: run git status in one of them\. It says why/);
+  pc.service("Shop");
+  r = await runCli(["link", "--all", "--yes"], { env, cwd: top });
+  assert.match(r.stderr, /Git does not open the repository of this folder\n +fix: run git status here\. It says why/);
+  assert.deepEqual(writes(pc.fake), []);
+  assert.equal(existsSync(path.join(top, ".ignore")), false);
+
+  // the project of one app of a bench is in the Bin
+  pc = await computer(); top = bench(pc);
+  assert.equal((await pc.run(["--create", "Sales"], path.join(top, "apps/sales_app"))).code, 0);
+  pc.fake.projects = [];
+  assert.match((await pc.run(["--all", "--check"], top)).stdout, /sales_app +its \.phd\.json names a project that is not in this dashboard/);
+});
+
 test("somebody connects a project while the run is under way: their group stays", async () => {
   const { fake, run, top, named } = await product();
   fake.onWrite = (entry, when) => { if (entry.path === "/api/groups" && when === "after") Object.assign(named("Shop website"), { groupId: "g_theirs", groupRole: "theirs" }); };

@@ -44,7 +44,10 @@ export async function linkAll({ check, yes }, ctx) {
   const seen = await look(ctx, cfg, api), choices = new Map();
   let plan = planOf(seen, choices);
   show(seen, plan);
-  if (!plan.work) return say(`  Everything ${leftOutOf(seen, plan).length ? "else " : ""}is linked already. Nothing was changed.\n`);
+  if (!plan.work) {
+    const some = plan.folders.some((f) => f.does !== "out");
+    return say(`  ${some ? `Everything ${leftOutOf(seen, plan).length ? "else " : ""}is linked already` : "None of these folders is linked to this dashboard"}. Nothing was changed.\n`);
+  }
   if (check) return say("  This was only a look. Nothing was changed. To do it: phd link --all\n");
   if (!yes) {
     if (!interactive()) throw new Fail("Nothing was changed, because nobody can answer here", { fix: "phd link --all --yes     does what is shown above\n       To choose a name or a project, run phd link --all in a terminal" });
@@ -101,7 +104,8 @@ async function look({ env, cwd }, cfg, api) {
 
 /** No service with a repository. One repository for everything is still a plan of one line; for the rest, say what to do first. */
 function nothingToConnect(master, left) {
-  const without = left.filter((l) => l.why === "none"), bench = left.find((l) => l.why === "bench");
+  const without = left.filter((l) => l.why === "none"), bench = left.find((l) => l.why === "bench"), closed = left.filter((l) => l.why === "closed");
+  if (closed.length) throw new Fail(`Git does not open the ${closed.length > 1 ? "repositories" : "repository"} in this folder: ${listed(closed.map(nameOf))}`, { fix: `run git status in ${closed.length > 1 ? "one of them" : "it"}. It says why` });
   if (master.repository && without.length) return;
   if (bench) throw new Fail(`Only ${printable(bench.rel)} in this folder can be linked, and that is a Frappe bench`, { fix: `run phd link --all in ${printable(bench.rel)}` });
   if (without.length) throw new Fail(`No folder here has a Git repository of its own: ${listed(without.map(nameOf))}`, { fix: `make a repository in the folder of each service first (git init), then run phd link --all again. ${GUIDE}` });
@@ -207,7 +211,7 @@ function show(seen, plan) {
   for (const l of left) rows.push({ name: nameOf(l), text: l.part ? "a part of this folder: it has no Git repository of its own" : leftOut(l) });
   for (const a of own ?? []) {
     const project = seen.projects.find((p) => p.id === a.project);
-    rows.push({ name: printable(a.name), text: a.project && !plan.leftover.includes(a.name) ? `has a project of its own${project ? `, ${shown(project)}` : ""}` : "a part of this bench's project", where: where(a.address) });
+    rows.push({ name: printable(a.name), text: a.project && !plan.leftover.includes(a.name) ? (project ? `has a project of its own, ${shown(project)}` : WHY.gone()) : "a part of this bench's project", where: where(a.address) });
   }
   let text = becomes(master, plan);
   if (plan.repository) text += apps ? ". It gets a Git repository that leaves out everything except the files of PhD Engineer" : ". It gets a Git repository that leaves out the services";
@@ -223,6 +227,9 @@ function show(seen, plan) {
   if (plan.group?.joins.length) more.push(`The projects are connected${plan.group.id ? ` in the group ${plan.group.name}` : ""}, so Claude knows that they belong together.`);
   if ([...plan.todo.values()].some((t) => t.length)) more.push("The code index and the state of Git of each folder are sent to the dashboard.");
   for (const f of plan.folders) if (f.loose && f.does !== "out") more.push(`${nameOf(f)}: no branch is checked out there, as Git leaves a submodule. Its pages come when you check one out, such as git switch main, and run this command again.`);
+  const other = plan.folders.filter((f) => f.why === "dashboard").map(nameOf);
+  if (other.length) more.push(`${listed(other)}: to link ${other.length > 1 ? "them" : "it"} to this dashboard instead, run phd link in ${other.length > 1 ? "each of them" : "it"}.`);
+  for (const f of plan.folders) if (f.why === "elsewhere") more.push(`${nameOf(f)}: to use this folder instead of the other one, run phd link in it.`);
   for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}.`);
   if (more.length) say(`\n  ${more.join("\n  ")}`);
   for (const rel of seen.exposed) say(warn(`\n  ! ${printable(rel)}: its Git repository does not leave out the passwords of this bench. Run phd link --all in that folder first.\n    It adds the lines that do, and says what to do if some are in it already.`));
