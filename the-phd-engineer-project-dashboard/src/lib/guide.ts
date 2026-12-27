@@ -346,7 +346,7 @@ A shared project shows its name, description, columns and card titles. A shared 
 A document opens at once, a note opens the list of notes.
 
 - **Type a short name** such as \`#card12\` to go straight to that card.
-- **Leave the box empty** to see what you opened lately and every page of the app.
+- **Leave the box empty** to see what you last opened from it, and every page of the app.
 
 Search does not look inside files, inside the text of conversations, in the log or in the **Bin**. Look for a conversation by its name or first question. For assets and pasted pictures, use the search on [Files](/files).
 
