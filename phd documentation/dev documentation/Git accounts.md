@@ -11,7 +11,7 @@ Somebody with two GitHub accounts finds out after a push that it went out as the
 | `https://demo-work@github.com/…` | `demo-work`, whatever else is set |
 | `https://github.com/…` with a `credential.….username` that fits | That name. Of several, the last one that fits wins: one can name a host, a port, a path or `*.example.com` |
 | `https://github.com/…` and nothing else | Unknown. Git takes what a program on this computer has kept, or asks |
-| `git@github.com:…`, or a name from `~/.ssh/config` | Unknown. The SSH key decides |
+| `git@github.com:…`, or a name from `~/.ssh/config` | Unknown. The SSH key decides. `phd git account <login name>` shows the `https` address in which the login name decides. A second name such as `github.com-work` means something on this computer only, so it is read as `github.com` (`withoutAlias`) |
 | `https://git@github.com/…`, also `token`, `oauth2`, `x-access-token` or an e-mail address in that place | Unknown. GitHub goes by the key that Git sends along, and these names say nothing about its account. `phd git account <login name>` puts the name there |
 | `https://ghp_…@github.com/…`, `https://name:password@…` | Unknown. A key stands in the address |
 
