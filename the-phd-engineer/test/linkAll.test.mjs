@@ -527,8 +527,13 @@ test("phd link in a new service of a linked master folder never takes the projec
   r = await run(["--project", "Shop"], till);
   assert.equal(r.code, 1, r.stdout);
   assert.match(r.stderr, /Shop #proj4 is linked to .*Shop, the folder around this one\. A project has one folder on each computer\. Nothing was changed\n +fix: phd link --all in [\s\S]*phd link --create "<name>" +a project of its own for this folder\n +phd link --unlink in .*Shop +if the link of that folder is the wrong one/);
-  r = await talkToCli(["link"], { env, cwd: till, answers: [null] });
-  assert.doesNotMatch(r.stdout, /\d\. Shop #proj4/);
+  for (const answers of [[null], ["n", null]]) {      // Ctrl+C, as the question advises, or Ctrl+D
+    r = await talkToCli(["link"], { env, cwd: till, answers });
+    assert.doesNotMatch(r.stdout, /\d\. Shop #proj4/);
+    assert.match(r.stdout, /Nothing was changed\.\n/);
+    assert.deepEqual([r.code, r.stderr], [0, ""]);
+  }
+  assert.equal(named("till"), undefined);
   assert.equal(existsSync(path.join(till, ".phd.json")), false);
   assert.equal(placeOf(), place);
 });
@@ -1051,6 +1056,12 @@ test("an app of a bench that is not linked is sent to its bench, not to the mast
   assert.doesNotMatch(r.stderr, /every new folder/);
   r = await phd(["git", "account", "demo-work"], app);
   assert.match(r.stdout, /Afterwards run phd link --all in the folder mill-bench\. It makes one project for the bench with all its apps\./);
+  // the folder of the bench itself, where somebody made a repository, is no app
+  git(dir, pc.env, "init", "-q");
+  r = await phd(["link"], dir);
+  assert.ok(r.stderr.includes(`phd link --all in ${dir}     this folder is a Frappe bench. It makes one project for it with all its apps`), r.stderr);
+  r = await talkToCli(["link"], { env: pc.env, cwd: dir, answers: [null] });
+  assert.match(r.stdout, /\n +It is a Frappe bench\. To make one project for it with all its apps, press Ctrl\+C and run phd link --all in /);
 });
 
 test("a bench in a master folder with an address of its own is news once, too", async () => {

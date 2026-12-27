@@ -176,21 +176,22 @@ export async function link(argv, ctx) {
     if (r?.project) { project = r.project; via = r.via; }
     else {
       const projects = (await api.get("/api/projects")).filter((p) => p.id !== above?.project);
-      // a master folder leaves a bench out, so an app of one that is not linked yet has its way there
-      const apart = above && bench && bench.bench !== above.root && holds(above.root, bench.bench) ? bench.bench : null;
-      const suggestion = path.basename(root), wider = apart ? `phd link --all in ${printable(apart)}     this folder is an app of that bench. It makes one project for the bench with all its apps` : await allThere(env, above);
+      // a master folder leaves a bench out, so one that is not linked yet, or an app of it, has its way there
+      const apart = above && bench && bench.bench !== above.root && holds(above.root, bench.bench) ? bench.bench : null, itself = !bench?.app;
+      const suggestion = path.basename(root), wider = apart ? `phd link --all in ${printable(apart)}     this folder is ${itself ? "a Frappe bench. It makes one project for it" : "an app of that bench. It makes one project for the bench"} with all its apps` : await allThere(env, above);
       if (!interactive()) {
         throw new Fail("the dashboard does not know this folder yet", { fix: `${wider ? `${wider}\n       ` : ""}phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "${suggestion}"` });
       }
       say(`\n  Which project is ${b(root)}?`);
-      if (apart) say(`  It is an app of the bench ${b(printable(path.basename(apart)))}. To make one project for the bench with all its apps, press Ctrl+C and run phd link --all in ${printable(apart)}`);
+      if (apart) say(`  It is ${itself ? "a Frappe bench. To make one project for it" : `an app of the bench ${b(printable(path.basename(apart)))}. To make one project for the bench`} with all its apps, press Ctrl+C and run phd link --all in ${printable(apart)}`);
       else if (wider) say(`  It is in ${nameAround(env, above)}. To link every new folder in it at once, and connect them, press Ctrl+C and run phd link --all in ${printable(above.root)}`);
       say("");
       projects.forEach((p, i) => say(`    ${String(i + 1).padStart(2)}. ${label(p)}${p.framework ? dim(`  ${printable(p.framework)}`) : ""}`));
       say(`     n. create a new project\n`);
-      const answer = await ask("  Number, #ref, or n: ");
+      const answer = await ask("  Number, #ref, or n: ", { ended: null }), name = /^n$/i.test(answer) ? await ask(`  Name [${suggestion}]: `, { ended: null }) : "";
+      if (answer === null || name === null) return say("\n  Nothing was changed.\n");      // Ctrl+C, as the lines above advise. Without this Node printed a warning about its own code
       if (/^n$/i.test(answer)) {
-        project = await create(api, (await ask(`  Name [${suggestion}]: `)) || suggestion, { root, bench, remoteUrl, framework: args.framework });
+        project = await create(api, name || suggestion, { root, bench, remoteUrl, framework: args.framework });
         via = "created";
       } else {
         project = /^\d+$/.test(answer) ? projects[Number(answer) - 1] : pick(projects, answer);
