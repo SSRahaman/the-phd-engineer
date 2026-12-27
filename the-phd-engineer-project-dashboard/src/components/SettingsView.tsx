@@ -93,12 +93,12 @@ interface FilesAnswer {
 
 function Retention() {
   const { data, reload } = useFetched<FilesAnswer>("/api/files/settings");
-  const [draft, setDraft] = useState<{ attachments: string; bin: string } | null>(null);
+  const [draft, setDraft] = useState<Partial<{ attachments: string; bin: string }> | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (data === undefined) return <Spinner label="Loading file settings" />;
   if (data === null) return <p className="error-text">The file settings could not be loaded. Reload the page to try again.</p>;
-  const shown = draft ?? { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays) };
+  const shown = { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays), ...draft };
 
   async function save() {
     const was = data!.settings, attachments = Number(shown.attachments) || 0, bin = Number(shown.bin) || 0;
@@ -120,10 +120,10 @@ function Retention() {
       <header className="panel-header"><h2 id="settings-retention" className="section-title">Retention</h2></header>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Unused attachments, days" hint="An attachment no card, note or doc refers to is removed after this long. 0 keeps them.">
-          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.attachments} onChange={(e) => setDraft({ ...shown, attachments: e.target.value })} />
+          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.attachments} onChange={(e) => setDraft({ ...draft, attachments: e.target.value })} />
         </Field>
         <Field label="Bin, days" hint="Deleted things stay restorable this long. 0 keeps them until you empty the bin.">
-          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.bin} onChange={(e) => setDraft({ ...shown, bin: e.target.value })} />
+          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.bin} onChange={(e) => setDraft({ ...draft, bin: e.target.value })} />
         </Field>
         <div className="cluster">
           <button type="submit" className="btn btn-primary" disabled={busy || draft === null}>Save</button>

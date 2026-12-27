@@ -100,8 +100,9 @@ export function SignInTab() {
 function SessionRules({ data, busy, onSave }: { data: SignInAnswer; busy: boolean; onSave: (body: unknown, done: string, what: string, key: string) => Promise<boolean> }) {
   const s = data.settings;
   const b = data.bounds;
-  const [draft, setDraft] = useState<{ several: boolean; limit: string; days: string } | null>(null);
-  const shown = draft ?? { several: s.multipleSessions, limit: s.maxSessions === null ? "" : String(s.maxSessions), days: String(s.sessionDays) };
+  // Only the fields that were touched. This page reads again when the reader comes back to it, and the others then show what is stored.
+  const [draft, setDraft] = useState<Partial<{ several: boolean; limit: string; days: string }> | null>(null);
+  const shown = { several: s.multipleSessions, limit: s.maxSessions === null ? "" : String(s.maxSessions), days: String(s.sessionDays), ...draft };
   const limit = shown.limit.trim() === "" ? null : Number(shown.limit);
   const days = Number(shown.days);
   const limitBad = shown.several && limit !== null && !(Number.isInteger(limit) && limit >= b.maxSessions.min && limit <= b.maxSessions.max);
@@ -125,14 +126,14 @@ function SessionRules({ data, busy, onSave }: { data: SignInAnswer; busy: boolea
       <header className="panel-header"><h2 id="signin-browsers" className="section-title">Browsers per person</h2></header>
       <form className="stack" onSubmit={save} noValidate>
         <label className="check-line">
-          <input type="checkbox" checked={shown.several} disabled={busy} onChange={(e) => setDraft({ ...shown, several: e.target.checked })} />
+          <input type="checkbox" checked={shown.several} disabled={busy} onChange={(e) => setDraft({ ...draft, several: e.target.checked })} />
           A person may be signed in on several browsers at once
         </label>
         {shown.several ? (
           <Field label="At most, browsers" hint={`Empty for no limit, or ${b.maxSessions.min} to ${b.maxSessions.max}. Over it, a new sign-in signs that person out of the browser they used least recently.`}
             error={limitBad ? `Enter a whole number from ${b.maxSessions.min} to ${b.maxSessions.max}, or leave it empty.` : undefined}>
             <input className="input w-short" type="number" min={b.maxSessions.min} max={b.maxSessions.max} inputMode="numeric" placeholder="No limit" value={shown.limit} disabled={busy}
-              onChange={(e) => setDraft({ ...shown, limit: e.target.value })} />
+              onChange={(e) => setDraft({ ...draft, limit: e.target.value })} />
           </Field>
         ) : (
           <p className="hint">Signing in on one browser signs that person out of every other browser, and tells them so.</p>
@@ -140,7 +141,7 @@ function SessionRules({ data, busy, onSave }: { data: SignInAnswer; busy: boolea
         <Field label="A sign-in lasts, days" hint={`${b.sessionDays.min} to ${b.sessionDays.max}, counted from when the person signed in. A shorter time also signs out browsers that signed in longer ago.`}
           error={daysBad ? `Enter a whole number of days from ${b.sessionDays.min} to ${b.sessionDays.max}.` : undefined}>
           <input className="input w-short" type="number" min={b.sessionDays.min} max={b.sessionDays.max} inputMode="numeric" value={shown.days} disabled={busy}
-            onChange={(e) => setDraft({ ...shown, days: e.target.value })} />
+            onChange={(e) => setDraft({ ...draft, days: e.target.value })} />
         </Field>
         <p className="hint">Devices signed in with <code className="code">phd login</code> and API tokens have their own lifetimes and are never signed out by these limits.</p>
         <div className="cluster">

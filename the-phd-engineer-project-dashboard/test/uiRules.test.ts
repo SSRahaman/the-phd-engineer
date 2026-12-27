@@ -73,6 +73,8 @@ test("the project form sends what the person changed and nothing else", async ()
   assert.deepEqual(changedFields(opened, { ...opened, description: "" }), { description: "" }, "an emptied field is a change");
   assert.deepEqual(changedFields(opened, { ...opened, name: "Shop " }), {}, "a space at the end is none");
   assert.match(readFileSync(join(ROOT, "src/components/project/ProjectForm.tsx"), "utf8"), /changedFields\(opened\.form, form\)/);
+  // Two forms hold only the fields that were touched. With all of them, an old number undid another owner's after the page had read again (#card1566).
+  for (const f of ["SettingsView.tsx", "access/SignInTab.tsx"]) assert.doesNotMatch(readFileSync(join(ROOT, "src/components", f), "utf8"), /setDraft\(\{ \.\.\.shown/, f);
 });
 
 test("an error from the store is known by its name", () => {
