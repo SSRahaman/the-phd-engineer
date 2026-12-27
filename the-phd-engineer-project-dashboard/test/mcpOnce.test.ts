@@ -13,7 +13,8 @@ import { BACKENDS, dashboard, held, signIn } from "./claudeCalls";
 const { getDocStore } = await import("../src/lib/store");
 const { MCP_CALLS } = await import("../src/lib/store/collections");
 const { TABLES } = await import("../src/lib/store/rows");
-const { COUNTS_ONCE_MS, LOST_MS, WAIT_MS } = await import("../src/lib/mcp/once");
+const { COUNTS_ONCE_MS, LOST_MS, WAIT_MS, onceFor } = await import("../src/lib/mcp/once");
+const { subscribe } = await import("../src/lib/live");
 const { buildTools, MCP_INSTRUCTIONS } = await import("../src/app/api/mcp/tools");
 
 const REPEAT = /^This is the result of the first call, .+ ago\. Nothing was added again\.$/;
@@ -298,12 +299,17 @@ test("the tool Claude is told to look with shows what was added, however large t
     phd_log: [{ projectId, action: "Zebra" }], phd_add_sop: [{ projectId, text: "Zebra" }], phd_add_memory: [{ projectId, content: "Zebra" }], phd_add_roadmap: [{ projectId, title: "Zebra" }],
     phd_add_doc: [{ projectId, kind: "dev", title: "Zebra", content: "c" }], phd_add_folder: [{ projectId, path: "Zebra" }], phd_drive_folder: [{ name: "Zebra" }], phd_connect_app: [{ projectId, app: "zebra", connectedId: other.id }],
   };
-  const hidden: string[] = [];
+  const hidden: string[] = [], heard: string[] = [], stop = subscribe((ev) => heard.push(ev.area));
   for (const t of writers()) if (t.adds) {
-    const [args, look = { projectId }] = ADD[t.name], made = await claude(t.name, args);
+    const [args, look = { projectId }] = ADD[t.name], made = await claude(t.name, args), changed = heard.splice(0);
+    // A call that broke tells the readers that a call that worked tells: its thing may be there as well.
+    await assert.rejects(onceFor("claude")({ ...t, run: async () => { throw new Error("cut"); } }, args));
+    const [area, ...more] = heard.splice(0);
+    assert.ok(changed.includes(area) && !more.length, `${t.name}: ${area} is none of ${changed}`);
     const { text } = await claude(t.adds.look, t.adds.look === "phd_search" ? { query: "zebra", projectId } : look);
     if (!text.includes(made.data.ref ?? made.data.feedback?.id ?? made.data.id)) hidden.push(`${t.name}: ${t.adds.look}`);
   }
+  stop();
   assert.deepEqual(hidden, []);
 });
 
