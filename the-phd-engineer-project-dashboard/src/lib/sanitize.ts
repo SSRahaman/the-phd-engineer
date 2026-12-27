@@ -12,6 +12,7 @@
  */
 
 import { replaceElements, stripTags } from "./longText";
+import { unescapeHtml } from "./mdInline";
 
 /**
  * Which of the two kinds a text is: HTML, as the rich-text editor writes it, or Markdown, as Claude does.
@@ -30,8 +31,11 @@ export const isHtml = (src: string): boolean => HTML_START.test(src);
  */
 export const cleanText = (text: unknown): string => (typeof text !== "string" ? "" : isHtml(text) ? sanitizeHtml(text) : text);
 
-/** The words of a stored text, for Claude or for one line: HTML without its tags, Markdown as it was typed. */
-export const textWords = (text: string): string => (isHtml(text) ? stripTags(text) : text);
+/**
+ * The words of a stored text, for Claude or for one line: HTML as it reads on the page, Markdown as it was typed.
+ * >>> WHY `&lt;` is read: a person saves Claude's card in the editor, and "clone <url>" is "clone &lt;url&gt;" from then on.
+ */
+export const textWords = (text: string): string => (isHtml(text) ? unescapeHtml(stripTags(text).replaceAll("&nbsp;", " ")) : text);
 
 const ALLOWED = new Set([
   "p", "br", "strong", "b", "em", "i", "u", "s", "strike", "h1", "h2", "h3", "h4", "h5", "h6",

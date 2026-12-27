@@ -21,7 +21,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `pageRefresh.ts` · `useRefresh.ts` (client) | reading a server-drawn page again: after a change, after Back, and what is owed when it could not be done. `useAskAgain` is "Try again" for what such a page could not read, `useAskFirst` the same for a button that loads another page. The one way: nobody calls `router.refresh()` |
 | `secret.ts` | AES-256-GCM for secrets that must be recovered (stored git credentials); the key is `PHD_SECRET` |
 | `ui/rules.ts` (pure) | the UI spec's five mechanical rules as a check (inline style, native select, native dialog, hex colour, key glyph) and its two lists of exceptions; `test/uiRules.test.ts` runs it over every screen |
-| `sanitize.ts` | allowlist HTML sanitizer for rich text; SVG scrubber for uploads. `isHtml` says whether a text is HTML or Markdown. `cleanText` is a text as it is stored (Markdown as typed, and nothing for what is no text), `textWords` its words for Claude |
+| `sanitize.ts` | allowlist HTML sanitizer for rich text; SVG scrubber for uploads. `isHtml` says whether a text is HTML or Markdown. `cleanText` is a text as it is stored (Markdown as typed, and nothing for what is no text), `textWords` its words for Claude (HTML as the page shows it: `&lt;` is read) |
 | `longText.ts` (pure) | tags, `<name>…</name>` blocks and end slashes read in time with the length of a text. A pattern that reads a person's or a file's text gets a line in `test/longText.test.ts`, which holds its processor time |
 | `cloudStatus.ts` | "is this deployment wired up?" — answered by doing each thing; can repair. `signingCheck`: can the app sign an upload address for a big skill file — a warning, never a failure |
 

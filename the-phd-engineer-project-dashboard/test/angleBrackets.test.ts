@@ -105,6 +105,23 @@ test("a rule reaches Claude and the file of the rules whole, and only such a pro
   assert.notEqual(sopHashOf([{ text: rule, dirRef: null, skillRef: null }], p), before);
 });
 
+test("Claude reads what a person saved in the editor as the page shows it: `<url>`, not `&lt;url&gt;`", async () => {
+  const store = await getStore();
+  const p = await project("Harbour editor"), other = await project("Harbour till");
+  await store.updateProject(p.id, { framework: "frappe" });
+  const saved = "<p>Run <code>git clone &lt;url&gt;</code> &amp; wait.</p><p>In HTML it is <code>&amp;lt;</code>.</p>", read = /Run git clone <url> & wait\. In HTML it is &lt; ?\./;
+  const [board] = await store.listBoards(p.id), [lane] = await store.listColumns(board.id);
+  const made = await (await cards.POST(send("POST", { columnId: lane.id, title: "Orders", body: saved }))).json();
+  await feedback.POST(send("POST", { note: saved }), at(made.id));
+  await store.addSopStep({ projectId: p.id, text: saved });
+  await store.addSopStep({ projectId: p.id, text: "<br><strong>Look</strong> at the page." });
+  await connections.POST(send("POST", { app: "shop", connectedId: other.id, note: saved }), at(p.id));
+  const { prompt } = await (await template.GET(new Request(`http://localhost/api?item=%23${made.ref}`, { headers: { "sec-fetch-site": "same-origin" } }), at(p.id))).json();
+  const brief = (await agentBriefing(p.id))!, context = (await buildBriefing(p.id, "shop"))!.markdown;
+  for (const text of [prompt, brief.text, brief.sopMarkdown, brief.digest, context, /shares: .*/.exec(context)![0]]) assert.match(text.replace(/\s+/g, " "), read);
+  assert.match(brief.text, /\n2\. Look at the page\./, "a tag at the start of a rule is one too");
+});
+
 test("what two projects share keeps its words", async () => {
   const a = await project("Harbour bench"), b = await project("Harbour backend");
   await (await getStore()).updateProject(a.id, { framework: "frappe" });
