@@ -34,10 +34,13 @@ export async function storeFile<T>(key: string, data: Buffer | string, contentTy
   }
 }
 
-/** Does this storage name hold exactly these bytes? A file that is sent twice is one version, and the Bin gets nothing. */
+/**
+ * Does this storage name hold exactly these bytes? A file that is sent twice is one version, and the Bin gets nothing.
+ * One that cannot be read is another one, or nobody could mend it by sending it again (#card1655).
+ */
 export async function holds(key: string | null, data: Buffer | string): Promise<boolean> {
   const objects = getObjectStore(), bytes = Buffer.from(data), there = key ? await objects.stat(key) : null;
-  return there?.size === bytes.length && !!(await objects.get(key!))?.equals(bytes);
+  return there?.size === bytes.length && !!(await objects.get(key!).catch(() => null))?.equals(bytes);
 }
 
 /**

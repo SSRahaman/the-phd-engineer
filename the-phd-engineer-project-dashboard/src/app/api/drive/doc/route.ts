@@ -62,8 +62,8 @@ export async function POST(req: Request) {
     if (n > 1) name = asked.replace(/\.md$/i, ` ${n}.md`);
     const there = await store.findDriveFile(parentId, name);
     if (!there) break;
-    // With the same words in it, it is this save, sent again.
-    if ((await readText(there)).text === content) return json({ ...there, replaced: false }, 201);
+    // With the same words in it, it is this save, sent again. One that cannot be read is replaced, and that mends it.
+    if ((await readText(there).catch(() => null))?.text === content) return json({ ...there, replaced: false }, 201);
     if (!b.id && b.was === undefined) break;
     if (!b.id) return fail(`There is a file called ${name} here already. Choose another name.`, 409);
   }
