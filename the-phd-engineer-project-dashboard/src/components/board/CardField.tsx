@@ -45,7 +45,7 @@ export function CardField({ label, thing, there, save, ...attributes }: {
       </Field>
       {edit.changed ? (
         <div className="cluster">
-          <span className="meta" role="status">Someone changed it to “{there}” after you began.</span>
+          <span className="meta" role="status">{there ? `Someone changed it to “${there}” after you began.` : "Someone emptied it after you began."}</span>
           <button type="button" className="btn btn-sm" onClick={() => { edit.keep(); void commit(); }}>Save mine</button>
           <button type="button" className="btn btn-sm" onClick={edit.discard}>Use the other</button>
         </div>
