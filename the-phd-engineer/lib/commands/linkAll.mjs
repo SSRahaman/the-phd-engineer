@@ -22,7 +22,7 @@ import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { findApps, findServices, holds, holdsProgram, masterFolder, nameKey, ownLink, plainName, planFolders, planGroup, shortAddress } from "../services.mjs";
+import { appLinks, findApps, findServices, holds, holdsProgram, masterFolder, nameKey, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
@@ -70,7 +70,7 @@ async function look({ env, cwd }, cfg, api) {
     line.show("  Looking through this folder…");
     const master = await masterFolder(cwd, env);
     const apps = master.bench ? await findApps(master.root, cfg) : null;
-    const { services, left } = apps ? { services: [], left: [] } : await findServices(master);
+    const { services, left } = apps ? { services: [], left: await appLinks(master.root) } : await findServices(master);
     if (!apps && !services.length) nothingToConnect(master, left);
     line.show("  Asking the dashboard for its projects…");
     const [projects, groups] = await Promise.all([api.get("/api/projects"), api.get("/api/groups")]);
@@ -78,10 +78,12 @@ async function look({ env, cwd }, cfg, api) {
     // Folders with a repository of their own are never a part of this one. A folder without one is, unless this repository is new or leaves it out.
     const without = left.filter((l) => l.why === "none"), out = master.repository ? await leftOutAmong(master.root, without.map((l) => l.rel)) : null;
     for (const l of without) l.part = master.repository && !out?.includes(l.rel);
+    const exposed = [];      // benches with a repository of their own, linked by hand once: this command run in them closes it (#card1656)
+    for (const s of services) if (await realBench(s.dir) && (await takesTooMuch(s.dir) || (await passwordsInGit(s.dir)).length)) exposed.push(s.rel);
     const inside = [...services, ...left.filter((l) => !l.part && l.why !== "link")].map((s) => s.rel);      // to Git a link is no folder
     const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null }, ...services];
     return {
-      env, cfg, master, apps, left, projects, groups, state, inside,
+      env, cfg, master, apps, left, projects, groups, state, inside, exposed,
       folders: folders.map((f) => ({ ...f, own: ownLink(f.dir, cfg) })),
       open: master.repository && !apps ? await notLeftOut(master.root, inside) : [],
       tooMuch: !!apps && master.repository && await takesTooMuch(master.root),
@@ -219,6 +221,7 @@ function show(seen, plan) {
   if ([...plan.todo.values()].some((t) => t.length)) more.push("The code index and the state of Git of each folder are sent to the dashboard.");
   for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}.`);
   if (more.length) say(`\n  ${more.join("\n  ")}`);
+  for (const rel of seen.exposed) say(warn(`\n  ! ${printable(rel)}: its Git repository does not leave out the passwords of this bench. Run phd link --all in that folder first.\n    It adds the lines that do, and says what to do if some are in it already.`));
   for (const name of plan.leftover) say(warn(`\n  ! ${printable(name)}: its own .phd.json is left over. It names the project of the bench, and takes the place of the bench in the dashboard.\n    Run phd link --unlink in the folder apps/${printable(name)}, then phd link --all here again.`));
   for (const a of own ?? []) if (a.skipped) say(warn(`\n  ! bench update skips ${printable(a.name)}. It is in sites/excluded_apps.txt, where bench puts an app that has no address.\n    To update it again, run bench include-app ${printable(a.name)}`));
   if (seen.passwords.length) {

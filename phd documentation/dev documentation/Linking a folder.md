@@ -53,6 +53,7 @@ A master folder and its services, or a bench, linked by one command (#card1610).
 - In a bench it is always the bench, wherever in it the command runs. Else it is the top folder of the repository, or the folder itself when there is none.
 - A service is a folder with a Git repository of its own, at most three folders below. `node_modules`, folders that begin with a dot and what is inside a service are not looked at.
 - Left out and named: a folder that holds a program and has no repository, a second clone, a worktree or a copy of a service (`copy`), a bench inside the folder, a link to a repository somewhere else (no link is followed), a repository that Git does not open.
+- A bench is known by the framework in `apps/frappe`, also when that is a link to a folder somewhere else (`bench get-app --soft-link`). A bench that is not known as one would get a repository that takes its passwords. An app that is such a link is named in the plan, because the report of a bench follows no link.
 - One repository for everything is one project. The dashboard shows one repository for each project, so a project for each folder of it would show nothing.
 
 ### Which project a folder gets
@@ -97,6 +98,7 @@ What a person set stays. The group, the role and the project app are sent with `
 - **`.gitignore` is complete before `git init`.** The next thing somebody types may be `git add -A`.
 - **In a bench everything is left out**, and only the files of PhD Engineer are let in (#card1656). `sites` holds the passwords of the databases, and `bench drop-site` moves a removed site, with its password and a copy of its database, to `archived`. A list of folders to leave out forgets one sooner or later: the first list of page 13 did.
 - **A bench that has a repository already** is asked with made-up names whether it would take such a file (`takesTooMuch`). If so, the same lines are added below its own, and the later ones win. Who opened something below our lines did it on purpose, so it stays.
+- **A bench inside a master folder** that has a repository of its own is a service like the others. If that repository would keep passwords, or keeps some, the plan sends the person to the bench first.
 - Files with passwords that are in that repository already are named with the command that takes them out (`passwordsInGit`). `phd` does not run it.
 - In a master folder each service has a line, and so has a folder without a repository: it can hold an `.env`. Files with keys are left out by name, with the list that the code map never reads.
 - A file that is there is only added to, never through a link.

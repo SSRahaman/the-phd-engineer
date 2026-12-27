@@ -7,11 +7,11 @@
  * >>> RESTRICTION: a folder can come from a downloaded archive, with a `.git/config` that runs programs. So every question about a
  * repository goes through lib/git.mjs, and the walk follows no link.
  */
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { commonGitDir, remoteOf, repoRoot } from "./git.mjs";
-import { isBench, scanBench } from "./index/frappe.mjs";
+import { isBench, isCoreApp, scanBench } from "./index/frappe.mjs";
 import { IGNORE } from "./index/walk.mjs";
 import { Fail, printable } from "./log.mjs";
 import { sameFolder } from "./masterRepo.mjs";
@@ -37,8 +37,13 @@ export function holds(dir, inner) {
     if (path.dirname(cur) === cur) return false;
   }
 }
-/** A bench always has the framework among its apps. A repository of several programs can have `apps` and a `Procfile` too. */
-export const realBench = async (dir) => await isBench(dir) && isDir(path.join(dir, "apps", "frappe"));
+/**
+ * A bench always has the framework among its apps. A repository of several programs can have `apps` and a `Procfile` too.
+ * >>> RULE: `apps/frappe` can be a link (`bench get-app --soft-link`). A bench that is not known as one gets a repository that takes its passwords.
+ */
+export async function realBench(dir) {
+  try { return await isBench(dir) && statSync(path.join(dir, "apps", "frappe")).isDirectory(); } catch { return false; }
+}
 async function benchAround(dir) {
   for (let cur = dir; ; cur = path.dirname(cur)) {
     if (await realBench(cur)) return cur;
@@ -135,6 +140,12 @@ export async function findApps(bench, cfg) {
     name: a.name, core: a.core, address: a.remoteUrl, project: ownLink(path.join(bench, "apps", a.name), cfg)?.project ?? null,
     skipped: !!a.remoteUrl && skipped.includes(a.name),
   }));
+}
+
+/** Apps of one's own that are links to a repository somewhere else. The report of a bench follows no link, so they are only named. */
+export async function appLinks(bench) {
+  const entries = await readdir(path.join(bench, "apps"), { withFileTypes: true }).catch(() => []);
+  return entries.filter((e) => e.isSymbolicLink() && !isCoreApp(e.name) && existsSync(path.join(bench, "apps", e.name, ".git"))).map((e) => ({ rel: `apps/${e.name}`, why: "link" }));
 }
 
 /**

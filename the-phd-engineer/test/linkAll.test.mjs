@@ -309,6 +309,37 @@ test("passwords that are in the repository of a bench already are named with the
   assert.ok(existsSync(path.join(top, "archived/sites/old.test/site_config.json")));
 });
 
+test("a bench whose framework is a link to another folder is a bench too, and its passwords stay out", async () => {
+  const pc = await computer(), top = bench(pc);
+  cpSync(path.join(top, "apps", "frappe"), pc.at("sources/frappe"), { recursive: true });
+  rmSync(path.join(top, "apps", "frappe"), { recursive: true });
+  symlinkSync(pc.at("sources/frappe"), path.join(top, "apps", "frappe"));      // bench get-app --soft-link
+  const r = await pc.run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /sales-bench is a Frappe bench with 1 app of your own/);
+  assert.deepEqual(pc.fake.projects.map((p) => p.name), ["sales-bench"], "no project for an app");
+  assert.deepEqual(wouldAdd(top, pc.env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
+});
+
+test("an app that is a link to another folder is named, with what to do", async () => {
+  const pc = await computer(), top = bench(pc), tools = pc.service("sources/hr_tools", { files: { "hr_tools/hooks.py": "" } });
+  symlinkSync(tools, path.join(top, "apps", "hr_tools"));
+  const r = await pc.run(["--all", "--check"], top);
+  assert.match(r.stdout, /apps\/hr_tools +left out: a link to a folder somewhere else\. Run phd link in that folder\n/);
+});
+
+test("a bench inside a master folder that Git keeps too much of is named, with what to do", async () => {
+  const pc = await computer(), top = bench(pc, ["sales_app"], "Shop/sales-bench"), warned = /! sales-bench: its Git repository does not leave out the passwords of this bench\. Run phd link --all in that folder first\.\n/;
+  pc.service("Shop/web");
+  writeFileSync(path.join(top, ".gitignore"), PAGE_13);
+  git(top, pc.env, "init", "-q");
+  assert.match((await pc.run(["--all", "--check"], pc.at("Shop"))).stdout, warned);
+  assert.equal((await pc.run(["--all", "--yes"], top)).code, 0);
+  const r = await pc.run(["--all", "--check"], pc.at("Shop"));
+  assert.match(r.stdout, /sales-bench +is linked to sales-bench #proj1/);
+  assert.doesNotMatch(r.stdout, /password/i);
+});
+
 test("an app that bench update skips is named, once it has an address", async () => {
   const pc = await computer(), top = bench(pc, ["sales_app", "stock_app"]);
   makeRepo(path.join(top, "apps", "new_app"), pc.env, { "new_app/hooks.py": "", "new_app/__init__.py": "" });
