@@ -122,7 +122,7 @@ on read and swept with `deleteWhere`. `expireAt` reads back as `Date.toISOString
 | `deleteWhere` batch | 400 documents per commit, looped until none are left | one commit is bounded |
 | `patch` / `increment` | a transaction, retried up to 25 times; queued per document inside one process | concurrent writers of one document turn each other away |
 | `watch` | re-subscribes from the highest value delivered, backoff capped at 30 s | the watched field must only ever grow |
-| `collections()` | one small query per document of every flat collection | migration and backup only |
+| `collections()` | one small query per document of every flat collection | for tests and a migration. The backup asks `names()`, one request |
 
 ## Tests
 

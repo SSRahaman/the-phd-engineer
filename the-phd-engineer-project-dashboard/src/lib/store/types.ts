@@ -875,6 +875,7 @@ export interface SearchPage<T> { rows: T[]; capped: boolean }
  */
 export interface ObjectStore {
   readonly backend: string;
+  /** >>> RULE: who reads meanwhile gets the bytes from before or the new ones, never a part. The backup rests on it. */
   put(key: string, data: Buffer | Uint8Array | string, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
   /**

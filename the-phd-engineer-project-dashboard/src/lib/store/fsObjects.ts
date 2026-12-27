@@ -105,7 +105,14 @@ export class FsObjectStore implements ObjectStore {
     await this.assertOwnName(clean);
     const p = path.join(this.dir, clean);
     await mkdir(path.dirname(p), { recursive: true });
-    await writeFile(p, typeof data === "string" ? Buffer.from(data) : Buffer.from(data));
+    const tmp = this.tempFor(p);
+    try {
+      await writeFile(tmp, typeof data === "string" ? Buffer.from(data) : Buffer.from(data));
+      await rename(tmp, p);
+    } catch (err) {
+      await unlink(tmp).catch(() => {});
+      throw err;
+    }
   }
   async get(key: string): Promise<Buffer | null> {
     try { return await readFile(this.resolve(key)); }
@@ -201,9 +208,10 @@ export class FsObjectStore implements ObjectStore {
   }
 
   /**
-   * >>> WHY a temp file and a rename, in everything below that writes: a reader must never see half
+   * >>> WHY a temp file and a rename, in everything that writes: a reader must never see half
    * an object. The bytes go to `<file>.<random>.part` next to the target and are renamed over it
    * only when complete (a rename within one folder is atomic). A failed write removes its temp file.
+   * `put` wrote in place once, and a backup held half a file and called itself complete (#card1351).
    */
   private tempFor(target: string): string {
     return `${target}.${randomBytes(6).toString("hex")}.part`;

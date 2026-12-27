@@ -36,6 +36,7 @@ meta/complete.json                      last, with the SHA-256 of the index
 | --- | --- |
 | A file is deleted | It is named under `missing`. The backup is whole |
 | A file is still being uploaded | It is not in the backup, and nothing is said about it |
+| A file is replaced | The old one or the new one is in the backup, never half of one |
 | A file cannot be read, or changes while it is read | The download breaks off, and the browser says so |
 | A row changes | It is in the file as it was when its page was read |
 | A table, collection or folder is found that is in no plan | It is named under `leftOut`, not copied |
@@ -85,6 +86,7 @@ A production build with sign-in, SQLite and a folder for the files, made-up data
 | Six downloads asked for at the same moment | Two start, four are told to wait. Before, all six started |
 | The server killed in the middle | The browser keeps no file. A program that kept its part is told that the backup is not complete |
 | 818 cards made, 822 deleted and a Drive file written 662 times during one download | Complete. Each of the 20,000 cards from before is in it |
+| A file of 3 MB in a folder, replaced all the time during 150 backups | Always whole. Before, 149 of them held half a file and the check said complete |
 | 232,000 rows and entries on a server with a heap of 256 MB | 3 seconds, 281 MB held by the whole server. Other requests were answered within 0.12 seconds |
 | The check in a fresh copy of the code, with nothing installed | Works |
 

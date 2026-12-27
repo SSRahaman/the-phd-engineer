@@ -267,11 +267,12 @@ The same guard works in the other direction, from Utho back to Cloud Storage.
 
 ## Moving to a Mac mini later
 
-**Not built yet.** The plan is one download of everything the workspace holds (the database and
-the files, checked by SHA-256) and one command on the Mac that restores it
-([docs/build/README.md](../docs/build/README.md), item 1). Until it exists, this deployment has
-Firestore's own backups ([README.md](README.md#backups)) and whatever copies of the bucket you
-make in Utho.
+**The download is built, the way back is not.** **Settings → Backup** downloads everything the
+workspace holds, the database and the files in Utho, as one checked file, and the credentials as a
+second one behind a passphrase. The command that loads them on the Mac is still open
+([docs/build/README.md](../docs/build/README.md), item 1). Until it exists, a downloaded backup is a
+copy that you can check and read, beside Firestore's own backups ([README.md](README.md#backups) has
+the steps for both) and whatever copies of the bucket you make in Utho.
 
 ## What was not run
 

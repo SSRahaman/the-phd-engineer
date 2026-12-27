@@ -352,6 +352,21 @@ function objectConformance(h: Harness): void {
     assert.deepEqual(await keys(store, "up/"), ["up/blob", "up/deep/er/key.bin", "up/none"]);
   });
 
+  t("put: who reads meanwhile gets the old bytes or the new ones, never a part (#card1351)", async ({ store }) => {
+    const old = Buffer.alloc(2_000_000, "old "), next = Buffer.alloc(2_000_000, "new ");
+    await store.put("up/doc", old);
+    let writing = true;
+    const writes = (async () => { for (let i = 0; i < 6; i++) await store.put("up/doc", i % 2 ? old : next); })().finally(() => { writing = false; });
+    const parts: (number | undefined)[] = [];
+    while (writing) {
+      const got = await store.get("up/doc");
+      if (!got?.equals(old) && !got?.equals(next)) parts.push(got?.length);
+    }
+    await writes;
+    assert.deepEqual(parts, []);
+    assert.deepEqual(await keys(store, "up/"), ["up/doc"], "and nothing is left next to it");
+  });
+
   t("putStream: a body that fails stores nothing, leaves nothing behind, and rejects with the body's own error", async ({ store }) => {
     await store.put("up/keep", "the old bytes");
     const boom = new Error("this upload is larger than it said");
