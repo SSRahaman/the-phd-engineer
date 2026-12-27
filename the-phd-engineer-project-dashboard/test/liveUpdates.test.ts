@@ -248,6 +248,13 @@ test("the page says that the server is away: not in the first seconds, not for a
   noAnswer();
   for (const s of [1, 2, 4]) { t.mock.timers.tick(s * 1000); await fails(); }
   assert.equal(serverAway(), false);
+
+  // The server is gone, and a proxy in front of it answers in its place.
+  head = () => Promise.resolve(new Response(null, { status: 502 }));
+  lookAgain(); await fails();
+  for (const s of [1, 2]) { t.mock.timers.tick(s * 1000); await fails(); }
+  assert.equal(serverAway(), true);
+  lookAgain(); answers(FakeSource.made.at(-1)!);
   leave(); unwatch();
 });
 
