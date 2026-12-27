@@ -1,7 +1,8 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { withEndedNotice } from "@/lib/auth/endedNotice";
 import { Field } from "../ui/Field";
+import { useEarlyWords } from "../ui/useEarlyWords";
 import { explain, request } from "./api";
 import { ResetForm } from "./ResetForm";
 
@@ -21,6 +22,7 @@ export function LoginForm({ next, initialError, reset = false }: { next: string;
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError ?? "");
+  const box = useRef<HTMLFormElement>(null), ready = useEarlyWords(box);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -38,7 +40,7 @@ export function LoginForm({ next, initialError, reset = false }: { next: string;
   }
 
   const form = (
-    <form className="stack" method="post" onSubmit={submit} noValidate>
+    <form ref={box} className="stack" method="post" onSubmit={submit} noValidate>
       <Field label="Email">
         <input className="input" type="email" name="email" autoComplete="username" inputMode="email" autoCapitalize="none" spellCheck={false} autoFocus
           value={email} onChange={(e) => { setEmail(e.target.value); setError(""); }} />
@@ -48,7 +50,7 @@ export function LoginForm({ next, initialError, reset = false }: { next: string;
           value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }} />
       </Field>
       {error && <p className="error-text" role="alert">{error}</p>}
-      <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? "Signing in" : "Sign in"}</button>
+      <button type="submit" className="btn btn-primary btn-block" disabled={busy || !ready}>{busy ? "Signing in" : "Sign in"}</button>
     </form>
   );
   if (!reset) return form;

@@ -5,11 +5,13 @@ definition of how the dashboard looks and reads. Every screen — existing and n
 If a screen needs something this file does not provide, ADD IT TO THE SYSTEM (globals.css +
 `src/components/ui/`), never as a one-off inline style.
 
-**Held by a test.** Six of this file's rules can be checked by reading the source, and
+**Held by a test.** Seven of this file's rules can be checked by reading the source, and
 `test/uiRules.test.ts` checks them over every `.tsx` under `src/` on each `npm test`: no inline
 `style={{ }}`, no native `<select>`, no native `alert` / `confirm` / `prompt`, no hex colour, no
-key drawn as a glyph, and `method="post"` on a form that takes a password, an address or a code
-(sent before the page's script runs, it would put them into the web address). The check and its two short lists of exceptions live in
+key drawn as a glyph, `method="post"` on a form that takes a password, an address or a code (sent
+before the page's script runs, it would put them into the web address), and a button on such a form
+that waits for the script (`ui/useEarlyWords.ts`: on a slow line the words are typed before it is
+there, and were lost). The check and its three short lists of exceptions live in
 `src/lib/ui/rules.ts`. An exception is allowed for one of two reasons only:
 
 - **A value known only while the page runs:** where a menu opens (the pointer or the caret), the

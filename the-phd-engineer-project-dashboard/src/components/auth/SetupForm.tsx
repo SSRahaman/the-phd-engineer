@@ -1,6 +1,7 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Field } from "../ui/Field";
+import { useEarlyWords } from "../ui/useEarlyWords";
 import { explain, request } from "./api";
 
 type Provider = "google" | "github";
@@ -29,6 +30,8 @@ export function SetupForm({ codeRequired, minPassword, google, github, initialEr
   const [busy, setBusy] = useState<"" | "password" | Provider>("");
   const [error, setError] = useState(initialError ?? "");
   const [problem, setProblem] = useState<{ field: "code" | "name" | "email" | "password"; text: string } | null>(null);
+
+  const form = useRef<HTMLFormElement>(null), ready = useEarlyWords(form);
 
   const clear = () => { setError(""); setProblem(null); };
   const codeMissing = (): boolean => {
@@ -67,7 +70,7 @@ export function SetupForm({ codeRequired, minPassword, google, github, initialEr
 
   return (
     <>
-      <form className="stack" method="post" onSubmit={submit} noValidate>
+      <form ref={form} className="stack" method="post" onSubmit={submit} noValidate>
         {codeRequired && (
           <Field label="Setup code" hint="Printed by the deploy script; it is the PHD_SETUP_CODE of this service." error={err("code")}>
             <input className="input mono" name="setup-code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} autoFocus
@@ -87,7 +90,7 @@ export function SetupForm({ codeRequired, minPassword, google, github, initialEr
             value={password} onChange={(e) => { setPassword(e.target.value); clear(); }} />
         </Field>
         {error && <p className="error-text" role="alert">{error}</p>}
-        <button type="submit" className="btn btn-primary btn-block" disabled={Boolean(busy)}>{busy === "password" ? "Creating the account" : "Create owner account"}</button>
+        <button type="submit" className="btn btn-primary btn-block" disabled={Boolean(busy) || !ready}>{busy === "password" ? "Creating the account" : "Create owner account"}</button>
       </form>
       {providers.length > 0 && (
         <>
