@@ -91,8 +91,8 @@ async function look({ env, cwd }, cfg, api) {
       elsewhere(project, dir) {
         const at = state.links?.[dir];
         if (at?.posted && at.projectId === project) return null;
-        // an app that is linked to the project of its bench is no other folder: `leftover` names it
-        return links.find((l) => l.projectId === project && !(apps ? holds(dir, l.root) : sameFolder(l.root, dir)))?.root ?? null;
+        // a folder inside this one that took its project is no other folder: `leftover` and `astray` put that right
+        return links.find((l) => l.projectId === project && !holds(dir, l.root))?.root ?? null;
       },
     };
   } finally { line.clear(); }
@@ -124,12 +124,13 @@ const ruled = (state, f) => state.projects[f.project.id]?.sop?.[f.dir] !== undef
 function planOf(seen, choices) {
   const { product, folders } = planFolders({ ...seen, choices }), [master] = folders, here = master.does !== "out";
   const group = seen.apps ? null : planGroup({ product, folders, groups: seen.groups });
-  const todo = new Map(folders.map((f) => [f, leftFor(f, seen)]));
+  const astray = here ? folders.filter((f) => f.astray && f.does !== "out") : [];      // what the dashboard has for the master folder is about them
+  const todo = new Map(folders.map((f) => [f, f === master && astray.length ? ["link", "index"] : leftFor(f, seen)]));
   // An app that somebody gave a project of its own is that project's, not the bench's. A link to the project of the bench itself gives it none (#card1657).
   const leftover = (a) => !!a.project && a.project === master.project?.id;
   const own = here && seen.apps && !master.project?.frappeApp ? seen.apps.filter((a) => !a.core && (!a.project || leftover(a))).map((a) => a.name) : [];
   const plan = {
-    product, folders, group, todo,
+    product, folders, group, todo, astray,
     repository: here && !seen.master.repository,
     lines: here ? seen.open : [],
     shut: here && seen.tooMuch,
@@ -222,6 +223,7 @@ function show(seen, plan) {
   for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}.`);
   if (more.length) say(`\n  ${more.join("\n  ")}`);
   for (const rel of seen.exposed) say(warn(`\n  ! ${printable(rel)}: its Git repository does not leave out the passwords of this bench. Run phd link --all in that folder first.\n    It adds the lines that do, and says what to do if some are in it already.`));
+  for (const f of plan.astray) say(warn(`\n  ! ${nameOf(f)}: its .phd.json names the project of this folder, and takes its place in the dashboard. This puts both right.`));
   for (const name of plan.leftover) say(warn(`\n  ! ${printable(name)}: its own .phd.json is left over. It names the project of the bench, and takes the place of the bench in the dashboard.\n    Run phd link --unlink in the folder apps/${printable(name)}, then phd link --all here again.`));
   for (const a of own ?? []) if (a.skipped) say(warn(`\n  ! bench update skips ${printable(a.name)}. It is in sites/excluded_apps.txt, where bench puts an app that has no address.\n    To update it again, run bench include-app ${printable(a.name)}`));
   if (seen.passwords.length) {
@@ -284,6 +286,9 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
     process.exit(128 + constants.signals.SIGINT);
   };
   process.once("SIGINT", stop);
+  // The master folder has its turn last. Forgotten here, a run that is cut off before that still gives it its place back the next time.
+  const [{ dir, project }] = plan.folders;
+  if (plan.astray.length && project) updateState((s) => { if (s.links?.[dir]) s.links[dir].posted = false; for (const sent of ["gitPushedAt", "indexedAt"]) delete projectState(s, project.id)[sent]; }, env);
   say("");
   try {
     for (const f of order) {

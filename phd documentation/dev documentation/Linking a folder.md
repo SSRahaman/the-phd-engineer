@@ -37,6 +37,15 @@ It stops now, writes nothing and names `phd link --create "Hr tools"` for a proj
 
 An app that was linked that way has a `.phd.json` that names the project of the bench. `phd link --all` in the bench says so and counts the app as a part of the bench. `phd link --unlink` in the app puts it right: the three files that `phd` wrote there go, the dashboard gets the folder of the bench again instead of none, and the next `phd link --all` sends the report of the whole bench.
 
+## A repository inside a linked folder never takes its project
+
+The dashboard keeps one folder of each computer for a project. `POST /api/agent/resolve` answers with the project of the nearest linked folder above, so until agent 0.3.6 `phd link` in a new service of a linked master folder linked it to the project of the master folder, and took its place in **Devices**, in the report of Git and in the code index (#card1610).
+
+- `phd link` there now asks the dashboard with the Git address alone. If no project has it, the person chooses, and the answer names `phd link --all` in the folder around. The project of that folder is not in the list.
+- `phd link --project` with the project of the folder around stops and writes nothing (`keepAround` in `link.mjs`).
+- `phd link --all` gives a service that was linked that way a project of its own, and the master folder its place back (`astray` in `planFolders`). A copy of the master folder's own repository stays what it is.
+- `phd link --unlink` in such a folder gives the place back to the folder around it, as in an app of a bench.
+
 ## Several services of one product
 
 The user chapter `13-several-services.md` has the steps for a master folder with several services, and for bench apps with different GitHub accounts. `phd link --all` does the linking and connecting in one go (below). Both rest on two rules of the dashboard.

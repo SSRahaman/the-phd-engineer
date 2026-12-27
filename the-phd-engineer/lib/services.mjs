@@ -212,7 +212,8 @@ function rolesOf(services) {
  * @param {Map<string, object>} o.choices   dir → `{ out }`, `{ project }` (an id) or `{ name }`: what the person typed
  * @param {(project: string, dir: string) => string | null} o.elsewhere   the other folder on this computer that has the project
  * @returns {{ product: string, folders: object[] }}   each folder with `role`, `does` ("linked", "join", "new" or "out"), and with it
- *   `project` and `by`, `name`, or `why` with `of` (the folder that has it) or `at` (its path)
+ *   `project` and `by`, `name`, or `why` with `of` (the folder that has it) or `at` (its path). `astray`: its own `.phd.json` names the
+ *   project of the master folder
  */
 export function planFolders({ folders, projects, choices = new Map(), elsewhere = () => null }) {
   const [master, ...services] = folders, roles = rolesOf(services);
@@ -232,10 +233,16 @@ export function planFolders({ folders, projects, choices = new Map(), elsewhere 
     else if (c?.project) give(f, projects.find((p) => p.id === c.project), "join", "choice");
     else if (c?.name) Object.assign(f, { does: "new", name: c.name });
   }
+  /**
+   * Does this service name the project of the master folder, and is no copy of its repository? Then the link is not a person's choice:
+   * until agent 0.3.6 `phd link` in a new service took the project of the folder around it (#card1610). So it does not count.
+   */
+  const astray = (f) => f !== plan[0] && !!f.own.project && f.own.project === master.own?.project && !(f.address && addressKey(f.address) === addressKey(master.address));
   for (const f of open()) {
     if (!f.own) continue;
     const project = projects.find((p) => p.id === f.own.project);
-    if (project) give(f, project, "linked", "link");
+    if (project && astray(f)) f.astray = true;
+    else if (project) give(f, project, "linked", "link");
     else Object.assign(f, { does: "out", why: f.own.other ? "dashboard" : "gone" });
   }
   const seen = new Map(plan.filter((f) => f.does && f.does !== "out" && f.address).map((f) => [addressKey(f.address), f]));

@@ -454,6 +454,85 @@ test("a master folder that is a repository already gets only the lines that are 
   assert.equal(fake.groups.length, 1);
 });
 
+test("phd link in a new service of a linked master folder never takes the project of the folder around it", async () => {
+  const pc = await computer([{ id: "p_bot", ref: "proj1", name: "Bot", repoUrl: "https://github.com/demo-work/bot" }]), { fake, run, at, env, service, linkOf, named } = pc, top = at("Shop");
+  service("Shop/api"); service("Shop/web");
+  assert.equal((await run(["--all", "--yes"], top)).code, 0);
+  const { id } = named("Shop"), placeOf = () => [...fake.devices.values()][0].paths[id], place = placeOf();
+
+  // known by its address: its own project, as in any other folder
+  const bot = service("Shop/bot", { address: "https://github.com/demo-work/bot.git" });
+  let r = await run([], bot);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /→ Bot #proj1  \(matched by its git remote\)/);
+
+  // not known: it is asked for, and the way on is named
+  const admin = service("Shop/admin", { address: "https://github.com/demo-work/admin.git" }), before = photo(admin);
+  fake.reset();
+  r = await run([], admin);
+  assert.equal(r.code, 1, r.stdout);
+  assert.match(r.stderr, /the dashboard does not know this folder yet\n +fix: phd link --all in .*Shop +this folder is in Shop #proj4\. That links every new folder in it, and connects them\n[\s\S]*phd link --create "admin"/);
+  assert.deepEqual(photo(admin), before);
+  r = await talkToCli(["link"], { env, cwd: admin, answers: ["n", "Office"] });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /It is in Shop #proj4\. To link every new folder in it at once, and connect them, press Ctrl\+C and run phd link --all in .*Shop\n/);
+  assert.equal(linkOf("Shop/admin"), named("Office").id);
+  assert.equal(placeOf(), place, "the master folder keeps its place in Devices");
+
+  // nor when somebody names it, or picks it from the list, where it is not
+  const till = service("Shop/till");
+  r = await run(["--project", "Shop"], till);
+  assert.equal(r.code, 1, r.stdout);
+  assert.match(r.stderr, /Shop #proj4 is linked to .*Shop, the folder around this one\. A project has one folder on each computer\. Nothing was changed\n +fix: phd link --all in [\s\S]*phd link --create "<name>" +a project of its own for this folder\n +phd link --unlink in .*Shop +if the link of that folder is the wrong one/);
+  r = await talkToCli(["link"], { env, cwd: till, answers: [null] });
+  assert.doesNotMatch(r.stdout, /\d\. Shop #proj4/);
+  assert.equal(existsSync(path.join(till, ".phd.json")), false);
+  assert.equal(placeOf(), place);
+});
+
+test("a service that took the project of the master folder gets its own, and the master folder its place back", async () => {
+  /** What `phd link` of agent 0.3.6 and older did in a new service. */
+  const world = async () => {
+    const pc = await computer(), top = pc.at("Shop");
+    pc.service("Shop/api"); pc.service("Shop/web");
+    assert.equal((await pc.run(["--all", "--yes"], top)).code, 0);
+    const { id } = pc.named("Shop"), bot = pc.service("Shop/bot", { address: "https://github.com/demo-work/bot.git" }), device = [...pc.fake.devices.values()][0];
+    writeFileSync(path.join(bot, ".phd.json"), JSON.stringify({ project: id, url: pc.fake.url }));
+    updateState((s) => { s.links[bot] = { projectId: id, url: pc.fake.url, posted: true }; }, pc.env);
+    applySop(bot, id, { sopMarkdown: "# The rules", sopHash: "h" }, pc.env);
+    device.paths[id] = bot;
+    pc.fake.reset();
+    return { ...pc, top, bot, id, placeOf: () => device.paths[id] };
+  };
+  const { run, top, bot, id, fake, linkOf, named, placeOf } = await world();
+  assert.match((await run([], bot)).stderr, /Shop #proj\d is linked to .*Shop, the folder around this one/);
+  let r = await run(["--all", "--check"], top);
+  assert.match(r.stdout, /bot +a new project "Shop bot"/);
+  assert.match(r.stdout, /! bot: its \.phd\.json names the project of this folder, and takes its place in the dashboard\. This puts both right\.\n/);
+  assert.deepEqual(writes(fake), []);
+  r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(linkOf("Shop/bot"), named("Shop bot").id);
+  assert.equal(placeOf(), top);
+  assert.ok([`PUT /api/projects/${id}/git/snapshot`, `PUT /api/projects/${id}/index`].every((w) => writes(fake).includes(w)), "the report is about the master folder again");
+  fake.reset();
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything is linked already/);
+  assert.deepEqual(writes(fake), []);
+
+  // cut off before the master folder had its turn: the next run still gives it its place back
+  const cut = await world();
+  cut.fake.failNext = [{ match: /^POST \/api\/agent\/link$/, skip: 1, times: 1, status: 503, body: { error: "busy" } }];
+  assert.equal((await cut.run(["--all", "--yes"], cut.top)).code, 1);
+  assert.equal(cut.placeOf(), cut.bot);
+  assert.equal((await cut.run(["--all", "--yes"], cut.top)).code, 0);
+  assert.equal(cut.placeOf(), cut.top);
+
+  const alone = await world();
+  r = await alone.run(["--unlink"], alone.bot);
+  assert.match(r.stdout, /What phd wrote into this folder is gone, and the folder around it has its place back\n +Now run phd link --all in .*Shop\. It sends the state of Git and the code index again/);
+  assert.equal(alone.placeOf(), alone.top);
+});
+
 test("one repository for everything is one project", async () => {
   const pc = await computer(), top = pc.service("Shop", { files: { "backend/package.json": "{}", "website/package.json": "{}", "website/admin/package.json": "{}" } });
   const r = await pc.run(["--all", "--yes"], top);
