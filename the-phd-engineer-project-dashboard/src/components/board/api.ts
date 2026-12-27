@@ -45,11 +45,12 @@ export async function sendFile<T = unknown>(url: string, file: File, type = file
 }
 
 /**
- * `failure`, or the server's own reason where it has one for a person: a name is taken, only an admin may do this.
- * What it says of an ended sign-in and of a thing that is gone is meant for programs.
+ * `failure`, or the server's own reason where it has one for a person: a name is taken, the folder was deleted.
+ * What it says of an ended sign-in is meant for programs. So are most of its answers "not allowed" and "not found",
+ * and there a reason for a person is a whole sentence ("This folder was deleted meanwhile. Choose another folder.").
  */
 export const refusal = (what: string, reply: Reply): string =>
-  reply.error && reply.status !== 401 && reply.status !== 404 ? reply.error : failure(what, reply);
+  reply.error && reply.status !== 401 && (![403, 404].includes(reply.status) || /^[A-Z].*\.$/.test(reply.error)) ? reply.error : failure(what, reply);
 
 /** What to tell the person when a request did not go through: what happened, then what to do. */
 export function failure(what: string, reply: Reply): string {
