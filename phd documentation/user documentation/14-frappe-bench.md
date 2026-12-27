@@ -108,7 +108,7 @@ Do you have your apps already? Go on with [step 3](#3-give-each-app-its-place-on
    | **Create GitHub Workflow action for unittests** | Press Return |
    | **Branch Name** | Press Return |
 
-**You should see** the words `'sales_app' created at` and the folder of the app. Make your other apps in the same way, such as `hr_tools`.
+**You should see** the words `'sales_app' created at` and the folder of the app. More lines follow for about a minute. Then make your other apps in the same way, such as `hr_tools`.
 
 Now open the site with your apps.
 
@@ -118,7 +118,7 @@ Now open the site with your apps.
    bench --site shop.localhost install-app sales_app hr_tools
    ```
 
-2. Start the site, and leave this window of Terminal open.
+2. Start the site, and leave this window of Terminal open. Does the site run already? Press Control and C in its window first. After a new app it shows an error until it is started again.
 
    ```sh
    bench start
@@ -127,7 +127,7 @@ Now open the site with your apps.
 3. Open `http://localhost:8000` in your browser.
 4. Sign in as **Administrator** with the password of the site.
 
-**You should see** the words **Let's get your workspace ready**. To stop the site later, press Control and C in the first window. A server that is always on runs its sites already, so leave out step 2 there.
+**You should see** the words **Let's get your workspace ready**. Choose **Get Started** and answer the questions. To stop the site later, press Control and C in the first window. On a server that is always on, the sites run without `bench start`. Ask the person who looks after it to start them again.
 
 For everything below, open a second window of Terminal and go into the folder of the bench again.
 
@@ -165,7 +165,11 @@ Do this for your own apps only. A stock app has its place already.
 **You should see** a last line that begins with `branch`, and the files of your app on GitHub. Do the same in the folder of `hr_tools`. It can use another account.
 
 - **On Linux**, Terminal also shows a line with `credential.helper`. Type it before you send the app. Then Git remembers the token for ten hours, and Claude can send code too. After that, do one `git push` yourself. A Mac remembers the token without that line.
-- **A check mark in place of the three steps** means that the app has its place already. Type `git push -u origin HEAD` once and paste the token.
+- **A check mark in place of the three steps** means that the app has its place already. Type this line once and paste the token.
+
+  ```sh
+  git push -u origin HEAD
+  ```
 
 **Which account does each app use?** This line in the folder of the bench lists them all.
 
@@ -389,7 +393,11 @@ A bench is not copied. You make one there and get your apps from GitHub.
 
 **The data of your site does not come along.** Customers and orders are not on GitHub. They are in the backup of the site.
 
-**If you use both computers**, type `git pull` in the folder of the app before you begin. Then you have what the other one sent.
+**Do you use both computers?** Type this line in the folder of the app before you begin, and you have what the other one sent.
+
+```sh
+git pull
+```
 
 ### An app with a board of its own
 
