@@ -208,6 +208,16 @@ test("an app with an address that is not called origin has a repository, and one
   assert.deepEqual(rows.map((r) => [r.name, r.webUrl, r.project]), [["notes_app", "https://github.com/demo-work/notes_app", null], ["sales_app", "https://github.com/demo-work/sales_app", null], ["school_app", "https://github.com/demo-school/school_app", { id: alone.id, name: "School alone" }]]);
 });
 
+test("the row of a bench in a group has the address of its project app when an older agent sends none", async () => {
+  const p = await project("Older bench"), site = await project("Older site"), group = await store.createGroup({ name: "Older" });
+  await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app", groupId: group.id });
+  await store.updateProject(site.id, { groupId: group.id });
+  await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [{ app: "sales_app", root: "/bench/apps/sales_app", branch: "main" }]);
+  await saveFacet(p.id, "frappe", { data: { bench: "/bench", apps: [{ name: "sales_app", remoteUrl: "https://github.com/demo-work/sales_app" }] } });
+  const row = async (id: string, of: string) => (await read(id, of)).rows.find((r) => r.projectId === p.id)!.webUrl;
+  assert.deepEqual([await row(p.id, "apps"), await row(site.id, "group")], ["https://github.com/demo-work/sales_app", "https://github.com/demo-work/sales_app"], "the row does not ask to publish what is on GitHub");
+});
+
 test("a bench in a group can take part as one app, and the rows of a group skip a deleted project", async () => {
   const work = await account("demo-work"), bench = await project("Group bench"), site = await project("Group site"), gone = await project("Group gone");
   const group = await store.createGroup({ name: "Mixed" });

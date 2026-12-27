@@ -201,8 +201,8 @@ async function memberDrafts(p: Project): Promise<Draft[]> {
   const rows = await Promise.all(members.map(async (m): Promise<Draft[]> => {
     const project = m.id === p.id ? p : await store.getProjectInfo(m.id);
     if (!project) return [];   // deleted while the others were read
-    const [snaps, work] = await Promise.all([listGitSnapshots(m.id), currentWork(store, m.id, m.app)]);
-    return [draftOf(project, m.app, snaps, benchApps(project, null, snaps), { name: m.name, ref: m.ref || null, role: m.role, own: m.id === p.id, openCards: work.open.length })];
+    const [facet, snaps, work] = await Promise.all([isBench(project) ? getFrappeFacet(m.id) : null, listGitSnapshots(m.id), currentWork(store, m.id, m.app)]);
+    return [draftOf(project, m.app, snaps, benchApps(project, facet, snaps), { name: m.name, ref: m.ref || null, role: m.role, own: m.id === p.id, openCards: work.open.length })];
   }));
   return rows.flat();
 }
