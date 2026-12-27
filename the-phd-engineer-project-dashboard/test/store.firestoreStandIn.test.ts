@@ -163,6 +163,66 @@ test("an entry of the Bin that somebody deletes for good while it is read is no 
   assert.equal(await whileReading(db, () => store.restoreTrash(entry.id), () => store.purgeTrash(entry.id)), null);
 });
 
+/*
+  More than 400 rows go in several commits, and the entry of the Bin is there after the first one. So somebody can press Restore
+  while the deletion still goes on, and the server can stop half way through either of them (#card1655).
+*/
+const AT = "2026-01-05T10:00:00.000Z";
+/** A project with 1,000 cards and a note, and a folder with 900 files: how each is deleted, and what is there of it. */
+async function large() {
+  const w = await workspace(), { driver, store, project, lanes } = w;
+  await driver.writeAll("cards", Array.from({ length: 1000 }, (_, i) => ({ id: `c${i}`, ref: `card${i + 1}`, column_id: lanes[0].id, title: `Card ${i}`, tags: "[]", position: i, created_at: AT, updated_at: AT })));
+  await store.createNote({ projectId: project, title: "Prices", content: "x" });
+  const folder = (await store.createDriveFolder({ parentId: null, name: "Plans" })).id;
+  await driver.writeAll("drive_nodes", Array.from({ length: 900 }, (_, i) => ({ id: `f${i}`, parent_id: folder, kind: "file", name: `${i}.txt`, object_key: `drive/${i}`, content_type: "text/plain", size: 1, created_at: AT, updated_at: AT })));
+  const count = async (...tables: string[]) => (await Promise.all(tables.map((t) => driver.find(t)))).map((rows) => rows.length);
+  return { ...w, things: [
+    { what: "a project", id: project, whole: [1, 1, lanes.length, 1000, 1], remove: () => store.deleteProject(project), there: () => count("projects", "boards", "board_columns", "cards", "project_notes") },
+    { what: "a folder", id: folder, whole: [901], remove: () => store.deleteDriveNode(folder), there: () => count("drive_nodes") },
+  ] };
+}
+const entryOf = async (store: RowStore, thing: string) => (await store.listTrash()).filter((e) => e.entityId === thing);
+/** Counts the commits from here on, and does `then` before the one of this number. */
+const beforeCommit = (db: FirestoreStandIn, nth: number, then: () => Promise<void>) => {
+  let commits = 0;
+  db.pause = async (what) => { if (what === "commit" && ++commits === nth) { db.pause = async () => {}; await then(); } };
+};
+
+test("Restore while the thing is still being deleted is refused, and nothing of it is lost (#card1655)", async () => {
+  const { db, store, things } = await large();
+  for (const { what, id, whole, remove, there } of things) for (const nth of [2, 3]) {
+    let said = "";
+    beforeCommit(db, nth, async () => { said = await store.restoreTrash((await entryOf(store, id))[0].id, 1).then(() => "restored", (e: Error) => e.message); });
+    await remove();
+    assert.match(said, /is still being deleted\. Try again in a few minutes\./, `${what}, before commit ${nth}`);
+    const [entry, ...others] = await entryOf(store, id);
+    assert.deepEqual([others, (await store.listTrash()).length], [[], 1], `${what}: one entry holds all of it`);
+    await store.restoreTrash(entry.id);
+    assert.deepEqual([await there(), await store.listTrash()], [whole, []], what);
+  }
+});
+
+test("a restore or a deletion that the server broke off between two commits is finished by Restore (#card1655)", async () => {
+  const { db, driver, store, things } = await large(), stop = async () => { throw new Error("the server was stopped"); };
+  for (const { what, id, whole, remove, there } of things) {
+    await remove();
+    const [entry] = await entryOf(store, id);
+    beforeCommit(db, 2, stop);
+    await assert.rejects(store.restoreTrash(entry.id), /stopped/);
+    assert.notDeepEqual(await there(), whole, `${what} is there in part`);
+    await store.restoreTrash(entry.id);
+    assert.deepEqual([await there(), await store.listTrash()], [whole, []], `${what}: a restore that broke off goes on at once`);
+    // A deletion that broke off looks like one that still goes on, so it takes a while until Restore brings all of it back.
+    beforeCommit(db, 3, stop);
+    await assert.rejects(remove(), /stopped/);
+    const [half] = await entryOf(store, id);
+    await assert.rejects(store.restoreTrash(half.id, 1), /still being deleted/);
+    await driver.write([{ op: "update", table: "trash", id: half.id, patch: { deleted_at: new Date(Date.now() - 11 * 60_000).toISOString() } }]);
+    await store.restoreTrash(half.id);
+    assert.deepEqual([await there(), await store.listTrash()], [whole, []], `${what}: a deletion that broke off is undone`);
+  }
+});
+
 test("a value whose part is really missing is an error after a few tries, not a cut text", async () => {
   const { db, store, project } = await workspace();
   await store.saveProjectIndex(project, indexOf(9_000));

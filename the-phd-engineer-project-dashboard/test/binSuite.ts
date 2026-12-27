@@ -492,10 +492,12 @@ test("a restore that broke off is finished by the next one: what is missing come
   await store.deleteProject(id);
   const left = (await store.rawRead("trash", 0, 10_000)).find((r) => r.entity_id === id)!;
   await store.restoreTrash(String(left.id));
+  /** An entry as the first write of its restore leaves it. */
+  const begun = (entry: Record<string, unknown>) => ({ ...entry, restoring: new Date().toISOString() });
   // On Firestore a large project comes back piece by piece. The server stopped after some of them.
   const rows = (store as unknown as { d: { write(ops: { op: "delete"; table: string; id: string }[]): Promise<void> } }).d;
   await rows.write([{ op: "delete", table: "cards", id: cards[1].id }]);
-  await store.rawWrite("trash", [left]);
+  await store.rawWrite("trash", [begun(left)]);
   await store.updateCard(cards[0].id, { title: "changed since" });
   const { POST } = oneRoute, again = () => POST(new Request(`http://localhost/api/trash/${left.id}`, { method: "POST", headers: PAGE }), { params: Promise.resolve({ id: String(left.id) }) });
   const answer = await again();
@@ -509,7 +511,7 @@ test("a restore that broke off is finished by the next one: what is missing come
   await store.deleteDriveNode(file.id);
   const entry = (await store.rawRead("trash", 0, 10_000)).find((r) => r.entity_id === file.id)!;
   await store.restoreTrash(String(entry.id));
-  await store.rawWrite("trash", [entry]);
+  await store.rawWrite("trash", [begun(entry)]);
   const restored = await store.restoreTrash(String(entry.id));
   assert.deepEqual([restored?.as, (await store.getDriveNode(file.id))?.name], [undefined, "kept.txt"]);
   // Where it had to get another name or another place, the answer says so again.
@@ -520,7 +522,7 @@ test("a restore that broke off is finished by the next one: what is missing come
   const moved = (await store.rawRead("trash", 0, 10_000)).find((r) => r.entity_id === inside.id)!;
   const said = async () => { const r = await store.restoreTrash(String(moved.id)); return [r?.as, r?.atTop]; };
   assert.deepEqual(await said(), ["kept 2.txt", true]);
-  await store.rawWrite("trash", [moved]);
+  await store.rawWrite("trash", [begun(moved)]);
   assert.deepEqual(await said(), ["kept 2.txt", true], "pressed again after it broke off");
   await store.deleteDriveNode(inside.id);
   await store.deleteDriveNode(file.id);

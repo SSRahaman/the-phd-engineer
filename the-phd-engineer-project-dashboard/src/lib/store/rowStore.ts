@@ -19,7 +19,7 @@ import {
   toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
-import { RestoreBlocked, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, isRestoreBlocked } from "./trashErrors";
+import { RestoreBlocked, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, explainStillDeleted, isRestoreBlocked } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
 import { compareCells, isMissingRow, isStaleDoc, isTaken, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -144,6 +144,8 @@ const UNIQUES: Record<string, string[][]> = {
 
 /** Where the id can come from outside (`syncId`, `chosenId`), so that a new thing can get the id of a deleted one. */
 const ID_COMES_AGAIN = new Set(["project_docs", "project_notes"]);
+/** No deletion takes this long. After it, one that is not finished was cut off. */
+const DELETION_MS = 10 * 60_000;
 
 /** Where a thing of each kind is kept (`isThere`). */
 const TABLE_OF: Record<AddedKind, string> = {
@@ -741,6 +743,14 @@ export class RowStore implements DataStore {
     // while nobody has changed it. Any other one is refused as before, or its older words would leave the Bin and be gone.
     const root = tables[0], was = snap[root]?.find((r) => r[pkOf(root)] === t.entity_id), there = was ? await this.d.get(root, String(t.entity_id)) : null;
     const begun = there != null && (!ID_COMES_AGAIN.has(root) || there.updated_at === was?.updated_at);
+    const lookAgain = async () => { await new Promise((resolve) => setTimeout(resolve, Math.random() * 300)); return this.restoreTrash(tid, triesLeft - 1); };
+    // >>> RULE: never while the deletion still goes on. On Firestore a large one goes in pieces, and what the entry is about goes last,
+    // so it looks like a restore that was cut off. The restore then took the entry away and the deletion took the rest: a project
+    // of 1,000 cards was gone for good. Only a restore writes `restoring`, and it begins when all of the deletion is done.
+    if (begun && !t.restoring && Date.now() - Date.parse(String(t.deleted_at)) < DELETION_MS) {
+      if (triesLeft) return lookAgain();
+      throw new RestoreBlocked(explainStillDeleted(t));
+    }
     const idsOf = (rows: Row[], pk: string) => rows.map((r) => String(r[pk]));
     // Before #card1581 a file uploaded again under its name had the storage name of the deleted one. This would come back with its bytes.
     if (file?.project_id && (await this.d.find("project_assets", { object_key: str(file.object_key) })).some((r) => r.id !== file.id)) throw new RestoreBlocked(explainOverwritten(t));
@@ -794,17 +804,14 @@ export class RowStore implements DataStore {
         }
       }
       ops.push(...(await this.restoredItemOps(snap)));
-      // >>> RULE: the entry itself is written first, as it is. When it is gone by now, somebody is deleting it for
+      // >>> RULE: the entry itself is written first. When it is gone by now, somebody is deleting it for
       // good, and what comes back would lose its files, its prompt and its guests (#card1563).
-      await this.d.write([{ op: "update", table: "trash", id: tid, patch: { kind: t.kind }, expectedUpdatedAt: null }, ...ops]);
+      await this.d.write([{ op: "update", table: "trash", id: tid, patch: { restoring: now() }, expectedUpdatedAt: null }, ...ops]);
     } catch (e) {
       if (isRestoreBlocked(e)) throw e;
       // Somebody else restores the same entry at this moment. What they did not bring back by the next look comes back then.
       // An entry without a `root` holds a task from before tasks were cards, and `itemCardOps` leaves out the card that is there.
-      if (isTaken(e) && triesLeft && (!root || (was && (begun || (!there && (await this.d.get(root, String(t.entity_id)))))))) {
-        await new Promise((resolve) => setTimeout(resolve, Math.random() * 300));
-        return this.restoreTrash(tid, triesLeft - 1);
-      }
+      if (isTaken(e) && triesLeft && (!root || (was && (begun || (!there && (await this.d.get(root, String(t.entity_id)))))))) return lookAgain();
       // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
       const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
       const own = t.project_id != null && !(await this.getProjectInfo(String(t.project_id))), first = own ? String(t.project_id) : connectedTo;
