@@ -62,7 +62,7 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 - **A folder called `apps` alone proves nothing.** A bench can lie in one (`/srv/apps/frappe-bench`), and so can a clone of the project app under another name (`~/apps/sales`). Both report as before.
 - **`phd index --app hr_tools` in the bench still shows that app.** `phd` sends the bench with it (`bench`). An older version does not, and its index is refused: choose **Set as project app** instead. An older version also goes on with the project app that it heard at its last `phd link`. After another choice it is refused in the bench too, so the sentence names both commands: `phd link`, then `phd index`.
 - **A computer that this happened to before** has the app's folder in Devices until somebody runs `phd link` in the bench once.
-- **Another computer that has only `apps/hr_tools`** reports one repository without a name. `listGitSnapshots` gives it the name when the bench of any computer has that app, so it is no longer shown as the project app.
+- **Another computer that has only a clone of `hr_tools`** reports one repository without a name. `listGitSnapshots` gives it the name when the bench of any computer has an app from the same address, or an app of that name while the clone lies in `apps/hr_tools`. So it is no longer shown as the project app. When two apps of the bench have one address, it says nothing.
 
 `phd index` and `phd git` follow **Set as project app** at once: the answers to their reports name the project app (`heardApp` in the agent's `lib/push.mjs`, #card1659).
 

@@ -110,7 +110,15 @@ test("an app that reports alone from another computer is never shown as the proj
   await (await getStore()).updateProject(id, { framework: "frappe", frappeApp: "sales_app" });
   assert.deepEqual(await shown(), [address("sales_app")]);
   assert.deepEqual(await shown("hr_tools"), [address("hr_tools"), address("hr_tools")], "it is that app, on both computers");
-  // a folder with any other name says nothing about its app: it is the project app, as before
+  // in a folder with any other name its address says which app it is
+  await git([{ ...repo(null, "/work/people"), remoteUrl: "git@github.com:demo-work/hr_tools.git" }], OFFICE);
+  assert.deepEqual(await shown(), [address("sales_app")]);
+  assert.deepEqual(await shown("hr_tools"), [address("hr_tools"), address("hr_tools")]);
+  // two apps of the bench can have one address, and then it says nothing
+  await git([...wholeBench(), { ...repo("sales_copy", `${BENCH}/apps/sales_copy`), remoteUrl: address("sales_app") }]);
+  await git([{ ...repo(null, "/work/sales"), remoteUrl: address("sales_app") }], OFFICE);
+  assert.deepEqual(await shown(), [address("sales_app"), address("sales_app")]);
+  // nor does an address that no bench has: it is the project app, as before
   for (const clone of ["/work/sales", "/work/apps/sales"]) {
     await git([repo(null, clone)], OFFICE);
     assert.deepEqual(new Set(await shown()), new Set([address("sales"), address("sales_app")]), clone);

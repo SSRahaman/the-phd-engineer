@@ -139,3 +139,13 @@ test("an app that holds a link file for the project of its bench is still one ap
   updateState((s) => { projectState(s, "p_own").frappeApp = "renamed_app"; }, box.env);      // as `phd link --create` keeps it
   assert.deepEqual(await told(), [undefined, null], "the project app is this app, so nothing has to be looked up for it");
 });
+
+test("in a clone outside a bench a prompt leaves the app out: nobody knows which one it is", async () => {
+  // null would name the project app there, and Claude would write its notes into the clone of another one (#card1658)
+  const box = sandbox(), clone = makeRepo(path.join(box.root, "code", "renamed_app"), box.env, { "renamed_app/hooks.py": "", ".phd.json": JSON.stringify({ project: "p_bench", url: fake.url }) });
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test box" }, box.env);
+  updateState((s) => { projectState(s, "p_bench").frappeApp = "sales_app"; }, box.env);
+  fake.reset();
+  await runCli(["hook", "UserPromptSubmit"], { env: { ...box.env, CLAUDE_PROJECT_DIR: clone }, cwd: clone, input: JSON.stringify({ session_id: SESSION_A, cwd: clone, hook_event_name: "UserPromptSubmit", prompt: "add a field" }) });
+  assert.equal("app" in fake.calls("/api/agent/prompt")[0].body, false);
+});
