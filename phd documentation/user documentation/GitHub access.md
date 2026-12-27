@@ -1,26 +1,31 @@
-# Check a GitHub token and its expiry date
+[Contents](README.md)  ·  [GitHub accounts](03-github.md)
 
-1. Open **Settings → Git credentials**. Find the account and look under **Projects** to confirm which projects use it.
-2. Check the coloured status beside the account. Choose **Check status** to contact GitHub immediately. The time beside **Checked** shows how recently the dashboard verified access.
-3. Look for the expiry date and time in your local time zone. Starting 7 days before a known deadline, a reminder appears across the owner’s dashboard. Select **Review Git credentials** to return here.
-4. Choose **Update access** on that row to renew the connection. After you save, check the new date.
+# Check a GitHub token and its end date
 
-![GitHub access for two sample accounts, including a token that expires within five days](screen%20shots/github-expiry.png)
+A **token** is a password for programs, and it ends on the day that was chosen on GitHub. After that, private projects and pull requests no longer open here. This page shows where you see that day and what each status means. Only an owner can open the list of accounts.
+
+1. Open [Settings → Git credentials](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=git).
+2. Find the account. Below it, **Projects** names the projects that use it.
+3. Read the date beside the status. It is in your local time.
+4. Choose **Check status** to ask GitHub now.
+
+![Two saved accounts, with the end date of one token and the link Check status](screen%20shots/account-status.webp)
+
+**You should see** the words **Checked just now**.
 
 | What you see | What to do |
 | --- | --- |
-| Active | GitHub accepted the key at the last check. Make sure it covers the repositories you need. |
-| Expires within a few days | Renew the key before the displayed time to keep access working. |
-| Expired | The recorded deadline has passed. Choose **Update access**. |
-| Invalid or revoked | Check that the key belongs to this account and renew access. |
-| Could not verify | Try **Check status** later. A temporary connection problem can cause this message. |
-| No expiry reported | GitHub provided no date. This can happen with OAuth or a token without a fixed expiry. There is no date for an advance reminder. |
+| **Active** | Nothing. GitHub accepted the token at the last check |
+| **Expires within … days** | [Renew the token](03-github.md#renew-a-token) before that day |
+| **Expired** | The day is over. [Renew the token](03-github.md#renew-a-token) |
+| **Invalid or revoked** | GitHub refused the token. Somebody deleted it there, or it belongs to another account. [Renew it](03-github.md#renew-a-token) |
+| **Could not verify** | GitHub did not answer. Choose **Check status** again later |
+| **No expiry reported** | GitHub gave no date, for example because the token never ends. There is no warning for it |
 
-## Renew access on the same account
+## The warning before a token ends
 
-1. In **Settings → Git credentials**, find the row that lists your project. Select **Update access**.
-2. For a **Fine-grained token** or **Classic token**, paste the new key for the same GitHub account. Make sure it can read pull requests on all linked repositories. Select **Check only** to test it and **Check and update** to save it.
-3. For **GitHub OAuth**, select **Reconnect with GitHub**. Authorize the same GitHub account in the popup. Include private repositories if needed.
-4. Confirm that the status is **Active** and review the date. Open **Code → Git** in your project to check pull requests. If verification failed, the previous credential and project assignments stay in place.
+From 7 days before the end, a line at the top of every page warns the owner. Choose **Review Git credentials** in it to open the list above.
 
-Keep tokens private. Enter them only in the token field.
+![The line at the top of a page says that a GitHub token ends within five days](screen%20shots/account-warning.webp)
+
+The line goes away when the token is renewed. [GitHub accounts](03-github.md) has all other steps: how to get a token, save it, choose an account for a project and remove one.

@@ -35,8 +35,6 @@ const BY_HAND = new Set([
   "memory.png", "docs-folders.png", "markdown-reader.png", "share-access.png", "docs-sync.png", "upload-question.png", "drive.png", "files.png", "retention.png", "backup.png", "mac-setup-backup.png", "guest-docs.png",
   // computers and people
   "laptop-setup.png", "connect.png", "dashboard-update.png", "device-update.png", "connect-update.png", "sync-control.png", "guest-portal.png", "guest-links.png",
-  // code and services
-  "github-project.png", "github-accounts.png", "github-expiry.png", "github-renew.png", "github-token.png",
 ]);
 
 const inGuide = sections.flatMap((s) => [...s.text.matchAll(/!\[([^\]]*)\]\(\/guide\/([^)]*)\.webp\)/g)].map(([, words, name]) => ({ at: s.name, words, name })));

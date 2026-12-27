@@ -2,6 +2,8 @@
 const FOLDER = "/Users/alex/Work/website", ADDRESS = "https://github.com/demo-work/website";
 /** The newest version on the made-up GitHub (outside.mjs), so the computer has the same one. */
 const HEAD = "4f1c2b7a9d3e5f60718293a4b5c6d7e8f9012345";
+/** The made-up token ends five days from now, so its date is another one on each day. */
+const DATE = [["\\d+ \\w+ \\d{4}, \\d\\d:\\d\\d", "1 Jan 2027, 09:00"]];
 
 const accounts = {
   async prepare(app, w) {
@@ -33,9 +35,15 @@ const accounts = {
       name: "account-renew", open: "/settings?tab=git", size: [760, 760],
       marks: [{ target: "Update access", number: 2 }],
       crop: { of: { css: "main .panel" }, by: 12 },
-      // the made-up token ends five days from now, so the date is another one on each day
-      rewrite: [["\\d+ \\w+ \\d{4}, \\d\\d:\\d\\d", "1 Jan 2027, 09:00"]],
+      rewrite: DATE,
     },
+    {
+      name: "account-status", open: "/settings?tab=git", size: [760, 760],
+      marks: [{ target: "Check status", number: 4, side: "after" }],
+      crop: { of: { css: "main .panel" }, by: 12 },
+      rewrite: DATE,
+    },
+    { name: "account-warning", open: "/projects", size: [760, 700], crop: { of: [{ css: ".github-reminder .notice" }, { css: "h1" }, "New project"], by: 14 } },
     {
       name: "code-git", open: (w) => `/projects/${w.site.id}?tab=code&sub=git`, size: [780, 1200],
       act: async (s) => { await s.click("Check GitHub"); await s.until({ starts: "GitHub · main" }); },

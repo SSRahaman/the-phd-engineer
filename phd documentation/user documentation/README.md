@@ -24,6 +24,7 @@ The examples use a practice workspace. Your dashboard has your own data, and som
 | Create a project or choose several technologies | [01 · First project](01-start.md) | Home, Projects, Search |
 | Track a bug, test work or request a fix | [02 · Boards and reviews](02-board.md) | Board, Boards |
 | Keep work and personal GitHub accounts separate | [03 · GitHub accounts](03-github.md) | Settings → Git credentials, Code → Git |
+| See when a GitHub token ends | [GitHub token and its end date](GitHub%20access.md) | Settings → Git credentials |
 | Keep a backend, a website and apps in one master folder, each with its own Git and GitHub account | [13 · Several services](13-several-services.md) | Terminal, Overview → Connected projects |
 | Give the apps of a Frappe bench different GitHub accounts | [13 · Several apps in one Frappe bench](13-several-services.md#several-apps-in-one-frappe-bench) | Code → Frappe, Overview → Edit |
 | Upload folders, check the files or undo a change | [04 · Skills](04-skills.md) | Skills |
