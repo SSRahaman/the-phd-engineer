@@ -186,7 +186,7 @@ You can also ask Claude to add a card.
     id: "sop",
     group: "Every day",
     title: "Your rules, and how Claude remembers them",
-    body: `You write your rules once, in the **SOP** tab of a project. Claude then gets them at every start, so you do not have to repeat them. The SOP is a list of steps, and each step is one rule.
+    body: `You write your rules once, in the **SOP** tab of a project. Claude then gets them at every start, so you do not have to repeat them. The SOP is a list of steps, and each step is one rule. A new project already has some rules, so your list is longer than the one in the pictures.
 
 ### Add a rule
 
@@ -238,7 +238,7 @@ You can close or clear a conversation at any time. The next one, on any computer
 
 ### Find a conversation
 
-1. Choose **Sessions** in the menu on the left.
+1. Choose **Sessions** in the menu on the left. On a phone, the three lines at the top open the menu.
 2. Type a word into **Search sessions**. The search looks at the name, the first question, the folder and the computer.
 3. Choose the conversation.
 
@@ -257,7 +257,9 @@ You can close or clear a conversation at any time. The next one, on any computer
 
 ### Continue on another computer
 
-1. On the other computer, open Terminal in the folder of the same project.
+First [connect the other computer](/guide?section=connect) and link the folder of the same project there.
+
+1. On that computer, open Terminal in the folder. On a Mac, type \`cd\` and a space, drag the folder from Finder into Terminal and press Return.
 2. Run \`phd pull\`.
 3. Find the line that starts with \`claude --resume\`. Copy that line, paste it into the same window and press Return.
 
@@ -388,7 +390,7 @@ A skill sent by Claude, by a computer or by a team member waits for the owner. N
 
 ![The list of update requests, with Review, Reject and Publish beside each one](/guide/skill-publish.webp)
 
-**You should see** the request leave the list. **Reject** turns it down. **Update all** publishes the requests that passed every safety check. The others have to be opened one by one.
+**You should see** the request leave the list. **Reject** turns it down. When several requests wait, **Update all** publishes those that passed every safety check. The others have to be opened one by one.
 
 ### Put skills on your computers
 
