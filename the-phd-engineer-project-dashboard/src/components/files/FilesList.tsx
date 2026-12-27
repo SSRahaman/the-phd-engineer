@@ -10,11 +10,13 @@ import { Dropdown } from "@/components/Dropdown";
 import { toast } from "@/components/Toaster";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { MenuButton } from "@/components/ui/Menu";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Spinner } from "@/components/ui/Spinner";
 import { Swatch } from "@/components/ui/Swatch";
 import { SubTabs } from "@/components/ui/Tabs";
+import { getJson } from "@/components/ui/useFetched";
 
 /*
   Every uploaded file in one list (lib/files.ts): pasted into a prompt, a card, a note or Claude
@@ -71,11 +73,6 @@ function origin(f: FileRow): string {
   return by ? `${how} by ${by}` : how;
 }
 
-async function fetchList(query: string): Promise<FileList | null> {
-  const res = await fetch(`/api/files?${query}`, { cache: "no-store" }).catch(() => null);
-  return res?.ok ? ((await res.json().catch(() => null)) as FileList | null) : null;
-}
-
 function useDebounced<T>(value: T, ms: number): T {
   const [late, setLate] = useState(value);
   useEffect(() => {
@@ -93,7 +90,8 @@ export function FilesList({ projectId }: { projectId?: string }) {
   const q = useDebounced(text.trim(), 250);
 
   const [data, setData] = useState<Loaded | null>(null);
-  const [failed, setFailed] = useState(false);
+  /** Why the last request gave no list, as in `Failed`. null: it did. */
+  const [failed, setFailed] = useState<number | null>(null);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [preview, setPreview] = useState<FileRow | null>(null);
@@ -118,9 +116,9 @@ export function FilesList({ projectId }: { projectId?: string }) {
   const load = useCallback(() => setTick((t) => t + 1), []);
   useEffect(() => {
     let current = true;
-    void fetchList(query).then((body) => {
+    void getJson<FileList>(`/api/files?${query}`, "no-store").then(({ data: body, status }) => {
       if (!current) return;
-      setFailed(!body);
+      setFailed(status);
       if (body) setData({ ...body, query });
     });
     return () => { current = false; };
@@ -138,7 +136,7 @@ export function FilesList({ projectId }: { projectId?: string }) {
     if (selectAll.current) selectAll.current.indeterminate = selected.length > 0 && !allSelected;
   }, [selected.length, allSelected]);
 
-  const loading = data?.query !== query && !failed;
+  const loading = data?.query !== query && failed === null;
   const filtered = Boolean(project || kind !== "all" || unused || q);
   const scopeName = projectId ? null : project === "_none" ? "files with no project" : projects.find((p) => p.id === project)?.name ?? null;
 
@@ -176,7 +174,7 @@ export function FilesList({ projectId }: { projectId?: string }) {
     setCleaning({ count: null, bytes: 0 });
     const p = new URLSearchParams({ kind: "attachment", unused: "1", limit: "1" });
     if (scope) p.set("project", scope);
-    const body = await fetchList(p.toString());
+    const { data: body } = await getJson<FileList>(`/api/files?${p.toString()}`, "no-store");
     if (!body) { setCleaning(null); toast("The unused files could not be counted. Check the connection and try again.", "error"); return; }
     setCleaning((c) => (c ? { count: body.totals.count, bytes: body.totals.bytes } : c));
   }
@@ -245,13 +243,9 @@ export function FilesList({ projectId }: { projectId?: string }) {
         </div>
       )}
 
+      {failed !== null && <LoadFailed what="The files" stale={!!data} status={failed} busy={false} onRetry={() => { setFailed(null); load(); }} />}
       {!data ? (
-        failed ? (
-          <div className="panel">
-            <EmptyState title="The files could not be loaded." body="Check the connection and try again."
-              action={<button type="button" className="btn" onClick={() => { setFailed(false); load(); }}>Try again</button>} />
-          </div>
-        ) : (
+        failed === null && (
           <ul className="list card" aria-busy="true" aria-label="Loading files">
             {[0, 1, 2].map((i) => (
               <li key={i} className="row">
