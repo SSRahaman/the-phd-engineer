@@ -56,6 +56,12 @@ const computers = {
       marks: [{ target: "Reload dashboard" }],
       crop: { of: [{ css: ".notice-action" }, { field: "Search cards" }], by: 12 },
     },
+    {
+      name: "device-remove", open: "/devices", size: [560, 760], rewrite: [SEEN],
+      act: async (s) => { await s.click("Remove Home Mac"); await s.until("Remove device"); },
+      marks: [{ target: "Remove Office Mac", number: 1 }, { target: "Remove device", number: 2 }],
+      crop: { of: [{ css: "main h1" }, { css: "main ul.list" }], by: 16 },
+    },
     // Last, because Home Mac stays offline after it.
     {
       name: "device-offline", open: "/devices", size: [560, 760], rewrite: [SEEN],
