@@ -9,6 +9,13 @@
  * copied to the phd config folder first, and the answer names that place. Files that were changed here
  * while the library moved on stop the call.
  *
+ * >>> RULE (nothing of the person's is sent silently): what this tool wrote may go to the library, a file the person
+ * put beside it stays here and is named. A folder that was never sent is sent by the person, once, when it holds
+ * files this tool did not write (#card1559). The command an answer names sends what that answer names (`rememberTold`).
+ *
+ * >>> RULE (every answer says what has happened): what was brought here before a refusal, what was written, what was
+ * sent, or that nothing was; and what to do next (#card1561).
+ *
  * >>> RESTRICTION (text, never something that runs by itself): `hooks/`, `.claude-plugin/`, `.mcp.json`
  * and a SKILL.md with `hooks`, `allowed-tools` or a load command (`` !`…` ``) make Claude Code run things, or
  * run them without asking. A model may have read the text it writes from a web page, so a person adds those by hand.
@@ -22,10 +29,11 @@ import { sameDashboard } from "./config.mjs";
 import { printable } from "./log.mjs";
 import { configDir } from "./paths.mjs";
 import { parseSkillFrontMatter } from "./skillFormat.mjs";
-import { checkManifest, checkSkillName, checkSkillPath, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
-import { fetchManifest, hashFile, pruneEmpty, readMarker, Refused, skillsRoot, withSkillsLock } from "./skillsLibrary.mjs";
-import { listFolder, PushRefused, skillMdProblems, skillText } from "./skillsPush.mjs";
-import { lastSent, syncSkill } from "./skillsSync.mjs";
+import { checkManifest, checkSkillName, checkSkillPath, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
+import { hashFile, leftOut, localState, pruneEmpty, readMarker, Refused, skillsRoot, withSkillsLock } from "./skillsLibrary.mjs";
+import { asKeys, lastSent, rememberTold, told } from "./skillsNote.mjs";
+import { flagText, listFolder, PushRefused, saveTemp, skillMdProblems, skillText } from "./skillsPush.mjs";
+import { syncSkill } from "./skillsSync.mjs";
 
 const FILE_BYTES = 2_000_000, CALL_BYTES = 8_000_000, NOTE_CHARS = 500;
 const ARGUMENTS = new Set(["name", "files", "remove", "note"]);
@@ -34,6 +42,8 @@ const BY_HAND = "That can run things on this computer, so the person adds it by 
 
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const there = (file) => { try { return lstatSync(file); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`${path.basename(file)} cannot be read (${e?.code ?? "error"})`); } };
+/** The first ten of a list of files, and how many more there are. */
+const some = (paths) => `${paths.slice(0, 10).map((p) => printable(p)).join(", ")}${paths.length > 10 ? ` and ${paths.length - 10} more` : ""}`;
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const shown = (v) => JSON.stringify(printable(String(v)).slice(0, 200));
 
@@ -117,9 +127,10 @@ function target(dir, rel) {
   return { file, now };
 }
 
-/** What the folder will hold, checked as the library checks it. → what has to change on the disk. */
+/** What the folder will hold, checked as the library checks it. → what has to change on the disk, and `leftover`: temp files of a save that was killed. */
 function plan(dir, name, { writes, removes }) {
-  const here = new Map((there(dir) ? listFolder(dir).files : []).map((f) => [skillPathKey(f.path), f])), next = new Map(here), steps = [];
+  const folder = there(dir) ? listFolder(dir) : { files: [], temps: [] };
+  const here = new Map(folder.files.map((f) => [skillPathKey(f.path), f])), next = new Map(here), steps = [];
   for (const [key, p] of removes) {
     if (here.get(key)?.path !== p) throw new Refused(`${shown(p)} is not in this skill on this computer, so it cannot be removed`);
     steps.push({ path: p, bytes: null, ...target(dir, p) });
@@ -139,19 +150,22 @@ function plan(dir, name, { writes, removes }) {
   const reasons = skillMdProblems({ name, skillMd, size: guide.size });
   if (!reasons.length && guide.bytes) { const { error } = parseSkillFrontMatter(skillMd); if (error) reasons.push(`The front matter cannot be read: ${error}`); }
   if (reasons.length) throw new Refused(`SKILL.md would not be accepted. ${reasons.join(" ")}`);
-  return steps;
+  return { steps, leftover: folder.temps };
 }
 
-/** Do the steps. Every new file is complete on the disk before the first one takes its place. */
-function carryOut(dir, name, steps, env) {
+/** Do the steps. Every new file is complete on the disk before the first one takes its place. → where the old bytes are, or null. */
+function carryOut(dir, name, { steps, leftover }, env) {
   const backup = path.join(configDir(env), "skill-backups", `${name}-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomBytes(3).toString("hex")}`);
   const temps = [], done = [];
   let kept = false;
+  // no other save runs now (`withSkillsLock`), so each of them was left by one that was killed
+  for (const p of leftover) rmSync(path.join(dir, ...p.split("/")), { force: true });
+  pruneEmpty(dir, leftover);
   try {
     for (const s of steps) {
       if (s.bytes === null) continue;
       mkdirSync(path.dirname(s.file), { recursive: true });
-      s.tmp = path.join(path.dirname(s.file), `.phd-save-${randomBytes(6).toString("hex")}.tmp`);
+      s.tmp = path.join(path.dirname(s.file), saveTemp(randomBytes(6).toString("hex")));
       temps.push(s.tmp);
       writeFileSync(s.tmp, s.bytes, { flag: "wx" });
       if (s.now) chmodSync(s.tmp, lstatSync(s.file).mode & 0o777);     // a script stays one that can be run
@@ -172,65 +186,79 @@ function carryOut(dir, name, steps, env) {
     }
     pruneEmpty(dir, steps.filter((s) => s.bytes === null).map((s) => s.path));
   } catch (e) {
-    const why = e instanceof Refused ? e.message : `A file could not be written (${e?.code ?? "error"})`;
-    throw new Refused(`${why}. ${done.length ? `Already changed: ${done.join(", ")}` : "No file was changed"}${kept ? `. Copies of the old files: ${backup}` : ""}. Nothing was sent`);
+    const stopped = new Refused(e instanceof Refused ? e.message : `A file could not be written (${e?.code ?? "error"})`, [], "Send the same call again");
+    stopped.done = `${done.length ? `Already changed: ${done.join(", ")}` : "No file was changed"}${kept ? `. Copies of the old files: ${backup}` : ""}. Nothing was sent.`;
+    throw stopped;
   } finally { for (const t of temps) rmSync(t, { force: true }); }
   pruneEmpty(dir, steps.filter((s) => s.bytes === null).map((s) => s.path));
   return kept ? backup : null;
 }
 
-const conflict = (name, what) => new Refused(`${what} Nothing was written. The person runs \`phd skills sync ${name}\` in a terminal: it names the files of each side and the ways on`);
+const conflict = (name, what) => new Refused(what, [], `The person runs \`phd skills sync ${name}\` in a terminal: it names the files of each side and the ways on`);
 
 /**
  * Before writing: is the folder at the library's version? One that is behind and unchanged is brought
- * up to date, so that the new text is written on top of the newest files.
- * → `first`: what was done, in words, or null · `gone`: a removal sent from here still waits for the owner.
+ * up to date, so that the new text is written on top of the newest files. → what was done, in words, or null.
  */
-async function bringUpToDate({ api, env, root, name, marker, writes, removes }) {
+async function bringUpToDate({ api, env, root, name, writes, removes }) {
   const look = { api, env, root, name };
   const r = await syncSkill({ ...look, check: true });
-  if (r.outcome === "nowhere") return { first: null, gone: false };
-  if (r.outcome === "both") throw conflict(name, "This skill was changed here, and the library has a newer version.");
-  if (r.outcome === "unknown") throw conflict(name, "The library has a skill with this name, and phd cannot tell which version the folder here came from.");
-  if (r.outcome === "gone") throw conflict(name, "The library no longer has this skill published.");
-  if (r.outcome === "waiting" || r.outcome === "unused") {
-    // the folder holds a version that was sent; written on, it would meet a library that moved meanwhile
-    const pub = await fetchManifest(api, name);
-    if (!pub.gone && marker?.digest !== pub.digest) throw conflict(name, "This skill was changed here, and the library has a newer version.");
-  }
-  if (r.outcome === "refused" && !r.reasons) throw new Refused(`${r.why}${r.paths?.length ? `: ${r.paths.join(", ")}` : ""}`);
-  // >>> RULE: a file that is missing here is not put back without a word, and `remove` of the sync takes out EVERY
-  // missing file. When the version last sent from here left it out, the removal waits for the owner with that
-  // version, and the next one leaves the file out too. Anything else is for the person to say.
-  const lost = (r.outcome === "restored" ? r.paths : r.restored ?? r.missing ?? []).filter((p) => !removes.has(skillPathKey(p)) && !writes.has(skillPathKey(p)));
-  if (lost.length) {
-    const dir = path.join(root, name), sent = lastSent(env, dir, { library: api.url, name });
-    // a note from before 0.3.6 has no `dropped`: then the folder must be exactly what was sent
-    const waits = lost.every((p) => sent?.dropped?.includes(p)) || sent?.digest === manifestDigest(name, listFolder(dir).files);
-    if (!waits || r.outcome === "updated") throw conflict(name, `Files of this skill are missing here: ${lost.join(", ")}.`);
-    return { first: null, gone: true };
-  }
-  if (!["installed", "updated", "restored", "same"].includes(r.outcome)) return { first: null, gone: false };
+  if (r.outcome === "nowhere") return null;
+  // `behind`: the folder holds a version that was sent; written on, it would meet a library that moved meanwhile
+  if (r.outcome === "both" || r.behind) throw conflict(name, "This skill was changed here, and the library has a newer version");
+  if (r.outcome === "unknown") throw conflict(name, "The library has a skill with this name, and phd cannot tell which version the folder here came from");
+  if (r.outcome === "gone") throw conflict(name, "The library no longer has this skill published");
+  if (r.outcome === "refused" && !r.reasons) throw new Refused(r.why, r.paths, r.way);
+  // >>> RULE: a file that is missing here is neither put back nor taken out of the skill without a word. One that a version
+  // sent from here leaves out is not among them (skillsSync.mjs): that was said, and it stays out.
+  const lost = (r.missing ?? []).filter((p) => !removes.has(skillPathKey(p)) && !writes.has(skillPathKey(p)));
+  if (lost.length) throw conflict(name, `Files of this skill are missing here: ${some(lost)}`);
+  if (!["installed", "updated", "restored", "same"].includes(r.outcome)) return null;
   const did = await syncSkill(look);
-  if (did.outcome === "refused") throw new Refused(did.why);
-  if (did.outcome === "restored") return { first: `First, files that were missing here were put back: ${did.paths.join(", ")}.`, gone: false };
-  return { gone: false, first: did.outcome === "same" ? null : `First, the library's version ${did.to ?? did.label ?? ""} was brought to this computer.`.replace("  ", " ") };
+  if (did.outcome === "refused") throw new Refused(did.why, did.paths, did.way);
+  if (did.outcome === "restored") return `First, files that were missing here were put back: ${some(did.paths)}.`;
+  return did.outcome === "same" ? null : `First, the library's version ${did.to ?? did.label ?? ""} was brought to this computer.`.replace("  ", " ");
 }
 
-/** What became of the sending, in words. */
+/** What became of the sending, in words. `asked`: the files of this call. */
 function sentWords(r, command, asked) {
-  const later = `NOT sent to the library. \`${command}\` in a terminal sends it later`;
+  const stays = r.own?.length ? [`Not sent, because the skill does not have them: ${some(r.own)}. The person can send them with \`phd skills sync ${r.name} --add\``] : [];
   if (r.outcome === "sent") {
-    const also = [...(r.changed ?? []), ...(r.added ?? [])].filter((p) => !asked.has(skillPathKey(p)));
+    const also = [...r.changed, ...r.added].filter((p) => !asked.has(skillPathKey(p)));
     return [`Sent to the library as ${r.label}. ${r.published ? "It is published." : "It waits for the owner, who publishes it on the Skills page of the dashboard."}`,
-      ...(also.length ? [`Also sent, changed here before this call: ${also.join(", ")}`] : []),
-      ...(r.stayed?.length ? [`Not sent, because the skill does not have them: ${r.stayed.join(", ")}. The person can send them with \`${command.replace(" --add", "")} --add\``] : []),
-      ...(r.alsoWaiting?.length ? [`Another version waits there too: ${r.alsoWaiting.join(", ")}`] : [])];
+      ...(r.replaced.length ? [`In place of the library's own file, which this small install left in the cloud: ${some(r.replaced)}. The old one stays in the skill's history.`] : []),
+      ...(also.length ? [`Also sent, changed here before this call: ${some(also)}`] : []), ...stays,
+      ...(r.gone.length ? [`Not on this computer, and still in the version sent: ${some(r.gone)}`] : []),
+      ...(r.flags.length ? [`The dashboard points out to the owner: ${flagText(r.flags)}`] : []),
+      ...(r.alsoWaiting.length ? [`Another version waits there too: ${r.alsoWaiting.join(", ")}`] : [])];
   }
-  if (r.outcome === "waiting") return [`These files were sent before as ${r.label}. That version waits for the owner on the Skills page.`];
-  if (r.outcome === "same") return ["The library already has exactly these files, so nothing was sent."];
-  if (r.outcome === "unused") return [`Not sent: the library has these files as ${r.label}, a version the owner did not choose.`];
-  return [`${later}. Reason: ${r.why ?? `both sides changed (${r.outcome})`}`, ...(r.reasons ?? []).map((x) => `- ${x}`)];
+  if (r.outcome === "waiting") return [`These files were sent before as ${r.label}. That version waits for the owner on the Skills page.`, ...stays];
+  if (r.outcome === "same") return ["The library already has exactly these files, so nothing was sent.", ...stays];
+  if (r.outcome === "unused") return [`Not sent: the library has these files as ${r.label}, a version the owner did not choose.`, ...stays];
+  // a folder nobody sent yet, with files of the person's in it: they decide about the whole of it, once
+  if (r.outcome === "added") return [`NOT sent to the library: this folder was never sent, and it holds files this tool did not write: ${some(r.own)}. The person looks at them and sends the whole folder once with \`phd skills sync ${r.name}\` in a terminal. After that this tool sends its own files.`];
+  return [`NOT sent to the library. \`${command}\` in a terminal sends it later. Reason: ${r.why ?? `both sides changed (${r.outcome})`}${r.paths?.length ? `: ${some(r.paths)}` : ""}${r.way ? `. ${r.way}` : ""}`, ...(r.reasons ?? []).map((x) => `- ${x}`)];
+}
+
+/**
+ * Nothing could be sent now. What will the command do that the answer names, beside the files of this call?
+ * → the lines that say so. They are kept as what the person was told, so the command sends these and nothing that came later.
+ */
+function laterWords({ env, dir, which, marker, written, asked, removed }) {
+  const mine = asKeys(written), local = marker && localState(dir, marker), left = marker && leftOut(env, dir, marker);
+  const never = !marker && !lastSent(env, dir, which);
+  const along = (never ? listFolder(dir).files.map((f) => f.path) : local?.changed ?? []).filter((p) => !mine.has(skillPathKey(p)) && !asked.has(skillPathKey(p)));
+  const lost = removed.length ? (local?.missing ?? []).filter((p) => !asked.has(skillPathKey(p)) && !left.has(skillPathKey(p))) : [];
+  rememberTold(env, dir, which, { named: never ? along : [] });
+  return [...(along.length ? [`That command also sends what was here before this call: ${some(along)}`] : []),
+    ...(lost.length ? [`It also takes out of the skill what is missing here: ${some(lost)}`] : [])];
+}
+
+/** A refusal, in words: what was done before it, why it stopped, that nothing else happened, and what to do. */
+function refusalWords(e, first) {
+  const why = `${e.message.replace(/\.$/, "")}${e.paths?.length ? `: ${some(e.paths)}` : ""}`;
+  return [...(first ? [first, "Then this save stopped."] : []),
+    `${/^(phd|[^ ]*[./"])/.test(why) ? why : why[0].toUpperCase() + why.slice(1)}. ${e.done ?? `Nothing ${first ? "else " : ""}was written, and nothing was sent.`}${e.way ? ` ${e.way}.` : ""}`].join("\n");
 }
 
 /**
@@ -239,42 +267,46 @@ function sentWords(r, command, asked) {
  * @returns {Promise<{ ok: boolean, text: string }>}   ok: written here and, when it could be, sent
  */
 export async function saveSkill({ env, cfg, args }) {
+  let first = null;
   try {
     const call = readArguments(args), { name, note, writes, removes } = call;
     return await withSkillsLock(env, async () => {
       const seen = skillsRoot("user", { env });
-      let marker = seen ? checkFolder(path.join(seen, name), name, cfg.url) : null;
+      if (seen) checkFolder(path.join(seen, name), name, cfg.url);
       if (seen) for (const p of [...removes.values(), ...[...writes.values()].map((f) => f.path)]) target(path.join(seen, name), p);
       const api = cfg.url && cfg.token ? clientFor(cfg, env) : null;
-      let offline = api ? null : "this computer is not signed in (phd login)", first = null, gone = false;
+      let offline = api ? null : "this computer is not signed in (phd login)";
       if (api) {
-        try { ({ first, gone } = await bringUpToDate({ api, env, root: seen ?? skillsRoot("user", { env, create: true }), name, marker, writes, removes })); }
+        try { first = await bringUpToDate({ api, env, root: seen ?? skillsRoot("user", { env, create: true }), name, writes, removes }); }
         catch (e) { if (!(e instanceof ApiError)) throw e; offline = explain(e); }
       }
       // a plan that is refused leaves no empty folder behind
-      const dir = path.join(seen ?? skillsRoot("user", { env, create: true }), name);
-      marker = checkFolder(dir, name, cfg.url);
-      const steps = plan(dir, name, call), backup = carryOut(dir, name, steps, env);
-      const wrote = steps.filter((s) => s.bytes !== null).map((s) => s.path), removed = steps.filter((s) => s.bytes === null).map((s) => s.path);
+      const dir = path.join(seen ?? skillsRoot("user", { env, create: true }), name), which = { library: cfg.url ?? null, name };
+      const marker = checkFolder(dir, name, cfg.url), work = plan(dir, name, call), backup = carryOut(dir, name, work, env);
+      const wrote = work.steps.filter((s) => s.bytes !== null).map((s) => s.path), removed = work.steps.filter((s) => s.bytes === null).map((s) => s.path);
+      const asked = new Set([...writes.keys(), ...removes.keys()]);
+      // what this tool wrote, here and in earlier calls that could not be sent
+      const written = [...told(env, dir, which).written.filter((p) => !asked.has(skillPathKey(p))), ...[...writes.values()].map((f) => f.path)];
+      rememberTold(env, dir, which, { written });
       const out = [...(first ? [first] : []), wrote.length ? `Written in ${dir}: ${wrote.join(", ")}` : `No file had to be written in ${dir}`,
         ...(removed.length ? [`Removed: ${removed.join(", ")}`] : []), ...(backup ? [`Copies of the old files: ${backup}`] : [])];
-      // the sync asks for a word before a new file joins an installed skill, or a missing one leaves it
-      const command = `phd skills sync ${name}${marker && steps.some((s) => !s.now) ? " --add" : ""}${removed.length || gone ? " --delete" : ""}`;
+      // the sync asks for a word before a new file joins a skill the library has, or a missing one leaves it
+      const known = marker || lastSent(env, dir, which);
+      const command = `phd skills sync ${name}${known && work.steps.some((s) => !s.now) ? " --add" : ""}${removed.length ? " --delete" : ""}`;
       let ok = true;
       if (!offline) {
         try {
-          // >>> RULE: only the files of this call may join an installed skill. A note the person keeps in that folder is theirs.
-          const r = await syncSkill({ api, env, root: path.dirname(dir), name, note, add: new Set(writes.keys()), remove: removes.size > 0 || gone });
-          ok = ["sent", "waiting", "same"].includes(r.outcome);
-          out.push(...sentWords(r, command, new Set([...writes.keys(), ...removes.keys()])));
+          const r = await syncSkill({ api, env, root: path.dirname(dir), name, note, add: asKeys(written), remove: new Set(removes.keys()), whole: false });
+          ok = ["sent", "waiting", "same", "added"].includes(r.outcome);
+          out.push(...sentWords(r, command, asked));
         } catch (e) { if (!(e instanceof ApiError)) throw e; offline = explain(e); }
       }
-      if (offline) out.push(`NOT sent to the library: ${offline.replace(/\.$/, "")}. \`${command}\` in a terminal sends it later.`);
+      if (offline) out.push(`NOT sent to the library: ${offline.replace(/\.$/, "")}. \`${command}\` in a terminal sends it later.`, ...laterWords({ env, dir, which, marker, written, asked, removed }));
       out.push("Claude Code loads the skill in its next session.");
       return { ok, text: out.join("\n") };
     });
   } catch (e) {
-    if (e instanceof Refused || e instanceof PushRefused) return { ok: false, text: `${e.message}${e.paths?.length ? `: ${e.paths.join(", ")}` : ""}` };
+    if (e instanceof Refused || e instanceof PushRefused) return { ok: false, text: refusalWords(e, first) };
     throw e;
   }
 }

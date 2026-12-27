@@ -328,3 +328,153 @@ test("the dashboard refuses: its reasons come back, and the files stay here", as
   assert.match(r.text, /NOT sent[\s\S]*This skill was refused\.[\s\S]*Too many files\./);
   assert.deepEqual(here(), V1);
 });
+
+test("a folder of the person's own that was never sent: Claude's save sends nothing of it, and the command it names sends the whole folder once", async () => {
+  writeTree(folder, { "SKILL.md": md("# By hand"), "diary.md": "a private line\n" });
+  let r = await save({ files: list({ "topics/a.md": "from Claude\n" }) });
+  assert.ok(!r.error, r.text);
+  assert.ok(!fake.pending.has(NAME) && fake.calls("/api/skills/uploads", "POST").length === 0, "nothing was sent");
+  assert.match(r.text, /NOT sent to the library: this folder was never sent, and it holds files this tool did not write: SKILL\.md, diary\.md\./);
+  assert.match(r.text, /sends the whole folder once with `phd skills sync field-notes`/);
+
+  // what the answer named goes, at once. A file that came later is asked about first, and the ones before it are not forgotten
+  writeTree(folder, { "later.md": "nobody named this one\n" });
+  const run = () => runCli(["skills", "sync", NAME], { env: box.env, cwd: box.root });
+  let c = await run();
+  assert.equal(c.code, 1);
+  assert.match(c.stdout, /nothing was sent: 1 file here is not part of the skill/);
+  assert.match(c.stdout, /not part of it: later\.md/);
+  assert.ok(!fake.pending.has(NAME));
+  c = await run();
+  assert.equal(c.code, 0, c.stdout);
+  assert.deepEqual(waiting(), here(), "the whole folder, after the person has seen each name");
+
+  // from now on the tool sends its own files, and names the person's
+  writeTree(folder, { "diary-2.md": "private too\n" });
+  r = await save({ files: list({ "topics/b.md": "from Claude\n" }) });
+  assert.match(r.text, /Sent to the library as v2\./);
+  assert.match(r.text, /Not sent, because the skill does not have them: diary-2\.md\./);
+  assert.ok(!("diary-2.md" in waiting()) && waiting()["topics/b.md"] && waiting()["diary.md"]);
+});
+
+test("the first version still waits: a file the person added since is named and stays here (#card1559)", async () => {
+  await save({ files: list(V1) });
+  writeTree(folder, { "mine.txt": "private\n" });
+  const r = await save({ files: list({ "topics/b.md": "b\n" }) });
+  assert.match(r.text, /Sent to the library as v2\./);
+  assert.match(r.text, /Not sent, because the skill does not have them: mine\.txt\./);
+  assert.deepEqual(waiting(), { ...V1, "topics/b.md": "b\n" });
+});
+
+const BIG = "x y ".repeat(75_000);          // more than 256 KB: a small install leaves it in the cloud
+async function small() {
+  publishV(1, { ...V1, "data/big.txt": BIG });
+  assert.equal((await runCli(["skills", "install", NAME, "--lite"], { env: box.env, cwd: box.root })).code, 0);
+}
+
+test("a small install: the person's file at the place of one in the cloud is not sent with another one; Claude's own text there replaces it, and that is said (#card1559, #card1561)", async () => {
+  await small();
+  writeTree(folder, { "data/big.txt": "the person's small note\n" });
+  let r = await save({ files: list({ "topics/b.md": "b\n" }) });
+  assert.equal(waiting()["data/big.txt"], BIG, "the skill keeps its own");
+  assert.match(r.text, /Not sent, because the skill does not have them: data\/big\.txt/);
+
+  rmSync(path.join(folder, "data"), { recursive: true });
+  r = await save({ files: list({ "data/big.txt": "a short new text\n" }) });
+  assert.equal(waiting()["data/big.txt"], "a short new text\n");
+  assert.match(r.text, /In place of the library's own file, which this small install left in the cloud: data\/big\.txt\. The old one stays in the skill's history\./);
+});
+
+test("not signed in: the command the answer names sends what the answer names, and nothing else (#card1559)", async () => {
+  await installed();
+  writeTree(folder, { "references/guide.md": "changed by hand\n", "mine.txt": "private\n" });
+  saveConfig({ url: fake.url, token: null, deviceId: DEVICE, deviceName: "desk" }, box.env);
+  let r = await save({ files: list({ "topics/b.md": "b\n" }) });
+  r = await save({ files: list({ "topics/c.md": "c\n" }) });
+  assert.match(r.text, /NOT sent to the library: .*not signed in/);
+  assert.match(r.text, /That command also sends what was here before this call: references\/guide\.md/);
+  const command = /`phd skills ([^`]+)`/.exec(r.text)[1].split(" ");
+  assert.deepEqual(command, ["sync", NAME, "--add"]);
+
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: DEVICE, deviceName: "desk" }, box.env);
+  const c = await runCli(["skills", ...command], { env: box.env, cwd: box.root });
+  assert.equal(c.code, 0, c.stdout);
+  assert.deepEqual(waiting(), { ...V1, "references/guide.md": "changed by hand\n", "topics/b.md": "b\n", "topics/c.md": "c\n" }, "both files Claude wrote, and the change that was named");
+  assert.match(c.stdout, /only here, not part of the skill: mine\.txt/);
+});
+
+test("not signed in, and a file is removed: the answer names every file that its command takes out of the skill (#card1559)", async () => {
+  await installed();
+  rmSync(path.join(folder, "references"), { recursive: true });
+  saveConfig({ url: fake.url, token: null, deviceId: DEVICE, deviceName: "desk" }, box.env);
+  const r = await save({ remove: ["old.md"] });
+  assert.match(r.text, /`phd skills sync field-notes --delete`/);
+  assert.match(r.text, /It also takes out of the skill what is missing here: references\/guide\.md/);
+});
+
+test("a half-written file that a killed save left is gone after the next save, with its empty folder (#card1559)", async () => {
+  await installed();
+  writeTree(folder, { "topics/.phd-save-0123456789ab.tmp": "half a file\n" });
+  const r = await save({ files: list({ "SKILL.md": md("# Edited") }) });
+  assert.ok(!r.error, r.text);
+  assert.ok(!existsSync(path.join(folder, "topics")));
+  assert.deepEqual(waiting(), { ...V1, "SKILL.md": md("# Edited") });
+});
+
+test("Claude removes one file: a file the library renamed in capital letters neither leaves the skill nor this folder (#card1560)", async () => {
+  publishV(1, { "SKILL.md": md(), "docs/Readme.md": "read me\n", "old.md": "old\n" });
+  assert.equal((await runCli(["skills", "sync", NAME], { env: box.env, cwd: box.root })).code, 0);
+  publishV(2, { "SKILL.md": md("# Second"), "docs/README.md": "read me\n", "old.md": "old\n" });
+  const r = await save({ remove: ["old.md"] });
+  assert.ok(!r.error, r.text);
+  assert.deepEqual(waiting(), { "SKILL.md": md("# Second"), "docs/README.md": "read me\n" });
+  assert.deepEqual(here(), waiting());
+});
+
+test("Claude's removal that waits is not undone by a sync in which nobody changed anything (#card1560)", async () => {
+  await installed();
+  await save({ files: list({ "references/guide.md": "guide two\n" }), remove: ["old.md"] });
+  const c = await runCli(["skills", "sync", NAME], { env: box.env, cwd: box.root });
+  assert.match(c.stdout, /sent already v2\. It waits for the owner/);
+  assert.equal(fake.pending.get(NAME).seq, 2);
+  assert.ok(!("old.md" in here()));
+});
+
+test("a refused save says what was brought here before it stopped, and that nothing else happened (#card1561)", async () => {
+  await installed();
+  publishV(2, { ...V1, "references/guide.md": "guide two\n" });
+  let r = await save({ files: list({ "SKILL.md": "no front matter" }) });
+  assert.ok(r.error);
+  assert.match(r.text, /^First, the library's version v2 was brought to this computer\.\nThen this save stopped\.\nSKILL\.md would not be accepted\./);
+  assert.match(r.text, /Nothing else was written, and nothing was sent\./);
+  assert.equal(here()["references/guide.md"], "guide two\n");
+
+  rmSync(folder, { recursive: true });
+  r = await save({ remove: ["none.md"] });
+  assert.ok(r.error);
+  assert.match(r.text, /^First, the library's version v2 was brought to this computer\./);
+  assert.match(r.text, /"none\.md" is not in this skill on this computer, so it cannot be removed\. Nothing else was written/);
+});
+
+test("the dashboard answers with a fault at the first question: the answer says that nothing was written, and what to do (#card1561)", async () => {
+  await installed();
+  fake.failNext.push({ match: new RegExp(`GET /api/skills/${NAME}/manifest`), status: 500, body: { error: "Internal error" }, times: 5 });
+  const r = await save({ files: list({ "references/guide.md": "new words\n" }) });
+  fake.failNext.length = 0;
+  assert.ok(r.error);
+  assert.match(r.text, /The dashboard could not answer \(Internal error\)\. Nothing was written, and nothing was sent\. Try again in a moment/);
+  assert.deepEqual(here(), V1);
+});
+
+test("sent is what the dashboard confirms, and what it will point out to the owner is in the answer (#card1561)", async () => {
+  await installed();
+  fake.failNext.push({ match: /POST .*\/commit/, status: 200, body: {}, times: 1 });
+  let r = await save({ files: list({ "references/guide.md": "two\n" }) });
+  assert.ok(r.error);
+  assert.match(r.text, /NOT sent to the library\. `phd skills sync field-notes` in a terminal sends it later\. Reason: the dashboard did not confirm the new version/);
+  assert.doesNotMatch(r.text, /Sent to the library/);
+  fake.pushFlags = ["noindex"];
+  try { r = await save({ files: list({ "references/guide.md": "two\n" }) }); } finally { fake.pushFlags = []; }
+  assert.match(r.text, /Sent to the library as v2\./);
+  assert.match(r.text, /The dashboard points out to the owner: it is large and has no index\.md \(noindex\)/);
+});

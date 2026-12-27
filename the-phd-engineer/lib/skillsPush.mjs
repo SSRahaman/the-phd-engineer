@@ -17,6 +17,10 @@
  * refuse stops the push BEFORE anything is sent, with the path named: dropping it silently would
  * publish a skill that is not the folder the person pointed at.
  *
+ * >>> RULE (what leaves the skill): a published file that is not in the folder is not in the new version, and the
+ * person is told which. A large one is different: a small install leaves it in the cloud, so that it is not here says
+ * nothing. The marker tells; without it the push stops and asks (`againstPublished`).
+ *
  * >>> RESTRICTION (the bearer stays home): a signed address is another origin. It gets the file's
  * bytes and the headers the dashboard named for it (content type, `x-goog-*`) — never this
  * machine's token. It must be https, unless the dashboard itself is plain http (a local run).
@@ -31,8 +35,12 @@ import https from "node:https";
 import path from "node:path";
 import { ApiError } from "./api.mjs";
 import { skillDescriptor } from "./claudeFiles.mjs";
+import { sameDashboard } from "./config.mjs";
+import { printable } from "./log.mjs";
 import { parseSkillFrontMatter } from "./skillFormat.mjs";
-import { checkSkillName, checkSkillPath, ingestSkip, isSha256, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
+import { checkSkillName, checkSkillPath, ingestSkip, isSha256, liteSkips, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
+import { fetchManifest, readMarker } from "./skillsLibrary.mjs";
+import { asKeys } from "./skillsNote.mjs";
 
 const PART_BYTES = 8_000_000;
 const NOFOLLOW = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
@@ -40,9 +48,21 @@ const UPLOAD_ID = /^[A-Za-z0-9_-]{8,80}$/;
 /** The only headers a signed address may ask for. */
 const SIGNED_HEADER = /^(content-type|x-goog-[a-z0-9-]{1,60})$/i;
 
-/** A push that cannot go ahead, in words for the person. */
+/** A file `phd_save_skill` writes beside the real one, until every file of the call is complete (skillsSave.mjs). */
+export const saveTemp = (id) => `.phd-save-${id}.tmp`;
+const SAVE_TEMP = /^\.phd-save-[0-9a-f]+\.tmp$/;
+
+/** What the dashboard's checks can say about a version (`SKILL_FLAGS` in its skills/contract.ts), as an addition to "the dashboard will point out". */
+const FLAG_WORDS = {
+  tools: "SKILL.md lets Claude use tools without asking", hooks: "SKILL.md sets hooks", commands: "SKILL.md runs a command when it loads",
+  secret: "a file looks like it holds a key, token or password", scripts: "it holds script files", noindex: "it is large and has no index.md",
+  links: "SKILL.md or index.md names a file that is not in the skill",
+};
+export const flagText = (flags) => flags.map((f) => (Object.hasOwn(FLAG_WORDS, f) ? `${FLAG_WORDS[f]} (${f})` : printable(f))).join("; ");
+
+/** A push that cannot go ahead, in words for the person, and what to do about it (`way`). */
 export class PushRefused extends Error {
-  constructor(why, paths = []) { super(why); this.name = "PushRefused"; this.paths = paths; }
+  constructor(why, paths = [], way = null) { super(why); this.name = "PushRefused"; this.paths = paths; this.way = way; }
 }
 
 /** SHA-256 and size of one regular file, read through a descriptor that refuses a link. Null: not readable as one. */
@@ -66,17 +86,18 @@ function fingerprint(file) {
 
 /**
  * The files of a skill folder: every one that would be sent, and everything left out with the reason
- * (but for phd's own marker, which is nothing to tell a person about).
+ * (but for phd's own files, which are nothing to tell a person about: its marker, and `temps`, which a save that was
+ * killed left half written).
  * Nothing is sent from here.
  *
  * @param {string} folder
- * @returns {{ root: string, files: { path: string, size: number, sha256: string, abs: string }[], bytes: number, skipped: { path: string, why: string }[] }}
+ * @returns {{ root: string, files: { path: string, size: number, sha256: string, abs: string }[], bytes: number, skipped: { path: string, why: string }[], temps: string[] }}
  */
 export function listFolder(folder) {
   let root;
   try { root = realpathSync(folder); } catch { throw new PushRefused("that folder does not exist"); }
   if (!lstatSync(root).isDirectory()) throw new PushRefused("that is a file, not a folder — point at the folder that holds SKILL.md");
-  const files = [], skipped = [], bad = [];
+  const files = [], skipped = [], bad = [], temps = [];
   const walk = (dir, rel) => {
     let entries;
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { skipped.push({ path: rel || ".", why: "cannot be read" }); return; }
@@ -85,6 +106,7 @@ export function listFolder(folder) {
       const relPath = rel ? `${rel}/${e.name}` : e.name;
       const abs = path.join(dir, e.name);
       if (skillPathKey(e.name) === SKILL_MARKER_FILE) continue;
+      if (e.isFile() && SAVE_TEMP.test(e.name)) { temps.push(relPath); continue; }
       const why = ingestSkip(relPath);
       if (why) { skipped.push({ path: relPath, why }); continue; }               // a skipped folder is not walked at all
       if (e.isSymbolicLink()) { skipped.push({ path: relPath, why: "symbolic link (never followed)" }); continue; }
@@ -114,7 +136,7 @@ export function listFolder(folder) {
       if (clash) throw new PushRefused("one name is a file and, in other capital letters, a folder — on macOS and Windows that cannot exist", [clash, f.path]);
     }
   }
-  return { root, files, bytes: files.reduce((n, f) => n + f.size, 0), skipped };
+  return { root, files, bytes: files.reduce((n, f) => n + f.size, 0), skipped, temps };
 }
 
 /** The text of SKILL.md for the checks below. Null: far too large to be one, so nobody reads it. */
@@ -143,6 +165,27 @@ export function pushName({ given, skillMd, root }) {
   const c = checkSkillName(candidate);
   if (!c.ok) throw new PushRefused(`${given ? "--name" : fromFile ? "the name in SKILL.md" : "the folder's name"} is not a skill name. ${c.message}`);
   return c.name;
+}
+
+/**
+ * A folder that becomes a version of `name`, held against the published one.
+ * `kept`: large files a small install left in the cloud; they stay in the skill, and nothing travels for them.
+ * `brought`, `dropped`: what this version changes or adds against the published one, and what it leaves out (`rememberSent`).
+ *
+ * >>> RULE (#card1560): a large file leaves the skill only when somebody said so. "Keep yours" from a small install took
+ * out every file that was never downloaded.
+ * @param {{ api: ReturnType<import("./api.mjs").createApi>, name: string, root: string, files: { path: string, size: number, sha256: string }[], keep?: boolean, remove?: boolean }} o
+ */
+export async function againstPublished({ api, name, root, files, keep = false, remove = false }) {
+  const pub = await fetchManifest(api, name);
+  if (pub.gone) return { kept: [], brought: true, dropped: [] };
+  const here = asKeys(files.map((f) => f.path)), theirs = new Map(pub.files.map((f) => [skillPathKey(f.path), f.sha256]));
+  const absent = pub.files.filter((f) => !here.has(skillPathKey(f.path))), large = absent.filter(liteSkips);
+  const found = readMarker(root), marker = found?.name === name && sameDashboard(found.library, api.url) ? found : null;
+  const had = asKeys(Object.keys(marker?.files ?? {})), inCloud = marker?.lite ? large.filter((f) => !had.has(skillPathKey(f.path))) : [];
+  if (large.length && !marker && !keep && !remove) throw new PushRefused("these large files of the published skill are not in that folder. A small install leaves them in the cloud, and phd cannot tell whether this is one, because the folder has no install note. Nothing was sent", large.map((f) => f.path), "To keep them in the skill, add --keep. To take them out of it, add --delete");
+  const kept = keep ? large : inCloud, stays = asKeys(kept.map((f) => f.path));
+  return { kept, brought: files.filter((f) => theirs.get(skillPathKey(f.path)) !== f.sha256).map((f) => f.path), dropped: absent.filter((f) => !stays.has(skillPathKey(f.path))).map((f) => f.path) };
 }
 
 /** The dashboard's limits on SKILL.md (`src/lib/skills/contract.ts`, `SKILL_LIMITS`; 1 KB = 1,000 bytes). */
@@ -315,7 +358,7 @@ export async function pushSkill({ api, name, note = null, files, onProgress }) {
 
   const here = (m) => {
     const file = byHash.get(m.sha256);
-    if (!file.abs) throw new PushRefused("the library asks for a file that is not on this machine. Bring it here first, with `phd skills fetch`", [file.path]);
+    if (!file.abs) throw new PushRefused("the library asks for a file that is not on this machine", [file.path], "Bring it here first, with `phd skills fetch`");
     return file;
   };
   const sendOne = async (m) => {
@@ -345,6 +388,8 @@ export async function pushSkill({ api, name, note = null, files, onProgress }) {
     // "already in the library": files WITH bytes that did not have to travel (an empty file is neither)
     const asked = new Set(missing.map((m) => m.sha256));
     const reused = files.filter((f) => f.size > 0 && !asked.has(f.sha256)).length;
+    // >>> RULE: sent is what the dashboard confirms, by the digest of the new version. An empty answer was once called "Sent" (#card1561)
+    if (done?.version?.digest !== digest) throw new PushRefused("the dashboard did not confirm the new version, so it may not have arrived", [], "Send it again: what has arrived is not sent twice");
     const unused = ["rejected", "superseded"].includes(done?.version?.state);
     return { unchanged: !!done?.unchanged, state: done?.published ? "published" : unused ? "unused" : "pending", label: labelOf(done?.version), seq: seqOf(done?.version), digest, flags: Array.isArray(done?.flags) ? done.flags.filter((f) => typeof f === "string").slice(0, 12) : [], sent, sentBytes, reused };
   } catch (e) {

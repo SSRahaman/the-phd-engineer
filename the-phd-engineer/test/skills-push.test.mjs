@@ -13,7 +13,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { ingestSkip } from "../lib/skillPaths.mjs";
@@ -318,4 +318,79 @@ test("--check shows what would go and sends nothing, signed in or not; --name an
   const signedOut = await push([folder]);
   assert.equal(signedOut.code, 1, "sending needs a sign-in");
   assert.equal(starts().length, 0);
+});
+
+/* ── the folder of a small install (#card1560) ──────────────────────────────────────────────── */
+
+const BIG = "x y ".repeat(75_000);          // more than 256 KB: a small install leaves it in the cloud
+const waiting = () => Object.fromEntries(Object.entries(fake.pending.get("field-notes")?.files ?? {}).map(([p, b]) => [p, b.toString("utf8")]));
+const publishV = (seq, files) => { fake.arrive("field-notes", { seq, label: `v${seq}`, files: { ...files } }); fake.publish("field-notes"); };
+/** What `phd skills sync` prints after "keep yours:", run as it stands. */
+const keepYours = (r, ...more) => push([/keep yours:\s+phd skills push (\S+)/.exec(r.stdout)[1], ...more]);
+async function smallInstall() {
+  const HEAVY = { "SKILL.md": SKILL_MD, "references/guide.md": "the guide\n", "data/big.txt": BIG };
+  publishV(1, HEAVY);
+  box.env.CLAUDE_CONFIG_DIR = path.join(box.root, "claude");
+  assert.equal((await runCli(["skills", "install", "field-notes", "--lite"], { env: box.env, cwd: box.root })).code, 0);
+  return { HEAVY, dir: path.join(box.root, "claude", "skills", "field-notes"), sync: (...a) => runCli(["skills", "sync", "field-notes", ...a], { env: box.env, cwd: box.root }) };
+}
+
+test("the folder of a small install: the large files left in the cloud stay in the skill, nothing travels for them, and it is said; so 'keep yours' loses none", async () => {
+  const { HEAVY, dir, sync } = await smallInstall();
+  writeTree(dir, { "references/guide.md": "mine\n" });
+  publishV(2, { ...HEAVY, "references/guide.md": "theirs\n" });
+  const both = await sync();
+  assert.match(both.stdout, /the whole folder, also files only here, becomes a new version/);
+  const r = await keepYours(both);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /1 large file stays in the skill, though not in this folder: data\/big\.txt/);
+  assert.deepEqual(waiting(), { ...HEAVY, "references/guide.md": "mine\n" });
+  assert.ok(!puts().some((q) => q.path.includes(sha(BIG))));
+});
+
+test("the install note is gone: the push names the large files that would leave the skill and stops; --keep and --delete each do what they say", async () => {
+  const { HEAVY, dir, sync } = await smallInstall();
+  rmSync(path.join(dir, ".phd-skill.json"));
+  writeTree(dir, { "SKILL.md": SKILL_MD + "more\n" });
+  fake.reset();
+  let r = await keepYours(await sync());
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /these large files of the published skill are not in that folder.*Nothing was sent/s);
+  assert.match(r.stderr, /data\/big\.txt/);
+  assert.match(r.stderr, /To keep them in the skill, add --keep\. To take them out of it, add --delete/);
+  assert.equal(starts().length, 0);
+
+  r = await push([dir, "--keep"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(waiting(), { ...HEAVY, "SKILL.md": SKILL_MD + "more\n" });
+  r = await push([dir, "--delete"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.ok(!("data/big.txt" in waiting()));
+  assert.match(r.stdout, /not in this folder, so this version is without: data\/big\.txt/);
+  assert.match((await push([dir, "--keep", "--delete"])).stderr, /choose --keep or --delete, not both/);
+});
+
+test("a published file that is not in the folder leaves the skill with a push, and is named; the next sync knows it as this folder's removal", async () => {
+  publishV(1, { ...BASE, "old.md": "old\n" });
+  box.env.CLAUDE_CONFIG_DIR = path.join(box.root, "claude");
+  const sync = (...a) => runCli(["skills", "sync", "field-notes", ...a], { env: box.env, cwd: box.root }), dir = path.join(box.root, "claude", "skills", "field-notes");
+  await sync(); rmSync(path.join(dir, "old.md"));
+  const r = await push([dir]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /not in this folder, so this version is without: old\.md/);
+  assert.ok(!("old.md" in waiting()));
+  assert.match((await sync()).stdout, /sent already v2\. It waits for the owner/);
+  assert.ok(!readdirSync(dir).includes("old.md"), "not put back while that version waits");
+});
+
+test("sent is what the dashboard confirms: an empty answer to the last step is no success (#card1561)", async () => {
+  fake.failNext.push({ match: /POST .*\/commit/, status: 200, body: {}, times: 1 });
+  let r = await push([folder]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /the dashboard did not confirm the new version, so it may not have arrived/);
+  assert.match(r.stderr, /Send it again: what has arrived is not sent twice/);
+  assert.doesNotMatch(r.stdout, /Sent v/);
+  r = await push([folder]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Sent v1/);
 });
