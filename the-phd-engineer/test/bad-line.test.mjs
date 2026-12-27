@@ -513,6 +513,40 @@ test("`phd sync` sends what waits from other folders too, with its end", async (
   assert.equal(waiting(), 0);
 });
 
+test("`phd sync` sends them from any folder, after this folder's own, and `--reset` is for this folder only", async () => {
+  await linkedAlready();
+  const waits = (n, count) => {
+    const { file } = writeTranscript(box.claudeDir, { cwd: repo, count, sessionId: otherSession(n) });
+    expectUpload(box.env, loadConfig({ env: box.env }), { sessionId: otherSession(n), file, cwd: repo, root: repo, projectId: "p_shop", ended: true });
+  };
+  waits(1, 2);
+  const anywhere = { cwd: box.root };
+  assert.match((await phd(["status"], anywhere)).stdout, /1 session is not sent yet.*phd sync/);
+  let r = await phd(["sync", "--no-files"], anywhere);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(fake.sessions.get(otherSession(1)).status, "ended");
+  r = await phd(["sync"], anywhere);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /not linked[\s\S]*phd link/, "with nothing to send it is this folder that is asked about");
+
+  const lab = makeRepo(path.join(box.root, "lab"), box.env, { "README.md": "# lab\n", ".phd.json": JSON.stringify({ project: "p_lab", url: fake.url }) });
+  fake.projects.push({ id: "p_lab", ref: "proj2", name: "Lab", framework: null, frappeApp: null });
+  writeTranscript(box.claudeDir, { cwd: lab, count: 2, sessionId: otherSession(3) });
+  waits(2, 200);
+  fake.carries = 20_000;
+  assert.equal((await phd(["sync", "--no-files"], { cwd: lab })).code, 1);
+  assert.ok(fake.sessions.has(otherSession(3)), "the one that is too large for this line comes last");
+  fake.carries = Infinity;
+
+  const dropped = () => fake.requests.filter((q) => q.method === "DELETE").map((q) => q.path.split("/").at(-1));
+  assert.equal((await phd(["sync", "--reset", "--no-files"], { cwd: lab })).code, 0);
+  assert.deepEqual(dropped(), [otherSession(3)]);
+  assert.equal(fake.sessions.get(otherSession(2)).status, "ended");
+  waits(1, 2);
+  assert.equal((await phd(["sync", "--session", otherSession(1), "--reset", "--no-files"])).code, 0);
+  assert.equal(fake.sessions.get(otherSession(1)).status, "ended", "sent again, with its end");
+});
+
 // 403 is what the dashboard said until December 2026; since then these two routes say 423 (#card1433).
 for (const status of [403, 423]) {
   test(`a paused computer keeps its sessions for later, and its name in Devices (${status})`, async () => {

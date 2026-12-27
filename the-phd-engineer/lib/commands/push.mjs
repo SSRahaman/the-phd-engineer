@@ -70,18 +70,21 @@ export async function sync(argv, ctx) {
     const here = activeLink(ctx.cwd, cfg).link;
     if (here) rememberLink(env, { root: here.root, projectId: here.project, url: cfg.url });
     const links = args.all ? knownLinks(readState(env), cfg) : here ? [{ root: here.root, projectId: here.project }] : [];
-    if (!links.length) { linked(ctx, cfg); }
+    const waiting = waitingSessions(readState(env), cfg);
+    if (!links.length && !waiting.length) linked(ctx, cfg);       // `phd status` names this command in every folder
     for (const l of links) await requireGit(l.root);
     for (const l of links) for (const t of transcriptsForRoot(env, l.root)) jobs.push({ ...t, projectId: l.projectId });
-    for (const w of waitingSessions(readState(env), cfg)) if (!jobs.some((t) => t.sessionId === w.sessionId)) jobs.push({ ...w, mtimeMs: 0, elsewhere: w.cwd });
+    jobs.sort((a, b2) => a.mtimeMs - b2.mtimeMs);
+    // last: when one of them does not get through, this folder's own have gone already
+    for (const w of waiting) if (!jobs.some((t) => t.sessionId === w.sessionId)) jobs.push({ ...w, elsewhere: w.cwd });
   }
 
   let sent = 0, problems = 0;
-  for (const t of jobs.sort((a, b2) => a.mtimeMs - b2.mtimeMs)) {
-    if (args.reset) {
-      // the dashboard's copy and this file no longer line up: drop the synced copy and send the file again
+  for (const t of jobs) {
+    if (args.reset && !t.elsewhere) {
+      // the dashboard's copy and this file no longer line up: drop the synced copy and send the file again, with its end
       await api.del(`/api/claude/sessions/${encodeURIComponent(t.sessionId)}`).catch(() => {});
-      updateState((s) => { delete s.sessions[t.sessionId]; }, env);
+      updateState((s) => { const waits = s.sessions[t.sessionId]?.waits; if (waits) s.sessions[t.sessionId] = { file: t.file, waits }; else delete s.sessions[t.sessionId]; }, env);
     }
     const r = await syncSession({ api, env, deviceId: cfg.deviceId, sessionId: t.sessionId, file: t.file, cwd: t.cwd, projectId: t.projectId, lockWaitMs: 10_000, retryBlocked: true });
     sent += r.sent;
