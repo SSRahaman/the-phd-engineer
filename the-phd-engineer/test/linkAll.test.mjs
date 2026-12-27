@@ -118,7 +118,7 @@ test("after yes each folder has its project, they are connected, and a second ru
   fake.reset();
   r = await run(["--all", "--yes"], top);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /1  backend +is linked to My product backend #proj2[\s\S]*Everything is linked already\. Nothing was changed\./);
+  assert.match(r.stdout, /1  backend +is linked to My product backend #proj2[\s\S]*Everything else is linked already\. Nothing was changed\./);
   assert.deepEqual(writes(fake), []);
   assert.deepEqual(photo(box.root), before);
 });
@@ -186,7 +186,7 @@ test("a run that is cut off between the files and git init is finished too, and 
     assert.equal(r.code, 0, `${state}: ${r.stdout}${r.stderr}`);
     assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md", "docs/plan.md"], state);
     for (const [file, line] of [[".gitignore", "/backend/"], [".gitignore", "*.pem"], [".ignore", "!/backend/"]]) assert.equal(readFileSync(path.join(top, file), "utf8").split("\n").filter((l) => l === line).length, 1, `${state}: ${line}`);
-    assert.match((await run(["--all", "--yes"], top)).stdout, /Everything is linked already/, state);
+    assert.match((await run(["--all", "--yes"], top)).stdout, /Everything (else )?is linked already/, state);
   }
   const pc = await computer(), top = bench(pc);
   await leaveOut(top, { bench: true });
@@ -217,7 +217,7 @@ test("a bench is one project, and only the files of PhD Engineer get into its re
 
   fake.reset();
   r = await run(["--all", "--yes"], top);
-  assert.match(r.stdout, /Everything is linked already/);
+  assert.match(r.stdout, /Everything (else )?is linked already/);
   assert.deepEqual(writes(fake), []);
 });
 
@@ -265,7 +265,7 @@ test("a bench with two apps of one's own asks which one, and Return leaves it op
     assert.match(r.stdout, /Which app do you work on most\?[\s\S]*1  sales_app\n +2  stock_app/);
     assert.equal(pc.fake.projects[0].frappeApp ?? null, app);
     pc.fake.reset();
-    assert.match((await pc.run(["--all", "--yes"], top)).stdout, /Everything is linked already/, "it does not ask twice");
+    assert.match((await pc.run(["--all", "--yes"], top)).stdout, /Everything (else )?is linked already/, "it does not ask twice");
     assert.deepEqual(writes(pc.fake), []);
   }
 });
@@ -332,7 +332,7 @@ test("another copy of a repository is left out: a worktree, a second clone, a co
   assert.deepEqual(wouldAdd(at("Shop"), env).filter((f) => /feature|old|copy/.test(f)), [], "none of them is a part of the new repository either");
   assert.match(r.stdout, /bot +left out: a link to a folder somewhere else\. Run phd link in that folder\n/);
   assert.equal(existsSync(at("elsewhere/bot/.phd.json")), false);
-  assert.match((await run(["--all", "--yes"], at("Shop"))).stdout, /Everything is linked already/);
+  assert.match((await run(["--all", "--yes"], at("Shop"))).stdout, /Everything (else )?is linked already/);
 });
 
 test("names with spaces, quotes, Bengali letters, a leading dash and signs of .gitignore", async () => {
@@ -348,7 +348,7 @@ test("names with spaces, quotes, Bengali letters, a leading dash and signs of .g
   assert.doesNotMatch(r.stdout, /[\u0000-\u0009\u000b-\u001f]/, "nothing that a terminal would act on");
   assert.deepEqual(fake.projects.map((p) => p.name).slice(1).sort(), ["আমার পণ্য", ...names.map((n) => `আমার পণ্য ${n}`), "আমার পণ্য one api", "আমার পণ্য two api"].sort());
   assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md", "aXb 1/kept.txt"], "a sign in a name is a letter, not a pattern");
-  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything is linked already/);
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything (else )?is linked already/);
 });
 
 test("it refuses where no product can be, and asks the dashboard nothing", async () => {
@@ -446,6 +446,22 @@ test("what a person has set stays: a link, a role, a group", async () => {
   assert.equal(fake.groups.length, 2);
   assert.equal(JSON.parse(readFileSync(at("Shop/api/.phd.json"), "utf8")).note, "mine");
   assert.equal(named("Payments").repoUrl, "https://github.com/demo-work/pay");
+});
+
+test("the project of a service is in the Bin: it is left out, with what to do, and a new one is connected by the same command", async () => {
+  const pc = await computer(), { fake, service, run, at, named } = pc;
+  const web = service("Shop/web"); service("Shop/api");
+  assert.equal((await run(["--all", "--yes"], at("Shop"))).code, 0);
+  fake.projects = fake.projects.filter((p) => p.name !== "Shop web"); fake.reset();
+  let r = await run(["--all", "--yes"], at("Shop"));
+  assert.match(r.stdout, /web +left out: its \.phd\.json names a project that is not in this dashboard/);
+  assert.match(r.stdout, /  web: take its project back from the Bin in the dashboard\. For a new one, run phd link --create "<name>" in that folder\.\n/);
+  assert.match(r.stdout, /Everything else is linked already\. Nothing was changed\./);
+  assert.deepEqual([r.code, writes(fake)], [0, []]);
+  assert.equal((await run(["--create", "New web"], web)).code, 0);
+  r = await run(["--all", "--yes"], at("Shop"));
+  assert.match(r.stdout, /web +is linked to New web #/);
+  assert.deepEqual([named("New web").groupId, named("New web").groupRole, fake.groups.length], [fake.groups[0].id, "web", 1]);
 });
 
 test("somebody connects a project while the run is under way: their group stays", async () => {

@@ -43,7 +43,7 @@ export async function linkAll({ check, yes }, ctx) {
   const seen = await look(ctx, cfg, api), choices = new Map();
   let plan = planOf(seen, choices);
   show(seen, plan);
-  if (!plan.work) return say("  Everything is linked already. Nothing was changed.\n");
+  if (!plan.work) return say(`  Everything ${leftOutOf(seen, plan).length ? "else " : ""}is linked already. Nothing was changed.\n`);
   if (check) return say("  This was only a look. Nothing was changed. To do it: phd link --all\n");
   if (!yes) {
     if (!interactive()) throw new Fail("Nothing was changed, because nobody can answer here", { fix: "phd link --all --yes     does what is shown above\n       To choose a name or a project, run phd link --all in a terminal" });
@@ -145,6 +145,7 @@ const WHY = {
   link: () => "a link to a folder somewhere else. Run phd link in that folder",
 };
 const leftOut = (f) => `left out: ${WHY[f.why](f)}`;
+const leftOutOf = (seen, plan) => [...plan.folders.filter((f) => f.does === "out"), ...seen.left.filter((l) => !l.part)];
 const BY = { address: ", by its Git address", path: ", which was made for this folder", name: ", which has this name already", choice: ", as you chose" };
 
 function becomes(f, plan) {
@@ -208,6 +209,7 @@ function show(seen, plan) {
   if (plan.app) more.push(`${printable(plan.app)} becomes the project app: the pull requests and the code index are its own.`);
   if (plan.group?.joins.length) more.push(`The projects are connected${plan.group.id ? ` in the group ${plan.group.name}` : ""}, so Claude knows that they belong together.`);
   if ([...plan.todo.values()].some((t) => t.length)) more.push("The code index and the state of Git of each folder are sent to the dashboard.");
+  for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}.`);
   if (more.length) say(`\n  ${more.join("\n  ")}`);
   for (const { folder, file, tracked } of seen.passwords) {
     say(warn(`\n  ! ${printable(file)} holds passwords, and ${tracked ? "it is in the Git repository of this bench" : "the Git repository of this bench does not leave it out"}.`));
@@ -362,7 +364,7 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
 
 function finish(seen, plan, { order, done, troubles, ended, cfg, env }) {
   const [master] = plan.folders;
-  const out = [...plan.folders.filter((f) => f.does === "out"), ...seen.left.filter((l) => !l.part)];
+  const out = leftOutOf(seen, plan);
   if (out.length) {
     say(`\n  ${b("Left out")}`);
     for (const f of out) say(`    ${nameOf(f)}: ${WHY[f.why](f)}${f.why === "none" ? `. ${GUIDE}` : ""}`);
