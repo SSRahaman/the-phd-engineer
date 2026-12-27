@@ -12,7 +12,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { canonicalManifest, checkManifest, checkSkillName, checkSkillPath, compareCodePoints, liteSkips, manifestDigest, SKILL_MARKER_FILE } from "../lib/skillPaths.mjs";
@@ -455,6 +455,23 @@ test("a new library file meets the person's own file whose name differs only in 
   r = await skills(["update"]);
   assert.equal(r.code, 0, r.stdout);
   assert.ok(spelled("demo-skill").includes("notes.md") && !spelled("demo-skill").includes("Notes.md"), "the very same bytes: one file, under the library's name");
+});
+
+/** Only a disk that knows capital letters can fail here; Skills.md says how to run this file on one. */
+test("a file whose capital letters the person changed by hand stays that file: not missing, no second one beside it, and removed with the skill (#card1560)", async () => {
+  fake.skills.set("demo-skill", { seq: 1, label: "v1", files: { "SKILL.md": "# demo\n", "guide.md": "the guide\n", "old.md": "old\n" } });
+  await skills(["install", "demo-skill"]);
+  renameSync(userDir("demo-skill", "guide.md"), userDir("demo-skill", "Guide.md")); renameSync(userDir("demo-skill", "old.md"), userDir("demo-skill", "Old.md"));
+  assert.doesNotMatch((await skills(["status"])).stdout, /missing here/);
+  await skills(["update"]);
+  assert.equal(spelled("demo-skill").length, 3, "an update with nothing new writes nothing");
+
+  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { "SKILL.md": "# demo, second\n", "guide.md": "the guide\n" } });
+  for (const args of [["update", "--check"], ["update"]]) assert.match((await skills(args)).stdout, /v1 → v2 .* 1 file removed/);
+  assert.deepEqual(spelled("demo-skill").map((p) => p.toLowerCase()).sort(), ["guide.md", "skill.md"]);
+  renameSync(userDir("demo-skill", spelled("demo-skill").find((p) => /guide/i.test(p))), userDir("demo-skill", "GUIDE.md"));
+  await skills(["remove", "demo-skill"]);
+  assert.ok(!existsSync(userDir("demo-skill")), "and it goes with the skill");
 });
 
 test("an update that renames goes on beside a private folder nobody may read, and when the file to rename is deleted while it downloads (#card1560)", async () => {

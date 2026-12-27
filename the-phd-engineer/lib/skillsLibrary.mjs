@@ -207,18 +207,23 @@ export function installedIn(root) {
  * How the files on disk differ from what the marker recorded.
  * `changed`: bytes differ · `missing`: not there any more · `now`: for each changed path, the
  * SHA-256 that IS there (null: not a regular file) — so an update can tell the person's edit from
- * a file that already holds the next version's bytes (an update that was cut short).
+ * a file that already holds the next version's bytes (an update that was cut short) · `files`: the
+ * marker's list by the names on the disk. On Linux a person can turn guide.md into Guide.md, and it stays that
+ * file (the rule about names at the top): called missing, it got a second one beside it, and every later sync stopped.
  */
 export function localState(dir, marker) {
-  const changed = [], missing = [], now = {};
-  for (const [p, sha] of Object.entries(marker.files)) {
-    const file = path.join(dir, ...p.split("/"));
-    let st;
-    try { st = lstatSync(file); } catch { missing.push(p); continue; }
-    const h = st.isFile() ? hashFile(file) : null;
+  const changed = [], missing = [], now = {}, files = {};
+  const look = (p) => { try { return lstatSync(path.join(dir, ...p.split("/"))); } catch { return null; } };
+  let names = null;                                       // read only when a file is not there under its own name
+  for (const [listed, sha] of Object.entries(marker.files)) {
+    let p = listed, st = look(p);
+    if (!st) { names ??= spelledNames(dir); p = names.get(skillPathKey(p)) ?? p; st = look(p); }
+    files[p] = sha;
+    if (!st) { missing.push(p); continue; }
+    const h = st.isFile() ? hashFile(path.join(dir, ...p.split("/"))) : null;
     if (h !== sha) { changed.push(p); now[p] = h; }
   }
-  return { changed, missing, now };
+  return { changed, missing, now, files };
 }
 
 /**
@@ -451,6 +456,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     } else if (!install) return { name, outcome: "absent" };
 
     const local = marker ? localState(dir, marker) : { changed: [], missing: [], now: {} };
+    if (marker) marker = { ...marker, files: local.files };                        // from here on by the names on this disk
     const wantLite = mode ? mode === "lite" : marker ? marker.lite : null;
     // a 304 is only an answer when nothing here needs repair and the lite choice stays as it is
     const canSkip = marker && !local.changed.length && !local.missing.length && (wantLite === null || wantLite === marker.lite);
@@ -724,12 +730,12 @@ export function removeSkill({ root, name, force = false }) {
     if (st.isSymbolicLink() || !st.isDirectory()) throw new Refused("that is not a folder phd installed (a link, or a file)");
     const marker = readMarker(dir);
     if (!marker || marker.name !== name) throw new Refused(`that folder is your own (it has no ${SKILL_MARKER_FILE}): phd leaves it alone`);
-    const { changed } = localState(dir, marker);
+    const { changed, files } = localState(dir, marker);
     const keep = new Set(force ? [] : changed);
     let removed = 0;
-    for (const p of Object.keys(marker.files)) if (!keep.has(p)) removed += removeFile(dir, p) ? 1 : 0;
+    for (const p of Object.keys(files)) if (!keep.has(p)) removed += removeFile(dir, p) ? 1 : 0;
     try { unlinkSync(path.join(dir, SKILL_MARKER_FILE)); } catch { /* gone already */ }
-    const folderGone = pruneEmpty(dir, Object.keys(marker.files), { andStop: true });
+    const folderGone = pruneEmpty(dir, Object.keys(files), { andStop: true });
     return { name, outcome: "removed", removed, kept: [...keep], folderGone };
   } catch (e) {
     if (e instanceof Refused) return { name, outcome: "skipped", why: e.message };
