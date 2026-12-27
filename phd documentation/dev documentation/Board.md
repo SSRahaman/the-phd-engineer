@@ -44,7 +44,8 @@ A lane or a card that does not exist is refused with 404, also when somebody del
 
 - A move and a new card write the lane along, with nothing new in it (`laneStays`). When the lane is gone by then, nothing is stored and the answer is 404. A moved card stays where it was.
 - A card that got in just before the lane went is put into the first lane of the board, and its history says why (`placeLate`). When the board has no lane left, or is deleted itself, the card goes into the Bin.
-- A card that is moved out or edited in that moment makes the deletion begin again, so that it is not deleted where it is now. That holds for up to 300 cards in the lane: Firestore commits 400 rows at a time.
+- A card that comes back from the Bin writes its lane along too (`restoreTrash`). When the lane is gone by then, the card stays in the Bin and the message says so.
+- A card that is moved out or edited in that moment makes the deletion begin again, so that it is not deleted where it is now. That holds for a lane of up to 380 cards and history rows together, because Firestore commits 400 rows at a time. A longer lane goes without this check, its history first. So a deletion that stops half way can be started again, and the Bin gives every card back.
 
 No page deletes a lane or a board today, only `DELETE /api/columns/ID` and `DELETE /api/boards/ID`. `test/storeSuite.ts` plays a deletion and a change in every order their calls can come.
 

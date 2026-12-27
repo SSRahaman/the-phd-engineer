@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RowStore } from "../src/lib/store/rowStore";
-import { StaleDoc, type Row, type RowDriver, type RowOp } from "../src/lib/store/rows";
+import { StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../src/lib/store/rows";
 import { RestoreBlocked } from "../src/lib/store/trashErrors";
 import type { DirNode, ProjectIndex } from "../src/lib/store/types";
 import { createHash } from "node:crypto";
@@ -391,6 +391,23 @@ export function storeSuite(h: StoreHarness): void {
     }
   });
 
+  t("a card that comes back from the Bin while its lane is deleted is on the board or in the Bin, in every order", async (store, driver) => {
+    const board = (await store.createBoard({ title: "Spike" })).id;
+    for (const turns of orders(4, 5)) {
+      const doomed = (await store.createColumn({ boardId: board, title: "Doomed" })).id, { id } = await store.createCard({ columnId: doomed, title: "Login" });
+      await store.deleteCard(id);
+      const [bin] = await store.listTrash();
+      const { answers: [restored, deletion], order } = await takingTurns(driver, turns, (s) => s.restoreTrash(bin.id), (s) => s.deleteColumn(doomed));
+      const told = order.join(", ");
+      assert.equal(deletion.status, "fulfilled", told);
+      if (restored.status === "rejected") assert.match(String(restored.reason), /what it belonged to is gone/, told);
+      const onBoard = (await store.getBoard(board))!.cards.length, binned = (await Promise.all((await store.listTrash()).map((b) => driver.get("trash", b.id)))).filter((b) => String(b!.snapshot).includes(`"id":"${id}"`)).length;
+      assert.deepEqual([onBoard + binned, await driver.count("cards")], [1, onBoard], told);
+      for (const c of await driver.find("cards")) await store.deleteCard(c.id as string);
+      await store.emptyTrash();
+    }
+  });
+
   t("a card added while its board or its project is deleted is refused or in the Bin, and never on no board", async (store, driver) => {
     for (const [what, remove] of [["board", (s: RowStore, _project: string, board: string) => s.deleteBoard(board)], ["project", (s: RowStore, project: string) => s.deleteProject(project)]] as const) {
       for (const turns of orders(4, 5)) {
@@ -419,6 +436,22 @@ export function storeSuite(h: StoreHarness): void {
     await assert.rejects(store.restoreTrash(card.id), RestoreBlocked);
     for (const entry of [lane, card]) await store.restoreTrash(entry.id);
     assert.deepEqual((await store.getBoard(board))?.cards.map((c) => c.title), ["New"]);
+  });
+
+  t("a card whose lane is deleted goes on in the lane that is the first by then", async (store, driver) => {
+    const board = (await store.createBoard({ title: "Spike" })).id, [first, second, doomed] = await store.listColumns(board);
+    // The card comes in before the deletion is stored. The first lane goes while the card is on its way there.
+    const late = beforeWrite(driver, () => store.createCard({ columnId: doomed.id, title: "New" }));
+    let looks = 0;
+    await new RowStore(new Proxy(late, { get(d, key) {
+      if (key !== "find") return Reflect.get(d, key);
+      return async (table: string, where: RowWhere, opts?: FindOpts) => {
+        const rows = await d.find(table, where, opts);
+        if (table === "board_columns" && ++looks === 1) await store.deleteColumn(first.id);
+        return rows;
+      };
+    } })).deleteColumn(doomed.id);
+    assert.deepEqual((await store.getBoard(board))!.cards.map((c) => [c.title, c.columnId]), [["New", second.id]]);
   });
 
   t("a card finds its place although the one beside it is deleted in that moment", async (store, driver) => {

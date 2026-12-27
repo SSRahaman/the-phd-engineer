@@ -81,7 +81,8 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
   between the read and the write (the driver then throws `MissingRow`, or `StaleDoc` for a guarded write). `patch()` in
   `rowStore.ts` does that. A write with more in it goes through `unlessGone()`. The route answers 404 (#card1435).
 - **RULE: whatever puts a card into a lane writes the lane along** (`laneStays`), so that nothing is stored when the
-  lane is deleted in that moment. See “Where a moved card lands” in `docs/board.md` (#card1567).
+  lane is deleted in that moment. `restoreTrash` does so for every row it brings back to something. See “Where a moved
+  card lands” in `docs/board.md` (#card1567).
 - **RULE: a list that is read often asks with `keep`** (`FindOpts.keep`), and always with the same columns:
   `CARD_INFO` through `cardsIn`, the same with the text through `getBoard(id, { keep: true })`, `DOC_INFO` through
   `listDocInfo` and `listDocHashes`. The Firestore driver then keeps it and reads only what changed

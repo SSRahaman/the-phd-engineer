@@ -694,6 +694,8 @@ export class RowStore implements DataStore {
     if (retired) throw new RestoreBlocked(explainRetired(retired, t));
     const tables = restorableTables(snap).filter((table) => table !== "project_items");
     const ops: RowOp[] = [];
+    // The rows it comes back to are written along with nothing new in them, for the reason `laneStays` gives.
+    const parents = new Map<string, RowOp>();
     try {
       const inSnap = (table: string, key: unknown) => (snap[table] ?? []).some((r) => r[pkOf(table)] === key);
       const exists = new Map<string, boolean>();
@@ -709,7 +711,9 @@ export class RowStore implements DataStore {
           if (n === 0 && (await present(table, String(row[pkOf(table)])))) throw uniqueErr(table, [pkOf(table)]);
           for (const [col, parent] of PARENTS[table] ?? []) {
             const key = row[col];
-            if (key != null && !inSnap(parent, key) && !(await present(parent, String(key)))) throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
+            if (key == null || inSnap(parent, key)) continue;
+            if (!(await present(parent, String(key)))) throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
+            parents.set(`${parent}:${key}`, { op: "update", table: parent, id: String(key), patch: { [pkOf(parent)]: key } });
           }
           // A unique slot can only have been retaken if the row's owner stayed alive meanwhile.
           const owned = (PARENTS[table] ?? []).some(([col, parent]) => inSnap(parent, row[col]));
@@ -719,7 +723,7 @@ export class RowStore implements DataStore {
       }
       ops.push(...(await this.restoredItemOps(snap)));
       ops.push({ op: "delete", table: "trash", id: tid });
-      await this.d.write(ops);
+      await this.d.write([...parents.values(), ...ops]);
     } catch (e) {
       throw new RestoreBlocked(explainRestoreFailure(e, t));
     }
@@ -1240,13 +1244,15 @@ export class RowStore implements DataStore {
     const moves = cards.length ? await this.d.find("card_moves", { card_id: cards.map((c) => c.id as string) }) : [];
     const board = await this.d.get("boards", col.board_id as string);
     // A card that is moved out or changed meanwhile makes this begin again, or it would be deleted where it is now.
-    // >>> WHY not in a long lane: Firestore commits 400 rows at a time, and the conditions have to be in the first of them.
-    const held = tries > 1 && cards.length <= 300;
+    // >>> WHY only when it all fits in one commit (400 rows on Firestore): a condition that fails in a later one is too late.
+    // Nor may the cards go before their history for its sake. Cut short, the lane could never be restored (RULE at the top).
+    const held = tries > 1 && cards.length + moves.length <= 380;
     try {
       await this.d.write([
         this.trashOp("column", cid, String(col.title || "Lane"), str(board?.project_id), `${(board?.title as string) ?? "Board"} · ${cards.length} cards`, { board_columns: [col], cards, card_moves: moves }),
+        ...this.del("card_moves", moves),
         ...cards.map((c): RowOp => ({ op: "delete", table: "cards", id: c.id as string, expectedUpdatedAt: held ? str(c.updated_at) ?? undefined : undefined })),
-        ...this.del("card_moves", moves), { op: "delete", table: "board_columns", id: cid },
+        { op: "delete", table: "board_columns", id: cid },
       ]);
     } catch (e) {
       if (isStaleDoc(e) && tries > 1) return this.deleteColumn(cid, tries - 1, began);
@@ -1262,12 +1268,18 @@ export class RowStore implements DataStore {
    */
   private static laneStays(lane: Row): RowOp { return { op: "update", table: "board_columns", id: lane.id as string, patch: { board_id: lane.board_id } }; }
   /** Cards that came into these lanes after they were read to be deleted. They go on in the first lane of `board`, or into the Bin when it has none. */
-  private async placeLate(lanes: Row[], board?: string): Promise<void> {
+  private async placeLate(lanes: Row[], board?: string, tries = 5): Promise<void> {
     if (!lanes.length) return;
     for (const { id: cid } of await this.d.find("cards", { column_id: lanes.map((l) => l.id as string) }, { only: ["id"] })) {
       const [first] = board ? await this.listColumns(board) : [];
-      if (first) await this.moveCard(cid as string, first.id, "end", { note: "The lane it was put into was deleted in that moment." });
-      else await this.deleteCard(cid as string);
+      try {
+        if (first) await this.moveCard(cid as string, first.id, "end", { note: "The lane it was put into was deleted in that moment." });
+        else await this.deleteCard(cid as string);
+      } catch (e) {
+        // The first lane can be deleted in this moment too. Then another one is the first, or there is none.
+        if (tries > 1) return this.placeLate(lanes, board, tries - 1);
+        throw e;
+      }
     }
   }
 
