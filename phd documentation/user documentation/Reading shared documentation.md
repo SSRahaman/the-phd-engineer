@@ -34,7 +34,7 @@ You now see the pages the owner chose. If you see **Access unavailable**, you ar
 4. Choose **Grant view access**.
 5. Choose **Copy link** beside the reader’s email and send them the link.
 
-![The window Share docs with an email address, the pages to share and Grant view access](screen%20shots/share-docs.webp)
+![The window Share docs with an email address, the pages to share, and one reader with Copy link](screen%20shots/share-docs.webp)
 
 To stop sharing, open **Access → Guest Portal** and choose **Revoke** beside the link. Choose **Revoke** once more to confirm.
 

@@ -103,7 +103,7 @@ async function prepare(app, w) {
   return {
     // The same app under another name: the browser has no cookie for it, so nobody is signed in there.
     nobody: app.base.replace("localhost", "127.0.0.1"),
-    // Shared by the last picture only. Before it, the window Share docs has no readers yet.
+    // Shared by the last picture only. Before it, the window Share docs has one reader of the user pages.
     shareAll: () => app.post("/api/shares", { email: "reader@example.com", type: "docs", targetId: w.site.id, audience: "all", download: true }),
   };
 }
@@ -177,15 +177,20 @@ const files = {
       crop: { of: ["For users", "New page", { text: "Send a message" }], by: 36 },
     },
     {
-      name: "share-docs", open: docs, size: [740, 720], rewrite: NOW,
+      name: "share-docs", open: docs, size: [740, 780], rewrite: NOW,
       act: async (s) => {
         await openRefund(s);
         await s.click("Share docs");
         await s.type({ field: "Google account email" }, "reader@example.com");
         await s.click("Only this page · Refund");
         await s.click("User documentation");
+        await s.click("Grant view access");
+        await s.until("Copy link");
+        // The field is empty again after step 4. Typed once more, the picture shows all four steps.
+        await s.type({ field: "Google account email" }, "reader@example.com");
+        await s.run("document.activeElement.blur(); document.querySelectorAll('.toast').forEach((e) => e.remove())");
       },
-      marks: [{ target: { css: "[role=dialog] input[type=email]" }, number: 2, side: "right" }, { target: "User documentation", number: 3, side: "right" }, { target: "Grant view access", number: 4 }],
+      marks: [{ target: { css: "[role=dialog] input[type=email]" }, number: 2, side: "right" }, { target: "User documentation", number: 3, side: "right" }, { target: "Grant view access", number: 4 }, { target: "Copy link", number: 5 }],
       crop: { of: { window: true }, by: 16 },
     },
     {

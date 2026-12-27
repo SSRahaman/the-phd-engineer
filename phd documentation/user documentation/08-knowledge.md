@@ -87,9 +87,11 @@ While you write Markdown, use the **eye** to preview your text or **Side by side
 4. Choose **Grant view access**. The reader now stands below, under **People with access**.
 5. Choose **Copy link** beside the reader’s email. Send them the link yourself. There is no automatic email.
 
-![The window Share docs with an email address, the pages to share and Grant view access](screen%20shots/share-docs.webp)
+![The window Share docs with an email address, the pages to share, and one reader with Copy link](screen%20shots/share-docs.webp)
 
 Before step 4, tick **Allow ZIP download of these pages** only if you want a ZIP button in the guest view. Leave it off for online reading. Readers can still copy what they see.
+
+If the window says **Enable Google sign-in to share**, open **Access → Sign-in**. It says there how to turn Google on.
 
 See [Guest Portal](10-access.md) to check what a reader sees or to stop sharing.
 

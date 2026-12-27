@@ -315,13 +315,15 @@ Choose **Download ZIP** on the same page. Extract the ZIP before you open a page
 
 A guest can read what you share and nothing else. Only the owner can share.
 
-1. Choose **Share docs** or **Share project** in the project, or **Share folder** in an open **Drive** folder.
+1. Choose **Share docs** under **Knowledge → Docs**, **Share project** at the top of a project, or **Share folder** in an open **Drive** folder. To share one page, open that page first.
 2. Type the exact email address of the person's Google account.
-3. For documents, choose one page, the user pages, the developer pages or both. Pages you add later to a shared group are included.
+3. For documents, open **Pages to share** and choose **Only this page**, **User documentation**, **Developer documentation** or **Both audiences**. The last three include pages you add later.
 4. Choose **Grant view access**. The person now stands below, under **People with access**.
 5. Choose **Copy link** beside the person, and send the link yourself.
 
-![The window Share docs with an email address, the pages to share and Grant view access](/guide/share-docs.webp)
+![The window Share docs with an email address, the pages to share, and one reader with Copy link](/guide/share-docs.webp)
+
+If the window says **Enable Google sign-in to share**, open **Access → Sign-in**. It says there how to turn Google on.
 
 The guest opens the link, or chooses **Open Guest Portal** on the sign-in page, and signs in with that Google account.
 
