@@ -12,7 +12,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { canonicalManifest, checkManifest, checkSkillName, checkSkillPath, compareCodePoints, liteSkips, manifestDigest, SKILL_MARKER_FILE } from "../lib/skillPaths.mjs";
@@ -453,6 +453,26 @@ test("a new library file meets the person's own file whose name differs only in 
   r = await skills(["update"]);
   assert.equal(r.code, 0, r.stdout);
   assert.ok(spelled("demo-skill").includes("notes.md") && !spelled("demo-skill").includes("Notes.md"), "the very same bytes: one file, under the library's name");
+});
+
+test("an update that renames goes on beside a private folder nobody may read, and when the file to rename is deleted while it downloads (#card1560)", async () => {
+  fake.skills.set("demo-skill", { seq: 1, label: "v1", files: { "SKILL.md": "# demo\n", "Readme.md": "read me\n" } });
+  await skills(["install", "demo-skill"]);
+  writeTree(userDir("demo-skill"), { "private/plan.txt": "mine\n" });
+  chmodSync(userDir("demo-skill", "private"), 0o000);
+  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { "SKILL.md": "# demo, second\n", "README.md": "read me\n", "new.md": "new\n" } });
+  fake.slowPaths.set("/api/skills/demo-skill/file", 500); fake.reset();
+  const run = skills(["update"]);
+  try {
+    while (!fileCalls().length) await new Promise((r) => setTimeout(r, 10));
+    unlinkSync(userDir("demo-skill", "Readme.md"));
+  } finally { await run; fake.slowPaths.clear(); chmodSync(userDir("demo-skill", "private"), 0o755); }
+  const r = await run;
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(marker("demo-skill").seq, 2);
+  assert.deepEqual(spelled("demo-skill"), ["SKILL.md", "new.md", "private/plan.txt"]);
+  await skills(["update"]);
+  assert.equal(readFileSync(userDir("demo-skill", "README.md"), "utf8"), "read me\n", "the next update puts it back, under its new name");
 });
 
 test("a file that a version sent from here leaves out is not put back by an update, and is called neither missing nor damaged, until the owner has decided (#card1560)", async () => {

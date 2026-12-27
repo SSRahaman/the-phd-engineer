@@ -352,6 +352,13 @@ export function namesPlan(had, wanted) {
 
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 
+/** Every name in a folder as the disk spells it, by its key. Asked for notes.md, a Mac finds the person's Notes.md by itself, and Linux does not. */
+function spelledNames(dir) {
+  let names = [];
+  try { names = readdirSync(dir, { recursive: true }); } catch { /* a private folder without permission: every file is still asked for by its own name */ }
+  return new Map(names.map((p) => p.split(path.sep).join("/")).map((p) => [skillPathKey(p), p]));
+}
+
 /** Give the folders on the way to `rel` the names the library uses. Only a disk that ignores capital letters needs it: elsewhere they are there already. */
 function respell(dir, rel) {
   let at = dir;
@@ -433,8 +440,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     // >>> PREFLIGHT — every target is looked at before one byte moves: a folder on the way that is
     // a link, or a file of the person's own where a library file would land, refuses the skill whole.
     const own = [], inPlace = new Set();
-    // the person's own files as the disk spells them: asked for notes.md, a Mac finds their Notes.md, and Linux does not
-    const listed = asKeys(marker && Object.keys(marker.files)), theirs = new Map((st ? readdirSync(dir, { recursive: true }) : []).map((p) => p.split(path.sep).join("/")).map((p) => [skillPathKey(p), p]).filter(([key]) => !listed.has(key)));
+    const listed = asKeys(marker && Object.keys(marker.files)), onDisk = st ? spelledNames(dir) : new Map();
     /** Is a file of the person's own at the new name? Only a disk that knows capital letters can hold both. */
     const taken = ({ from, to }) => {
       const parent = walkDown(dir, to.split("/").slice(0, -1)), there = parent && lstatOrNull(path.join(parent, to.split("/").at(-1)));
@@ -442,7 +448,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     };
     for (const r of renames) if (taken(r)) own.push(r.to);
     for (const f of toWrite) {
-      const mine = theirs.get(skillPathKey(f.path));
+      const key = skillPathKey(f.path), mine = listed.has(key) ? undefined : onDisk.get(key);
       if (mine !== undefined && mine !== f.path) {
         if (hashFile(path.join(dir, ...mine.split("/"))) === f.sha256) { inPlace.add(f.path); renames.push({ from: mine, to: f.path }); } else own.push(mine);
         continue;
@@ -520,6 +526,7 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
         if (force || hashFile(file) === marker.files[p]) removed += removeFile(dir, p) ? 1 : 0;
       }
       for (const { from, to } of renames) {
+        if (!lstatOrNull(path.join(dir, ...from.split("/")))) continue;       // deleted meanwhile: the next update puts it back
         renameSync(path.join(dir, ...from.split("/")), path.join(walkDown(dir, to.split("/").slice(0, -1), { create: true }), to.split("/").at(-1)));
         respell(dir, to);
       }
