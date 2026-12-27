@@ -15,8 +15,30 @@ const sections = GUIDE.map((s) => ({ name: s.id, text: shown(s.body) })), pages 
 
 /** Sections and pages that are still to get their pictures. The list only gets shorter: one that has a picture has to leave it. */
 const WITHOUT = new Set([
-  "words", "board", "sop", "sessions", "files", "sharing", "search", "skills", "code", "connect", "services", "sync", "commands", "first-run", "deploy", "data", "help", "tools",
-  "07-sessions.md", "11-help.md",
+  // the board
+  "words", "board",
+  // Claude's rules, conversations and skills
+  "sop", "sessions", "skills", "tools", "07-sessions.md",
+  // files and documents
+  "files", "sharing", "search", "data",
+  // computers and people
+  "connect", "sync", "commands", "first-run", "deploy", "help", "11-help.md",
+  // code and services
+  "code", "services",
+]);
+
+/** Pictures made by hand before the command was there. It cannot take them again, so each one is replaced. This list only gets shorter too. */
+const BY_HAND = new Set([
+  // the board
+  "new-project.png", "built-on.png", "unsaved-card.png", "board.png", "review.png", "drop-tile.png", "drop-note.png", "drop-resource.png", "guide.png",
+  // Claude's rules, conversations and skills
+  "skill-folder.png", "skill-saved.png", "bulk-skills.png", "bulk-mobile.png", "sop.png", "prompt-skills.png", "draft-ready.png", "frappe-apps.png", "languages.png", "git-report.png",
+  // files and documents
+  "memory.png", "docs-folders.png", "markdown-reader.png", "share-access.png", "docs-sync.png", "upload-question.png", "drive.png", "files.png", "retention.png", "backup.png", "mac-setup-backup.png", "guest-docs.png",
+  // computers and people
+  "laptop-setup.png", "connect.png", "dashboard-update.png", "device-update.png", "connect-update.png", "sync-control.png", "guest-portal.png", "guest-links.png",
+  // code and services
+  "github-project.png", "github-accounts.png", "github-expiry.png", "github-renew.png", "github-token.png", "connected-projects.png",
 ]);
 
 const inGuide = sections.flatMap((s) => [...s.text.matchAll(/!\[([^\]]*)\]\(\/guide\/([^)]*)\.webp\)/g)].map(([, words, name]) => ({ at: s.name, words, name })));
@@ -43,6 +65,9 @@ test("each picture of the user pages is there, and none is left over", () => {
 });
 
 test("the command can take each picture again, and takes none that nobody sees", () => {
+  const byHand = [...new Set(inPages.map((p) => p.file))].filter((f) => !f.endsWith(".webp"));
+  assert.deepEqual(byHand.filter((f) => !BY_HAND.has(f)), [], "describe it in scripts/guide-pictures/shots, and name the .webp");
+  assert.deepEqual([...BY_HAND].filter((f) => !byHand.includes(f)), [], "replaced, so it leaves the list");
   assert.equal(new Set(taken).size, taken.length, "two pictures have one name");
   const wanted = new Set([...inGuide.map((p) => p.name), ...inPages.filter((p) => p.file.endsWith(".webp")).map((p) => p.file.slice(0, -5))]);
   assert.deepEqual([...wanted].filter((n) => !taken.includes(n)), [], "not described in scripts/guide-pictures/shots");
