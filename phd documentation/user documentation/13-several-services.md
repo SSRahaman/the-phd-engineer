@@ -188,13 +188,24 @@ Cards, notes and memory that you wrote for this app before stay in the project o
 
 ### Link the bench folder
 
-The bench folder needs a Git repository before you can link it. Run these lines once in the bench folder and keep their order. The first line keeps the apps, the sites and their passwords out of that repository.
+The bench folder needs a Git repository before you can link it. Run these lines once in the bench folder and keep their order. The first line lets Git keep only the files of PhD Engineer. The apps, the sites and their passwords stay out, also those of a site that you removed.
 
 ```sh
-printf '\n/apps/\n/sites/\n/env/\n/logs/\n/config/\n' >> .gitignore
+printf '\n/*\n!/.gitignore\n!/.phd.json\n!/.phd/\n!/CLAUDE.md\n!/.claude/\n!/phd documentation/\n' >> .gitignore
 git init -b main
 phd link --create "My bench"
 ```
+
+**Check it before you save anything in Git.** Run `git add --dry-run .` in the bench folder. It lists what Git would keep: `.gitignore`, `.phd.json`, `CLAUDE.md`, and files in `.phd`, `.claude` and `phd documentation`. Nothing from `apps`, `sites` or `archived` may stand there.
+
+#### If you linked a bench with this page on 27 December 2026
+
+The first line was shorter then. It forgot the folder `archived`. `bench drop-site` puts a removed site there, with its password and a copy of its database.
+
+1. Run the first line above once more in the bench folder.
+2. Run `git ls-files archived`. If it prints nothing, you are done.
+3. If it prints files, run `git rm -r --cached archived` and then `git commit -m "Keep removed sites out of Git"`. The files stay on your computer.
+4. Older versions in Git still hold them. If you sent this repository to GitHub, change the passwords of those sites and of their databases.
 
 Then run `phd index` and `phd git` in the bench folder. In the dashboard, open **Code → Frappe** and choose **Set as project app** beside the app you work on most. **Code → Git** shows the repository of that app, and shows none before you choose.
 
