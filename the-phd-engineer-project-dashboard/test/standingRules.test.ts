@@ -7,8 +7,9 @@ process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_STORAGE_BACKEND = "memory";
 const { DOC_RULE } = await import("../src/lib/docs/rules");
 const { benchReminder, benchRule, SKILL_RULE, standingRules, withStandingRules } = await import("../src/lib/standingRules");
-const { agentBriefing, sopBlock, sopHashOf, DIGEST_BUDGET, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
+const { agentBriefing, promptDigest, sopBlock, sopHashOf, DIGEST_BUDGET, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
 const { buildBriefing } = await import("../src/lib/briefing");
+const { saveFacet } = await import("../src/lib/deviceData");
 const { renderMarkdown } = await import("../src/lib/markdown");
 const { newestNotes } = await import("../src/lib/projectMemory");
 const { composePrompt } = await import("../src/lib/promptTemplate");
@@ -43,6 +44,19 @@ test("the bench rule names the project app, and never a path that is not an app"
     const rule = benchRule({ framework: "frappe", frappeApp })!;
     assert.doesNotMatch(rule, /The project app is/);
     assert.match(benchReminder({ framework: "frappe", frappeApp })!, /apps\/<app>\/\.claude/);
+  }
+});
+
+test("in an app of the bench both rules name that app, and in a stock app none", () => {
+  assert.match(benchReminder(bench, "hr_tools")!, /apps\/hr_tools\/\.claude/);
+  assert.match(benchRule(bench, "hr_tools")!, /You are working on `hr_tools`, so its memory is in `apps\/hr_tools\/\.claude`/);
+  for (const told of [benchReminder(bench, "hr_tools")!, benchRule(bench, "hr_tools")!]) assert.doesNotMatch(told, /sales_app/, "the project app counts in the bench folder only");
+  for (const none of [null, undefined, "", " "]) assert.match(benchReminder(bench, none)!, /apps\/sales_app\/\.claude/, "in the bench folder itself");
+
+  // Claude never writes in one, and a name that is no app gets no path.
+  for (const app of ["frappe", "erpnext", "../other"]) for (const told of [benchReminder(bench, app)!, benchRule(bench, app)!]) {
+    assert.match(told, /apps\/<app>\/\.claude/);
+    assert.doesNotMatch(told, /You are working on|sales_app|apps\/frappe|\.\.\/other/);
   }
 });
 
@@ -156,6 +170,33 @@ test("every project's SOP file says how to add the skill, and a project off Frap
   const brief = (await agentBriefing(p.id))!;
   assert.ok(brief.sopMarkdown.includes(SKILL_RULE), "the file is all a new laptop has before phd setup");
   for (const text of [brief.text, brief.digest, brief.sopMarkdown]) assert.doesNotMatch(text, /bench/i);
+});
+
+test("a session in an app hears of the memory of that app by every route (#card1658)", async () => {
+  const store = await getStore();
+  const p = await project("A practice bench, two apps", bench);
+  await store.addSopStep({ projectId: p.id, text: "Read before you touch code" });
+  const apps = ["sales_app", "hr_tools"].map((name) => ({ name, core: false }));
+  await saveFacet(p.id, "frappe", { deviceId: null, deviceName: null, data: { bench: "/home/alex/frappe-bench", apps, sites: [] } });
+
+  const params = Promise.resolve({ id: p.id }), md = (q: string) => template.GET(new Request(`http://localhost/x?format=md${q}`), { params }).then((r) => r.text());
+  const routes = async (app: string | null) => {
+    const brief = (await agentBriefing(p.id, { app }))!, context = (await projectContext(p.id, app))!;
+    return {
+      "session brief": brief.text, "every prompt": (await promptDigest(p.id, { app }))!, "digest of the brief": brief.digest,
+      "project context": context.frappeApps!.memory!, "its prompt": context.workPrompt!.after,
+      "copied briefing": (await buildBriefing(p.id, app))!.markdown, "work prompt": await composePrompt(p.id, "Add a field", app), "prompt as Markdown": await md(app ? `&app=${app}` : ""),
+    };
+  };
+  for (const [route, text] of Object.entries(await routes("hr_tools"))) {
+    assert.match(text, /apps\/hr_tools\/\.claude/, route);
+    assert.doesNotMatch(text, /apps\/sales_app/, `${route} names the project app`);
+  }
+  for (const [route, text] of Object.entries(await routes(null))) assert.match(text, /apps\/sales_app\/\.claude/, `${route}, in the bench folder`);
+
+  const copy = (await contextSnapshot(p.id))!.context.apps.find((a) => a.name === "hr_tools")!;
+  assert.match(copy.prompt.after, /apps\/hr_tools\/\.claude/, "the copy on a computer");
+  assert.doesNotMatch(copy.prompt.after, /apps\/sales_app/);
 });
 
 test("a long SOP and fresh feedback still fit, and what the person wrote is not pushed out", async () => {

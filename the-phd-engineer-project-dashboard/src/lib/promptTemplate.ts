@@ -455,7 +455,7 @@ export async function composePrompt(projectId: string, requirement: string, app?
     requirement.trim() || "_(nothing specified yet)_",
     ``,
     `_____`,
-    withSkillUpdate(withStandingRules(t.after, p), load),
+    withSkillUpdate(withStandingRules(t.after, p, t.app), load),
     t.connected || null,
   ].filter((l) => l !== null).join("\n");
 }

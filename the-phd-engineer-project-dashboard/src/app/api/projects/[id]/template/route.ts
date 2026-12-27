@@ -54,7 +54,7 @@ export async function GET(req: Request, ctx: Ctx) {
     const t = await getTemplate(id, url.searchParams.get("app"));
     if (url.searchParams.get("format") === "md") {
       const load = skillsToLoad(`${t.before}\n${t.after}`, t.skills);
-      return new Response(`${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2 — Requirements / Query / Fix\n\n\n_____\n${withSkillUpdate(withStandingRules(t.after, t.project), load)}\n${t.connected}\n`, { headers: { "content-type": "text/markdown; charset=utf-8" } });
+      return new Response(`${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2 — Requirements / Query / Fix\n\n\n_____\n${withSkillUpdate(withStandingRules(t.after, t.project, t.app), load)}\n${t.connected}\n`, { headers: { "content-type": "text/markdown; charset=utf-8" } });
     }
     return json({ before: t.before, after: t.after, connected: t.connected, skills: t.skills, beforeGenerated: t.beforeGenerated, afterGenerated: t.afterGenerated, beforeSaved: t.beforeSaved, afterSaved: t.afterSaved, generated: t.generated, updatedAt: t.updatedAt, app: t.app, path: t.path, project: { id: t.project.id, ref: t.project.ref, name: t.project.name, rootPath: t.project.rootPath, framework: t.project.framework, frappeApp: t.project.frappeApp } });
   } catch (e) { return noProject(e); }

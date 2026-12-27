@@ -74,7 +74,7 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
       ...sop.map((s, i) => `${i + 1}. ${stripTags(s.text).replace(/\s+/g, " ").trim()}${s.dirRef ? `  _(${s.dirRef})_` : ""}${s.skillRef ? `  _skill: ${s.skillRef}_` : ""}`),
     ].join("\n") : null,
     connectedText || null,
-    ``, `_____`, withSkillUpdate(withStandingRules(after, project), load),
+    ``, `_____`, withSkillUpdate(withStandingRules(after, project, scoped), load),
   ].filter((x): x is string => !!x).join("\n");
 
   return {

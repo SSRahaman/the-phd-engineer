@@ -6,12 +6,23 @@ On a Frappe bench, `apps/<app>/.claude` holds in-depth memory of one app and the
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| The rule | `src/lib/standingRules.ts` in the dashboard, `benchRule` | Says where memory lives, when to read it, how to create it and what to cover. It names the project app. |
-| The reminder | `benchReminder` in the same file | One line in the digest that comes with every prompt |
+| The rule | `src/lib/standingRules.ts` in the dashboard, `benchRule` | Says where memory lives, when to read it, how to create it and what to cover. It names the app somebody works in, and the project app in the bench folder |
+| The reminder | `benchReminder` in the same file | One line in the digest that comes with every prompt. It names the same app |
 | The check | `lib/benchMemory.mjs` in the agent, `missingMemory` | Looks for `.claude/memory/MEMORY.md` in the app and in the bench at session start and on `phd link` |
 | The notes | Claude, in the session | Reads the code, writes the memory and commits it in the app’s repository |
 
-**Set as project app** changes only the project record. The next brief names the new app, and `sopHashOf` covers the rule, so each computer rewrites `.phd/SOP.md` at its next session, link or context sync.
+**Set as project app** changes only the project record. The next brief in the bench folder names the new app, and `sopHashOf` covers the rule, so each computer rewrites `.phd/SOP.md` at its next session, link or context sync.
+
+## Which app the rule names
+
+| Where the session is | What Claude is told |
+| --- | --- |
+| In `apps/hr_tools` | The memory of `hr_tools` |
+| In the bench folder, with a project app | The memory of the project app |
+| In the bench folder, without one | `apps/<app>/.claude`, and no name |
+| In a stock app that the dashboard knows by name (`isCoreApp`) | `apps/<app>/.claude`, and no name |
+
+Until #card1658 it was always the project app. Every prompt in `apps/hr_tools` then said to keep the memory in `apps/sales_app/.claude`. A caller that knows the app hands it to `benchRule`, `benchReminder`, `standingRules` or `withStandingRules`: the brief, the digest, the project context, the copied briefing, the prompts, and the **SOP** and **Prompt** tabs with the app that is chosen there. `sopFile` and `sopHashOf` never do, because one file serves all apps.
 
 ## Reasons to keep
 

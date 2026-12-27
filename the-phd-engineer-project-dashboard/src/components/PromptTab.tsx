@@ -96,7 +96,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
   const path = t.path ?? t.project.rootPath;
   // One list of skills for Claude to load: named in the prompt (`skill:<name>`, inserted with //), used here, or fitting the stack.
   const text = `${t.before}\n${request}\n${t.after}`, load = skillsToLoad(text, t.skills);
-  const done = withSkillUpdate(withStandingRules(t.after, t.project), load);
+  const done = withSkillUpdate(withStandingRules(t.after, t.project, app), load);
   const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${done}\n${conn}`;
 
   const part = { t, projectId, app, reload, onSaved: (answer: Partial<TemplateState>) => { setData({ ...t, ...answer }); reload(); } };
@@ -148,7 +148,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
         <MarkdownEditor value={request} onChange={setRequest} rows={8} placeholder="Describe the requirement, question or fix." projectId={projectId} skillPicker />
       </section>
 
-      <StandingRules rules={standingRules(t.project).filter((rule) => !t.after.includes(rule))} />
+      <StandingRules rules={standingRules(t.project, app).filter((rule) => !t.after.includes(rule))} />
       <PromptPart {...part} which="after" title="3. When work is done" copyText={`${done}\n${conn}`} />
     </div>
   );

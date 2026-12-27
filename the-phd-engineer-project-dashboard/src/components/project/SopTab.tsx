@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { ClipboardCopy, Pencil, Plus, Trash2 } from "lucide-react";
 import { clearDrafts } from "@/lib/drafts";
+import { standingRules, type RuledProject } from "@/lib/standingRules";
 import type { SopStep } from "@/lib/store/types";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "../AppScope";
@@ -62,9 +63,9 @@ function StepText({ step }: { step: SopStep }) {
   );
 }
 
-export function SopTab({ projectId, defaultApp, rules }: { projectId: string; defaultApp?: string | null; rules: string[] }) {
+export function SopTab({ projectId, project }: { projectId: string; project: RuledProject }) {
   const apps = useBenchApps(projectId);
-  const [app, setApp] = useState(defaultApp ?? "");
+  const [app, setApp] = useState(project.frappeApp ?? "");
   const q = app ? `?app=${encodeURIComponent(app)}` : "";
   const { data: steps, failed, reload, setData } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
   const { data: shared, failed: sharedFailed, reload: reloadShared } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
@@ -107,7 +108,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
         <button type="button" className="btn push-end" onClick={() => void copyBriefing()}><ClipboardCopy size={14} aria-hidden /> Copy for Claude</button>
       </div>
 
-      <StandingRules rules={rules} />
+      <StandingRules rules={standingRules(project, app)} />
 
       {sharedFailed && !failed && <LoadFailed what="The steps of the bench" line {...sharedFailed} />}
       {app && shared && shared.length > 0 && (

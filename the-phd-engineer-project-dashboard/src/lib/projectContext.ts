@@ -24,9 +24,9 @@ import type { DocInfo, Project } from "./store/types";
  * >>> WHY `skills` stands beside `before` and not in it: `before` can be saved back as part 1, and
  * the list would then stay as it was on that day.
  */
-function promptFor(t: PromptTemplate, project: Parameters<typeof withStandingRules>[1]) {
+function promptFor(t: PromptTemplate, project: Parameters<typeof withStandingRules>[1], app: string | null) {
   const skills = skillsToLoad(`${t.before}\n${t.after}`, t.skills);
-  return { before: t.before, skills, after: withSkillUpdate(withStandingRules(t.after, project), skills) };
+  return { before: t.before, skills, after: withSkillUpdate(withStandingRules(t.after, project, app), skills) };
 }
 
 /**
@@ -51,7 +51,7 @@ export async function projectContext(id:string, app:string|null = null, { list =
   const links = connectedRefs(project, app).catch((): ConnectedRef[] => []);
   const [sop, workPrompt, recentLog, memory, connected, groupFull, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     steps,
-    getTemplate(id, app, { project, sop: steps, memory: remembered, connected: links }).then((t) => promptFor(t, project)).catch(() => null),
+    getTemplate(id, app, { project, sop: steps, memory: remembered, connected: links }).then((t) => promptFor(t, project, app)).catch(() => null),
     store.listLog(id, 25),
     remembered,
     links,
@@ -89,7 +89,7 @@ export async function projectContext(id:string, app:string|null = null, { list =
       activeAppReadOnly: activeApp ? core.includes(activeApp) : null,
       owned, core,
       reportedBy: frappe.deviceName, reportedAt: frappe.at,
-      memory: benchRule(project),
+      memory: benchRule(project, app),
       note: "Core apps (their git remote is under github.com/frappe, or they are stock Frappe apps) are READ-ONLY — read them to understand the platform, never edit them. Only 'owned' apps are yours to change.",
     };
   }
@@ -164,7 +164,7 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
       steps, remembered, refs, getTemplate(id,name,{project,skills,sop:steps,memory:remembered.then((m) => [...m,...ctx.memory]),connected:refs}),
       store.listNotes(id,name),store.listDocs(id,undefined,name),store.listAssets(id,undefined,name),
     ]);
-    return {name,sop,prompt:promptFor(prompt, ctx.project),memory,notes,docs,assets,links};
+    return {name,sop,prompt:promptFor(prompt, ctx.project, name),memory,notes,docs,assets,links};
   }));
   const context = {...ctx, notes, assets, folders, cheatsheets, git:ctx.git && dated(ctx.git), gitDevices:git.map(dated), apps, icons, connections,
     // The newest first. By activity, the order would change with every piece.
