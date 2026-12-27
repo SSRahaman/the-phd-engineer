@@ -4,7 +4,18 @@
 
 The dashboard has a short version of this page. Open **Guide → When something goes wrong**. For a word you do not know, open **Guide → Words you will see**.
 
-Start with the row that matches what you see. For a Terminal problem, use the same window where you ran the command.
+**A problem on your computer?** Let `phd` look for it first.
+
+1. Open Terminal in the folder of your project and run `phd doctor`. It checks each part. A line with ✗ is a problem, and the line below it, after **fix**, is the command that repairs it.
+2. Run that command, then `phd doctor` again, until it says **All good**.
+
+![Terminal where phd doctor found two problems and names phd setup as the fix](screen%20shots/doctor-fix.webp)
+
+**A notice at the top of the page in the browser?** It says what happened. Choose the button at its end. This notice comes when your sign-in has ended.
+
+![The notice Your sign-in has ended above a board, with the button Sign in again](screen%20shots/sign-in-ended.webp)
+
+Something else? Find the row that matches what you see.
 
 | What you see | What to try |
 | --- | --- |

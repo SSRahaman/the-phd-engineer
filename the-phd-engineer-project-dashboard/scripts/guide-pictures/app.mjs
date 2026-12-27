@@ -19,7 +19,8 @@ const freePort = () => new Promise((resolve, reject) => {
   s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
 
-export async function startApp() {
+/** `claimed: false` leaves it without an owner, as on its first day. `env` changes a setting for some pictures. */
+export async function startApp({ claimed = true, env = {} } = {}) {
   if (!existsSync(path.join(DASHBOARD, ".next", "BUILD_ID"))) throw new Error("There is no build to photograph. Make one first: PHD_MODE=local npx next build");
   const port = await freePort(), base = `http://localhost:${port}`;
   // >>> RESTRICTION: files need a folder even when the data is in memory. The default is `data` in this checkout, and the pictures would
@@ -33,6 +34,7 @@ export async function startApp() {
       PHD_MODE: "local", PHD_AUTH: "required", PHD_DB_BACKEND: "memory", PHD_OBJECTS_BACKEND: "fs", PHD_DATA_DIR: data, PHD_MACHINE_VIEW: "0", PHD_SECRET: "made-up-secret-for-pictures", K_REVISION: "made-up-00001-abc",
       // Without Google sign-in nothing can be shared with a guest. outside.mjs answers in place of Google.
       GOOGLE_OAUTH_CLIENT_ID: "made-up", GOOGLE_OAUTH_CLIENT_SECRET: "made-up",
+      ...env,
     },
   });
   let said = "";
@@ -44,6 +46,8 @@ export async function startApp() {
     if (await fetch(`${base}/login`).then((r) => r.ok, () => false)) break;
     await sleep(150);
   }
+
+  if (!claimed) return { base, stop };
 
   const headers = { origin: base, "sec-fetch-site": "same-origin", "content-type": "application/json" };
   const setup = await fetch(`${base}/api/auth/setup`, { method: "POST", headers, body: JSON.stringify({ name: "Sample owner", email: "owner@example.com", password: "a long made-up password 42" }) });

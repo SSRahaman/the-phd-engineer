@@ -21,8 +21,6 @@ const WITHOUT = new Set([
   "sop", "sessions", "skills", "tools", "07-sessions.md",
   // files and documents
   "files", "sharing", "search", "data",
-  // computers and people
-  "first-run", "deploy", "11-help.md",
   // code and services
   "code", "services",
 ]);
@@ -35,8 +33,6 @@ const BY_HAND = new Set([
   "skill-folder.png", "skill-saved.png", "bulk-skills.png", "bulk-mobile.png", "sop.png", "prompt-skills.png", "draft-ready.png", "frappe-apps.png", "languages.png", "git-report.png",
   // files and documents
   "memory.png", "docs-folders.png", "markdown-reader.png", "share-access.png", "docs-sync.png", "upload-question.png", "drive.png", "files.png", "retention.png", "backup.png", "mac-setup-backup.png", "guest-docs.png",
-  // computers and people
-  "guest-portal.png", "guest-links.png",
   // code and services
   "github-project.png", "github-accounts.png", "github-expiry.png", "github-renew.png", "github-token.png", "connected-projects.png",
 ]);

@@ -8,44 +8,61 @@ If you use this workspace alone, you can leave **People** as it is. Each compute
 
 1. Open the link the owner sent you, or go to the [Guest Portal](https://phd-engineer-322707862847.asia-south1.run.app/shared).
 2. Choose **Sign in with Google** and select the account whose email you gave the owner. If you have several accounts and see **Access unavailable**, choose **Try another Google account**.
-3. Open a listed item. You might see a single page, several documents, a Drive folder or a project overview. You can read the material and open Markdown in full screen. **Download ZIP** appears on documentation only if the owner enabled it.
-4. Choose **Sign out** when finished, especially on a shared computer.
+3. Open an item in the list. It can be a page, several documents, a Drive folder or a project overview.
+4. Choose **Sign out** when you are finished, especially on a shared computer.
 
-![The Guest Portal lists only items shared with the signed-in Google email](screen%20shots/guest-portal.png)
+![The Guest Portal with two shared items, the reader's email address and Sign out](screen%20shots/guest-portal.webp)
+
+You see only what was shared with this email address. You can read the material and open Markdown in full screen. **Download ZIP** appears on documentation only if the owner allowed it.
 
 ## Share a project as the owner
 
-1. Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) and select the right project. Review the name, description and titles on the board before sharing.
-2. Choose **Share project**. Enter the reader’s Google account email and choose **Grant view access**.
-3. Choose **Copy link** and send the link to that person. The project view shows the project name and description, board names, columns and card titles. Card details, prompts, conversations, documents and files stay private through this link.
-4. If the reader also needs a guide or files, share [documentation](08-knowledge.md) or a [Drive folder](09-files.md) separately. Leave **People** unchanged for a guest.
+1. Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) and select the right project. Read its name, description and the card titles: the reader will see them.
+2. Choose **Share project** at the top right.
+3. Type the reader’s Google account email.
+4. Choose **Grant view access**. The reader appears under **People with access**.
+5. Choose **Copy link** beside the reader and send the link to that person yourself.
+
+![The window Share project with a reader's email address and the button Grant view access](screen%20shots/share-project.webp)
+
+The link shows the project name and description, board names, columns and card titles. Card details, prompts, conversations, documents and files stay private. If the reader also needs a guide or files, share [documentation](08-knowledge.md) or a [Drive folder](09-files.md) separately. Leave **People** unchanged for a guest.
+
+Does the window say **Enable Google sign-in to share**? Then nothing can be shared yet. The owner sets up Google first, as **Access → Sign-in** describes.
 
 ## Check or stop guest access
 
 1. Open [Access → Guest Portal](https://phd-engineer-322707862847.asia-south1.run.app/access?tab=guest). Each row is one permission. Match the reader’s email and the item.
-2. Choose **Revoke** and confirm. To change ZIP permission, revoke the old documentation link and create a new one.
-3. If you want to stop all access, check the other rows for the same email. A parent folder also covers its subfolders. Existing workspace membership gives separate permissions. Files already saved by a reader stay on their computer.
+2. Choose **Revoke** and confirm.
+3. If you want to stop all access, do the same in the other rows with this email.
 
-![The owner can copy a link or revoke each guest permission](screen%20shots/guest-links.png)
+![Access with the tab Guest Portal, and Copy link and Revoke beside each permission](screen%20shots/guest-links.webp)
+
+A parent folder also covers its subfolders. Existing workspace membership gives separate permissions. Files already saved by a reader stay on their computer. To change ZIP permission, revoke the old documentation link and create a new one.
 
 ## Review access
 
-1. Open [Access](https://phd-engineer-322707862847.asia-south1.run.app/access). In **Browser sessions**, find your current browser before signing out any others.
-2. If you left your account open elsewhere, choose **Sign out everywhere else** and confirm. The browser you are using stays signed in.
-3. Check **Devices** separately. Find the old computer by its name and last activity. Revoke its access if it should no longer connect. A disconnected computer will need to sign in again.
-4. Open **Connected apps**. Choose **Disconnect** for an app you no longer use and confirm the name.
-5. Check **Tokens** for access keys you created yourself. Revoke unused keys. Any program using one will stop connecting until you set it up again.
+1. Open [Access → Browser sessions](https://phd-engineer-322707862847.asia-south1.run.app/access?tab=sessions). It lists each browser where you are signed in. **This browser** is the one you are using.
+2. If you left your account open elsewhere, choose **Sign out everywhere else** and confirm. This browser stays signed in.
+3. Open the tab **Devices**. Find the old computer by its name and last use, and choose **Revoke** if it should no longer connect. It then has to sign in again.
+4. Open **Connected apps**. Choose **Disconnect** for an app you no longer use.
+5. Open **Tokens**, which lists the access keys you made yourself. Revoke the ones you do not use. A program that uses one stops connecting until you set it up again.
+
+![Access with the tab Browser sessions, two browsers and Sign out everywhere else](screen%20shots/browser-sessions.webp)
 
 Signing out browsers, disconnecting an app and revoking a device are separate actions. If you lose a computer, check all three. Review **Audit** for unfamiliar activity if that tab is available.
 
 ## Pause just one computer
 
-1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) or **Knowledge → Docs** in the project. Check the computer name and folder carefully.
-2. Choose **Mark offline**. The pause applies to that device across its projects. The local copies stay on the computer. Your other computers can keep working. Until you resume it, `phd` on that computer says **Device is offline. Resume it in Devices.** Signing in again does not help.
-   Did the computer sign in with an access key? Then it needs `phd` 0.3.6 or newer: with an older one Claude there can still use the dashboard. A program that uses the key without `phd` is not paused at all. Revoke the key under **Access → Tokens** to stop it.
-3. Choose **Resume device**. The computer catches up with its next Claude Code session. To do it at once, run `phd context sync` in the linked project folder.
+1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and choose **Mark offline** beside the computer. Check its name first.
+2. To go on, choose **Resume device** in the same place. The computer catches up with its next Claude Code session. To do it at once, run `phd context sync` in the linked project folder.
 
-Use **Remove** if you want to revoke access to a lost computer. A pause is reversible.
+![Devices with Mark offline beside Office Mac, and Resume device beside Home Mac, which is marked offline](screen%20shots/device-offline.webp)
+
+The pause applies to that computer in all its projects. The files on it stay, and your other computers keep working. Until you resume it, `phd` there says **Device is offline. Resume it in Devices.** Signing in again does not help.
+
+Did the computer sign in with an access key? Then it needs `phd` 0.3.6 or newer: with an older one Claude there can still use the dashboard. A program that uses the key without `phd` is not paused at all. Revoke the key under **Access → Tokens** to stop it.
+
+A pause can be taken back. For a lost computer, choose **Remove** instead: that signs it out.
 
 ## Switch off background sync or remove the integration
 

@@ -174,12 +174,7 @@ If you and the dashboard both changed a page, the sync leaves that file alone an
 
 ### Pause everything from one computer
 
-1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and choose **Mark offline** beside the computer. All sync from it stops.
-2. To go on, choose **Resume device** in the same place.
-
-![Devices with Mark offline beside Office Mac, and Resume device beside Home Mac, which is marked offline](screen%20shots/device-offline.webp)
-
-Until you resume it, `phd` on that computer says **Device is offline. Resume it in Devices.** Neither `phd context start` nor signing in again undoes it. A computer that signed in with an access key needs `phd` 0.3.6 or newer for this. With an older one Claude there can still use the dashboard: update it, or revoke the key in [Access](https://phd-engineer-322707862847.asia-south1.run.app/access).
+[Pause just one computer](10-access.md#pause-just-one-computer) shows where to choose **Mark offline**. All sync from that computer then stops until you resume it.
 
 ## Tools only
 

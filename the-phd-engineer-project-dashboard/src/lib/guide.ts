@@ -644,20 +644,27 @@ Change the words between \`<\` and \`>\` and leave the signs out. If Terminal sa
 ### The first sign-in
 
 1. Open the address that you got when the dashboard was put online.
-2. Enter the **setup code**, your name, your email address and a password.
+2. Type the **Setup code** that came with it, then your name, your email address and a new password.
+3. Choose **Create owner account**.
+
+![The page Set up this workspace, filled in, with the button Create owner account](/guide/first-sign-in.webp)
 
 **You should see** the empty dashboard. You are now the owner and the code no longer works.
 
 ### Invite someone
 
 1. Open **Access → People** and choose **Invite person**.
-2. Send the link to the person.
+2. Type the person's email address. A **Member** can use every project. An **Owner** can also manage people and settings.
+3. Choose **Create invitation**.
+4. Choose **Copy link** and send the link to the person yourself. It is shown only now, and it works once.
 
-They sign in with their own account and see the projects in this workspace. To let someone read one thing without joining, see [Read, download and share documents](/guide?section=sharing).
+![The window Invite person with an email address and the button Create invitation](/guide/invite-person.webp)
+
+The person opens the link, types a name and a password and chooses **Join workspace**. Then they see every project in this workspace. To let someone read one thing without joining, see [Read, download and share documents](/guide?section=sharing).
 
 ### Choose how people sign in
 
-Under **Access → Sign-in** the owner can turn on email and password, Google and GitHub. You also choose how many browsers one person may use at once and after how many days they sign in again.
+Under **Access → Sign-in** the owner can turn on email and password, Google and GitHub. You also choose how many browsers one person may use at once and after how many days they sign in again. Then choose **Save**.
 
 - You cannot turn off the way you use yourself, so you cannot lock yourself out.
 - Turning off a way stops new sign-ins. Browsers that are signed in stay until you sign them out.
@@ -667,9 +674,13 @@ Under **Access → Sign-in** the owner can turn on email and password, Google an
 
 ### Remove access
 
+Open **Access** and choose the tab.
+
+![Access with its tabs, and Sign-ins, Turn off and Remove beside one person](/guide/access-people.webp)
+
 | Tab in Access | What you can stop there |
 |---|---|
-| **People** | A person. **Sign-ins** shows their browsers and computers |
+| **People** | A person. **Sign-ins** shows their browsers and computers. **Turn off** signs them out everywhere, and they cannot sign in until you choose **Turn on**. **Remove** deletes the account |
 | **Browser sessions** | A browser where you are signed in |
 | **Devices** | A computer that uses \`phd\` |
 | **Connected apps** | A program that signed in through the browser |
@@ -700,7 +711,11 @@ To update the dashboard later, run \`git pull\` in the same folder and then the 
 
 ### Is everything working?
 
-Open **Settings → Cloud**. It checks the database, the file storage, the secrets and the nightly clean-up. A part that needs attention says how to fix it. **Create folders** makes missing folders in the file storage.
+Open **Settings → Cloud**. It checks the database, the file storage, the secrets and the nightly clean-up.
+
+![Settings with the tab Cloud, where each part says Working or Needs attention](/guide/cloud-checks.webp)
+
+**Working** needs nothing. **Needs attention** says below the name what to do. **Create folders**, further down, makes missing folders in the file storage.
 
 ### What the command makes
 
