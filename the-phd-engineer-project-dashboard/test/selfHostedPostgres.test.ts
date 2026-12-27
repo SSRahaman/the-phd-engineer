@@ -93,7 +93,7 @@ test("the durability check: ok with fsync_writethrough, a warning that names the
   assert.equal(ok.state, "ok");
   const warn = await pgDurableCheck(async () => ({ walSyncMethod: "open_datasync" }));
   assert.equal(warn.state, "warn");
-  assert.match(warn.detail, /wal_sync_method is open_datasync.*power cut/);
+  assert.match(warn.detail, /power cut.*wal_sync_method is open_datasync/);
   assert.match(warn.fix ?? "", /deploy\/macmini\/setup\.sh again/);
   const unreadable = await pgDurableCheck(async () => { throw new Error("permission denied"); });
   assert.equal(unreadable.state, "warn", "a failure to read is a warning, never a failure of the deployment");

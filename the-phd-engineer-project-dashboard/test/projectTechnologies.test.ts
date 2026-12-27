@@ -18,6 +18,7 @@ test("Built on supports existing values, exact matches, arrays, duplicate remova
   assert.equal(frameworkLabel("frappe"), "Frappe");
   assert.equal(frameworkLabel("frappe,python,react-native"), "Frappe, Python, React Native");
   assert.equal(frameworkLabel("custom"), "custom");
+  assert.equal(frameworkLabel("nextjs,react,typescript,vue"), "Next.js, React, TypeScript, Vue", "a value the form does not offer has its name too");
   assert.equal(hasFramework("react-native", "react"), false);
   assert.equal(frameworkInput(["react", "react", " python "]), "react,python");
   assert.equal(frameworkInput(["react", {}]), undefined);

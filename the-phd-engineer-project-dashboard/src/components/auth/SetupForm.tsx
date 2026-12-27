@@ -72,7 +72,7 @@ export function SetupForm({ codeRequired, minPassword, google, github, initialEr
     <>
       <form ref={form} className="stack" method="post" onSubmit={submit} noValidate>
         {codeRequired && (
-          <Field label="Setup code" hint="Printed by the deploy script; it is the PHD_SETUP_CODE of this service." error={err("code")}>
+          <Field label="Setup code" hint="You got this code together with the address when the dashboard was put online. On the server it is the setting PHD_SETUP_CODE." error={err("code")}>
             <input className="input mono" name="setup-code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} autoFocus
               value={setupCode} onChange={(e) => { setSetupCode(e.target.value); clear(); }} />
           </Field>

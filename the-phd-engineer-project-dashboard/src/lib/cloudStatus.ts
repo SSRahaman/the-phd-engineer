@@ -163,7 +163,7 @@ export async function pgDurableCheck(read: () => Promise<{ walSyncMethod: string
     ? { id: "db-durable", label, state: "ok", detail: "PostgreSQL flushes every commit to the disk itself (wal_sync_method = fsync_writethrough)." }
     : {
         id: "db-durable", label, state: "warn",
-        detail: `PostgreSQL's wal_sync_method is ${method}. On a Mac that can leave the last commits in the drive's cache, where a power cut loses them.`,
+        detail: `A power cut can lose the last changes. PostgreSQL's wal_sync_method is ${method}, and on a Mac that can leave them in the drive's cache.`,
         fix: "On the Mac, run bash deploy/macmini/setup.sh again from your clone: it sets wal_sync_method = fsync_writethrough in the cluster's settings and restarts the database.",
       };
 }
@@ -214,7 +214,7 @@ export function clientIpCheck(req: Request): CloudCheck {
   if (setting.invalid) {
     return {
       id: "client-ip", label, state: "fail",
-      detail: `PHD_CLIENT_IP_HEADER names "${setting.invalid}", which is not one of the headers the app may believe.`,
+      detail: `The app may not see the real address of a visitor, so the limits on sign-in attempts can count wrong. The setting PHD_CLIENT_IP_HEADER names "${setting.invalid}", which is not one of the headers the app may believe.`,
       fix: `Set PHD_CLIENT_IP_HEADER to the header your proxy sets (${[...CLIENT_IP_HEADERS].join(", ")}), or leave it unset.`,
     };
   }
@@ -222,7 +222,7 @@ export function clientIpCheck(req: Request): CloudCheck {
   if (setting.header && !peer) {
     return {
       id: "client-ip", label, state: "warn",
-      detail: `PHD_CLIENT_IP_HEADER is ${setting.header}, but this server cannot see a request's connection, so the header is ignored.`,
+      detail: `The app may not see the real address of a visitor, so the limits on sign-in attempts can count wrong. The setting PHD_CLIENT_IP_HEADER is ${setting.header}, but this server cannot see a request's connection and ignores it.`,
       fix: "Start the server with the body guard: node --require ./server/bodyGuard.cjs server.js (server/README.md).",
     };
   }
@@ -372,15 +372,15 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   if (hosted) {
     add(process.env.PHD_SECRET?.trim()
       ? { id: "secret", label: "Encryption secret", state: "ok", detail: "PHD_SECRET is set." }
-      : { id: "secret", label: "Encryption secret", state: "fail", detail: "PHD_SECRET is not set. Sign-in cookies and stored git credentials cannot be protected.", fix: REDEPLOY });
+      : { id: "secret", label: "Encryption secret", state: "fail", detail: "Sign-ins and saved Git accounts cannot be protected, because the setting PHD_SECRET is empty.", fix: REDEPLOY });
     const fixed = (process.env.PHD_PUBLIC_URL || "").trim().replace(/\/+$/, "");
     const seen = opts.req ? publicOrigin(opts.req) : fixed;
     add(!fixed
-      ? { id: "url", label: "Public address", state: "warn", detail: "PHD_PUBLIC_URL is not set, so sign-in links are built from each request's Host header.", fix: "Set PHD_PUBLIC_URL to the address people use. " + REDEPLOY }
+      ? { id: "url", label: "Public address", state: "warn", detail: "Links for sign-in and invitations use the address at which somebody opened the page, which can be the wrong one. The setting PHD_PUBLIC_URL is empty.", fix: "Set PHD_PUBLIC_URL to the address people use. " + REDEPLOY }
       : { id: "url", label: "Public address", state: "ok", detail: `${fixed}${seen && seen !== fixed ? " (this request arrived on another address, which is fine for a custom domain you have not switched to yet)" : ""}` });
     add(process.env.PHD_CRON_SECRET?.trim()
       ? { id: "cron", label: "Daily clean-up", state: "ok", detail: "The scheduler's secret is set. Old unused files and expired bin entries are removed once a day." }
-      : { id: "cron", label: "Daily clean-up", state: "warn", detail: "No scheduler secret is set, so the scheduled clean-up cannot call in. The app still tidies up once a day when someone uses it.", fix: REDEPLOY });
+      : { id: "cron", label: "Daily clean-up", state: "warn", detail: "Old files and expired Bin entries are cleaned up only on days when someone uses the app. The scheduler cannot call it, because the setting PHD_CRON_SECRET is empty.", fix: REDEPLOY });
     if (opts.req) add(clientIpCheck(opts.req));
   }
   const backupDir = process.env.PHD_BACKUP_DIR?.trim();

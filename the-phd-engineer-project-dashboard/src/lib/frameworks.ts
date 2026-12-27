@@ -25,6 +25,33 @@ export const FRAMEWORKS: readonly FrameworkOption[] = [
   { value: "other", label: "Other" },
 ];
 
+/**
+ * Values the form does not offer and a project can hold: `phd link --create` and Claude send them. Without a name
+ * here they are shown as sent, in small letters. The agent's registry (`stacks/registry.json`) has the same names,
+ * and its test compares both lists.
+ */
+const ALSO_NAMED: readonly FrameworkOption[] = [
+  { value: "typescript", label: "TypeScript" },
+  { value: "laravel", label: "Laravel" },
+  { value: "rails", label: "Ruby on Rails" },
+  { value: "fastapi", label: "FastAPI / Flask / Litestar" },
+  { value: "flutter", label: "Flutter" },
+  { value: "electron", label: "Electron" },
+  { value: "nuxt", label: "Nuxt" },
+  { value: "angular", label: "Angular" },
+  { value: "svelte", label: "Svelte / SvelteKit" },
+  { value: "astro", label: "Astro" },
+  { value: "vue", label: "Vue" },
+  { value: "swift", label: "Swift / iOS" },
+  { value: "kotlin", label: "Kotlin / Android" },
+  { value: "java", label: "Java / Spring" },
+  { value: "csharp", label: "C# / .NET" },
+  { value: "cpp", label: "C++" },
+  { value: "php", label: "PHP" },
+  { value: "ruby", label: "Ruby" },
+];
+const NAMES = new Map([...ALSO_NAMED, ...FRAMEWORKS].map(f => [f.value, f.label]));
+
 // Keep single selections byte-for-byte compatible with existing projects and agents.
 // Multiple IDs share the existing text column. Match complete IDs (react ≠ react-native).
 export function frameworkIds(value: string | null | undefined): string[] {
@@ -36,7 +63,7 @@ export function hasFramework(value: string | null | undefined, id: string): bool
 }
 
 export function frameworkLabel(value: string | null | undefined): string | null {
-  return frameworkIds(value).map(id => FRAMEWORKS.find(f => f.value === id)?.label ?? id).join(", ") || null;
+  return frameworkIds(value).map(id => NAMES.get(id) ?? id).join(", ") || null;
 }
 
 /** Accept form arrays and existing single or comma-separated command line values. */

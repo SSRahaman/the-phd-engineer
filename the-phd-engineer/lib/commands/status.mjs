@@ -173,6 +173,8 @@ export async function doctor(argv, { env, cwd }) {
     if (!imp.writable && !imp.present) note(`${path.relative(link.root, imp.file)} ${imp.why}, so phd does not ${imp.readable ? "change" : "read or change"} it. To keep the SOP in Claude's context, ${imp.readable ? `add this line to it by hand: ${imp.importLine}` : `make it a plain file (or a link to a .md file the repository tracks) holding this line: ${imp.importLine}`}`);
   } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${shownUrl(found.url)}); hooks do nothing here` : "this folder is not linked to a project — hooks do nothing here. To link it: phd link");
 
-  say(failures ? `\n  ${bad(`${failures} problem${failures === 1 ? "" : "s"}`)} — run the fixes above, then phd doctor again.\n` : `\n  ${ok("All good.")}\n`);
+  // The guides tell people to look for "All good." as the sign that they are finished, so it also needs a linked folder (#card1662).
+  const ready = link ? ok("All good.") : `${ok("This computer is ready.")} This folder is not linked to a project of this dashboard. In the folder of your project: ${b("phd link")}`;
+  say(failures ? `\n  ${bad(`${failures} problem${failures === 1 ? "" : "s"}`)} — run the fixes above, then phd doctor again.\n` : `\n  ${ready}\n`);
   if (failures) process.exitCode = 1;
 }

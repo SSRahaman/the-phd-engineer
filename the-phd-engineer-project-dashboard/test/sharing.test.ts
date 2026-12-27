@@ -237,6 +237,16 @@ test("project view contains board titles but no workspace data or other project"
   assert.deepEqual((await (await view("","wrong@example.com")).json()).items,[]);
 });
 
+test("a guest's list stands in the order of its names, whatever the ids are (#card1662)", async () => {
+  const store = await getStore();
+  for (const name of ["Part 10", "zebra", "Part 9", "Atlas"]) {
+    const p = await store.createProject({ name, slug: name.toLowerCase().replace(" ", "-") });
+    await grant("project", p.id, { email: "ordered@example.com" });
+  }
+  const { items } = await (await view("", "ordered@example.com")).json();
+  assert.deepEqual(items.map((i: { title: string }) => i.title), ["Atlas", "Part 9", "Part 10", "zebra"]);
+});
+
 test("embedded images in the ZIP and viewer must be referenced by a shared page and belong to its project", async () => {
   const {saveAttachment} = await import("../src/lib/attachments");
   const store = await getStore();

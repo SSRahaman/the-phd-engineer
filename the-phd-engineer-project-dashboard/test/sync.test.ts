@@ -71,6 +71,19 @@ test("devices: register, link a folder, resolve a working directory to its proje
   assert.deepEqual([byPath?.project.id, byPath?.via], [other.id, "path"]);
 });
 
+test("a folder that is linked to another project leaves the one before, on Devices and for its sessions (#card1662)", async () => {
+  const store = await getStore(), id = "dev-linked-again";
+  await registerDevice({ id, name: "Studio" }, localPrincipal());
+  const [first, second, third] = [await store.createProject({ name: "First", slug: "first" }), await store.createProject({ name: "Second", slug: "second" }), await store.createProject({ name: "Third", slug: "third" })];
+  await linkDevicePath(id, first.id, "/work/atlas");
+  await linkDevicePath(id, third.id, "/work/atlas/packages/web");
+  await linkDevicePath(id, second.id, "/work/Atlas/");
+  assert.deepEqual((await getDevice(id))?.paths, { [third.id]: "/work/atlas/packages/web", [second.id]: "/work/Atlas/" }, "a folder inside it keeps its own project");
+  assert.equal((await resolveProject({ cwd: "/work/atlas/src", deviceId: id }))?.project.id, second.id);
+  await linkDevicePath(id, second.id, null);
+  assert.deepEqual((await getDevice(id))?.paths, { [third.id]: "/work/atlas/packages/web" });
+});
+
 test("a computer says whether background sync is on, and one that does not say so stays unknown (#card1407)", async () => {
   const id = "dev-background-01";
   const says = async (backgroundSync?: unknown) => {

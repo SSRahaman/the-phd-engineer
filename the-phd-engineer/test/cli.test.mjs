@@ -325,3 +325,19 @@ test("every command of a computer that is marked offline says how it comes back,
     assert.deepEqual([start.code, JSON.parse(start.stdout || "{}")], [0, { systemMessage: "PhD Engineer: Device is offline. Resume it in Devices." }]);
   } finally { for (const f of refusals) f.times = 0; }
 });
+
+test("doctor says All good only where the folder is linked, and names the next step elsewhere (#card1662)", async () => {
+  const box = sandbox();
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test" }, box.env);
+  // No `claude` on this PATH, so its registration is a note and no problem.
+  const env = { ...box.env, PATH: [path.dirname(process.execPath), "/usr/bin", "/bin"].join(path.delimiter) };
+  assert.equal((await runCli(["setup", "--no-mcp"], { env, cwd: box.root })).code, 0);
+  const project = makeRepo(path.join(box.root, "shop"), box.env, { "README.md": "# shop\n" });
+  await runCli(["link", "--project", "p_shop"], { env, cwd: project });
+  const linked = await runCli(["doctor"], { env, cwd: project }), elsewhere = await runCli(["doctor"], { env, cwd: box.root });
+  assert.equal(elsewhere.code, 0, elsewhere.stdout);
+  assert.doesNotMatch(elsewhere.stdout, /All good/);
+  assert.match(elsewhere.stdout, /This computer is ready\. This folder is not linked to a project of this dashboard\. In the folder of your project: phd link/);
+  assert.equal(linked.code, 0, linked.stdout);
+  assert.match(linked.stdout, /All good\./);
+});

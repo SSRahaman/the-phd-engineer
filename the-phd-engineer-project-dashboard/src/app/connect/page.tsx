@@ -117,7 +117,7 @@ export default async function ConnectPage() {
             <div className="stack-sm">
               <span className="label">Sign in to this dashboard</span>
               <Command text={`phd login --url ${base}`} />
-              <p className="hint">Open the link in Terminal. Check that the codes match, click Approve and wait for Terminal to confirm sign-in.</p>
+              <p className="hint">A page opens in your browser. If it does not, open the link that Terminal shows. Check that the codes match, click <strong>Approve</strong> and wait for Terminal to confirm the sign-in.</p>
             </div>
             <div className="stack-sm">
               <span className="label">Set up Claude Code</span>

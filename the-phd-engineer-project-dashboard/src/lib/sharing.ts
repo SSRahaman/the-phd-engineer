@@ -44,12 +44,15 @@ export async function grantTitle(g: Selection) {
 }
 
 const missing = () => fail("This item is unavailable for this account.", 404);
+/** The store answers in the order of random ids, so a new item could stand anywhere in a guest's list. */
+const byTitle = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 export async function readShared(email: string, q: URLSearchParams) {
   const access = await getDocStore();
   const id = q.get("id");
   if (!id) {
     const grants = await access.query<Grant>(SHARES, { where: [["email","==",email]] });
-    return json({ email, items: grants.filter(g => g.email === email).map(g => ({ id: g.id, type: g.type, title: g.title })) });
+    const mine = grants.filter(g => g.email === email).sort((a, b) => byTitle.compare(a.title, b.title) || a.createdAt.localeCompare(b.createdAt));
+    return json({ email, items: mine.map(g => ({ id: g.id, type: g.type, title: g.title })) });
   }
   if (!grantId.safeParse(id).success) return missing();
   // Resolve the live permission on every request, including nested file reads and ZIP downloads.

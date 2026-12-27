@@ -197,13 +197,17 @@ export async function linkedProject(deviceId: string): Promise<(path: string) =>
   return (path) => byFolder.get(norm(path)) ?? null;
 }
 
-/** Record where `projectId` is checked out on this device. (`path` null = unlink.) */
+/**
+ * Record where `projectId` is checked out on this device. (`path` null = unlink.)
+ * >>> A folder belongs to one project, as its `.phd.json` does. A project that had the same folder loses it, or the
+ * folder stood under both on Devices and its sessions could go to the older one (#card1662).
+ */
 export async function linkDevicePath(deviceId: string, projectId: string, path: string | null): Promise<Device | null> {
   if (!DEVICE_ID.test(deviceId)) return null;
   return changeDoc<DeviceDoc>(await getDocStore(), DEVICES, deviceId, (d) => {
     if (!d) return null;
-    const paths = { ...d.paths };
-    if (path) paths[projectId] = path; else delete paths[projectId];
+    const paths = Object.fromEntries(Object.entries(d.paths ?? {}).filter(([id, at]) => id !== projectId && !(path && samePath(at, path))));
+    if (path) paths[projectId] = path;
     return { paths, lastSeenAt: new Date().toISOString() };
   });
 }
