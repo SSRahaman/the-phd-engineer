@@ -105,9 +105,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
       if (bench) { patch.rootPath = `${bench.replace(/[/\\]+$/, "")}/apps/${patch.frappeApp}`; if (!eff.benchPath) patch.benchPath = bench; }
     }
   }
-  // After the checks above, so that a refusal here tells nobody what an admin has chosen.
-  const was = ((b as { was?: unknown }).was ?? {}) as Record<string, unknown>, stored = current as unknown as Record<string, string | null | undefined>;
-  if (Object.keys(patch).some((k) => savedSince(was[k], stored[k] ?? "", patch[k] ?? ""))) return json({ error: "Someone changed this project after you began. Choose which text to keep.", code: "changed" }, 409);
+  // After the checks above, so that a refusal here tells nobody what an admin has chosen. Compared with what the form was
+  // served: an address stored long ago can hold a token, and the form was shown it without one.
+  const was = ((b as { was?: unknown }).was ?? {}) as Record<string, unknown>, there = servedProject(current, admin) as unknown as Record<string, string | null | undefined>;
+  if (Object.keys(patch).some((k) => savedSince(was[k], there[k] ?? "", patch[k] ?? ""))) return json({ error: "Someone changed this project after you began. Choose which text to keep.", code: "changed" }, 409);
   try {
     const updated = await store.updateProject(id, patch);
     if (!updated) return fail("project not found", 404);
