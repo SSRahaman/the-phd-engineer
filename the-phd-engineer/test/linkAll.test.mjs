@@ -895,6 +895,15 @@ test("a folder that cannot be linked is named with the next step, and nothing is
   assert.match((await pc.run(["--all", "--check"], top)).stdout, /sales_app +its \.phd\.json names a project that is not in this dashboard/);
 });
 
+test("a repository that is cloned with a second name for SSH, as for a second account, finds its project", async () => {
+  const { at, run, service, fake, linkOf } = await computer([{ id: "p_shop", ref: "proj7", name: "Old website", repoUrl: "https://github.com/demo-shop/website" }]);
+  service("Shop/website", { address: "git@github.com-work:demo-shop/website.git" });
+  const r = await run(["--all", "--yes"], at("Shop"));
+  assert.match(r.stdout, /1  website +goes to Old website #proj7, by its Git address +github\.com\/demo-shop\/website\n/);
+  assert.equal(linkOf("Shop/website"), "p_shop");
+  assert.deepEqual(fake.projects.map((p) => p.name), ["Old website", "Shop"]);
+});
+
 test("a service that gets its address on GitHub later is news for the dashboard, and only once", async () => {
   const { at, run, service, fake, named, env } = await computer(), api = service("Shop/api"), web = service("Shop/web", { address: "https://github.com/demo-work/web.git" });
   assert.equal((await run(["--all", "--yes"], at("Shop"))).code, 0);
