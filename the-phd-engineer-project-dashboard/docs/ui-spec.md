@@ -372,6 +372,7 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - Colour is never the only signal (a Bug badge says "Bug"; a status dot has a text label).
 - Contrast ≥ 4.5:1 for text (the tokens above satisfy this in both themes).
 - Targets ≥ 32px (≥ 40px on touch widths).
+- A question that is answered with Cancel gives the focus back to its button (`ConfirmButton`), and **All notes** to the note that was open.
 - Overlays trap focus and restore it on close; Esc closes. An element with `tabindex="-1"` (a listbox
   option, an unselected tab) is not a Tab stop and is not counted as one by the trap.
 - Loading inside a page that is open: keep the previous content and show a small `Spinner` in the

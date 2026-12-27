@@ -168,7 +168,7 @@ You can also ask Claude to add a card.
 ### Good to know
 
 - An open board does not change by itself when Claude works on it. Switch to another tab or app and come back, or choose **Refresh**. Your search and filters stay as they are.
-- What you type in a card stays in your browser until you save it, also when you close the card or lose the connection. Open the card again to save it. **Discard** throws it away.
+- What you type in a card stays in your browser until you save it, also when you close the card or lose the connection. Open the card again to save it. **Discard** throws it away. If somebody deletes the card, restore it from the **Bin**: your words are still in it.
 - **All**, **Tasks** and **Bugs** count the cards in **To do**, **Working on it** and **Testing**. Cards in **UAT** and **Done** are still there and can be searched.
 - The **History** of a card shows each move, who made it and why.
 - Every card has a short name such as \`#card12\`, and every project one such as \`#proj3\`. You can use them when you write to Claude.
@@ -309,7 +309,7 @@ A shared project shows its name, description, columns and card titles. A shared 
     body: `Press **Cmd K** on a Mac or **Ctrl K** on another computer. On a phone, use the magnifier at the top. One box searches projects, boards, cards, notes, documents, rules, memory, conversations, computers, skills and the names of files in **Drive**.
 
 - **Type a few words.** Each word you add makes the list shorter. Capital letters do not matter, but spelling does.
-- **Open a result** with the arrow keys and Return, or select it. Esc closes the box.
+- **Open a result** with the arrow keys and Return, or select it. A document opens at once, a note opens the list of notes. Esc closes the box.
 - **Type a short name** such as \`#card12\` to go straight to that card.
 - **Leave the box empty** to see what you opened lately and every page of the app.
 

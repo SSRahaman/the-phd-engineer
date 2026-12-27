@@ -76,6 +76,8 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
   const { data: notes, failed, reload, setData } = useFetched<Note[]>(url);
   /** The note in the editor. `note` is null for one that does not exist yet. */
   const [open, setOpen] = useState<{ format: Format; note: Note | null } | null>(null);
+  /** The note whose editor was closed last. Its button takes the focus back, or the next Tab begins at the top of the page. */
+  const [left, setLeft] = useState("");
   const [q, setQ] = useState("");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const owner = useDraftOwner();
@@ -115,7 +117,7 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
   if (notes === undefined) return <Spinner label="Loading notes" />;
   if (open) {
     return <NoteEditor key={open.format} projectId={projectId} app={app} format={open.format} note={open.note} onSaved={saved} newest={newest}
-      onClose={() => setOpen(null)} onLeft={reload} />;
+      onClose={() => { setLeft(open.note?.id ?? open.format); setOpen(null); }} onLeft={reload} />;
   }
 
   return (
@@ -141,7 +143,7 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
           {begun.map(({ format, words }) => (
             <li key={format} className="row">
               <span className="row-main">
-                <button type="button" className="row-title row-link" onClick={() => setOpen({ format, note: null })}>{words?.value.title.trim() || "Untitled"}</button>
+                <button type="button" className="row-title row-link" autoFocus={left === format} onClick={() => setOpen({ format, note: null })}>{words?.value.title.trim() || "Untitled"}</button>
                 <span className="row-meta"><span>{FORMATS[format]}</span><span>Not saved yet</span></span>
               </span>
             </li>
@@ -149,7 +151,7 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
           {shown.map((n) => (
             <li key={n.id} className="row">
               <span className="row-main">
-                <button type="button" className="row-title row-link" onClick={() => setOpen({ format: n.format, note: n })}>{n.title}</button>
+                <button type="button" className="row-title row-link" autoFocus={left === n.id} onClick={() => setOpen({ format: n.format, note: n })}>{n.title}</button>
                 <NoteMeta note={n} />
               </span>
               <span className="row-end is-inline">
