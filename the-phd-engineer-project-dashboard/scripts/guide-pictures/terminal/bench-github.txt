@@ -16,8 +16,8 @@
 [4]     1. In the browser, signed in as demo-work, open https://github.com/new
        Make a repository with the name sales_app. Leave it empty: no README and no other file.
        Choose Private, unless everybody may read the code.
-    2. In this folder: git remote add origin https://demo-work@github.com/demo-work/sales_app.git
-    3. Then, in a terminal: git push -u origin version-16
+[6]     2. In this folder: git remote add origin https://demo-work@github.com/demo-work/sales_app.git
+[7]     3. Then, in a terminal: git push -u origin version-16
 
   When Git asks for a password, put in a personal access token of demo-work, not the password of the website.
   To make one, sign in to GitHub as demo-work and open https://github.com/settings/personal-access-tokens

@@ -965,19 +965,17 @@ Do this for your own apps only. A stock app has its place already.
    \`\`\`
 
 3. Two questions ask for your name and your e-mail address. Your saved versions show them. Return keeps what stands in brackets.
-4. Terminal now shows three steps. Do the first one in the browser and the other two here.
-5. The last of the three steps asks for a password. Paste the token of this account and press Return. You see nothing while you paste.
+4. Terminal now says that the account was not set, because the app has no address on GitHub yet, and shows three steps. Do the first one in the browser.
+5. Does Terminal also show a line with \`credential.helper\`? Type it now. Then Git remembers the token, on Linux for ten hours, and Claude can send code too.
+6. Do the second of the three steps here. Type only what stands after the colon.
+7. Do the third one in the same way.
+8. Git asks for a password. Paste the token of this account and press Return. You see nothing while you paste.
 
 ![Terminal asks for a name and shows three steps that put sales_app on GitHub](/guide/bench-github.webp)
 
 **You should see** a last line that begins with \`branch\`, and the files of your app on GitHub. Do the same in the folder of \`hr_tools\`. It can use another account.
 
-- **Does Terminal also show a line with \`credential.helper\`?** Type it before you send the app. Then Git remembers the token, on Linux for ten hours, and Claude can send code too. Without such a line, Git remembers it by itself.
-- **A check mark in place of the three steps** means that the app has its place already. Type this line once and paste the token.
-
-  \`\`\`
-  git push -u origin HEAD
-  \`\`\`
+**A check mark in place of the three steps** means that the app has its place already. Type \`git push\` once and paste the token. If Git answers with a line that begins with \`git push --set-upstream\`, type that line.
 
 ### 4. Link the bench
 
