@@ -59,7 +59,7 @@ The dashboard keeps one folder of each computer for a project, and it takes page
 - **Any folder takes it once the other one is gone** from the disk, such as a worktree that was removed.
 - **Between two clones a person decides**, with `phd link` in the right one.
 - **A worktree in which somebody ran `phd link` keeps the place**, because some people work in one for good. `tieFolder` notes it (`byHand` in `state.json`), a session does not. `phd link` in the repository's own folder ends it.
-- **`phd docs sync` in a worktree that lost the place** says that the pages come from the repository's own folder, and to merge the branch first. `phd link` in a worktree inside that folder, where Claude Code makes them, says that there is nothing to do. Both used to send people to `phd link --create`, and the next merge would have moved the whole repository to that new project.
+- **`phd docs sync` in a worktree that lost the place** says that the pages come from the repository's own folder, and to merge the branch first. `phd link` in a worktree inside that folder, where Claude Code makes them, says that there is nothing to do. It used to name `phd link --create`, and the next merge would have moved the whole repository to that new project.
 
 What a session in a worktree wrote is in the dashboard before its branch is merged. The repository's own folder downloads it as soon as it has the place back. `git status` shows it there, and `git merge` stops with “Your local changes … would be overwritten”. `git stash`, the merge and `git stash pop` go past it. A second computer that syncs before its `git pull` meets the same.
 
