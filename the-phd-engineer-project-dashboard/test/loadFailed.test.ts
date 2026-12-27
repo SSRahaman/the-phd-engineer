@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -197,6 +197,14 @@ test("the button does nothing while the list is being asked for: a second reques
   assert.equal(asks, 0);
   ui.press({ ...failed, busy: false });
   assert.equal(asks, 1);
+});
+
+test("a page of the server does not draw a read that failed as an empty list, and offers to try again", () => {
+  const pages = readdirSync(path.join(root, "src/app"), { recursive: true, encoding: "utf8" }).filter((f) => /page\.tsx$/.test(f));
+  assert.ok(pages.length > 10);
+  const source = (f: string) => readFileSync(path.join(root, "src/app", f), "utf8");
+  assert.deepEqual(pages.filter((f) => /\.catch\(\(\) => \[\]\)/.test(source(f))), [], "catch with null, and show PartFailed");
+  for (const f of ["page.tsx", "connect/page.tsx"]) assert.match(source(f), /<PartFailed what="The /, f);
 });
 
 test("the sentence says what could not be loaded and why, with the button", () => {
