@@ -4,7 +4,9 @@ import path from "node:path";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { cachedContext, setupDocs, syncDocs } from "../lib/documentation.mjs";
-import { cleanup, git, makeRepo, sandbox } from "./helpers/fixtures.mjs";
+import { runWorker } from "../lib/hooks.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox } from "./helpers/fixtures.mjs";
 
 after(cleanup);
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -78,6 +80,29 @@ test("the folder of the project takes its place back from a worktree, and from a
   fs.rmSync(clone,{recursive:true});
   assert.equal((await t.sync()).status,"Synced");
   assert.deepEqual(t.linked,[t.root,t.root]);
+});
+
+test("a worktree that a person linked keeps the place, and one that only a session opened gives it back (#card1665)",async()=>{
+  const fake=await startFakeDashboard({projects:[]});
+  try {
+    const box=sandbox({PHD_URL:fake.url,PHD_TOKEN:TEST_TOKEN}), own=makeRepo(path.join(box.root,"work"),box.env), tree=path.join(box.root,"next");
+    const phd=async(cwd,...args)=>{const r=await runCli(args,{env:box.env,cwd});return r.code===0 ? r : assert.fail(r.stdout+r.stderr);};
+    await phd(own,"link","--create","Work");
+    git(own,box.env,"add","-A");git(own,box.env,"commit","-qm","link");git(own,box.env,"worktree","add","-q","-b","next",tree);
+    const projectId=fake.projects[0].id, place=()=>[...fake.devices.values()][0].paths[projectId];
+    const session=root=>runWorker({...box.env,PHD_HOOK_PAYLOAD:JSON.stringify({kind:"start",root,projectId,cwd:root})});
+    await session(tree);
+    assert.equal(place(),tree);
+    await session(own);
+    assert.equal(place(),own);
+    await phd(tree,"link");
+    await session(own);
+    assert.equal(place(),tree);
+    await phd(tree,"docs","sync");
+    await phd(own,"link");                        // and the last word of the person counts
+    await session(tree);
+    assert.equal(place(),own);
+  } finally { await fake.close(); }
 });
 
 test("the download destination cannot be a symbolic link or an unversioned folder",async()=>{

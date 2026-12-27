@@ -5,6 +5,7 @@ import { readConfigFile, readJsonFile, writeJsonFile } from "./config.mjs";
 import { commonGitDir, documentationGit, remoteOf } from "./git.mjs";
 import { lockDir, configDir } from "./paths.mjs";
 import { applySop } from "./sop.mjs";
+import { readState } from "./state.mjs";
 import { waitLock } from "./lock.mjs";
 import { ApiError } from "./api.mjs";
 import { bytes as sized, Fail, printable } from "./log.mjs";
@@ -218,9 +219,11 @@ function compare({local, large, remote, known, remove, accept}) {
  * The dashboard keeps one folder of each computer for a project. The first session in a second working copy (`git worktree`, which Claude
  * Code makes by itself) takes that place, and from then on the pages of the project stayed behind until somebody ran `phd link` (#card1665).
  * So the folder of the repository itself takes it back, and any folder does once the other one is gone. Between two clones a person decides.
+ * >>> RULE: a folder in which a person ran `phd link` (`byHand`) keeps the place, also when it is a worktree: some work in one for good.
  */
-async function takesBack(root,other) {
+async function takesBack(root,other,env) {
   if (!fs.existsSync(other)) return true;
+  if (readState(env).links?.[other]?.byHand) return false;
   const own = await commonGitDir(root);
   try { return own === fs.realpathSync(path.join(root,".git")) && own === await commonGitDir(other); } catch { return false; }
 }
@@ -283,7 +286,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     heard = Date.now();
     let summary = await getManifest();
     if (summary.registeredRoot && summary.registeredRoot !== root) {
-      if (!await takesBack(root,summary.registeredRoot)) throw new Error("Another folder is linked on this device. Check Devices before relinking.");
+      if (!await takesBack(root,summary.registeredRoot,env)) throw new Error("Another folder is linked on this device. Check Devices before relinking.");
       const remoteUrl = await remoteOf(root);
       await ask(o => api.post("/api/agent/link",{deviceId,projectId,path:root,remoteUrl},o));
     }

@@ -245,7 +245,7 @@ export async function tieFolder({ api, cfg, env, root, project, remoteUrl, git =
   const binding = await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: project.id, path: root, remoteUrl });
   rememberLink(env, { root, projectId: project.id, url: cfg.url });
   updateState((s) => {
-    if (s.links?.[root]) s.links[root].posted = true;
+    if (s.links?.[root]) Object.assign(s.links[root], { posted: true, byHand: true });      // `byHand`: no session takes the place of this folder (`takesBack` in lib/documentation.mjs)
     Object.assign(projectState(s, project.id), { name: project.name, ref: project.ref, frappeApp: project.frappeApp ?? null });
   }, env);
   tell("linked", { before, file, written, repository: binding?.repository });

@@ -337,7 +337,8 @@ export async function startFakeDashboard(opts = {}) {
         const context = { project: { id: project.id, name: project.name, ref: project.ref }, pages: files.length, ...fake.context };
         const contextVersion = createHash("sha256").update(JSON.stringify(context)).digest("hex");
         const version = createHash("sha256").update(JSON.stringify(files.map((f) => [f.path, f.hash, f.updatedAt]))).digest("hex");
-        return answer(200, { files, latest: null, version, contextVersion, context: url.searchParams.get("context") === contextVersion ? undefined : context });
+        const registeredRoot = fake.devices.get(url.searchParams.get("deviceId"))?.paths[project.id];
+        return answer(200, { files, latest: null, version, registeredRoot, contextVersion, context: url.searchParams.get("context") === contextVersion ? undefined : context });
       }
       fake.docsNow++;
       fake.docsBusiest = Math.max(fake.docsBusiest, fake.docsNow);
