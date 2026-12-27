@@ -348,7 +348,7 @@ DocStore: `devices`, `claudeSessions`, `claudeTurns/<sessionId>`, `claudeParts/<
 `claudeFiles/<deviceId>`. Raw transcript bytes: ObjectStore `claude/sessions/<sessionId>/<part>.jsonl`.
 
 ```ts
-interface Device { id: string; name: string; hostname: string | null; platform: string | null; userId: string | null; tokenId: string | null; agentVersion: string | null; createdAt: string; lastSeenAt: string; paths: Record<string /*projectId*/, string> }
+interface Device { id: string; name: string; hostname: string | null; platform: string | null; userId: string | null; tokenId: string | null; agentVersion: string | null; backgroundSync: boolean | null /* null: phd before 0.3.6 does not say */; createdAt: string; lastSeenAt: string; paths: Record<string /*projectId*/, string> }
 interface ClaudeSession { id: string /* Claude's session uuid */; projectId: string | null; deviceId: string | null; deviceName: string | null; devices: string[]; cwd: string | null; gitBranch: string | null; title: string | null; model: string | null; startedAt: string; lastActivityAt: string; status: "active" | "idle" | "ended"; turnCount: number; lineCount: number; byteCount: number; parts: number }
 interface ClaudeTurn { seq: number; role: "user" | "assistant"; text: string; tools: string[]; ts: string | null; uuid: string | null; attachments: string[] }
 ```
@@ -356,7 +356,7 @@ A computer that is marked offline (`devicePauses`) gets 403 `{ error: "Device is
 from every route, and 423 with the same body from `/api/devices` and `/api/claude/sync` (`pausedStatus` in `src/lib/auth/policy.ts` says why).
 
 Routes (all need a principal; POST/PUT/DELETE need `write`):
-- `POST /api/devices` `{ id?, name, hostname, platform, agentVersion }` → Device (upsert by id; binds the calling token)
+- `POST /api/devices` `{ id?, name, hostname, platform, agentVersion, backgroundSync? }` → Device (upsert by id; binds the calling token)
 - `GET /api/devices` · `PATCH /api/devices/{id}` `{ name?, paths? }` · `DELETE /api/devices/{id}`
 - `POST /api/claude/sync` `{ deviceId, sessionId, cwd, projectId?, gitBranch?, model?, offset, chunk, event? }`
   `chunk` = whole JSONL lines, ≤ 4 MiB — or exactly ONE line sent alone, ≤ 24 MiB (a pasted image is
