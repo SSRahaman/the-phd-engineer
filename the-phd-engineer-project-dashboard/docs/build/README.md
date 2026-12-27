@@ -38,6 +38,15 @@ computer runs 0.3.6: it repeats an adding call that got no answer, and an older 
 - The dashboard keeps the name of a deleted skill for 30 days, so sending it again is refused. The answer names **Restore**.
 - An address that was stored long ago with a token in it can still be changed, and the token is never in an answer.
 
+**Checked before the release**
+
+- Both whole suites: 1,887 of the dashboard and 799 of the agent pass, none fails. The stores ran on SQLite, on the stand-in for Firestore and on a real PostgreSQL 19 as well.
+- Real browser and real `phd` on the production build: every page at two widths, typed words on a cut, slow and hanging line, two tabs, two people, two
+  computers with one skill, and one tab that stays open while the release changes, forward and back.
+- `phd` 0.3.2 to 0.3.6 against this dashboard, and 0.3.6 against the one before it.
+- Each part had a second reader who tried to break it. Three more read the joined release: access and data, the pages, old callers. They found one loss of
+  words on the way back to the older release, one in the Drive and several smaller faults. All are repaired, apart from what stands below.
+
 **Known and not fixed.** A request typed while the dashboard does not answer is not in the log later; the conversation that holds it is sent. A
 conversation that begins without a connection gets the dashboard's tools only after `/mcp` and a reconnect of phd. An upload under a taken name in the
 Drive replaces the old file for good (#card1581, next release). An open page does not say by itself that the sign-in has ended; the next click or save does
