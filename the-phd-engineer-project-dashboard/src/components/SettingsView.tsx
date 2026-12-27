@@ -91,17 +91,19 @@ interface FilesAnswer {
 
 function Retention() {
   const { data, failed, reload } = useFetched<FilesAnswer>("/api/files/settings");
-  const [draft, setDraft] = useState<{ attachments: string; bin: string } | null>(null);
+  const [draft, setDraft] = useState<Partial<{ attachments: string; bin: string }> | null>(null);
   const [busy, setBusy] = useState(false);
 
   if (!data) return failed ? <LoadFailed what="The file settings" {...failed} /> : <Spinner label="Loading file settings" />;
-  const shown = draft ?? { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays) };
+  const shown = { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays), ...draft };
 
   async function save() {
+    const was = data!.settings, attachments = Number(shown.attachments) || 0, bin = Number(shown.bin) || 0;
     setBusy(true);
     const res = await fetch("/api/files/settings", {
       method: "PUT", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ attachmentRetentionDays: Number(shown.attachments) || 0, binRetentionDays: Number(shown.bin) || 0 }),
+      // Only what was changed here. Somebody else can have changed the other number since this page was opened (#card1566).
+      body: JSON.stringify({ ...(attachments !== was.attachmentRetentionDays && { attachmentRetentionDays: attachments }), ...(bin !== was.binRetentionDays && { binRetentionDays: bin }) }),
     }).catch(() => null);
     setBusy(false);
     if (res?.status === 403) { toast("Only an admin can change how long files are kept.", "error"); return; }
@@ -116,10 +118,10 @@ function Retention() {
       {failed && <LoadFailed what="The file settings" {...failed} />}
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Unused attachments, days" hint="An attachment no card, note or doc refers to is removed after this long. 0 keeps them.">
-          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.attachments} onChange={(e) => setDraft({ ...shown, attachments: e.target.value })} />
+          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.attachments} onChange={(e) => setDraft({ ...draft, attachments: e.target.value })} />
         </Field>
         <Field label="Bin, days" hint="Deleted things stay restorable this long. 0 keeps them until you empty the bin.">
-          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.bin} onChange={(e) => setDraft({ ...shown, bin: e.target.value })} />
+          <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.bin} onChange={(e) => setDraft({ ...draft, bin: e.target.value })} />
         </Field>
         <div className="cluster">
           <button type="submit" className="btn btn-primary" disabled={busy || draft === null}>Save</button>

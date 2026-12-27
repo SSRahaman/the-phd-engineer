@@ -52,6 +52,22 @@ const indexOf = (files: number): ProjectIndex => ({
 });
 const parts = (db: FirestoreStandIn, table: string) => [...db.docs.keys()].filter((path) => path.startsWith(`phd_${table}/`) && path.includes("/blobs/"));
 
+test("a long lane whose deletion stops half way is deleted again, and the Bin gives every card back", async () => {
+  const { db, driver, store, lanes } = await workspace(), at = "2026-01-05T10:00:00.000Z";
+  const cards = Array.from({ length: 200 }, (_, i) => ({ id: `c${i}`, ref: `card${i + 1}`, column_id: lanes[0].id, title: `Card ${i}`, tags: "[]", position: i, created_at: at, updated_at: at }));
+  await driver.writeAll("cards", cards);
+  await driver.writeAll("card_moves", cards.flatMap(({ id }) => [1, 2, 3].map((n) => ({ id: `${id}-${n}`, card_id: id, kind: "edit", note: "Edited", by: "you", created_at: at }))));
+  let commits = 0;
+  db.pause = async (what) => { if (what === "commit" && ++commits === 2) throw new Error("the server was stopped"); };
+  await assert.rejects(store.deleteColumn(lanes[0].id), /stopped/);
+  db.pause = async () => {};
+  await store.deleteColumn(lanes[0].id);
+  const oldest = (await store.listTrash()).at(-1)!;
+  assert.equal(oldest.origin, "Atlas board · 200 cards");
+  await store.restoreTrash(oldest.id);
+  assert.deepEqual([(await driver.find("cards", { column_id: lanes[0].id })).length, (await driver.find("card_moves")).length], [200, 600]);
+});
+
 test("a project deleted while its index is on the way stays deleted, and nothing of the index is left", async () => {
   const { db, store, project } = await workspace();
   await store.saveProjectIndex(project, indexOf(9_000));
@@ -59,6 +75,17 @@ test("a project deleted while its index is on the way stays deleted, and nothing
   await whileSaving(db, async () => { answer = await store.saveProjectIndex(project, indexOf(30_000)); }, () => store.deleteProject(project));
   assert.equal(answer, null, "the computer is told that the project is not there");
   assert.deepEqual([...db.docs.keys()].filter((path) => path.startsWith("phd_projects/")), []);
+});
+
+test("a larger index stored while its project is being deleted leaves no part of its file tree (#card1566)", async () => {
+  const { db, store, project } = await workspace();
+  await store.saveProjectIndex(project, indexOf(9_000));
+  // The deletion has read the project and knows one part of the tree. The next index has more of them.
+  await whileSaving(db, () => store.deleteProject(project), () => store.saveProjectIndex(project, indexOf(30_000)));
+  assert.deepEqual([...db.docs.keys()].filter((path) => path.startsWith("phd_projects/")), []);
+  const [entry] = await store.listTrash();
+  await store.restoreTrash(entry.id);
+  assert.equal((await store.getProject(project))?.fileCount, 9_000, "restored as it was when it was deleted");
 });
 
 test("two computers send their index at the same moment: one is stored whole, with no part of the other", async () => {
@@ -192,6 +219,7 @@ test("an ordinary save reads and writes a few rows and no list", async () => {
   assert.deepEqual(await costs(() => store.updateCard(card, { body: String.fromCodePoint(0x915).repeat(40_000) })), [3, 3], "a very long text costs the same");
   assert.deepEqual(await costs(() => store.addCardFeedback({ cardId: card, note: "Looked at it", by: "ai" })), [3, 3]);
   assert.deepEqual(await costs(() => store.updateCard(card, { title: "Sign in" }, "you")), [2, 1], "nothing changed, so there is nothing to tell the board");
-  assert.deepEqual(await costs(() => store.moveCard(card, lanes[1].id, 0)), [4, 3]);
+  // Written as well: the lane it goes to, so that nothing is stored when the lane is deleted in that moment (#card1567).
+  assert.deepEqual(await costs(() => store.moveCard(card, lanes[1].id, 0)), [4, 4]);
   assert.deepEqual(await costs(() => store.updateProject(project, { description: "words" })), [2, 1]);
 });

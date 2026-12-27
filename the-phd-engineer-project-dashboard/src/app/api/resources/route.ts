@@ -1,5 +1,5 @@
 import { listResources, addCustom, resourcesDigest } from "@/lib/resources";
-import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, withBody } from "@/lib/api";
 import { tell } from "@/lib/live";
 
 /**
@@ -33,11 +33,11 @@ export async function GET(req: Request) {
 /** Add a product the built-in catalog doesn't have. Body: { name, vendor? } */
 export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const b = await readJson<{ name?: string; vendor?: string }>(req);
-  if (!b.name) return fail("name is required");
-  try {
+  return withBody(async () => {
+    const b = await readJson<{ name?: string; vendor?: string }>(req);
+    if (!b.name) return fail("name is required");
     const rec = await addCustom(b.name, b.vendor);
     tell({ by: actorOf(req), text: `added cloud product "${rec.name}"`, area: "settings" });
     return json(rec, 201);
-  } catch (e) { return fail((e as Error).message); }
+  });
 }

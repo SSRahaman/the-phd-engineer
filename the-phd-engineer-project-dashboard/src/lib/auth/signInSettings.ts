@@ -1,6 +1,7 @@
 import "server-only";
 import { getDocStore } from "../store";
 import { SETTINGS } from "../store/collections";
+import { changeDoc } from "../store/docs";
 import { evictAllCredentials } from "./credentialCache";
 import { firebaseKeepsPasswords } from "./firebase";
 import { providerConfigured } from "./providers";
@@ -238,11 +239,21 @@ export async function getSignInSettings(now = Date.now()): Promise<SignInSetting
   return value;
 }
 
-export async function saveSignInSettings(next: SignInSettings, by: string): Promise<void> {
-  await (await getDocStore()).set(SETTINGS, SETTINGS_ID, { ...next, methods: { ...next.methods }, updatedAt: new Date().toISOString(), updatedBy: by });
-  g.__phdSignIn = { value: normalizeSettings(next), until: Date.now() + CACHE_MS };
+/**
+ * Change the settings. `next` gets what is stored now, and answers null to leave them.
+ * >>> RULE: never worked out from `getSignInSettings`. That copy can be 15 seconds old, and saving it brought back a
+ * way in that had just been switched off on another instance (#card1566).
+ */
+export async function changeSignInSettings(by: string, next: (cur: SignInSettings) => SignInSettings | null): Promise<void> {
+  let saved = false;
+  const now = await changeDoc<SignInSettings & { updatedAt: string; updatedBy: string }>(await getDocStore(), SETTINGS, SETTINGS_ID, (row) => {
+    const to = next(normalizeSettings(row));
+    saved = Boolean(to);
+    return to && { ...to, updatedAt: new Date().toISOString(), updatedBy: by };
+  });
+  g.__phdSignIn = { value: normalizeSettings(now), until: Date.now() + CACHE_MS };
   // A shorter lifetime applies to sign-ins already made: forget the principals this instance holds.
-  evictAllCredentials();
+  if (saved) evictAllCredentials();
 }
 
 /** Forget the cached copy (tests; and a reader that must see a change made on another instance). */

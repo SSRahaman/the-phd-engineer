@@ -1,10 +1,15 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { isKeyClash } from "@/lib/store/fsObjects";
-import { assetKey } from "@/lib/assetKey";
+import { cleanObjectKey } from "@/lib/store/objectKey";
+import { isStaleDoc } from "@/lib/store/rows";
+import type { Asset } from "@/lib/store/types";
+import { assetFolder, assetKey } from "@/lib/assetKey";
 import { fileHeaders } from "@/lib/contentType";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
+/** The page shows this as it is. */
+const DELETED = "This was deleted meanwhile. Load the page again.";
 
 /**
  * Serve an asset's bytes (open read — used in <img src>).
@@ -30,28 +35,42 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const asset = await store.getAsset(id);
-  if (!asset) return fail("asset not found", 404);
+  if (!asset) return fail(DELETED, 404);
   const b = await readJson<{ tags?: string[]; folder?: string }>(req);
 
   if (b.folder !== undefined) {
-    const folder = b.folder.replace(/\.\./g, "").replace(/[^a-zA-Z0-9._/-]/g, "").replace(/^\/+|\/+$/g, "") || "assets";
+    const folder = assetFolder(b.folder) || "assets";
     // Same composition the uploader used — the app scope must survive the move.
     const newKey = assetKey(asset.projectId, asset.appRef, folder, asset.name);
-    if (newKey !== asset.key) {
-      const bytes = await getObjectStore().get(asset.key);
+    // The store cleans a key, so "assets/." is the place it is in already. Its only copy would be deleted.
+    if (cleanObjectKey(newKey) !== cleanObjectKey(asset.key)) {
+      const objects = getObjectStore(), there = await store.getAssetAt(asset.projectId, folder, asset.name, asset.appRef);
+      if (there && there.id !== id) return fail(`The folder ${folder} already has a file named ${asset.name}. Delete that one first, or keep this one where it is.`, 409);
+      const bytes = await objects.get(asset.key);
       if (bytes) {
-        // The old copy goes only once the new one is stored, so a refused move loses nothing.
-        try { await getObjectStore().put(newKey, bytes, asset.contentType); }
+        try { await objects.put(newKey, bytes, asset.contentType); }
         catch (err) { if (isKeyClash(err)) return fail(err.message, 409); throw err; }
-        await getObjectStore().delete(asset.key);
       }
-      const moved = await store.moveAsset(id, folder, newKey);
-      return moved ? json(moved) : fail("asset not found", 404);
+      /*
+        >>> RULE: the old copy goes last, when the new place is written down (#card1566). That write can fail, and
+        somebody can delete or move the asset in the same moment. Then only a copy that nothing names may go:
+        not the row, which can be stored although an error came back, and not the Bin. After a move that is stored,
+        the old copy stays only when a file of that name was uploaded to the old folder meanwhile.
+      */
+      let moved: Asset | null = null;
+      try { moved = await store.moveAsset(id, folder, newKey, asset); }
+      catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed this file. Load the page again.", 409); throw err; }
+      finally {
+        const again = moved && await store.getAssetAt(asset.projectId, asset.folder, asset.name, asset.appRef).catch(() => asset);
+        const spare = again ? [] : moved ? [asset.key] : await store.unreferenced([asset.key, newKey]).catch(() => []);
+        for (const key of spare) await objects.delete(key).catch(() => {});
+      }
+      return moved ? json(moved) : fail(DELETED, 404);
     }
   }
   if (Array.isArray(b.tags)) {
     const saved = await store.updateAsset(id, { tags: b.tags.slice(0, 30).map((t) => String(t).slice(0, 40)) });
-    return saved ? json(saved) : fail("asset not found", 404);
+    return saved ? json(saved) : fail(DELETED, 404);
   }
   return json(asset);
 }

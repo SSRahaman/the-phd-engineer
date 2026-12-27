@@ -322,7 +322,7 @@ export async function promptSkills(project: Pick<Project, "id" | "name" | "descr
 
 /** Read a project's template: each section is the user's saved edit, or the generated standard. */
 export async function getTemplate(projectId: string, app?: string | null, known: PromptFacts = {}): Promise<PromptTemplate & { project: Project; app: string | null; path: string | null }> {
-  const project = known.project ?? await (await getStore()).getProject(projectId);
+  const project = known.project ?? await (await getStore()).getProjectInfo(projectId);
   if (!project) throw new Error("project not found");
 
   const gen = await generateTemplate(project, app, known);

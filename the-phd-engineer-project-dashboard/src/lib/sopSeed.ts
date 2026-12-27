@@ -64,7 +64,7 @@ export async function seedStandardSop(projectId: string): Promise<number> {
   const store = await getStore();
   const existing = await store.listSop(projectId);
   if (existing.length > 0) return 0; // >>> never overwrite what the user already has
-  const project = await store.getProject(projectId);
+  const project = await store.getProjectInfo(projectId);
   let added = 0;
   for (const text of STEPS(project?.framework ?? null)) {
     await store.addSopStep({ projectId, text, skillRef: PHD_SKILL });

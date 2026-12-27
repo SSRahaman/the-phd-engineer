@@ -24,6 +24,8 @@ const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
 const { buildTools } = await import("../src/app/api/mcp/tools");
 const { mintToken } = await import("../src/lib/auth/tokens");
 const { currentWork } = await import("../src/lib/boardWork");
+const { registerDevice } = await import("../src/lib/devices");
+const { localPrincipal } = await import("../src/lib/auth/principal");
 const { readShared } = await import("../src/lib/sharing");
 const { ATTACHMENTS, SHARES } = await import("../src/lib/store/collections");
 const boardRoute = await import("../src/app/api/boards/[id]/route");
@@ -34,6 +36,7 @@ const syncRoute = await import("../src/app/api/projects/[id]/docs/sync/route");
 const cheatsheetRoute = await import("../src/app/api/projects/[id]/cheatsheets/route");
 const promptRoute = await import("../src/app/api/agent/prompt/route");
 const briefRoute = await import("../src/app/api/agent/briefing/route");
+const claudeSyncRoute = await import("../src/app/api/claude/sync/route");
 const filesRoute = await import("../src/app/api/files/route");
 const placesRoute = await import("../src/app/api/files/places/route");
 
@@ -70,7 +73,7 @@ test("Claude moves and adds a card without reading the board", async () => {
   const move = await readsOf(() => tools.get("phd_move_card")!.run({ card: "#" + card, from: "To do", lane: "Working on it", note: "started" }));
   assert.ok(move.total < 60, `a move read ${move.total}: ${JSON.stringify(move.by)}`);
   assert.equal(move.by.project_memory, NOTES, "the brief that comes back is composed once");
-  assert.equal(move.writes, 3, "the card, its history and the time on the board, and no other card");
+  assert.equal(move.writes, 4, "the card, its history, its new lane and the time on the board, and no other card");
   const add = await readsOf(() => tools.get("phd_add_card")!.run({ projectId: project, title: "New", kind: "bug" }));
   assert.ok(add.total < 30, `adding read ${add.total}: ${JSON.stringify(add.by)}`);
 });
@@ -110,7 +113,7 @@ test("a lane with no room between two cards is not written whole", async () => {
     most = Math.max(most, (await readsOf(() => store.moveCard(c.id, done.id, place))).writes);
     order.splice(place, 0, c.id);
   }
-  assert.ok(most > 3 && most <= 135, `the largest move wrote ${most} rows`);
+  assert.ok(most > 4 && most <= 135, `the largest move wrote ${most} rows`);
   const now = (await store.getBoardInfo((await store.listBoards(p.id))[0].id))!.cards.filter((c) => c.columnId === done.id);
   assert.deepEqual(now.sort((x, y) => x.position - y.position).map((c) => c.id), order);
   await store.deleteProject(p.id);
@@ -119,7 +122,7 @@ test("a lane with no room between two cards is not written whole", async () => {
 test("a person accepts a card without reading the finished ones", async () => {
   const cost = await readsOf(() => answered(cardRoute.PATCH(request("PATCH", "/api/cards/x", { toColumnId: lanes.Done, toPosition: "end" }), at(waiting))));
   assert.ok(cost.total < 20, JSON.stringify(cost.by));
-  assert.equal(cost.writes, 3);
+  assert.equal(cost.writes, 4);
   const done = (await (await getStore()).getBoard(board))!.cards.filter((c) => c.columnId === lanes.Done);
   assert.equal(done.at(-1)?.id, waiting, "it is the last one there");
 });
@@ -316,6 +319,21 @@ test("a sync check on the largest project loads no page and no card that has not
     const pages = await ask("");
     assert.equal(pages.files.length, 1350);
     assert.ok(pages.reads <= 5 && pages.sent < 5_000, `only the pages: ${pages.reads} reads, ${pages.sent} bytes`);
+    // What asks most often needs the project's name, or only to know that it is there. Its file tree is 1.5 MB in two rows (#card1568).
+    await registerDevice({ id: "dev-largest", name: "Studio" }, localPrincipal());
+    const line = '{"type":"user"}\n';
+    let pieces = 0;
+    for (const [what, run] of Object.entries({
+      "a prompt": () => answered(promptRoute.POST(request("POST", "/api/agent/prompt", { projectId: p.id, sessionId: "largest-session", prompt: "go on" }))),
+      "a piece of a conversation": () => answered(claudeSyncRoute.POST(request("POST", "/api/claude/sync", { projectId: p.id, deviceId: "dev-largest", sessionId: "largest-session", offset: line.length * pieces++, chunk: line }))),
+      "a call of Claude's": () => tools.get("phd_list_log")!.run({ projectId: p.id }),
+      "a project's context for Claude": () => tools.get("phd_project_context")!.run({ projectId: p.id }),
+    })) {
+      await run(); // the first prompt of a session looks for notes on the cards
+      const reads = cloud.reads, sent = cloud.sent;
+      await run();
+      assert.ok(cloud.sent - sent < 5_000, `${what}: ${cloud.reads - reads} reads, ${cloud.sent - sent} bytes`);
+    }
   } finally { Object.assign(held, kept); }
 });
 

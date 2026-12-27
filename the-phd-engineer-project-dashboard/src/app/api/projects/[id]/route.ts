@@ -50,7 +50,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   // Cleaned before it is cut to length, so a cut can never keep part of a secret.
   for (const k of ["repoUrl", "githubUrl", "gitlabUrl"]) if (k in patch) patch[k] = withoutSecrets(String(b[k]))?.slice(0, 20000) ?? null;
   const store = await getStore();
-  const current = await store.getProject(id);
+  const current = await store.getProjectInfo(id);
   if (!current) return fail("project not found", 404);
   /*
     >>> RULE (security review: a write caller repointed a project and the owner's git token followed
@@ -148,7 +148,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
       an admin sets the repository again.
     */
     if (repoChange && !admin && !current.forgeCredentialId) {
-      const after = await store.getProject(id);
+      const after = await store.getProjectInfo(id);
       if (after?.forgeCredentialId && repoKey(after.repoUrl) === repoKey(patch.repoUrl)) {
         await store.updateProject(id, { repoUrl: null });
         return json({ error: "An admin chose a git credential for this project while your change was being saved, so your repository change was undone and the project's repository was cleared. The credential is not used until an admin sets the repository again.", code: "conflict" }, 409);

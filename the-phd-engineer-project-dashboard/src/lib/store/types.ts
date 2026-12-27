@@ -695,6 +695,8 @@ export interface DataStore {
    * touched, when the project is there or can still be restored.
    */
   forgetProject(id: string): Promise<boolean>;
+  /** Those of these object-store keys that no asset, no Drive file, no page and nothing in the bin names. */
+  unreferenced(keys: string[]): Promise<string[]>;
 
   // asset folders + assets (object-storage backed)
   listFolders(projectId: string): Promise<AssetFolder[]>;
@@ -704,11 +706,16 @@ export interface DataStore {
   /** What `listAssets` gives for each project, in one query for all of them. */
   listAllAssets(): Promise<Asset[]>;
   getAsset(id: string): Promise<Asset | null>;
+  /** The asset with this name in this folder. One row. Its file's key is made of the place, so there must not be two. */
+  getAssetAt(projectId: string, folder: string, name: string, app?: string | null): Promise<Asset | null>;
   /** Upsert on (projectId, folder, name): re-uploading a file KEEPS its id, bumps updatedAt. */
   upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }): Promise<Asset>;
   updateAsset(id: string, patch: { tags?: string[] }): Promise<Asset | null>;
-  /** Move an asset to another folder (the caller has already moved the object bytes to newKey). */
-  moveAsset(id: string, toFolder: string, newKey: string): Promise<Asset | null>;
+  /**
+   * Write down that an asset is in another folder. The caller has copied the file of `copied` to `newKey`, and deletes
+   * the old copy afterwards. Throws `StaleDoc` when the asset has changed since: a new version has the same key.
+   */
+  moveAsset(id: string, toFolder: string, newKey: string, copied: Asset): Promise<Asset | null>;
   deleteAsset(id: string): Promise<void>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<Project | null>;
   setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<Project | null>;

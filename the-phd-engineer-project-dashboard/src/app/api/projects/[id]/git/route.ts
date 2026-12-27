@@ -24,7 +24,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const app = new URL(req.url).searchParams.get("app");
-  const p = await (await getStore()).getProject(id);
+  const p = await (await getStore()).getProjectInfo(id);
   if (!p) return fail("project not found", 404);
   const snaps = await listGitSnapshots(id);
   const devices = snaps.map((s) => ({ deviceId: s.deviceId, deviceName: s.deviceName, at: s.at, repo: repoIn(s, app, p.frappeApp) })).filter((d) => d.repo);
@@ -49,7 +49,7 @@ export async function GET(req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const p = await (await getStore()).getProject(id);
+  const p = await (await getStore()).getProjectInfo(id);
   if (!p) return fail("project not found", 404);
   const body = await readJson<{ action?: string; title?: string; prBody?: string; base?: string; head?: string; number?: unknown; method?: "merge" | "squash" | "rebase"; app?: string }>(req);
   const actor = actorOf(req);

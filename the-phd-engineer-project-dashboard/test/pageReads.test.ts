@@ -13,6 +13,7 @@ import path from "node:path";
   the title of the page behind it. The board's title was taken from the whole board, so a look at Home
   read a board of 1,300 cards for each card it linked to, while the person waited (#card1363).
 */
+delete process.env.PHD_TEST_DB_BACKEND; // the reads are counted on the memory driver (readMeter.ts), also in `npm run test:sqlite`
 process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;

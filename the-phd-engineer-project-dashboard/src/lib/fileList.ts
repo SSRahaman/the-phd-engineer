@@ -12,8 +12,9 @@ export interface UsedIn {
    * the kind before `label` (components/files/FilesList.tsx, `USED_AS`). The others name themselves
    * in `label` ("Drive: notes.md") — most are outside any project, where "Doc" would be wrong:
    * roadmap = a roadmap item · drive = a Drive text file · product = a product (resource) doc ·
-   * setting = a workspace setting (a project group, a shortcut) · session = a Claude Code session ·
-   * bin = something in the bin.
+   * setting = a workspace setting (a project group, a shortcut), or a request that is not sent yet ·
+   * session = a Claude Code session · bin = something in the bin.
+   * >>> RULE: use one of these for a new place. A page opened before the release writes "undefined" in front of a type it does not know.
    */
   type: "card" | "note" | "doc" | "memory" | "sop" | "log" | "roadmap" | "drive" | "product" | "setting" | "session" | "bin";
   id: string;
@@ -30,6 +31,8 @@ export interface ListedFile {
   contentType: string;
   size: number;
   projectId: string | null;
+  /** A person chose "No project". It stays there, whichever project uses it (#card1571). */
+  noProject?: boolean;
   url: string;
   /** attachment: paste | drop | pick | api | claude · asset: the folder · drive: "drive" */
   source: string;
@@ -85,7 +88,7 @@ export function withPlaces<U extends UsedIn[] | undefined>(
 ): FileRow<U>[] {
   return files.map((f) => {
     const usedIn = placesOf(f);
-    const projectId = f.projectId ?? inferProject(usedIn ?? []);
+    const projectId = f.projectId ?? (f.noProject ? null : inferProject(usedIn ?? []));
     return { ...f, projectId, projectName: projectId ? projects.get(projectId) ?? null : null, sessionTitle: f.sessionId ? titles.get(f.sessionId) ?? null : null, usedIn };
   });
 }

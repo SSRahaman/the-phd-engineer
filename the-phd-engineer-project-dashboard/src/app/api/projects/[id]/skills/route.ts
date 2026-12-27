@@ -13,7 +13,7 @@ type Ctx = { params: Promise<{ id: string }> };
  */
 export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const project = await (await getStore()).getProject(id);
+  const project = await (await getStore()).getProjectInfo(id);
   if (!project) return fail("project not found", 404);
   const lists = await usedSkills(id), known = await promptSkills(project, Promise.resolve(lists)), named = promptSkillNames("", known);
   return json({ ...lists, skills: lists.skills.map((s) => ({ ...s, leftOut: leftOut(s.name, named, known.published) ?? undefined })) });
@@ -27,7 +27,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const b = await readJson<{ name?: unknown; shown?: unknown }>(req);
     // The name itself is checked where it is stored (`setUsedSkill`), so no caller can skip it.
     if (typeof b.name !== "string" || typeof b.shown !== "boolean") return fail("name and shown (true or false) are required");
-    if (!(await (await getStore()).getProject(id))) return fail("project not found", 404);
+    if (!(await (await getStore()).getProjectInfo(id))) return fail("project not found", 404);
     return json(await setUsedSkill(id, b.name, b.shown));
   });
 }

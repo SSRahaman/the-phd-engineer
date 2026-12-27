@@ -1,4 +1,4 @@
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import assert from "node:assert/strict";
 
 process.env.PHD_DB_BACKEND = "memory";
@@ -9,6 +9,7 @@ const { parseFile, manifest, removePage, fileId, deleted } = await import("../sr
 const { docsStamp } = await import("../src/lib/docs/pageTree");
 const { getDocStore } = await import("../src/lib/store");
 const { StaleDoc } = await import("../src/lib/store/rows");
+const { rowsInUse } = await import("./rowsInUse");
 const { detectedRepository, connectRemote } = await import("../src/lib/autoRepository");
 const { localPrincipal } = await import("../src/lib/auth/principal");
 const { agentBriefing } = await import("../src/lib/agentBriefing");
@@ -81,6 +82,55 @@ test("a cloud SOP change updates the snapshot and all briefings carry the docume
   assert.match(next!.context.sopMarkdown,/Check the label/);
 });
 
+test("a conversation that goes on leaves the copy on a computer as it is, and what a person changes does not (#card1568)",async()=>{
+  const { applySync, forgetSession } = await import("../src/lib/claude/sync");
+  const { saveGitSnapshot } = await import("../src/lib/deviceData");
+  const { digest } = await import("../src/lib/docs/projectSync");
+  const store = await getStore(), who = localPrincipal(), [older,newer] = ["talk-older-0001","talk-newer-0002"];
+  const p = await store.createProject({name:"Long talk",slug:"long-talk"});
+  await registerDevice({id:"mac-talk",name:"Studio"},who);
+  const sent = new Map<string,number>();
+  const piece = async(sessionId:string,ts:string,role:"user"|"assistant",content:string,more={})=>{
+    const chunk = JSON.stringify({type:role,timestamp:ts,message:{role,content}})+"\n", offset = sent.get(sessionId) ?? 0;
+    const r = await applySync({deviceId:"mac-talk",projectId:p.id,sessionId,offset,chunk,cwd:"/work/talk",...more},who);
+    assert.ok(r.ok,JSON.stringify(r));
+    sent.set(sessionId,r.byteCount);
+  };
+  const report = (at:string,branch="main")=>saveGitSnapshot(p.id,{deviceId:"mac-talk",deviceName:"Studio",at,repos:[{branch}]});
+  const copy = async()=>{
+    const snap = (await contextSnapshot(p.id))!;
+    // Every `phd` since 0.3.1 works the version out again from the copy it was sent, and refuses a copy that does not fit.
+    assert.equal(digest(JSON.stringify(JSON.parse(JSON.stringify(snap.context)))),snap.version);
+    return snap;
+  };
+  await piece(older,"2026-12-01T10:00:00Z","user","Mend the sign-in");
+  await piece(newer,"2026-12-01T11:00:00Z","user","Draw the plan");
+  await report("2026-12-01T11:01:00Z");
+  const first = await copy();
+  assert.deepEqual(first.context.sessions.map(s=>[s.id,s.title,s.deviceName]),[[newer,"Draw the plan","Studio"],[older,"Mend the sign-in","Studio"]]);
+
+  await piece(older,"2026-12-01T12:00:00Z","assistant","Done.",{cwd:"/work/talk/src"});
+  assert.equal((await copy()).version,first.version,"a further piece, which puts the older one first in every list");
+  await piece(newer,"2026-12-01T12:10:00Z","assistant","Here it is.",{event:"end"});
+  assert.equal((await copy()).version,first.version,"the end of a conversation");
+  await report("2026-12-01T12:11:00Z");
+  const { version, context } = await copy();
+  assert.equal(version,first.version,"the Git report that the computer sends after each turn, with nothing new in it");
+  assert.deepEqual([context.git?.at,context.gitDevices[0].at],["2026-12-01","2026-12-01"],"how old the report is can still be seen");
+  mock.timers.enable({apis:["Date"],now:Date.now()+10*60_000});
+  try { assert.equal((await copy()).version,first.version,"ten minutes in which nothing happens"); } finally { mock.timers.reset(); }
+
+  const seen = new Set([first.version]);
+  for (const [what,change] of Object.entries({
+    "a new conversation":()=>piece("talk-third-0003","2026-12-01T13:00:00Z","user","One more thing"),
+    "a removed one":()=>forgetSession(newer),
+    "another branch":()=>report("2026-12-01T13:01:00Z","sign-in"),
+    "a note":()=>store.addMemory({projectId:p.id,content:"Keep it short",author:"you"}),
+    "a rule":()=>store.addSopStep({projectId:p.id,text:"Check the label"}),
+    "the project's name":()=>store.updateProject(p.id,{name:"Short talk"}),
+  })) { await change(); const { version } = await copy(); assert.ok(!seen.has(version),what); seen.add(version); }
+});
+
 test("registering a device again cannot resume a dashboard pause",async()=>{
   const who = localPrincipal(), id = "mac-offline";
   await registerDevice({id},who);
@@ -136,7 +186,7 @@ test("a sync check answers byte for byte what the texts of the pages would give,
   const { digest, docPath } = await import("../src/lib/docs/projectSync");
   const { contextSnapshot } = await import("../src/lib/projectContext");
   const store = await getStore(), docs = await getDocStore();
-  const rows = (globalThis as unknown as {__phdStores:{data:{d:import("../src/lib/store/rows").RowDriver}}}).__phdStores.data.d;
+  const rows = rowsInUse();
   const p = await store.createProject({name:"Same answer",slug:"same-answer"});
   const path = (s:string)=>({syncPath:s,syncId:fileId(p.id,s)});
   const add = (title:string,content:string,more={})=>store.createDoc({projectId:p.id,kind:"user",title,content,...more});

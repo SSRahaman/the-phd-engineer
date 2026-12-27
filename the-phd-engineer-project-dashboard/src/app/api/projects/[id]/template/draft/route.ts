@@ -18,7 +18,7 @@ async function scope(req: Request, ctx: Context) {
   const { id } = await ctx.params;
   const app = new URL(req.url).searchParams.get("app")?.trim() || "";
   if (app.length > 160) return fail("Invalid app.");
-  if (!await (await getStore()).getProject(id)) return fail("Project not found.", 404);
+  if (!await (await getStore()).getProjectInfo(id)) return fail("Project not found.", 404);
   return { projectId: id, key: draftKey(who.kind, owner, id, app) };
 }
 

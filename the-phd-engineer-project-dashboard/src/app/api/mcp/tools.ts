@@ -131,7 +131,7 @@ export function caller(via: Via) {
 export async function projectIdOf(value: string): Promise<string> {
   const store = await getStore();
   if (!value.startsWith("#")) {
-    const p = await store.getProject(value);
+    const p = await store.getProjectInfo(value);
     if (p) return p.id;
   }
   const hit = await store.resolveRef(value).catch(() => null);
@@ -630,7 +630,7 @@ export function buildTools(via: Via): McpTool[] {
           what: "The project's text", field: "textVersion", version: opt(a, "textVersion"),
           get next() { return projectText({ ...seen, ...Object.fromEntries(texts.map((k) => [k, body[k].slice(0, 20_000)])) }); },
           present: async () => {
-            const project = await (await getStore()).getProject(id);
+            const project = await (await getStore()).getProjectInfo(id);
             if (!project) throw new ToolError("project not found");
             return projectText(seen = project);
           },

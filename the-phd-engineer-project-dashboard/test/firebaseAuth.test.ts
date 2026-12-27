@@ -475,7 +475,8 @@ test("Access → Sign-in: a password Firebase keeps counts as a way in, so the o
 test("Firebase GitHub login verifies both identities and access rules, with no vault entry", async () => {
   const route = await import("../src/app/api/auth/github/firebase/route");
   const { firebaseGithubClient, callbackUrl } = await import("../src/lib/auth/providers");
-  const { saveSignInSettings, DEFAULT_SIGN_IN } = await import("../src/lib/auth/signInSettings");
+  const { changeSignInSettings, DEFAULT_SIGN_IN } = await import("../src/lib/auth/signInSettings");
+  const saveSignInSettings = (next: typeof DEFAULT_SIGN_IN, by: string) => changeSignInSettings(by, () => next);
   const { credentialsWithOrigin } = await import("../src/lib/forgeAuth");
   const path = "/api/auth/github/firebase";
   const previous = globalThis.fetch;

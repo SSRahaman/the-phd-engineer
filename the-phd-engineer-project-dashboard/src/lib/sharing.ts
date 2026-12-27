@@ -34,7 +34,7 @@ export async function grantTitle(g: Selection) {
     const folder = await store.getDriveNode(g.targetId);
     return folder?.kind === "folder" ? folder.name : null;
   }
-  const project = await store.getProject(g.targetId);
+  const project = await store.getProjectInfo(g.targetId);
   if (!project) return null;
   if (g.type === "project") return project.name;
   const docs = await docsFor(g.targetId, g.app, g.audience, g.pageId);
@@ -86,7 +86,7 @@ export async function readShared(email: string, q: URLSearchParams) {
       nodes: children.map(({id,name,kind,size}) => ({ id, name, kind, size })) });
   }
 
-  const project = await store.getProject(g.targetId);
+  const project = await store.getProjectInfo(g.targetId);
   if (!project) return missing();
   if (check) {
     const shown = g.type === "docs" ? g.pageId || q.get("page") : null;

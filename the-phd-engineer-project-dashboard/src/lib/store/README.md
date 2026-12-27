@@ -5,6 +5,14 @@ never on Firestore or Cloud Storage directly.
 
 For [the request of the prompt](../../../docs/drafts.md), `DocStore.patch` can require an expected revision. Each backend checks it in the same atomic operation as the write. Omitting the revision retains ordinary patch behaviour.
 
+**Two changes of one document at once.** Written back as a whole, the later one takes the earlier one away: a computer that reported itself while a folder was linked lost the link (#card1566). So a document is written in one of three ways:
+
+- `patch` for fields that do not depend on what is stored, such as `lastSeenAt`.
+- `changeDoc` in `docs.ts` for a change that is worked out from what is stored: a computer's folders, the sign-in settings, the file settings. It reads, writes with the revision it saw, and begins again when that was not the last one.
+- `set` only for a whole document that one writer owns: what one computer reports, a new token, a cache.
+
+`test/twoChanges.test.ts` puts a second change between the read and the write of the first, on the memory store and on Firestore's rules.
+
 | Contract | Holds | Implementations |
 |----------|-------|-----------------|
 | `DataStore` (`types.ts`) | the domain: projects, boards, cards, notes, log, SOP, bin… | `rowStore.ts` — one implementation, over a `RowDriver` |
@@ -72,6 +80,9 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
 - **RULE: a method that changes one row by its id answers null when the row is gone**, also when it was deleted
   between the read and the write (the driver then throws `MissingRow`, or `StaleDoc` for a guarded write). `patch()` in
   `rowStore.ts` does that. A write with more in it goes through `unlessGone()`. The route answers 404 (#card1435).
+- **RULE: whatever puts a card into a lane writes the lane along** (`laneStays`), so that nothing is stored when the
+  lane is deleted in that moment. `restoreTrash` does the same with the lane of a card, the board of a lane and the
+  project of a page. See “Where a moved card lands” in `docs/board.md` (#card1567).
 - **RULE: a list that is read often asks with `keep`** (`FindOpts.keep`), and always with the same columns:
   `CARD_INFO` through `cardsIn`, the same with the text through `getBoard(id, { keep: true })`, `DOC_INFO` through
   `listDocInfo` and `listDocHashes`. The Firestore driver then keeps it and reads only what changed

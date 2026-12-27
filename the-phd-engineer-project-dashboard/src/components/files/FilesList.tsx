@@ -76,7 +76,7 @@ function usedText(usedIn: UsedIn[]): string {
 }
 /** null while it is not known: a paste that is filed nowhere may belong to the project that uses it. */
 function projectText(f: ShownFile): string | null {
-  return f.projectName ?? (f.kind === "drive" ? "Drive" : f.usedIn ? "No project" : null);
+  return f.projectName ?? (f.kind === "drive" ? "Drive" : f.usedIn || f.noProject ? "No project" : null);
 }
 
 /** Who added it and how. */

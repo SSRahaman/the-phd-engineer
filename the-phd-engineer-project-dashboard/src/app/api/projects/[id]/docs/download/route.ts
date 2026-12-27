@@ -9,6 +9,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const query = new URL(req.url).searchParams;
   const kind = query.get("kind") || "all";
   if (kind !== "all" && kind !== "dev" && kind !== "user") return fail("Unknown documentation audience");
-  if (!await (await getStore()).getProject(id)) return fail("Project not found", 404);
+  if (!await (await getStore()).getProjectInfo(id)) return fail("Project not found", 404);
   return documentationZip(await withText(await docsFor(id, query.get("app") || null, kind, query.get("page"))));
 }

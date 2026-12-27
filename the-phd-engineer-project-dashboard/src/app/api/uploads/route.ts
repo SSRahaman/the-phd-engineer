@@ -30,7 +30,7 @@ export async function POST(req: Request) {
 
   // An unknown project id is dropped, not refused: the paste must not fail because a tab was stale.
   const wanted = q.get("project");
-  const projectId = wanted && (await (await getStore()).getProject(wanted)) ? wanted : null;
+  const projectId = wanted && (await (await getStore()).getProjectInfo(wanted)) ? wanted : null;
   const a = await saveAttachment({
     bytes, ext, name, projectId,
     source: q.get("source") ?? (p.kind === "token" ? "api" : "paste"),

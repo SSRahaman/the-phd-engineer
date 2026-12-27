@@ -1,5 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import type { RowDriver } from "../src/lib/store/rows";
 
 /*
   What a person writes on a card reaches Claude, whatever goes wrong on the way.
@@ -12,7 +13,7 @@ process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 const { getStore, resetStores } = await import("../src/lib/store");
 const { RowStore } = await import("../src/lib/store/rowStore");
-const { MemoryRows } = await import("../src/lib/store/memoryRows");
+const { rowsInUse } = await import("./rowsInUse");
 const { promptDigest } = await import("../src/lib/agentBriefing");
 const promptRoute = await import("../src/app/api/agent/prompt/route");
 const briefRoute = await import("../src/app/api/agent/briefing/route");
@@ -198,7 +199,7 @@ test("a prompt while a note is being stored does not make the note count as told
   const c = await add("Login");
   await prompt();
   let between = false;
-  await replaced(MemoryRows.prototype, "write", (real) => async function (this: InstanceType<typeof MemoryRows>, ops) {
+  await replaced(rowsInUse(), "write", (real) => async function (this: RowDriver, ops) {
     if (!between && JSON.stringify(ops).includes("Written slowly")) { between = true; await prompt(); }
     return real.call(this, ops);
   }, () => note(c.id, "Written slowly"));
@@ -227,13 +228,13 @@ test("a note that could not be counted is still told, or was never stored", asyn
   const { store, add, note, prompt } = await setup("count");
   const c = await add("Login");
   await prompt();
-  const fails = (turn: number) => (real: typeof MemoryRows.prototype.bump) => {
+  const fails = (turn: number) => (real: RowDriver["bump"]) => {
     let n = 0;
-    return async function (this: InstanceType<typeof MemoryRows>, name: string) { return ++n === turn ? down() : real.call(this, name); };
+    return async function (this: RowDriver, name: string) { return ++n === turn ? down() : real.call(this, name); };
   };
-  await replaced(MemoryRows.prototype, "bump", fails(1), () => assert.rejects(note(c.id, "First try")));
+  await replaced(rowsInUse(), "bump", fails(1), () => assert.rejects(note(c.id, "First try")));
   assert.equal((await store.listCardMoves(c.id)).some((m) => m.note === "First try"), false, "the person is told that it failed, and it did");
-  await replaced(MemoryRows.prototype, "bump", fails(2), () => note(c.id, "Second try"));
+  await replaced(rowsInUse(), "bump", fails(2), () => note(c.id, "Second try"));
   assert.match((await prompt()).join(), /Second try/);
 });
 
@@ -242,7 +243,7 @@ test("a note that nobody counted is told after a while", async (t) => {
   const c = await add("Login");
   await prompt();
   // An older release of the dashboard, or a restored database, writes the note and does not count it.
-  await replaced(MemoryRows.prototype, "bump", () => async () => 1, () => store.addCardFeedback({ cardId: c.id, note: "From the old release", by: "you" }));
+  await replaced(rowsInUse(), "bump", () => async () => 1, () => store.addCardFeedback({ cardId: c.id, note: "From the old release", by: "you" }));
   assert.deepEqual(await prompt(), []);
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 20 * 60_000 });
   assert.match((await prompt()).join(), /From the old release/);

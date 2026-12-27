@@ -38,7 +38,10 @@ export const LIVE = "live";
 
 /** Machines that run the device agent. id = device id (minted by the agent, stable per machine). */
 export const DEVICES = "devices";
-/** One private request draft per person, project and app. Point reads only, no expiry. */
+/**
+ * One private request draft per person, project and app. No expiry. A person reads only their own, by its key.
+ * Files reads all of them for the pictures they show, and tells nobody their words (#card1571).
+ */
 export const PROMPT_DRAFTS = "promptDrafts";
 export const SHARES = "viewerShares";
 export const DEVICE_PAUSES = "devicePauses";

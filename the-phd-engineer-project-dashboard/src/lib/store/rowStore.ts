@@ -19,7 +19,7 @@ import {
 } from "./rowMap";
 import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
-import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
+import { compareCells, isMissingRow, isStaleDoc, MissingRow, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
 /**
  * The DataStore — every domain rule of the dashboard, on top of a row driver (Firestore; see
@@ -153,6 +153,8 @@ const PROJECT_OWNED = [
 ] as const;
 
 const uniqueErr = (table: string, cols: string[]) => new Error(`UNIQUE constraint failed: ${cols.map((c) => `${table}.${c}`).join(", ")}`);
+/** The lane a card should go to is not there. `laneGone` in lib/api.ts makes the answer of it. */
+const noLane = () => new Error("FOREIGN KEY constraint failed: cards.column_id");
 
 export class RowStore implements DataStore {
   readonly backend: string;
@@ -432,6 +434,7 @@ export class RowStore implements DataStore {
       ...this.del("app_connections", [...conns.values()]), ...this.del("project_group_members", members),
       { op: "delete", table: "projects", id: pid },
     ]);
+    await this.placeLate(cols);
   }
   /** Every lane, card and history row under a set of boards. */
   private async boardContents(boardIds: string[]): Promise<{ cols: Row[]; cards: Row[]; moves: Row[] }> {
@@ -725,7 +728,10 @@ export class RowStore implements DataStore {
           if (n === 0 && (await present(table, String(row[pkOf(table)])))) throw uniqueErr(table, [pkOf(table)]);
           for (const [col, parent] of PARENTS[table] ?? []) {
             const key = row[col];
-            if (key != null && !inSnap(parent, key) && !(await present(parent, String(key)))) throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
+            if (key == null || inSnap(parent, key)) continue;
+            if (!(await present(parent, String(key)))) throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
+            // What the entity itself comes back to is written along, before it, for the reason `laneStays` gives.
+            if (n === 0) ops.push({ op: "update", table: parent, id: String(key), patch: { [pkOf(parent)]: key } });
           }
           // A unique slot can only have been retaken if the row's owner stayed alive meanwhile.
           const owned = (PARENTS[table] ?? []).some(([col, parent]) => inSnap(parent, row[col]));
@@ -738,7 +744,9 @@ export class RowStore implements DataStore {
       // good, and what comes back would lose its files, its prompt and its guests (#card1563).
       await this.d.write([{ op: "update", table: "trash", id: tid, patch: { kind: t.kind }, expectedUpdatedAt: null }, ...ops]);
     } catch (e) {
-      throw new RestoreBlocked(explainRestoreFailure(e, t));
+      // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
+      const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
+      throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t));
     }
     // Everything is back. An entry that stayed could not take any of it along (`forgetProject`, `unreferenced`).
     await this.d.write([{ op: "delete", table: "trash", id: tid }]);
@@ -796,7 +804,7 @@ export class RowStore implements DataStore {
     nowhere else, and a Drive file's key holds the id of its one node. Reading the whole bin made
     the removal of one file cost a read for every entry in it (#card1563).
   */
-  private async unreferenced(keys: string[]): Promise<string[]> {
+  async unreferenced(keys: string[]): Promise<string[]> {
     const binned = new Map<string, string[]>();
     const out: string[] = [];
     for (const k of new Set(keys)) {
@@ -942,19 +950,31 @@ export class RowStore implements DataStore {
     return sortRows((await this.d.find("project_assets")).filter((r) => r.app_ref == null), ["created_at", "desc"]).map(toAsset);
   }
   async getAsset(aid: string) { const r = await this.d.get("project_assets", aid); return r ? toAsset(r) : null; }
+  async getAssetAt(projectId: string, folder: string, name: string, app?: string | null) {
+    const r = (await this.d.find("project_assets", { project_id: projectId, folder, name, app_ref: trimOrNull(app) }, { limit: 1 }))[0];
+    return r ? toAsset(r) : null;
+  }
   /**
    * >>> WHY id-stable: re-uploading a file (a new logo) must KEEP the same asset id so every
    * reference to it (project.logoAssetId, icon configs) stays valid. So this upserts on
    * (project, folder, name, app): update the existing row's bytes, or insert a fresh one.
    */
-  async upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }): Promise<Asset> {
+  async upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }, tries = 5): Promise<Asset> {
     const ts = now();
     const a = trimOrNull(input.appRef);
     const existing = (await this.d.find("project_assets", { project_id: input.projectId, folder: input.folder, name: input.name, app_ref: a }, { limit: 1 }))[0];
     if (existing) {
-      const set = { object_key: input.key, content_type: input.contentType, size: input.size, updated_at: ts };
-      await this.d.write([{ op: "update", table: "project_assets", id: existing.id as string, patch: set }]);
-      return toAsset({ ...existing, ...set });
+      const aid = existing.id as string, set = { object_key: input.key, content_type: input.contentType, size: input.size, updated_at: ts };
+      const saved = await this.unlessGone("project_assets", aid, async () => {
+        await this.d.write([{ op: "update", table: "project_assets", id: aid, patch: set, expectedUpdatedAt: str(existing.updated_at) }]);
+        return toAsset({ ...existing, ...set });
+      }).catch((e) => {
+        // It is moved in this moment, and what is uploaded here is a new asset then. Or it is changed, and is here still.
+        if (isStaleDoc(e) && tries > 1) return this.upsertAsset(input, tries - 1);
+        throw e;
+      });
+      if (!saved) throw new MissingRow(`project_assets/${aid}`);
+      return saved;
     }
     const row: Row = { id: id(), project_id: input.projectId, folder: input.folder, name: input.name, object_key: input.key, content_type: input.contentType, size: input.size, tags: "[]", app_ref: a, created_at: ts, updated_at: ts };
     await this.d.write([{ op: "insert", table: "project_assets", row }]);
@@ -966,9 +986,15 @@ export class RowStore implements DataStore {
     const next = await this.patch("project_assets", aid, set);
     return next ? toAsset(next) : null;
   }
-  async moveAsset(aid: string, toFolderPath: string, newKey: string) {
-    const next = await this.patch("project_assets", aid, { folder: toFolderPath, object_key: newKey, updated_at: now() });
-    return next ? toAsset(next) : null;
+  async moveAsset(aid: string, toFolderPath: string, newKey: string, copied: Asset) {
+    const r = await this.d.get("project_assets", aid), cur = r && toAsset(r);
+    if (!cur) return null;
+    if (cur.key !== copied.key || cur.updatedAt !== copied.updatedAt) throw new StaleDoc();
+    const set = { folder: toFolderPath, object_key: newKey, updated_at: now() };
+    return this.unlessGone("project_assets", aid, async () => {
+      await this.d.write([{ op: "update", table: "project_assets", id: aid, patch: set, expectedUpdatedAt: str(r.updated_at) }]);
+      return toAsset({ ...r, ...set });
+    });
   }
   async deleteAsset(aid: string) {
     // >>> The OBJECT BYTES are deliberately NOT removed here — they stay until the bin entry is
@@ -1004,27 +1030,25 @@ export class RowStore implements DataStore {
     ── the marks a person put on a Claude session (the transcript itself is read-only) ──
     >>> A row lives while ANY mark is set. Clearing the last one deletes it, so an untouched
     session leaves no trace — `mark()` is the single place that rule is enforced.
+    >>> WHY a write counts only while the row is the one that was read, and a new row has the session's id: a name and a
+    star can be set in the same moment. The first two became two rows, of which one hid the other, two cleared at once
+    left an empty row, and a star was lost with the name that was cleared (#card1566).
   */
   async listClaudeSessionMarks() { return sortRows(await this.d.find("claude_session_names"), ["updated_at", "desc"]).map(toSessionMark); }
-  private async mark(sid: string, patch: { name?: string | null; starred?: boolean }): Promise<ClaudeSessionMark | null> {
-    const cur = (await this.d.find("claude_session_names", { session_id: sid }, { limit: 1 }))[0];
+  private async mark(sid: string, patch: { name?: string | null; starred?: boolean }, tries = 5): Promise<ClaudeSessionMark | null> {
+    const table = "claude_session_names", cur = (await this.d.find(table, { session_id: sid }, { limit: 1 }))[0];
     const name = patch.name !== undefined ? (patch.name?.trim() || "") : ((cur?.name as string) ?? "");
     const starred = patch.starred !== undefined ? patch.starred : !!Number(cur?.starred ?? 0);
-    if (!name && !starred) {
-      if (cur) await this.d.write([{ op: "delete", table: "claude_session_names", id: cur.id as string }]);
-      return null;
+    const row: Row = { id: cur?.id ?? sid, session_id: sid, name, starred: starred ? 1 : 0, updated_at: now() };
+    const was = { table, id: String(row.id), expectedUpdatedAt: str(cur?.updated_at) ?? undefined };
+    try {
+      if (name || starred) await this.d.write([cur ? { op: "update", ...was, patch: row } : { op: "insert", table, row }]);
+      else if (cur) await this.d.write([{ op: "delete", ...was }]);
+    } catch (e) {
+      if (tries > 1 && (isStaleDoc(e) || isMissingRow(e) || /UNIQUE constraint failed/.test(String(e)))) return this.mark(sid, patch, tries - 1);
+      throw e;
     }
-    if (cur) {
-      // Only the mark that was set. The other one may have changed since the row was read.
-      const set: Row = { updated_at: now() };
-      if (patch.name !== undefined) set.name = name;
-      if (patch.starred !== undefined) set.starred = starred ? 1 : 0;
-      await this.d.write([{ op: "update", table: "claude_session_names", id: cur.id as string, patch: set }]);
-      return toSessionMark({ ...cur, ...set });
-    }
-    const row: Row = { id: id(), session_id: sid, name, starred: starred ? 1 : 0, updated_at: now() };
-    await this.d.write([{ op: "insert", table: "claude_session_names", row }]);
-    return toSessionMark(row);
+    return name || starred ? toSessionMark(row) : null;
   }
   async setClaudeSessionName(sid: string, name: string | null) { return this.mark(sid, { name }); }
   async setClaudeSessionStar(sid: string, starred: boolean) { return this.mark(sid, { starred }); }
@@ -1267,6 +1291,7 @@ export class RowStore implements DataStore {
       this.trashOp("board", bid, String(board.title || "Board"), str(board.project_id), `${cols.length} lanes · ${cards.length} cards`, { boards: [board], board_columns: cols, cards, card_moves: moves }),
       ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), { op: "delete", table: "boards", id: bid },
     ]);
+    await this.placeLate(cols);
   }
 
   // ── columns (lanes) ──────────────────────────────────────────────────────────
@@ -1279,17 +1304,53 @@ export class RowStore implements DataStore {
     const next = await this.patch("board_columns", cid, { title });
     return next ? toColumn(next) : null;
   }
-  async deleteColumn(cid: string) {
+  async deleteColumn(cid: string, tries = 5, began?: Set<unknown>): Promise<void> {
     // A lane takes every card in it — so it goes to the bin WITH them, like a board.
-    const col = await this.d.get("board_columns", cid);
+    // Those that are in it when this begins, so they are asked for first. One that comes later stays on the board.
+    const [found, col] = await Promise.all([this.d.find("cards", { column_id: cid }), this.d.get("board_columns", cid)]);
     if (!col) return;
-    const cards = await this.d.find("cards", { column_id: cid });
+    began ??= new Set(found.map((c) => c.id));
+    const cards = found.filter((c) => began!.has(c.id));
     const moves = cards.length ? await this.d.find("card_moves", { card_id: cards.map((c) => c.id as string) }) : [];
     const board = await this.d.get("boards", col.board_id as string);
-    await this.d.write([
-      this.trashOp("column", cid, String(col.title || "Lane"), str(board?.project_id), `${(board?.title as string) ?? "Board"} · ${cards.length} cards`, { board_columns: [col], cards, card_moves: moves }),
-      ...this.del("card_moves", moves), ...this.del("cards", cards), { op: "delete", table: "board_columns", id: cid },
-    ]);
+    // A card that is moved out or changed meanwhile makes this begin again, or it would be deleted where it is now.
+    // >>> WHY only when it all fits in one commit (400 rows on Firestore): a condition that fails in a later one is too late.
+    // Nor may the cards go before their history for its sake. Cut short, the lane could never be restored (RULE at the top).
+    const held = tries > 1 && cards.length + moves.length <= 380;
+    try {
+      await this.d.write([
+        this.trashOp("column", cid, String(col.title || "Lane"), str(board?.project_id), `${(board?.title as string) ?? "Board"} · ${cards.length} cards`, { board_columns: [col], cards, card_moves: moves }),
+        ...this.del("card_moves", moves),
+        ...cards.map((c): RowOp => ({ op: "delete", table: "cards", id: c.id as string, expectedUpdatedAt: held ? str(c.updated_at) ?? undefined : undefined })),
+        { op: "delete", table: "board_columns", id: cid },
+      ]);
+    } catch (e) {
+      if (isStaleDoc(e) && tries > 1) return this.deleteColumn(cid, tries - 1, began);
+      throw e;
+    }
+    await this.placeLate([col], col.board_id as string);
+  }
+  /**
+   * A card that is put into a lane writes the lane along, with nothing new in it.
+   * >>> RULE: whatever moves a card into a lane or adds one holds this. An update of a row that is gone stores nothing,
+   * so no card gets into a lane that is deleted in that moment. It would be on no board, not in the Bin and not found
+   * by search (#card1567). `placeLate` is the other half: cards that came in before the deletion was stored.
+   */
+  private static laneStays(lane: Row): RowOp { return { op: "update", table: "board_columns", id: lane.id as string, patch: { board_id: lane.board_id } }; }
+  /** Cards that came into these lanes after they were read to be deleted. They go on in the first lane of `board`, or into the Bin when it has none. */
+  private async placeLate(lanes: Row[], board?: string, tries = 5): Promise<void> {
+    if (!lanes.length) return;
+    for (const { id: cid } of await this.d.find("cards", { column_id: lanes.map((l) => l.id as string) }, { only: ["id"] })) {
+      const [first] = board ? await this.listColumns(board) : [];
+      try {
+        if (first) await this.moveCard(cid as string, first.id, "end", { note: "The lane it was put into was deleted in that moment." });
+        else await this.deleteCard(cid as string);
+      } catch (e) {
+        // The first lane can be deleted in this moment too. Then another one is the first, or there is none.
+        if (tries > 1) return this.placeLate(lanes, board, tries - 1);
+        throw e;
+      }
+    }
   }
 
   // ── cards ────────────────────────────────────────────────────────────────────
@@ -1303,14 +1364,16 @@ export class RowStore implements DataStore {
   }
   async createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[]; appRef?: string | null; kind?: CardKind | null; priority?: string | null; by?: string }): Promise<Card> {
     const lane = await this.d.get("board_columns", input.columnId);
-    if (!lane) throw new Error("FOREIGN KEY constraint failed: cards.column_id");
+    if (!lane) throw noLane();
     const ts = now();
     const row: Row = {
       id: id(), ref: await this.nextRef("card"), column_id: input.columnId, app_ref: trimOrNull(input.appRef), title: input.title,
       body: input.body ?? null, tags: JSON.stringify(input.tags ?? []), priority: input.priority ?? null, kind: toCardKind(input.kind),
       position: RowStore.nextPos(await this.cardsIn([input.columnId])), created_at: ts, updated_at: ts,
     };
-    await this.writeEvent([{ op: "insert", table: "cards", row }], this.eventRow(row.id as string, "create", null, str(lane.title), null, input.by ?? "ai"), lane);
+    // What this write needs to be there is the lane and its board.
+    await this.writeEvent([RowStore.laneStays(lane), { op: "insert", table: "cards", row }], this.eventRow(row.id as string, "create", null, str(lane.title), null, input.by ?? "ai"), lane)
+      .catch((e) => { throw isMissingRow(e) ? noLane() : e; });
     return toCard(row);
   }
   async getCard(cid: string) { const r = await this.d.get("cards", cid); return r ? toCard(r) : null; }
@@ -1353,7 +1416,7 @@ export class RowStore implements DataStore {
    * >>> RULE: a lane that does not exist is refused. A card in it would be on no board, not in the bin
    * and not found by search.
    */
-  async moveCard(cid: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string; from?: string }) {
+  async moveCard(cid: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string; from?: string }, tries = 5): Promise<Card | null> {
     const card = await this.d.get("cards", cid);
     if (!card) return null;
     const fromColumnId = card.column_id as string;
@@ -1361,8 +1424,8 @@ export class RowStore implements DataStore {
     const expectedUpdatedAt = opts?.from === undefined ? undefined : String(card.updated_at);
     const changesLane = fromColumnId !== toColumnId;
     const [from, to] = changesLane ? await Promise.all([this.d.get("board_columns", fromColumnId), this.d.get("board_columns", toColumnId)]) : [];
-    if (changesLane && !to) throw new Error("FOREIGN KEY constraint failed: cards.column_id");
-    const ops: RowOp[] = [];
+    if (changesLane && !to) throw noLane();
+    const ops: RowOp[] = to ? [RowStore.laneStays(to)] : [];
     let set: Row = {};
     const moved = (position: number) => { set = { column_id: toColumnId, position, updated_at: now() }; ops.push({ op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt }); };
     if (changesLane && (toPosition === "end" || toPosition <= 0)) moved(Date.parse(now()) * (toPosition === "end" ? 1 : -1));
@@ -1389,6 +1452,10 @@ export class RowStore implements DataStore {
       if (event) await this.writeEvent(ops, event, lane);
       else await this.d.write(ops);
       return toCard({ ...card, ...set });
+    }).catch((e) => {
+      // The lane or a neighbour is deleted in this moment, or the card is changed. What is there now decides.
+      if ((isMissingRow(e) || isStaleDoc(e)) && tries > 1) return this.moveCard(cid, toColumnId, toPosition, opts, tries - 1);
+      throw e;
     });
   }
   /**

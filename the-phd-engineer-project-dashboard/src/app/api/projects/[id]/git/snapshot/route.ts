@@ -23,7 +23,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     const b = await readJson<{ deviceId?: unknown; at?: string; repos?: unknown }>(req);
     if (typeof b.deviceId !== "string" || !b.deviceId.trim()) return fail("deviceId is required");
     if (!Array.isArray(b.repos)) return fail("repos (an array) is required");
-    if (!(await (await getStore()).getProject(id))) return fail("project not found", 404);
+    if (!(await (await getStore()).getProjectInfo(id))) return fail("project not found", 404);
     const device = await reportingDevice(who, b.deviceId, true);
     if ("error" in device) return fail(device.error, device.status);
     const snap = await saveGitSnapshot(id, { deviceId: device.deviceId!, deviceName: device.deviceName, at: b.at, repos: b.repos });

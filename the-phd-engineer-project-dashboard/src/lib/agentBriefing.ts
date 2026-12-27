@@ -300,7 +300,7 @@ function digestOf(project: Project, steps: SopStep[], news: News): string {
  */
 export async function promptDigest(projectId: string, opts: Briefed & { app?: string | null } = {}): Promise<string | null> {
   const store = await getStore();
-  const project = await store.getProject(projectId);
+  const project = await store.getProjectInfo(projectId);
   if (!project) return null;
   const [sop, news] = await Promise.all([
     sopInForce(store, projectId, opts.app?.trim() || null),
@@ -322,7 +322,7 @@ interface Briefed {
 
 export async function agentBriefing(projectId: string, opts: Briefed & { app?: string | null; event?: BriefEvent } = {}): Promise<AgentBriefing | null> {
   const store = await getStore();
-  const project = await store.getProject(projectId);
+  const project = await store.getProjectInfo(projectId);
   if (!project) return null;
   const app = opts.app?.trim() || null;
   const event = opts.event ?? "start";

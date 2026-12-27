@@ -1,4 +1,5 @@
 import "server-only";
+import { BodyError } from "@/lib/api";
 import { getObjectStore } from "@/lib/store";
 import { GCP_ICONS, GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
 
@@ -93,17 +94,17 @@ export async function saveDoc(code: string, markdown: string): Promise<void> {
   await writeJson(INDEX_KEY, index);
 }
 
-/** Add a product the catalog doesn't have (a new Google service, or another vendor). */
+/** Add a product the catalog doesn't have (a new Google service, or another vendor). A name that cannot be taken is a `BodyError` with the reason. */
 export async function addCustom(name: string, vendor?: string): Promise<CustomProduct> {
   const clean = name.trim().slice(0, 80);
-  if (!clean) throw new Error("a product name is required");
+  if (!clean) throw new BodyError(400, "a product name is required");
   const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
   const prefix = (vendor || "gcp").toLowerCase().replace(/[^a-z0-9]/g, "") || "gcp";
   const code = safeCode(`${prefix}:${slug}`);
-  if (!isValidCode(code)) throw new Error("could not derive a valid code from that name");
-  if (GCP_ICON_BY_CODE.has(code)) throw new Error(`"${clean}" already exists in the built-in catalog`);
+  if (!isValidCode(code)) throw new BodyError(400, "could not derive a valid code from that name");
+  if (GCP_ICON_BY_CODE.has(code)) throw new BodyError(400, `"${clean}" already exists in the built-in catalog`);
   const custom = await listCustom();
-  if (custom.some((c) => c.code === code)) throw new Error(`"${clean}" has already been added`);
+  if (custom.some((c) => c.code === code)) throw new BodyError(400, `"${clean}" has already been added`);
   const rec: CustomProduct = { code, name: clean, vendor: prefix, addedAt: new Date().toISOString() };
   await writeJson(CUSTOM_KEY, [...custom, rec]);
   return rec;

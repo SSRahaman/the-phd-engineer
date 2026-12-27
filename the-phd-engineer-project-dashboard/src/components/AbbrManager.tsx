@@ -22,7 +22,11 @@ export function AbbrManager() {
 
   async function send(url: string, method: string, body?: unknown) {
     const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
-    if (!res?.ok) { toast("That was not saved. Check the connection and try again.", "error"); return false; }
+    if (!res?.ok) {
+      const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+      toast(why || "That was not saved. Check the connection and try again.", "error");
+      return false;
+    }
     invalidateAbbrCache();
     reload();
     return true;

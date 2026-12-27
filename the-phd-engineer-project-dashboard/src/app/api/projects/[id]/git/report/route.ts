@@ -10,7 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: Request, ctx: Ctx) {
   const denied = await guard(req, "read"); if (denied) return denied;
   const { id } = await ctx.params;
-  const p = await (await getStore()).getProject(id);
+  const p = await (await getStore()).getProjectInfo(id);
   if (!p) return fail("Project not found.", 404);
   const { host, webUrl } = normalizeRepoUrl(p.repoUrl);
   const target = repoApiOrigin(host, webUrl);

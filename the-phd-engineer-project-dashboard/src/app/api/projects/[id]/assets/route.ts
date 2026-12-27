@@ -1,10 +1,10 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { isKeyClash } from "@/lib/store/fsObjects";
-import { assetKey } from "@/lib/assetKey";
+import { assetFolder, assetKey } from "@/lib/assetKey";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { SVG, typeForName } from "@/lib/contentType";
 import { tell } from "@/lib/live";
-import { json, fail, guard, actorOf } from "@/lib/api";
+import { json, fail, guard, actorOf, unlessDeleted } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const MAX = 10 * 1024 * 1024; // 10 MB
@@ -32,7 +32,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const url = new URL(req.url);
-  const folder = (url.searchParams.get("folder") || "assets").replace(/\.\./g, "").replace(/[^a-zA-Z0-9._/-]/g, "").replace(/^\/+|\/+$/g, "") || "assets";
+  const folder = assetFolder(url.searchParams.get("folder") || "") || "assets";
   const name = (url.searchParams.get("name") || "file").split(/[/\\]/).pop()!.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "file";
 
   const buf = Buffer.from(await req.arrayBuffer());
@@ -47,10 +47,15 @@ export async function POST(req: Request, ctx: Ctx) {
   // different app can't collide in the object store. `app` is sanitised like the folder segment.
   const app = (url.searchParams.get("app") || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 100) || null;
   const key = assetKey(id, app, folder, name);
-  try { await getObjectStore().put(key, data, contentType); }
+  const objects = getObjectStore();
+  try { await objects.put(key, data, contentType); }
   catch (err) { if (isKeyClash(err)) return fail(err.message, 409); throw err; }   // a Mac's disk: "Logo.png" is "logo.png" there
   // id-stable: re-uploading the same app/folder/name updates the existing asset in place.
-  const asset = await (await getStore()).upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length, appRef: app });
+  const store = await getStore();
+  const asset = await unlessDeleted(() => store.upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length, appRef: app }), "Upload it again to keep your file.");
+  if (asset instanceof Response) return asset;
+  // Somebody can have moved the file that was here meanwhile. The move deletes its old copy, and that was this one (#card1566).
+  if (!(await objects.stat(key))) await objects.put(key, data, contentType);
   tell({ by: actorOf(req), text: `uploaded asset ${folder}/${name}`, area: "assets", projectId: id });
   return json(asset, 201);
 }

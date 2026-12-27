@@ -1,5 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf, savedSince } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, savedSince, unlessDeleted } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
 import type { DriveNode } from "@/lib/store/types";
 
@@ -43,7 +43,8 @@ export async function POST(req: Request) {
       for (let n = 2; await taken(name); n++) name = `${stem} ${n}.md`;
     }
   }
-  const saved = await store.upsertDriveFile({ id: before?.id, parentId, name, contentType: "text/markdown", size: Buffer.byteLength(content), addedBy: actorOf(req) });
+  const saved = await unlessDeleted(() => store.upsertDriveFile({ id: before?.id, parentId, name, contentType: "text/markdown", size: Buffer.byteLength(content), addedBy: actorOf(req) }));
+  if (saved instanceof Response) return saved;
   await getObjectStore().put(saved.objectKey!, content, "text/markdown");
   return json(saved, 201);
 }

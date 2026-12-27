@@ -1,4 +1,4 @@
-import { after, beforeEach, test } from "node:test";
+import { after, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,9 +37,11 @@ delete process.env.GITHUB_OAUTH_CLIENT_SECRET;
 
 const settingsLib = await import("../src/lib/auth/signInSettings");
 const {
-  DEFAULT_SIGN_IN, activeMethods, applyPatch, describeChange, forgetSignInSettings, getSignInSettings, lockoutProblem, normalizeSettings,
-  saveSignInSettings, sessionLimit,
+  DEFAULT_SIGN_IN, activeMethods, applyPatch, changeSignInSettings, describeChange, forgetSignInSettings, getSignInSettings, lockoutProblem,
+  normalizeSettings, sessionLimit,
 } = settingsLib;
+/** Whatever is stored, it is this from now on. */
+const saveSignInSettings = (next: typeof DEFAULT_SIGN_IN, by: string) => changeSignInSettings(by, () => next);
 const { findSession, listSessions } = await import("../src/lib/auth/sessions");
 const { hashPassword } = await import("../src/lib/auth/crypto");
 const { createUser, findUserByEmail, patchUser } = await import("../src/lib/auth/users");
@@ -333,6 +335,27 @@ test("the server refuses a change that would lock the owner out, and records the
   const line = (await listAudit(20)).find((e) => e.event === "signin.settings");
   assert.ok(line, "the change is in the audit trail");
   assert.equal(line!.detail, "Email and password off, up to 3 browsers at once, a sign-in lasts 14 days");
+});
+
+test("two owners change two settings, in the same moment or on two servers: both changes stay (#card1566)", async () => {
+  const owner = await principalHeader(OWNER.email), docs = await getDocStore();
+  const change = async (body: unknown) => { const r = await putSettings(owner, body); assert.equal(r.status, 200, await r.clone().text()); };
+  const now = async () => { forgetSignInSettings(); const s = await getSignInSettings(); return [s.methods.google, s.sessionDays, s.multipleSessions]; };
+
+  // The other owner saves after this change has read the settings and before it writes them.
+  const held = (["set", "patch"] as const).map((method) => {
+    const real = (docs[method] as (...a: unknown[]) => Promise<unknown>).bind(docs);
+    return mock.method(docs, method, (async (...a: unknown[]) => { held.forEach((m) => m.mock.restore()); await change({ methods: { google: false } }); return real(...a); }) as never);
+  });
+  await change({ sessionDays: 7 });
+  assert.deepEqual(await now(), [false, 7, true]);
+
+  // The other owner saves on another server. This one still holds the settings from before.
+  const cache = globalThis as unknown as { __phdSignIn?: unknown }, before = cache.__phdSignIn;
+  await change({ sessionDays: 14 });
+  cache.__phdSignIn = before;
+  await change({ multipleSessions: false });
+  assert.deepEqual(await now(), [false, 14, false]);
 });
 
 test("switching a way in off keeps the sign-ins already made", async () => {

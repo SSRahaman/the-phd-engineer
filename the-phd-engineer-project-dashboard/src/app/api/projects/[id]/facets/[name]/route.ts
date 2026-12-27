@@ -30,7 +30,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const { id, name } = await ctx.params;
   if (!isFacet(name)) return fail(`unknown facet — one of: ${FACETS.join(", ")}`, 404);
   const store = await getStore();
-  const project = await store.getProject(id);
+  const project = await store.getProjectInfo(id);
   if (!project) return fail("project not found", 404);
   return withBody(async () => {
     const b = await readJson<{ deviceId?: unknown; data?: unknown }>(req);

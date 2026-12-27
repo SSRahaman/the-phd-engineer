@@ -361,7 +361,9 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   A page that the server cannot draw at all says it in the same words, with the menu around it (`src/app/error.tsx`).
 - **An editor opens only when the stored text is known.** An empty one after a request that failed replaces what
   was written with the first words saved in it.
-- Errors: what happened + what to do next. Never a raw exception string.
+- Errors: what happened + what to do next. Never a raw exception string. "Try again" only where another try can
+  help. What is gone was deleted by somebody: "This was deleted meanwhile. Copy any text you need, then load the
+  page again." (`failure` in `board/api.ts`.)
 - Times are relative with the absolute time on hover; dates `13 Dec 2026`.
 - Numbers get units and context ("267 files · indexed 4 min ago by macbook").
 - Refs (`#card34`, `#proj1`) are mono, muted, copyable.

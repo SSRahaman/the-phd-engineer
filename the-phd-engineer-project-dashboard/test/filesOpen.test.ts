@@ -24,14 +24,16 @@ delete process.env.PHD_GCS_BUCKET;
 (globalThis as unknown as { __phdHousekeptDay?: string }).__phdHousekeptDay = new Date().toISOString().slice(0, 10);
 
 const { getStore, getDocStore, getObjectStore, resetStores } = await import("../src/lib/store");
-const { CLAUDE_SESSIONS } = await import("../src/lib/store/collections");
-const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
-const { saveAttachment, attachmentUrl, getAttachment, setAttachmentProject } = await import("../src/lib/attachments");
+const { ATTACHMENTS, CLAUDE_SESSIONS, PROMPT_DRAFTS } = await import("../src/lib/store/collections");
+const { signPrincipal, PRINCIPAL_HEADER, localPrincipal } = await import("../src/lib/auth/principal");
+const { saveAttachment, attachmentUrl, deleteAttachment, getAttachment, setAttachmentProject } = await import("../src/lib/attachments");
 const { saveDoc } = await import("../src/lib/resources");
-const { usageIndex } = await import("../src/lib/files");
+const { cleanAttachments, deleteFiles, usageIndex } = await import("../src/lib/files");
 const { filterFiles, withPlaces } = await import("../src/lib/fileList");
 const filesRoute = await import("../src/app/api/files/route");
 const placesRoute = await import("../src/app/api/files/places/route");
+const attachmentRoute = await import("../src/app/api/attachments/[id]/route");
+const requestRoute = await import("../src/app/api/projects/[id]/template/draft/route");
 import type { FileFilter, FileInfoList, FilePlaces } from "../src/lib/fileList";
 import type { FileList } from "../src/lib/files";
 import type { Row, RowOp } from "../src/lib/store/rows";
@@ -39,6 +41,7 @@ import type { Row, RowOp } from "../src/lib/store/rows";
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
 const READER = signPrincipal({ kind: "token", userId: "u_reader", name: "reader", email: null, role: "member", scopes: ["read"], tokenId: "tok_reader", deviceId: null });
+const WRITER = signPrincipal({ kind: "token", userId: "u_writer", name: "writer", email: null, role: "member", scopes: ["read", "write"], tokenId: "tok_writer", deviceId: null });
 const ask = (url: string) => new Request("http://x" + url, { headers: { [PRINCIPAL_HEADER]: READER } });
 const answered = async (r: Response) => { assert.equal(r.status, 200, `${r.status} ${await r.clone().text()}`); return r.json(); };
 const open = async (url: string): Promise<FileList> => answered(await filesRoute.GET(ask(url)));
@@ -47,6 +50,8 @@ const places = async (query = ""): Promise<FilePlaces> => answered(await placesR
 const names = (l: { files: Array<{ name: string }> }) => l.files.map((f) => f.name).sort();
 
 const tick = () => new Promise((r) => setImmediate(r));
+/** What is filed nowhere is read again once an hour. */
+const hourLater = () => { delete (globalThis as { __phdAttachReconciled?: number }).__phdAttachReconciled; };
 
 let seq = 0;
 async function image(name: string, projectId: string | null = null) {
@@ -131,8 +136,8 @@ test("a paste is filed where it is used, unless a person chose its project while
   docs.patch = async (...args) => { for (let i = 0; i < 20; i++) await tick(); return patch(...args); };   // a database needs a moment
   try {
     for (const answer of [() => places(), () => open("/api/files")]) for (const chosen of [null, other.id]) {
-      await setAttachmentProject(pic.id, null);
-      delete (globalThis as { __phdAttachReconciled?: number }).__phdAttachReconciled;   // an hour later: what is filed nowhere is read again
+      await patch(ATTACHMENTS, pic.id, { projectId: null, noProject: false });
+      hourLater();
       await reading<unknown>(async (read, table, ...rest) => {
         if (table === "trash" && chosen) await setAttachmentProject(pic.id, chosen);   // the last thing that is read
         return read(table, ...rest);
@@ -142,13 +147,80 @@ test("a paste is filed where it is used, unless a person chose its project while
   } finally { delete (docs as Partial<typeof docs>).patch; }
 });
 
+test("a person files a picture under no project: it stays there although one project uses it (#card1571)", async () => {
+  const store = await getStore(), [shop, other] = await store.listProjects();
+  const pic = await image("a logo for all", shop.id);
+  await store.createNote({ projectId: shop.id, title: "Shows the logo", content: pic.md });
+  const file = async (projectId: string | null) => assert.equal((await attachmentRoute.PATCH(new Request("http://x/api/attachments/x", { method: "PATCH", headers: { [PRINCIPAL_HEADER]: WRITER, "content-type": "application/json" }, body: JSON.stringify({ projectId }) }), { params: Promise.resolve({ id: pic.id }) })).status, 200);
+  /** Under which project the page shows it, and the answer for Claude, after the page was loaded again. */
+  const shownUnder = async () => {
+    hourLater();
+    const [l, found] = [await list(), await places()];
+    const page = withPlaces(l.files, (f) => found.places[f.id] ?? [], new Map(l.projects.map((p) => [p.id, p.name])), new Map()).find((f) => f.id === pic.id);
+    return [page?.projectName, (await open("/api/files")).files.find((f) => f.id === pic.id)?.projectName, (await getAttachment(pic.id))?.projectId];
+  };
+  assert.deepEqual(await shownUnder(), [shop.name, shop.name, shop.id]);
+  await file(null);
+  assert.deepEqual(await shownUnder(), [null, null, null]);
+  assert.ok(names(await list("&project=_none")).includes("a logo for all"));
+  await file(other.id);
+  assert.deepEqual(await shownUnder(), [other.name, other.name, other.id]);
+  await file(null);
+  await file(shop.id);
+  assert.deepEqual(await shownUnder(), [shop.name, shop.name, shop.id], "and any other choice wins again");
+  // Chosen while a search runs that wants to file it.
+  await (await getDocStore()).patch(ATTACHMENTS, pic.id, { projectId: null });
+  hourLater();
+  await reading(async (read, table, ...rest) => {
+    if (table === "trash") await file(null);   // the last thing that is read
+    return read(table, ...rest);
+  }, () => places());
+  assert.deepEqual(await shownUnder(), [null, null, null]);
+});
+
+test("a pasted file that is deleted while somebody files it under a project: the answer says that it is gone (#card1567)", async () => {
+  const [shop] = await (await getStore()).listProjects(), docs = await getDocStore(), pic = await image("gone"), patch = docs.patch;
+  docs.patch = async function (...change) { await deleteAttachment(pic.id); return patch.apply(this, change); };
+  try {
+    const res = await attachmentRoute.PATCH(new Request("http://x/api/attachments/x", { method: "PATCH", headers: { [PRINCIPAL_HEADER]: WRITER, "content-type": "application/json" }, body: JSON.stringify({ projectId: shop.id }) }), { params: Promise.resolve({ id: pic.id }) });
+    assert.deepEqual([res.status, (await res.json()).error], [404, "no such file"]);
+  } finally { docs.patch = patch; }
+});
+
+test("a picture in a request that is not sent yet is in use, and nobody is shown its words or whose it is (#card1571)", async () => {
+  const [shop] = await (await getStore()).listProjects(), docs = await getDocStore();
+  const pic = await image("a sketch"), ann = { ...localPrincipal(), kind: "user" as const, userId: "u_ann", name: "Ann" };
+  let revision: string | null = null;
+  const write = async (text: string) => {
+    const res = await requestRoute.PUT(new Request(`http://x/api/projects/${shop.id}/template/draft`, { method: "PUT", headers: { [PRINCIPAL_HEADER]: signPrincipal(ann), "x-phd-draft-owner": "u_ann", "content-type": "application/json" }, body: JSON.stringify({ text, revision }) }), { params: Promise.resolve({ id: shop.id }) });
+    revision = (await answered(res)).revision;
+  };
+  await write(`Build it like this, and keep it quiet: ${pic.md}`);
+  const [row] = await docs.query<{ text: string }>(PROMPT_DRAFTS, {}), found = await places();
+  assert.deepEqual(found.places[pic.id].map((u) => u.label.split(" — ")[0]), ["Unsent request"]);
+  for (const secret of ["keep it quiet", "u_ann", "Ann", row.id]) assert.ok(!JSON.stringify(found).includes(secret), `the answer holds "${secret}"`);
+
+  // Neither a person nor the daily clean-up takes it, however old it is.
+  const kept = await deleteFiles([{ kind: "attachment", id: pic.id }], false);
+  assert.deepEqual([kept.deleted, kept.skipped[0]?.reason.startsWith("still shown in Unsent request")], [0, true]);
+  await cleanAttachments({ olderThanDays: 0 });
+  assert.ok(await getAttachment(pic.id));
+
+  // The release after this one writes down for which project a request is.
+  await docs.patch(PROMPT_DRAFTS, row.id, { projectId: shop.id });
+  assert.deepEqual((await places()).places[pic.id].map((u) => [u.label, u.projectId]), [[`Unsent request — ${shop.name}`, shop.id]]);
+
+  await write("");
+  assert.equal((await places()).places[pic.id], undefined, "cleared: nothing shows it any more");
+});
+
 test("without a pasted file nothing is searched, and a file without a record is reported", async () => {
   let reads = 0;
   const count = (f: () => Promise<unknown>) => reading((read, ...args) => { reads++; return read(...args); }, f);
   await count(() => places("?pasted=0"));
   assert.equal(reads, 0);
   await getObjectStore().put("rich/uploadedBeforeRecords.png", Buffer.from("GIF89a"), "image/png");
-  delete (globalThis as { __phdAttachReconciled?: number }).__phdAttachReconciled;   // an hour later
+  hourLater();
   assert.equal((await places("?pasted=0")).added, 1);
   assert.ok(names(await list()).includes("uploadedBeforeRecords.png"));
   assert.equal((await places("?pasted=0")).added, 0);

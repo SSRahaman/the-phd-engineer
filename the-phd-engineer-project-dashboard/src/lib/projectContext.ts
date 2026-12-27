@@ -11,7 +11,7 @@ import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
 import { getFrappeFacet, getIndexStamp, getRustFacet, listGitSnapshots, repoIn } from "@/lib/deviceData";
 
 
-import { listSessions } from "./claude/sessions";
+import { listSessions, type ClaudeSession } from "./claude/sessions";
 import { sopFile, sopHashOf } from "./agentBriefing";
 import { memoryInForce } from "./projectMemory";
 import { joinSop, sopInForce } from "./projectSop";
@@ -30,12 +30,13 @@ function promptFor(t: PromptTemplate, project: Parameters<typeof withStandingRul
 }
 
 /**
- * `list`: the boards come without the cards' descriptions, which costs a few reads in place of one for each card.
+ * `list`: the boards come without the cards' descriptions, which costs a few reads in place of one for each card,
+ * and the project without its file tree, its code graph and its documentation index: up to 2 MB no model gets to see.
  * `known`: the project, when the caller has read it. It comes with its file tree, up to 2 MB.
  */
 export async function projectContext(id:string, app:string|null = null, { list = false, project: known }: { list?: boolean; project?: Project } = {}) {
   const store = await getStore();
-  const project = known ?? await store.getProject(id);
+  const project = known ?? await (list ? store.getProjectInfo(id) : store.getProject(id));
   if (!project) return null;
 
   // >>> WHY one read of the boards for everything below: each card is a billed read (#card1354).
@@ -126,8 +127,20 @@ export async function projectContext(id:string, app:string|null = null, { list =
   };
 }
 
+/**
+ * A conversation as the copy on a computer lists it: what it is, and nothing that its next piece or time changes.
+ * With its last activity in the copy, every piece made a new version, and each linked computer loaded all of it again (#card1568).
+ */
+const listed = ({ id, projectId, userId, deviceId, deviceName, devices, gitBranch, title, model, startedAt }: ClaudeSession) =>
+  ({ id, projectId, userId, deviceId, deviceName, devices, gitBranch, title, model, startedAt });
+
+/** A computer reports its Git state after each turn. In the copy the report has its day only: with the time, one with nothing new in it made a new version too. */
+const dated = <T extends { at: string }>(report: T): T => ({ ...report, at: report.at.slice(0, 10) });
+
 // The revision covers the contents of each section, including deletions. No device
 // heartbeat or local checkout path participates in the project revision.
+// >>> RULE: what must not count is left out of the copy itself, never only of its version. Every `phd` since 0.3.1
+// works the version out again from the copy it was sent, and refuses a copy that does not fit.
 // `known` = the project's pages when the caller has read them.
 export async function contextSnapshot(id:string, known?:DocInfo[]) {
   const store = await getStore();
@@ -153,7 +166,9 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
     ]);
     return {name,sop,prompt:promptFor(prompt, ctx.project),memory,notes,docs,assets,links};
   }));
-  const context = {...ctx, notes, assets, folders, cheatsheets, sessions, gitDevices:git, apps, icons, connections,
+  const context = {...ctx, notes, assets, folders, cheatsheets, git:ctx.git && dated(ctx.git), gitDevices:git.map(dated), apps, icons, connections,
+    // The newest first. By activity, the order would change with every piece.
+    sessions:sessions.map(listed).sort((a,b) => a.startedAt === b.startedAt ? (a.id < b.id ? -1 : 1) : a.startedAt < b.startedAt ? 1 : -1),
     pages:pages.map(d=>({id:d.id,kind:d.kind,title:d.title,updatedAt:d.updatedAt})),
     sopMarkdown:sopFile(ctx.project,ctx.sop),sopHash:sopHashOf(ctx.sop, ctx.project)};
   return { context, version:digest(JSON.stringify(context)) };

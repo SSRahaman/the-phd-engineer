@@ -267,3 +267,36 @@ export async function setMany(docs: DocStore, coll: string, rows: Array<{ id: st
     await Promise.all(rows.slice(i, i + 20).map((r) => docs.set(coll, r.id, r.data)));
   }
 }
+
+/** Each refused try means that somebody else's change was stored. */
+const TRIES = 10;
+
+/**
+ * Change a document that is worked out from what it holds: read, change, write, and again when somebody else wrote
+ * in between. `next` answers the fields to write, or null for none. Resolves what is stored then. Null: there is no
+ * document. One that is deleted in this moment stays deleted.
+ *
+ * >>> WHY: written back as a whole, the later of two changes takes the earlier one away. A computer lost the link
+ * of a folder in this way (#card1566). A field that does not depend on what is stored needs only `patch`.
+ * >>> RULE: every change that another one builds on comes through here. Only a new `revision` tells the others of it.
+ * >>> WHY it waits a moment before the next try: after an update of `phd` every open session reports the computer at
+ * once. Of eight that began together, three were refused, and their conversations were not sent.
+ */
+export async function changeDoc<T extends object>(docs: DocStore, coll: string, id: string, next: (now: DocRow<T> | null) => Partial<T> | null): Promise<DocRow<T> | null> {
+  for (let i = 0, was = false; i < TRIES; i++) {
+    if (i) await new Promise((r) => setTimeout(r, Math.random() * 50 * i));
+    const row = await docs.get<T & { revision?: string }>(coll, id);
+    if (!row && was) return null;
+    was = Boolean(row);
+    if (row && !row.revision) {
+      // Stored before it was changed here: there is nothing yet to compare with.
+      await docs.patch(coll, id, { revision: crypto.randomUUID() });
+      continue;
+    }
+    const to = next(row);
+    if (!to) return row;
+    const data = { ...to, revision: crypto.randomUUID() };
+    if (row ? await docs.patch(coll, id, data, row.revision) : await docs.create(coll, id, data)) return { ...row, ...data, id } as unknown as DocRow<T>;
+  }
+  throw new Error(`${coll} ${id} is being changed again and again. Try again.`);
+}
