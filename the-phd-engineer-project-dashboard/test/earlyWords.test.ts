@@ -12,7 +12,7 @@ class Field {
   constructor(written: string, typed: string) { this.defaultValue = written; this.held = typed; }
   get value() { return this.held; }
   set value(words: string) { this.held = words; }
-  dispatchEvent(_event: Event) { return true; }
+  dispatchEvent: (event: Event) => boolean = () => true;
 }
 function taken(written: string, typed: string): Field {
   const field = new Field(written, typed);
