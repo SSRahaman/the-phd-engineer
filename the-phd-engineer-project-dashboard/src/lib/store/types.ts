@@ -691,10 +691,10 @@ export interface DataStore {
   upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }): Promise<Asset>;
   updateAsset(id: string, patch: { tags?: string[] }): Promise<Asset | null>;
   /**
-   * Write down that an asset is in another folder. The caller has copied its file from `copiedKey` to `newKey`,
-   * and deletes the old copy afterwards. Throws `StaleDoc` when the asset has another file by now.
+   * Write down that an asset is in another folder. The caller has copied the file of `copied` to `newKey`, and deletes
+   * the old copy afterwards. Throws `StaleDoc` when the asset has changed since: a new version has the same key.
    */
-  moveAsset(id: string, toFolder: string, newKey: string, copiedKey: string): Promise<Asset | null>;
+  moveAsset(id: string, toFolder: string, newKey: string, copied: Asset): Promise<Asset | null>;
   deleteAsset(id: string): Promise<void>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<Project | null>;
   setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<Project | null>;

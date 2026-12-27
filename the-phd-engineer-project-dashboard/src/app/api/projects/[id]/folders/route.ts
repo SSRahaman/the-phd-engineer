@@ -1,4 +1,5 @@
 import { getStore } from "@/lib/store";
+import { assetFolder } from "@/lib/assetKey";
 import { json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -14,7 +15,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ path?: string }>(req);
-  const path = (b.path || "").replace(/\.\./g, "").replace(/[^a-zA-Z0-9._/-]/g, "").replace(/^\/+|\/+$/g, "").slice(0, 120);
+  const path = assetFolder((b.path || "").slice(0, 120));
   if (!path) return fail("a folder name is required (letters, numbers, - _ /)");
   return json(await (await getStore()).createFolder({ projectId: id, path }), 201);
 }

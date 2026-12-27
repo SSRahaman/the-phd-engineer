@@ -23,6 +23,7 @@ const { getStore, getObjectStore, resetStores } = await import("../src/lib/store
 const { rowsInUse } = await import("./rowsInUse");
 const upload = await import("../src/app/api/projects/[id]/assets/route");
 const assets = await import("../src/app/api/assets/[id]/route");
+const folders = await import("../src/app/api/projects/[id]/folders/route");
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
 const headers = { "sec-fetch-site": "same-origin" };
@@ -101,6 +102,35 @@ test("a file is not moved over another one with the same name", async () => {
   assert.equal(res.status, 409);
   assert.match(((await res.json()) as { error: string }).error, /logo\.txt/);
   assert.deepEqual([await seen(mine), await seen(other)], ["mine", "other"]);
+});
+
+for (const [name, what, other, change] of [
+  ["j", "a new version is uploaded while the file is moved", put, move], ["k", "the file is moved while a new version is uploaded", move, put],
+] as const) for (const when of ["find", "write", "after"] as const) {
+  test(`${what} (${when}): the new version is there, and no asset is without its file`, async () => {
+    const file = `${name}-${when}.txt`, id = await put("assets", file, "old");
+    const act = (does: typeof put | typeof move) => (does === move ? move(id, "icons") : put("assets", file, "new"));
+    await around(when, () => act(other), () => act(change) as Promise<unknown>);
+    const texts = await Promise.all((await store.listAssets(projectId)).filter((a) => a.name === file).map((a) => seen(a.id)));
+    assert.ok(texts.includes("new") && !texts.includes(404), String(texts));
+  });
+}
+
+test("a new version is uploaded when the move has read the old one: the move is refused, and the new version stays", async () => {
+  const id = await put("assets", "m.txt", "old");
+  const objects = await (globalThis as unknown as { __phdStores: { objects: Promise<{ get?(key: string): Promise<Buffer | null> }> } }).__phdStores.objects, get = objects.get!;
+  objects.get = async function (key) { delete objects.get; const old = await get.call(this, key); await put("assets", "m.txt", "new"); return old; };
+  assert.equal((await move(id, "icons")).status, 409);
+  assert.deepEqual([(await store.getAsset(id))?.folder, await seen(id)], ["assets", "new"]);
+});
+
+test("a folder that is spelled in another way is the same place, so no other asset's file is replaced there", async () => {
+  const mine = await put("assets", "l.txt", "mine"), other = await put("icons", "l.txt", "other");
+  assert.equal((await move(mine, "./icons")).status, 409);
+  assert.deepEqual([await seen(mine), await seen(other)], ["mine", "other"]);
+  assert.equal(await put("icons/.", "l.txt", "newer"), other, "a new version of the one that is there");
+  const made = await folders.POST(new Request(`http://localhost/api/projects/${projectId}/folders`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ path: "./icons//" }) }), ctx(projectId));
+  assert.equal(((await made.json()) as { path: string }).path, "icons");
 });
 
 test("a folder that is spelled in another way is the same place, so nothing is moved or deleted", async () => {

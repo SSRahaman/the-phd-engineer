@@ -17,7 +17,7 @@ import {
 } from "./rowMap";
 import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
-import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
+import { compareCells, isMissingRow, isStaleDoc, MissingRow, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
 /**
  * The DataStore — every domain rule of the dashboard, on top of a row driver (Firestore; see
@@ -905,14 +905,22 @@ export class RowStore implements DataStore {
    * reference to it (project.logoAssetId, icon configs) stays valid. So this upserts on
    * (project, folder, name, app): update the existing row's bytes, or insert a fresh one.
    */
-  async upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }): Promise<Asset> {
+  async upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }, tries = 5): Promise<Asset> {
     const ts = now();
     const a = trimOrNull(input.appRef);
     const existing = (await this.d.find("project_assets", { project_id: input.projectId, folder: input.folder, name: input.name, app_ref: a }, { limit: 1 }))[0];
     if (existing) {
-      const set = { object_key: input.key, content_type: input.contentType, size: input.size, updated_at: ts };
-      await this.d.write([{ op: "update", table: "project_assets", id: existing.id as string, patch: set }]);
-      return toAsset({ ...existing, ...set });
+      const aid = existing.id as string, set = { object_key: input.key, content_type: input.contentType, size: input.size, updated_at: ts };
+      const saved = await this.unlessGone("project_assets", aid, async () => {
+        await this.d.write([{ op: "update", table: "project_assets", id: aid, patch: set, expectedUpdatedAt: str(existing.updated_at) }]);
+        return toAsset({ ...existing, ...set });
+      }).catch((e) => {
+        // It is moved in this moment, and what is uploaded here is a new asset then. Or it is changed, and is here still.
+        if (isStaleDoc(e) && tries > 1) return this.upsertAsset(input, tries - 1);
+        throw e;
+      });
+      if (!saved) throw new MissingRow(`project_assets/${aid}`);
+      return saved;
     }
     const row: Row = { id: id(), project_id: input.projectId, folder: input.folder, name: input.name, object_key: input.key, content_type: input.contentType, size: input.size, tags: "[]", app_ref: a, created_at: ts, updated_at: ts };
     await this.d.write([{ op: "insert", table: "project_assets", row }]);
@@ -924,9 +932,15 @@ export class RowStore implements DataStore {
     const next = await this.patch("project_assets", aid, set);
     return next ? toAsset(next) : null;
   }
-  async moveAsset(aid: string, toFolderPath: string, newKey: string, copiedKey: string) {
-    const next = await this.patch("project_assets", aid, { folder: toFolderPath, object_key: newKey, updated_at: now() }, { object_key: copiedKey });
-    return next ? toAsset(next) : null;
+  async moveAsset(aid: string, toFolderPath: string, newKey: string, copied: Asset) {
+    const r = await this.d.get("project_assets", aid), cur = r && toAsset(r);
+    if (!cur) return null;
+    if (cur.key !== copied.key || cur.updatedAt !== copied.updatedAt) throw new StaleDoc();
+    const set = { folder: toFolderPath, object_key: newKey, updated_at: now() };
+    return this.unlessGone("project_assets", aid, async () => {
+      await this.d.write([{ op: "update", table: "project_assets", id: aid, patch: set, expectedUpdatedAt: str(r.updated_at) }]);
+      return toAsset({ ...r, ...set });
+    });
   }
   async deleteAsset(aid: string) {
     // >>> The OBJECT BYTES are deliberately NOT removed here — they stay until the bin entry is

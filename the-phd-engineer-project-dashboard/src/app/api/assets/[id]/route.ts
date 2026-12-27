@@ -3,7 +3,7 @@ import { isKeyClash } from "@/lib/store/fsObjects";
 import { cleanObjectKey } from "@/lib/store/objectKey";
 import { isStaleDoc } from "@/lib/store/rows";
 import type { Asset } from "@/lib/store/types";
-import { assetKey } from "@/lib/assetKey";
+import { assetFolder, assetKey } from "@/lib/assetKey";
 import { fileHeaders } from "@/lib/contentType";
 import { json, fail, guard, readJson } from "@/lib/api";
 
@@ -37,7 +37,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const b = await readJson<{ tags?: string[]; folder?: string }>(req);
 
   if (b.folder !== undefined) {
-    const folder = b.folder.replace(/\.\./g, "").replace(/[^a-zA-Z0-9._/-]/g, "").replace(/^\/+|\/+$/g, "") || "assets";
+    const folder = assetFolder(b.folder) || "assets";
     // Same composition the uploader used — the app scope must survive the move.
     const newKey = assetKey(asset.projectId, asset.appRef, folder, asset.name);
     // The store cleans a key, so "assets/." is the place it is in already. Its only copy would be deleted.
@@ -52,13 +52,15 @@ export async function PATCH(req: Request, ctx: Ctx) {
       /*
         >>> RULE: the old copy goes last, when the new place is written down (#card1566). That write can fail, and
         somebody can delete or move the asset in the same moment. Then only a copy that nothing names may go:
-        not the row, which can be stored although an error came back, and not the Bin.
+        not the row, which can be stored although an error came back, and not the Bin. After a move that is stored,
+        the old copy stays only when a file of that name was uploaded to the old folder meanwhile.
       */
       let moved: Asset | null = null;
-      try { moved = await store.moveAsset(id, folder, newKey, asset.key); }
+      try { moved = await store.moveAsset(id, folder, newKey, asset); }
       catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed this file. Load the page again.", 409); throw err; }
       finally {
-        const spare = moved ? [asset.key] : await store.unreferenced([asset.key, newKey]).catch(() => []);
+        const again = moved && await store.getAssetAt(asset.projectId, asset.folder, asset.name, asset.appRef).catch(() => asset);
+        const spare = again ? [] : moved ? [asset.key] : await store.unreferenced([asset.key, newKey]).catch(() => []);
         for (const key of spare) await objects.delete(key).catch(() => {});
       }
       return moved ? json(moved) : fail("asset not found", 404);

@@ -39,10 +39,14 @@ The key of an asset’s file is made of its folder and name, so a move to anothe
 
 1. Is there another file of this name in the new folder? Then the answer is 409. The move would replace that file.
 2. Store a copy under the new key.
-3. Write down the new place, if the asset still has the file that was copied.
-4. Delete the old copy.
+3. Write down the new place, if the asset has not changed since its file was read. A new version has the same key, so the time of the asset is compared as well.
+4. Delete the old copy, unless somebody has uploaded a file of that name to the old folder meanwhile.
 
 When step 3 fails, or somebody deletes or moves the asset in that moment, only a copy goes that no asset, no Drive file and nothing in the Bin names (`unreferenced` in `rowStore.ts`). Until 27 Dec 2026 step 4 came before step 3, and the asset or the entry in the Bin was left without its file.
+
+An upload stores the file first and then writes the asset. A move that ends between the two takes the file away, so the upload looks once more and stores it again (`POST` in `src/app/api/projects/[id]/assets/route.ts`). The new version is then an asset of its own in the old folder.
+
+A folder name goes through `assetFolder` in `src/lib/assetKey.ts`, wherever it comes in. The object store leaves `.` and empty parts out of a key. `./icons` would be a second folder with the files of `icons`.
 
 Drive has no such step. The key there is made of the id, and a file that is renamed or moved keeps it.
 
