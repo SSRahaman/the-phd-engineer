@@ -78,9 +78,13 @@ async function reports(app, { site, computers: { office } }) {
 /** A Frappe bench with three apps of the shop. */
 async function bench(app, { computers: { home } }) {
   const project = await app.post("/api/projects", { name: "Practice bench", framework: "frappe", description: "The Frappe apps of the shop." });
-  const stock = (name, version) => ({ name, version, branch: "version-16", core: true }), own = (name, version) => ({ name, version, branch: "main", core: false });
+  const stock = (name, version) => ({ name, version, branch: "version-16", core: true, remoteUrl: `https://github.com/frappe/${name}.git` });
+  const own = (name, version) => ({ name, version, branch: "main", core: false, remoteUrl: `https://github.com/demo-work/${name}.git` });
   const apps = [stock("frappe", "16.2.0"), stock("erpnext", "16.1.0"), own("hr_app", "0.4.0"), own("sales_app", "1.8.0"), own("stock_app", "1.2.0")];
-  await app.put(`/api/projects/${project.id}/facets/frappe`, { deviceId: home.id, data: { bench: "/Users/alex/Work/practice-bench", sites: ["practice.localhost"], apps } }, { token: home.token });
+  const folder = "/Users/alex/Work/practice-bench", as = { token: home.token };
+  await app.put(`/api/projects/${project.id}/facets/frappe`, { deviceId: home.id, data: { bench: folder, sites: ["practice.localhost"], apps } }, as);
+  await app.put(`/api/projects/${project.id}/git/snapshot`, { deviceId: home.id, at: new Date().toISOString(), repos: apps.map(({ name, branch, remoteUrl }) => (
+    { app: name, root: `${folder}/apps/${name}`, isRepo: true, branch, upstream: `origin/${branch}`, remoteUrl, statusKnown: true, changed: [], changedCount: 0 })) }, as);
   await app.patch(`/api/projects/${project.id}`, { frappeApp: "sales_app" });
   return project;
 }
@@ -154,8 +158,8 @@ const claude = {
       crop: { of: panel("prompt-skills"), by: 14 },
     },
     {
-      name: "frappe-apps", open: (w) => code(w.bench, "frappe"), size: [1040, 900],
-      marks: [{ target: "Frappe", number: 1, side: "right" }, { target: { control: "Set as project app", nth: 1 }, number: 2 }],
+      name: "frappe-apps", open: (w) => code(w.bench, "frappe"), size: [1040, 1200],
+      marks: [{ target: "Frappe", number: 1, side: "right" }, { target: { control: "Set as project app", nth: 1 }, number: 2, side: "after" }],
       crop: { of: [{ css: ".subtabs" }, panel("frappe-apps")], by: 14 },
       rewrite: [TIME],
     },

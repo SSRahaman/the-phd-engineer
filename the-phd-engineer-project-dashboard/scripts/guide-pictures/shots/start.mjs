@@ -62,6 +62,7 @@ const start = {
         await s.type({ field: "Card title" }, "Add a Contact button");
         await s.click({ css: ".add-card [role=combobox]" });
         await s.click("Task");
+        await s.run("scrollTo(0, document.body.scrollHeight)");      // the lower edge of the lane, with the button in it
       },
       marks: [
         { target: { field: "Card title" }, number: 3, side: "right" },
