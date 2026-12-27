@@ -70,10 +70,10 @@ beforeEach(async () => {
 
 const settle = () => ui.act(async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); });
 /** Drops these files into the folder. `receipt` is what the person is told in the end. */
-async function drop(...names: string[]) {
+async function drop(...files: (string | File)[]) {
   const done: { receipt?: string | null } = {};
   await ui.act(async () => {
-    void now.upload(names.map((n) => new File(["words"], n)), { label: "pics", nameOf, list: "/list", namesIn: (a) => a as string[], to: (n) => `/upload?name=${encodeURIComponent(n)}` })
+    void now.upload(files.map((f) => (typeof f === "string" ? new File(["words"], f) : f)), { label: "pics", nameOf, list: "/list", namesIn: (a) => a as string[], to: (n) => `/upload?name=${encodeURIComponent(n)}` })
       .then((receipt) => { done.receipt = receipt; });
   });
   await settle();
@@ -166,7 +166,24 @@ test("files that did not arrive are told in one message for each reason, with th
   refuse = (name) => { if (+name.match(/\d+/)![0] > 20) throw new TypeError("Failed to fetch"); return name === "photo_3.png" ? Response.json({ error: "too large" }, { status: 413 }) : null; };
   const done = await drop(...names);
   assert.equal(done.receipt, "Uploaded 19 files to pics.");
-  assert.deepEqual(told, ["photo 3.png was not uploaded: too large", "photo 21.png, photo 22.png, photo 23.png and 27 more were not uploaded. Check the connection and try again."]);
+  assert.deepEqual(told, ["photo 3.png was not uploaded: too large", "photo 21.png, photo 22.png, photo 23.png and 27 more were not uploaded. The server could not be reached. Check the connection and try again."]);
+});
+
+test("what an upload was refused for is said in the words of every other button (#card1655)", async () => {
+  const says = async (status: number, body: string) => { told.length = 0; refuse = () => new Response(body, { status }); await drop("plan.txt"); return told.join("|"); };
+  assert.equal(await says(401, '{"error":"unauthorized — sign in, or send an access token"}'), "plan.txt was not uploaded. Your sign-in has ended. Sign in again.");
+  assert.equal(await says(403, '{"error":"forbidden — this needs the \"admin\" permission"}'), "plan.txt was not uploaded. You do not have permission for this.");
+  assert.equal(await says(404, '{"error":"This folder was deleted meanwhile. Choose another folder."}'), "plan.txt was not uploaded: This folder was deleted meanwhile. Choose another folder.");
+  assert.equal(await says(500, ""), "plan.txt was not uploaded. Try again.", "the connection is fine");
+  // The host in front of the dashboard refuses a body with a page of its own. "Check the connection" was the answer to it.
+  assert.equal(await says(413, "<html>Request Entity Too Large</html>"), "plan.txt was not uploaded. It is too large to save. Shorten it or remove an image.");
+});
+
+test("a file over the limit is not sent, and the message names the limit (#card1655)", async () => {
+  const film = Object.defineProperty(new File(["frames"], "film.mp4"), "size", { value: 40_000_000 });
+  const done = await drop("plan.txt", film);
+  assert.deepEqual([sent, done.receipt], [["plan.txt both"], "Uploaded 1 file to pics."]);
+  assert.deepEqual(told, ["film.mp4 was not uploaded: This is too large (40 MB). At most 32 MB can be sent at once. Nothing was saved."]);
 });
 
 test("the question says the name that the person knows, and the one the file has here", async () => {

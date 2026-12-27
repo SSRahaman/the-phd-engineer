@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { allowedLocalHosts, authRequired, publicOrigin } from "@/lib/runtime";
 import { authenticateRequest, bearerOf, principalForToken } from "@/lib/auth/authenticate";
 import { PRINCIPAL_HEADER, hasScope, signPrincipal, type Principal } from "@/lib/auth/principal";
-import { csrfOk, DEVICE_HEADER, DEVICE_PAUSED, HOST_REFUSED, isOpenPreflight, isPublicPath, isSafeMethod, localRequestOk, maxBodyFor, pausedStatus, requiredScope, sizeLabel } from "@/lib/auth/policy";
+import { csrfOk, DEVICE_HEADER, DEVICE_PAUSED, HOST_REFUSED, isOpenPreflight, isPublicPath, isSafeMethod, localRequestOk, maxBodyFor, pausedStatus, requiredScope, tooLargeText } from "@/lib/auth/policy";
 
 /**
  * The one gate in front of EVERY request (pages and API).
@@ -54,8 +54,7 @@ function isApi(pathname: string): boolean {
 }
 
 function tooLarge(max: number, sent?: number): Response {
-  // A person reads this below the name of a file that was not uploaded.
-  return NextResponse.json({ error: `This is too large${sent ? ` (${sizeLabel(sent)})` : ""}. At most ${sizeLabel(max)} can be sent at once. Nothing was saved.` }, { status: 413 });
+  return NextResponse.json({ error: tooLargeText(max, sent) }, { status: 413 });
 }
 
 /**

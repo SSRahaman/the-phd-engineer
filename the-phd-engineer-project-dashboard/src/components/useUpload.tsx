@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { asSeen, type WhenTaken } from "@/lib/fileName";
 import { plural } from "@/lib/fmt";
 import { toast } from "./Toaster";
-import { failure, sendFile } from "./board/api";
+import { failure, refusal, sendFile } from "./board/api";
 import { Dialog } from "./ui/Dialog";
 import { getJson } from "./ui/useFetched";
 
@@ -72,7 +72,7 @@ export function useUpload(): { upload: (files: File[], place: UploadPlace) => Pr
       // "both" for a name that is free: somebody can have taken it since the question.
       const sent = await sendFile<{ replaced?: boolean }>(`${to(file.name)}&taken=${chosen === "replace" && asked.includes(i) ? "replace" : "both"}`, file);
       if (!sent.ok) {
-        const why = sent.error ? `: ${sent.error}` : ". Check the connection and try again.";
+        const words = refusal("", sent), why = words === sent.error ? `: ${words}` : `.${words}`;
         failed.set(why, [...(failed.get(why) ?? []), file.name]);
         continue;
       }

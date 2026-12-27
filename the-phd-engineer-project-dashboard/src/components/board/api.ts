@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_BODY, tooLargeText } from "@/lib/auth/policy";
 import { refused } from "@/lib/liveConnection";
 
 /*
@@ -35,8 +36,12 @@ export async function send<T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELE
   }
 }
 
-/** Sends one file as it is. No time limit: a large one takes minutes on a slow line. */
+/**
+ * Sends one file as it is. No time limit: a large one takes minutes on a slow line. One over the limit is not sent: the
+ * host in front of the dashboard refuses it with a page of its own, and nobody would learn the limit (#card1655).
+ */
 export async function sendFile<T = unknown>(url: string, file: File, type = file.type || "application/octet-stream"): Promise<Reply<T>> {
+  if (file.size > MAX_UPLOAD_BODY) return { ok: false, status: 413, data: null, error: tooLargeText(MAX_UPLOAD_BODY, file.size) };
   try {
     const res = await fetch(url, { method: "POST", headers: { "content-type": type }, body: file });
     if (res.status === 401) refused();
