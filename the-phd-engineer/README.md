@@ -37,6 +37,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd doctor` | checks URL, token, hooks, skill version, MCP, Node — prints the exact fix for each problem |
 | `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets) |
 | `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
+| `phd git account` · `<login name> [--name "…"] [--email "…"]` · `--all` | which GitHub or GitLab account Git uses in this folder and which one the project uses; with a login name, use that one in this folder and nowhere else; every service or app at once — see below |
 | `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
@@ -238,15 +239,39 @@ at 32 MB, a push takes 512 MB a file.
 Files are written without the executable bit — run a skill's script through
 its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
 
+## The Git account of a folder
+
+Somebody with two GitHub accounts chooses one for each folder:
+
+```bash
+phd git account                                       # which one Git uses here, and which one the project uses
+phd git account demo-work --name "Sam Office" --email sam.office@example.com
+phd git account --all                                 # each service of a master folder, or each app of a bench
+```
+
+- **Only this folder is changed**, never the general settings of Git. The login name goes into the address of the
+  repository when one stands there already, else into `credential.https://<host>.username` of the repository. The name
+  and the e-mail address on the commits are `user.name` and `user.email` there. What is not named stays. In a terminal
+  the command asks for a name and an address that this folder does not have yet.
+- **`phd` never sees a key.** The first push with a new account is yours: Git asks for a password in your terminal, and
+  that is a personal access token of the account. An address that holds a key is not shown and not changed. The command says
+  so and gives the line that puts an address without it in its place.
+- **An address with `git@`** uses an SSH key, and the key decides the account. The command says so, and sets only the name
+  and the e-mail address.
+- **The word before a push.** An owner chooses the account of a project in the dashboard. When Claude is about to push to that
+  repository as somebody else, Claude Code asks you first, with both names. It says nothing when one of them is not known,
+  and it does not stop a push that you type. `phd status` and `phd doctor` name the difference as well.
+
 ## What each hook does
 
-`phd setup` adds six hooks to `~/.claude/settings.json` (marked `--phd-managed`). Each runs
+`phd setup` adds seven hooks to `~/.claude/settings.json` (marked `--phd-managed`). Each runs
 `phd hook <Event>` with Claude Code's JSON on stdin.
 
 | event | what it does | prints |
 |---|---|---|
-| **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. On a Frappe bench, names the `.claude` memory that is missing on this machine for the app and for the bench (it creates nothing). Beside that request: `POST /api/skills/sync` — what library skills this machine holds; when one is behind, a detached process updates it (see `phd skills`). That process also looks for changed documentation pages, once, and sends up to 20 sessions that ended without a connection. When the dashboard does not answer: the copy on this computer (open cards, feedback, memory, last log entries), with its age first. | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}`, and `systemMessage` with one line for the person when the copy is used |
+| **SessionStart** (startup, resume, clear **and after every compaction**) | `GET /api/agent/briefing` → the standing brief (SOP in full, feedback, open cards, memory). Rewrites `.phd/SOP.md` when the SOP changed; makes sure `CLAUDE.md` imports it. On a Frappe bench, names the `.claude` memory that is missing on this machine for the app and for the bench (it creates nothing). Names the Git account in one line when a push from this folder would go out as another one than the project's. Beside that request: `POST /api/skills/sync` — what library skills this machine holds; when one is behind, a detached process updates it (see `phd skills`). That process also looks for changed documentation pages, once, asks once a day which Git accounts were chosen for the project and the services below its folder, and sends up to 20 sessions that ended without a connection. When the dashboard does not answer: the copy on this computer (open cards, feedback, memory, last log entries), with its age first. | `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"…"}}`, and `systemMessage` with one line for the person when the copy is used |
 | **UserPromptSubmit** | `POST /api/agent/prompt` — the dashboard logs what you typed: not a notice that Claude Code itself sends as a prompt, and a pasted text without the two lines around it. The reply is the SOP digest (≤ 900 chars) + anything new you wrote on a card. | same shape, `hookEventName: "UserPromptSubmit"` |
+| **PreToolUse** (before a `git push` of Claude, `if: "Bash(git *push*)"`) | compares the account Git would use with the one of the project, from what this machine knows: no request. Silent when they are the same, when one is not known, and when it cannot tell which folder the command pushes from | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"…"}}`, or nothing |
 | **PostToolUse** (after every tool call, no matcher) | detached, **at most once every 20 s per session**: upload the transcript so far — whole lines only, so a session is on the dashboard *while* a long turn runs, not only when it ends. No end mark, no git snapshot. If another upload of the session is running it leaves at once. | nothing |
 | **PreCompact** | uploads the transcript before it is compacted | nothing (stdout would become compaction instructions) |
 | **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project); documentation sync, both ways; `.claude` files report (at most every 10 min) | nothing |
@@ -275,14 +300,20 @@ finish at the same instant can both start an upload; the second finds the sessio
 the server refuses its offset — nothing is stored twice. Stop, PreCompact and SessionEnd do not go
 through this throttle: they always upload.
 
-**A computer set up before this hook existed** has five hooks. `phd doctor` says
-`hooks missing … PostToolUse`, and `phd setup` adds it; nothing else changes. Until then that
-computer uploads at the end of each turn, as before.
+**What the hook before a push costs.** Claude waits for it, so `if` keeps it away from other commands. Claude Code
+starts it for a command that holds `git` and `push`, and for one with `$(…)`, because it cannot tell what that one does. Measured as
+above: about 34 ms when there is no push in the text, 57 to 72 ms for a real push, against 31 ms for a bare `node` start.
+
+**A computer set up with an earlier release** has fewer hooks: 0.3.6 knows no PreToolUse, and the first releases no
+PostToolUse. `phd doctor` says `hooks missing …`, and `phd setup --update`, the end of the command on Connect, adds them.
+Nothing else changes.
 
 Claude Code's hooks reference also describes an `async` flag that runs a command hook in the
 background. The entries here do not carry it: which Claude Code versions know the key, and what an
 older one does with a key it does not know, was not established, and each entry has to be read by
 every version that knows its event. The hook is a plain command that returns at once instead.
+The one exception is `if` before a push. Claude Code knows it since 2.1.85 (March 2026). An older one was not tried: if it
+passes over the key, the hook starts for every Bash command and leaves after one look at the text.
 
 Hook input/output was checked against Claude Code 2.1 **on paper** (the hooks reference at
 code.claude.com/docs/en/hooks and the strings in the installed binary): stdin carries `session_id`,
@@ -308,7 +339,8 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
   names, versions, branches, site names.
 - **Git state** — branch, upstream, ahead/behind, changed file *paths*, the last 40 commit
   subjects/authors/dates (control and invisible characters removed; a date that is not an ISO date
-  is sent empty), the remote URL **with credentials stripped**.
+  is sent empty), the remote URL **with credentials stripped**, and the login name of the account that Git
+  uses there. When a key stands where the name belongs, nothing is sent of it.
 - **Claude Code transcripts** of sessions run inside a *linked* folder — whole. A transcript holds
   whatever Claude read: file contents, command output. Unlinked folders are never uploaded.
 - **`.claude` files** — the content of `CLAUDE.md` (user + linked projects) and Claude's
@@ -328,7 +360,8 @@ repository's own HTTP proxy or TLS setting, or with its own HTTP cookie file, wh
 write over another file; when that config cannot be read to check it, `git status` is skipped and
 the fetch refused), never starts git's automatic gc or maintenance (a fetch normally would),
 never changes your working tree beyond `.phd.json`,
-`.phd/SOP.md` and one marked block in `CLAUDE.md`, and never prints or logs the token
+`.phd/SOP.md` and one marked block in `CLAUDE.md`, changes a setting of Git only when you run
+`phd git account <login name>` (in that repository, never the general ones), and never prints or logs the token
 (`~/.config/phd/config.json`, mode 0600). A `.phd.json` that names a *different* dashboard is
 ignored — a cloned repo cannot redirect your token.
 
@@ -421,7 +454,9 @@ against a real one. Two things were **not** verified and are still open:
 
 - **Inside a live Claude Code session.** The hooks, the plugin form and the MCP registration were
   checked against the documentation and the installed binary, and with stand-ins in the tests —
-  never in a running interactive session. `phd pull` is tested up to the file it writes; that
+  never in a running interactive session. The one before a push was: Claude Code 2.1.357 with a stand-in for the
+  model, on 27 December 2026. It started for each form of `git push`, not for `git status`, and showed the question with
+  both names, also in auto mode. `phd pull` is tested up to the file it writes; that
   `claude --resume <id>` then picks that file up, with another machine's paths in it, has **not**
   been tried.
 - **Windows.** The code avoids POSIX-only calls where it can (file modes are best effort there),

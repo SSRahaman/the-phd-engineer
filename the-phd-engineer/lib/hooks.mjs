@@ -59,6 +59,7 @@ import { reportClaudeFiles } from "./claudeFiles.mjs";
 import { clientFor } from "./client.mjs";
 import { ensureDeviceIdentity, loadConfig } from "./config.mjs";
 import { isRegistered, registerDevice } from "./device.mjs";
+import { accountNote, accountsDue, askAccounts, fewAtATime } from "./gitAccount.mjs";
 import { debug, debugOn, logTo } from "./log.mjs";
 import { waitLock } from "./lock.mjs";
 import { memoryNote, missingMemory } from "./benchMemory.mjs";
@@ -217,14 +218,20 @@ export async function handleHook(eventArg, input, { env = process.env, started =
       return context(event, clamp(copy?.text ?? "", CONTEXT_CAP), [line, why].filter(Boolean).join(" "));
     }
     applySop(root, projectId, brief, env);
-    if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills" }, env);
-    else if (look) detach({ ...job, kind: "docs" }, env);
+    // before a push nobody is asked (lib/gitAccount.mjs), so a worker brings the chosen accounts now
+    const accounts = unknown ? [] : accountsDue(state, { root, projectId, links: knownLinks(state, cfg), project: brief?.project, app });
+    if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills", accounts }, env);
+    else if (look) detach({ ...job, kind: "docs", accounts }, env);
+    else if (accounts.length) detach({ ...job, kind: "accounts", accounts }, env);
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return context(event, "", line);
-    // >>> The note is about THIS disk, so the dashboard cannot send it. The brief gives way to it, never the other way round.
-    // It points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
-    const note = !text.includes("Memory on this bench") ? "" : memoryNote(await missingMemory(root, app ?? brief.project?.frappeApp ?? null).catch(() => []));
-    return context(event, note ? `${clamp(text, CONTEXT_CAP - note.length - 2)}\n\n${note}` : clamp(text, CONTEXT_CAP), line);
+    // >>> The notes are about THIS disk, so the dashboard cannot send them. The brief gives way to them, never the other way round.
+    // The one about memory points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
+    const notes = (await Promise.all([
+      accountNote({ api, env, root, app, projectId, project: brief.project }),
+      text.includes("Memory on this bench") && missingMemory(root, app ?? brief.project?.frappeApp ?? null).then(memoryNote),
+    ].map((n) => Promise.resolve(n).catch((e) => debug("note:", e?.message))))).filter(Boolean).join("\n\n");
+    return context(event, notes ? `${clamp(text, CONTEXT_CAP - notes.length - 2)}\n\n${notes}` : clamp(text, CONTEXT_CAP), line);
   }
 
   if (event === "UserPromptSubmit") {
@@ -266,7 +273,7 @@ export async function runWorker(env = process.env) {
   const log = (...a) => { if (debugOn(env)) logTo(debugLogFile(env), "[worker]", ...a); };
   let job;
   try { job = JSON.parse(env.PHD_HOOK_PAYLOAD || ""); } catch { return; }
-  const forSkills = job?.kind === "start" || job?.kind === "skills", atStart = forSkills || job?.kind === "docs";
+  const forSkills = job?.kind === "start" || job?.kind === "skills", atStart = forSkills || job?.kind === "docs" || job?.kind === "accounts";
   const hardStop = setTimeout(() => process.exit(0), forSkills ? SKILLS_CAP_MS : WORKER_CAP_MS);
   hardStop.unref();
   const done = { kind: job.kind, projectId: job.projectId, at: new Date().toISOString(), ok: true, did: [] };
@@ -294,6 +301,11 @@ export async function runWorker(env = process.env) {
       updateState((s) => { if (s.links?.[job.root]) s.links[job.root].posted = true; }, env);
       done.did.push("link");
     }
+
+    const accounts = job.kind === "start" ? accountsDue(readState(env), { root: job.root, projectId: job.projectId, links: knownLinks(readState(env), cfg) }) : job.accounts ?? [];
+    try { await fewAtATime(accounts, (projectId) => askAccounts({ api, env, projectId })); if (accounts.length) done.did.push(`accounts:${accounts.length}`); }
+    catch (e) { log("accounts", e.message); }
+    if (job.kind === "accounts") return;
 
     if (uploads) {
       if (job.kind === "stop" || job.kind === "live") await sleep(400);       // the last line (of the turn, of the tool result) may still be on its way to disk

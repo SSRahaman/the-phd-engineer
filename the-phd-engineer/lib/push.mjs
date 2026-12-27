@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { projectRepos } from "./git.mjs";
+import { fewAtATime, reportedLogin } from "./gitAccount.mjs";
 import { buildProjectIndex } from "./index/build.mjs";
 import { benchContext, scanBench } from "./index/frappe.mjs";
 import { cacheDir } from "./paths.mjs";
@@ -24,6 +25,7 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   const bench = ctx && ctx.app === null ? ctx.bench : null;
   const frappeApp = readState(env).projects[projectId]?.frappeApp ?? null;
   const repos = await projectRepos({ root, bench, frappeApp, fetch });
+  await fewAtATime(repos.filter((r) => r.isRepo), async (r) => { r.account = await reportedLogin(r); });
   const at = new Date().toISOString();
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
   await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: repos.map(({ fetchError: _e, ...r }) => r) }, { timeoutMs });

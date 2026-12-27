@@ -9,3 +9,6 @@
 | `stackTrees.mjs` | project trees for the stack-detection tests (`tree()`), one text builder per kind of manifest, and the trees the design's precedence examples name (`TREES`) |
 
 These files only export; they contain no tests.
+
+`fake.accounts` holds the Git accounts an owner chose: `GET /api/agent/accounts`, and `gitAccount` with `gitRepository` in the brief.
+Null, the default, is a dashboard before that release: 404, and nothing in the brief.

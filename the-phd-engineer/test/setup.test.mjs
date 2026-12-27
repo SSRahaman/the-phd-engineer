@@ -27,34 +27,40 @@ const USERS = () => ({
 const settingsFile = () => path.join(box.claudeDir, "settings.json");
 const read = () => JSON.parse(readFileSync(settingsFile(), "utf8"));
 
-test("merge adds one marked entry per event, with no matcher, and leaves every other hook where it was", () => {
+/** The group that phd writes for an event. Only the word before a push has a filter: Claude waits for that hook. */
+const GROUP = (event, command) => (event === "PreToolUse"
+  ? { matcher: "Bash", hooks: [{ type: "command", if: "Bash(git *push*)", command, timeout: 10 }] }
+  : { hooks: [{ type: "command", command, timeout: 10 }] });
+
+test("merge adds one marked entry per event, a matcher only for the push, and leaves every other hook where it was", () => {
   const s = mergeHooks(USERS(), { cli: "/x/cli.mjs", node: "/usr/bin/node" });
   for (const event of HOOK_EVENTS) {
     const mine = s.hooks[event].flatMap((g) => g.hooks).filter((h) => h.command.includes(MARK));
     assert.equal(mine.length, 1, event);
     assert.equal(mine[0].command, `"/usr/bin/node" "/x/cli.mjs" hook ${event} --phd-managed`);
-    assert.equal(s.hooks[event].find((g) => g.hooks.includes(mine[0])).matcher, undefined, "no matcher: SessionStart must fire for startup, resume, clear and compact");
+    assert.equal(s.hooks[event].find((g) => g.hooks.includes(mine[0])).matcher, event === "PreToolUse" ? "Bash" : undefined, "no matcher: SessionStart must fire for startup, resume, clear and compact");
   }
   assert.deepEqual(s.hooks.Stop[0], USERS().hooks.Stop[0]);
-  assert.deepEqual(s.hooks.PreToolUse, USERS().hooks.PreToolUse);
+  assert.deepEqual(s.hooks.PreToolUse.slice(0, -1), USERS().hooks.PreToolUse, "the person's own guard on Bash stays, and comes first");
   assert.deepEqual(s.hooks.SessionStart[0], USERS().hooks.SessionStart[0]);
   assert.equal(s.model, "opus");
   assert.equal(hookCommand("Stop", { node: "/a b/node", cli: '/p/we"ird$/cli.mjs' }), `"/a b/node" "/p/we\\"ird\\$/cli.mjs" hook Stop --phd-managed`);
 });
 
-test("the six events: the same list in settings and in the plugin's hooks.json, each a plain command hook and nothing more", () => {
-  assert.deepEqual(HOOK_EVENTS, ["SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "Stop", "SessionEnd"]);
+test("the seven events: the same list in settings and in the plugin's hooks.json, each a plain command hook and nothing more", () => {
+  assert.deepEqual(HOOK_EVENTS, ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop", "SessionEnd"]);
   const plugin = JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8"));
   assert.deepEqual(Object.keys(plugin.hooks), HOOK_EVENTS, "an event added in one place and forgotten in the other");
   for (const event of HOOK_EVENTS) {
-    assert.deepEqual(plugin.hooks[event], [{ hooks: [{ type: "command", command: `node "\${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs" hook ${event}`, timeout: 10 }] }], event);
+    assert.deepEqual(plugin.hooks[event], [GROUP(event, `node "\${CLAUDE_PLUGIN_ROOT}/bin/cli.mjs" hook ${event}`)], event);
   }
   // >>> WHY the exact keys: an entry has to be read by every Claude Code version that knows the
   // event. `async` (run in the background) is documented, but which versions know it was not
-  // established — so no entry carries a key beyond these three.
+  // established — so no entry carries a key beyond these three. The one exception is `if` for the
+  // push (Claude Code 2.1.85, March 2026): without it every command of Claude would wait for the hook.
   const mine = mergeHooks({}, { cli: "/x/cli.mjs", node: "/usr/bin/node" });
   for (const event of HOOK_EVENTS) {
-    assert.deepEqual(mine.hooks[event], [{ hooks: [{ type: "command", command: `"/usr/bin/node" "/x/cli.mjs" hook ${event} --phd-managed`, timeout: 10 }] }], event);
+    assert.deepEqual(mine.hooks[event], [GROUP(event, `"/usr/bin/node" "/x/cli.mjs" hook ${event} --phd-managed`)], event);
   }
 });
 
@@ -86,7 +92,7 @@ test("phd setup → phd setup → phd setup --remove on a real settings.json", a
 
   let r = await runCli(["setup", "--no-mcp"], { env: box.env, cwd: box.root });
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /hooks: SessionStart, UserPromptSubmit, PostToolUse, PreCompact, Stop, SessionEnd installed in/);
+  assert.match(r.stdout, /hooks: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, Stop, SessionEnd installed in/);
   const installedCli = path.join(box.claudeDir, "skills", "the-phd-engineer", "bin", "cli.mjs");
   for (const f of ["SKILL.md", "bin/cli.mjs", "lib/hooks.mjs", "package.json"]) assert.ok(existsSync(path.join(box.claudeDir, "skills", "the-phd-engineer", f)), `${f} installed`);
   assert.equal(existsSync(path.join(box.claudeDir, "skills", "the-phd-engineer", "test")), false, "the test-suite is not part of the installed skill");
@@ -109,7 +115,7 @@ test("phd setup → phd setup → phd setup --remove on a real settings.json", a
 
   r = await runCli(["setup", "--remove", "--no-mcp"], { env: box.env, cwd: box.root });
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /removed 6 entries/);
+  assert.match(r.stdout, /removed 7 entries/);
   assert.deepEqual(read(), USERS(), "the user's hooks and settings are exactly as before");
 });
 
@@ -132,7 +138,9 @@ test("setup --update brings the skill copy and the hooks to this version, and to
   age("0.3.1");
   writeFileSync(skillFile("my-notes.md"), "mine");
   const s = read();
-  delete s.hooks.PostToolUse;                       // an event the earlier release did not have
+  delete s.hooks.PostToolUse;                       // events the earlier releases did not have: 0.3.1 this one,
+  s.hooks.PreToolUse.pop();                         // and 0.3.6 the word before a push
+  assert.deepEqual(s.hooks.PreToolUse, USERS().hooks.PreToolUse);
   writeFileSync(settingsFile(), JSON.stringify(s));
   const config = readFileSync(path.join(box.configDir, "config.json"), "utf8");
 
@@ -152,7 +160,7 @@ test("setup --update brings the skill copy and the hooks to this version, and to
   assert.notEqual(readFileSync(skillFile("SKILL.md"), "utf8"), "# an earlier release\n");
   assert.equal(readFileSync(skillFile("my-notes.md"), "utf8"), "mine", "a file of the owner's stays");
   assert.deepEqual(hooksStatus(box.env).missing, [], "the new event was added");
-  assert.deepEqual(read().hooks.PreToolUse, USERS().hooks.PreToolUse);
+  assert.deepEqual(read().hooks.PreToolUse, [...USERS().hooks.PreToolUse, GROUP("PreToolUse", hookCommand("PreToolUse", { cli: skillFile("bin", "cli.mjs") }))]);
   assert.ok(!existsSync(called), "no MCP registration");
   assert.ok(!existsSync(path.join(box.configDir, "locks", "docs-watch")), "background sync was not started");
   const now = JSON.parse(readFileSync(path.join(box.configDir, "config.json"), "utf8"));
