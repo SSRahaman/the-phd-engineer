@@ -15,8 +15,8 @@ import type { ObjectStore } from "./types";
  */
 export const BUCKET_LAYOUT: readonly { prefix: string; holds: string }[] = [
   { prefix: "rich/", holds: "files pasted or attached into prompts and rich text" },
-  { prefix: "assets/", holds: "project assets: logo, icons, images (assets/<projectId>/…)" },
-  { prefix: "drive/", holds: "workspace Drive file bytes (drive/<nodeId>)" },
+  { prefix: "assets/", holds: "project assets: logo, icons, images (assets/<projectId>/<random id>/<name>, one for each version)" },
+  { prefix: "drive/", holds: "workspace Drive file bytes (drive/<random id>, one for each version)" },
   { prefix: "documentation/", holds: "pictures of synced documentation pages (documentation/<projectId>/<sha256>)" },
   { prefix: "claude/sessions/", holds: "raw Claude Code transcript parts" },
   { prefix: "claude/files/", holds: "synced .claude memory files" },

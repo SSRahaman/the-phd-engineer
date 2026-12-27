@@ -230,6 +230,9 @@ names.
 
 ### 3.4 APFS names (check on a Mac)
 
+*(Since 27 Dec 2026 a key has a random id before the name, `assets/<projectId>/<id>/<name>`, so two uploads no longer meet on such a
+disk. ADR-023. What follows holds for files from before, for example in a backup.)*
+
 Asset keys keep the user's file name (`assets/<projectId>/<folder>/<name>`, `src/lib/assetKey.ts`). APFS is
 **normalization-insensitive** in both variants: `é` (U+00E9) and `e` + U+0301 name the same file. The default
 **case-insensitive** variant also makes `Logo.png` and `logo.png` the same file. Firestore, GCS, S3 and Linux

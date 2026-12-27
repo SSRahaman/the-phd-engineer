@@ -3,6 +3,7 @@ import { ShareAccess } from "./ShareAccess";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Download, File as FileIcon, FileImage, FileText, Folder, FolderPlus, LayoutGrid, List, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { clearDrafts } from "@/lib/drafts";
+import { driveFileName } from "@/lib/fileName";
 import { humanBytes, plural } from "@/lib/fmt";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { ConfirmButton } from "./ConfirmButton";
@@ -22,6 +23,7 @@ import { useFileDrop } from "./ui/useFileDrop";
 import { useFetched } from "./ui/useFetched";
 import { useHydrated } from "./ui/useHydrated";
 import { useDraftOwner, useEdit } from "./useDraft";
+import { useUpload } from "./useUpload";
 
 /*
   Drive — the workspace's own files and folders, kept in object storage. Markdown opens in a
@@ -70,6 +72,8 @@ function NodeIcon({ n, size }: { n: Node; size: number }) {
   return <FileIcon size={size} aria-hidden />;
 }
 const who = (n: Node) => (n.addedBy === "ai" ? "Claude" : "You");
+/** Its time is in the address: the browser keeps a picture for a while, and showed the older one after a new version. */
+const picture = (n: Node) => `/api/drive/${n.id}/raw?v=${encodeURIComponent(n.updatedAt)}`;
 
 export function DriveManager() {
   const [parentId, setParentId] = useState<string | null>(null);
@@ -84,6 +88,7 @@ export function DriveManager() {
   const owner = useDraftOwner();
   const picker = useRef<HTMLInputElement>(null);
   const [receipt, setReceipt] = useState("");
+  const { upload: sendFiles, question } = useUpload();
 
   const hydrated = useHydrated();
   const view = chosenView ?? (hydrated && localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid");
@@ -136,17 +141,13 @@ export function DriveManager() {
   }
   async function upload(files: File[], into?: Node) {
     const parent = into?.id ?? parentId;
+    const inFolder = `parent=${encodeURIComponent(parent ?? "")}`;
     setReceipt("");
-    let uploaded = 0;
-    for (const f of files) {
-      const res = await fetch(`/api/drive/upload?${parent ? `parent=${encodeURIComponent(parent)}&` : ""}name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "content-type": f.type || "application/octet-stream" }, body: f }).catch(() => null);
-      if (res?.ok) uploaded++;
-      else {
-        const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-        toast(why || `${f.name} was not uploaded. Check the connection and try again.`, "error");
-      }
-    }
-    if (uploaded) setReceipt(`Uploaded ${plural(uploaded, "file")} to ${into?.name ?? here}.`);
+    const done = await sendFiles(files, {
+      label: into?.name ?? here, nameOf: driveFileName, list: `/api/drive?${inFolder}`, to: (name) => `/api/drive/upload?${inFolder}&name=${encodeURIComponent(name)}`,
+      namesIn: (answer) => (answer as Listing).nodes.filter((n) => n.kind === "file").map((n) => n.name),
+    });
+    if (done) setReceipt(done);
     reload();
   }
   async function addFolder(name: string) { if (await send("/api/drive/folder", { parentId, name })) reload(); }
@@ -245,7 +246,7 @@ export function DriveManager() {
               {shown.map((n) => (
                 <li key={n.id} className="thumb" {...folderProps(n)}>
                   <button type="button" className="thumb-open" onClick={() => void open(n)} aria-label={`Open ${n.name}`}>
-                    <span className="thumb-img">{isImg(n) ? <img src={`/api/drive/${n.id}/raw`} alt="" loading="lazy" /> : <NodeIcon n={n} size={26} />}</span>
+                    <span className="thumb-img">{isImg(n) ? <img src={picture(n)} alt="" loading="lazy" /> : <NodeIcon n={n} size={26} />}</span>
                   </button>
                   {nameOf(n) ?? <span className="thumb-name truncate" title={n.name}>{n.name}</span>}
                   <span className="meta">{n.kind === "folder" ? "Folder" : humanBytes(n.size)}, <RelativeTime iso={n.updatedAt} /></span>
@@ -275,6 +276,7 @@ export function DriveManager() {
         </div>
       </div>
 
+      {question}
       {preview && (
         <FileDialog key={preview.node.id} file={preview} onClose={() => setPreview(null)} onStale={() => void open(preview.node)}
           onSaved={(node, content) => { setPreview((now) => (now?.node.id === preview.node.id ? { node, content } : now)); reload(); }} />
@@ -332,7 +334,7 @@ function FileDialog({ file: { node, content, cut }, onClose, onSaved, onStale }:
         {cut && <p className="notice">This file is too long to show or edit here. You see its beginning. Download it to read or change all of it.</p>}
         {edit.changed && <OtherText what="the file" onKeep={edit.keep} onUse={() => { edit.discard(); setOpened(false); }}><MarkdownViewer value={content ?? ""} /></OtherText>}
         {editing ? <MarkdownEditor value={edit.value} onChange={(text) => { setOpened(true); edit.type(text); }} rows={18} />
-          : isImg(node) ? <img className="preview-img" src={`/api/drive/${node.id}/raw`} alt={node.name} />
+          : isImg(node) ? <img className="preview-img" src={picture(node)} alt={node.name} />
           : isMd(node) ? <MarkdownViewer value={content ?? ""} />
           : content !== undefined ? <pre className="pre">{content}</pre>
           : <p className="muted">This kind of file has no preview. It is {humanBytes(node.size)}.</p>}

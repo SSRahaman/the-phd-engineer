@@ -102,7 +102,7 @@ test("the list and the places put together are the full answer, in every view", 
   await store.addMemory({ projectId: other.id, content: one.md + two.md, author: "ai" });
   await store.createNote({ projectId: shop.id, title: "Both", content: two.md });
   await store.upsertAsset({ projectId: other.id, folder: "assets", name: "logo.png", key: "k", contentType: "image/png", size: 3 });
-  await store.upsertDriveFile({ parentId: (await store.createDriveFolder({ parentId: null, name: "Specs" })).id, name: "plan.md", contentType: "text/markdown", size: 4 });
+  await store.upsertDriveFile({ key: "drive/plan.md", parentId: (await store.createDriveFolder({ parentId: null, name: "Specs" })).id, name: "plan.md", contentType: "text/markdown", size: 4 });
 
   // The page's side first: the full answer files "in one project" under Billing.
   const found = await places(), read = new Map<string, FileInfoList>();

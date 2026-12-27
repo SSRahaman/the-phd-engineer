@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { FileText, FolderInput, FolderPlus, Plus, Star, Trash2, Upload, X } from "lucide-react";
+import { assetFileName } from "@/lib/fileName";
 import { humanBytes } from "@/lib/fmt";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
@@ -15,13 +16,14 @@ import { RelativeTime } from "./ui/RelativeTime";
 import { Swatch } from "./ui/Swatch";
 import { useFileDrop } from "./ui/useFileDrop";
 import { anyFailed, useFetched } from "./ui/useFetched";
+import { useUpload } from "./useUpload";
 
 /*
   Assets — the project's own files (logo, icons, images), its colour palette, and which icon
   stands for which option or module.
 
-  >>> WHY uploads keep their id: uploading a file with the same folder and name replaces it in
-  place, so everything that points at the logo keeps pointing at the new one.
+  >>> WHY uploads keep their id: a file that replaces the one with its name in the folder is a new version
+  of it, so everything that points at the logo shows the new one. The older one goes to the Bin.
   >>> A bench (Frappe) project keeps assets per app; the picker scopes the list and the upload.
 */
 
@@ -51,6 +53,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
   const [query, setQuery] = useState("");
   const { over, handlers } = useFileDrop({ files: upload });
   const picker = useRef<HTMLInputElement>(null);
+  const { upload: sendFiles, question } = useUpload();
 
   async function send(url: string, method: string, body?: unknown): Promise<boolean> {
     const res = await fetch(url, { method, headers: body ? JSON_HEADERS : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
@@ -60,14 +63,12 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
     return false;
   }
   async function upload(files: File[]) {
-    for (const file of files) {
-      const url = `${base}/assets?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(file.name)}${app ? `&app=${encodeURIComponent(app)}` : ""}`;
-      const res = await fetch(url, { method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file }).catch(() => null);
-      if (!res?.ok) {
-        const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-        toast(why || `${file.name} was not uploaded. Check the connection and try again.`, "error");
-      }
-    }
+    const place = `${base}/assets?folder=${encodeURIComponent(folder)}${app ? `&app=${encodeURIComponent(app)}` : ""}`;
+    const done = await sendFiles(files, {
+      label: folder, nameOf: assetFileName, list: place, to: (name) => `${place}&name=${encodeURIComponent(name)}`,
+      namesIn: (answer) => (answer as Asset[]).map((a) => a.name),
+    });
+    if (done) toast(done, "success");
     assets.reload();
   }
   async function patch(a: Asset, body: Record<string, unknown>) { if (await send(`/api/assets/${a.id}`, "PATCH", body)) assets.reload(); }
@@ -96,6 +97,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
 
   return (
     <div className="stack-lg">
+      {question}
       <section className="stack" aria-label="Files">
         <div className="toolbar">
           <AppScopePicker apps={apps} value={app} onChange={setApp} noun="assets" />
@@ -119,7 +121,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
           <ul className="thumb-grid">
             {shown.map((a) => (
               <li key={a.id} className="thumb">
-                <span className="thumb-img">{isImage(a) ? <img src={`/api/assets/${a.id}`} alt="" loading="lazy" /> : <FileText size={22} aria-hidden />}</span>
+                <span className="thumb-img">{isImage(a) ? <img src={`/api/assets/${a.id}?v=${encodeURIComponent(a.updatedAt)}`} alt="" loading="lazy" /> : <FileText size={22} aria-hidden />}</span>
                 <span className="thumb-name truncate" title={a.name}>{a.name}</span>
                 <span className="meta">{humanBytes(a.size)}, <RelativeTime iso={a.updatedAt} /></span>
                 {a.id === logoAssetId && <span><Badge tone="accent">Logo</Badge></span>}

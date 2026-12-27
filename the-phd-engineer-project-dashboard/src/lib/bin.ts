@@ -177,9 +177,9 @@ async function finish({ keys, projects }: Purged): Promise<number> {
   return files;
 }
 
-/** Delete one entry of the Bin for good. Resolves how many files went with it. */
-export async function deleteForGood(entryId: string): Promise<number> {
-  return finish(await (await getStore()).purgeTrash(entryId, noteProjects));
+/** Delete one entry of the Bin for good, or several at once. Resolves how many files went with them. */
+export async function deleteForGood(entries: string | string[]): Promise<number> {
+  return finish(await (await getStore()).purgeTrash(entries, noteProjects));
 }
 
 /** Delete everything in the Bin for good. Resolves how many files went with it. */
@@ -187,10 +187,18 @@ export async function emptyBin(): Promise<number> {
   return finish(await (await getStore()).emptyTrash(noteProjects));
 }
 
-/** Entries read in one step. A night with nothing to do reads no more than these. */
+/** Entries read in the first step. A night with nothing to do reads no more than these. */
 const STEP = 20;
+/** Entries read in each step after it. */
+const NEXT_STEP = 100;
 /** Entries removed in one night. The next night goes on from the old end. */
 const PER_NIGHT = 500;
+/**
+ * Entries that name a file. Those of one step go together.
+ * >>> WHY: to delete a file, every entry of its kind is asked whether it names it too (`unreferenced`). Every version that an
+ * upload replaced is an entry (#card1581). One by one, 500 of 3,000 would be 3 million billed reads in one night.
+ */
+const HAS_FILE: ReadonlySet<string> = new Set(["asset", "drive"]);
 
 /**
  * The nightly run: finish what an earlier purge could not, then remove the entries that have been in
@@ -206,9 +214,16 @@ export async function cleanBin(retentionDays: number): Promise<{ purged: number;
   const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
   const stuck = new Set<string>();   // could not be removed tonight
   while (done.purged + stuck.size < PER_NIGHT) {
-    const oldest = (await store.listTrash(STEP + stuck.size, "oldest")).filter((e) => !stuck.has(e.id));
-    for (const entry of oldest) {
-      if (entry.deletedAt > cutoff) return done;
+    const tried = done.purged + stuck.size, step = Math.min(tried ? NEXT_STEP : STEP, PER_NIGHT - tried);
+    const oldest = (await store.listTrash(step + stuck.size, "oldest")).filter((e) => !stuck.has(e.id));
+    const due = oldest.filter((e) => e.deletedAt <= cutoff), files = due.filter((e) => HAS_FILE.has(e.kind)).map((e) => e.id);
+    let together = files.length > 1;
+    if (together) {
+      try { done.objects += await deleteForGood(files); done.purged += files.length; }
+      catch { together = false; }   // one of them cannot go: each on its own
+    }
+    for (const entry of due) {
+      if (together && HAS_FILE.has(entry.kind)) continue;
       try {
         done.objects += await deleteForGood(entry.id);
         done.purged++;
@@ -217,7 +232,7 @@ export async function cleanBin(retentionDays: number): Promise<{ purged: number;
         console.error("[bin] entry:", e instanceof Error ? e.message : e);
       }
     }
-    if (oldest.length < STEP) return done;
+    if (due.length < oldest.length || oldest.length < step) return done;
   }
   return done;
 }

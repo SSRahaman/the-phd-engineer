@@ -244,12 +244,20 @@ export async function laneGone(move: () => Promise<Card | null>): Promise<Respon
 }
 
 /**
- * Stores something under its name: a file, an icon, a cheatsheet. If what has that name is deleted in that moment, the
- * answer to give (#card1567). Another try finds nothing there and stores it as new, so `again` says to try.
+ * Stores something under its name: an icon, a cheatsheet, an abbreviation. If what has that name is deleted in that moment, the
+ * answer to give (#card1567). Another try finds nothing there and stores it as new.
  */
-export async function unlessDeleted<T>(save: () => Promise<T>, again = "Save it again to keep your version."): Promise<T | Response> {
+export async function unlessDeleted<T>(save: () => Promise<T>): Promise<T | Response> {
   try { return await save(); } catch (e) {
-    if (isMissingRow(e)) return fail(`This was deleted meanwhile. ${again}`, 404);
+    if (isMissingRow(e)) return fail("This was deleted meanwhile. Save it again to keep your version.", 404);
+    throw e;
+  }
+}
+
+/** Puts something into a folder of the Drive. If the folder is not there, the answer to give: a file in a deleted folder is on no page (#card1581). */
+export async function intoFolder<T>(put: () => Promise<T>): Promise<T | Response> {
+  try { return await put(); } catch (e) {
+    if (/FOREIGN KEY constraint failed: drive_nodes/.test(String(e))) return fail("This folder was deleted meanwhile. Choose another folder.", 404);
     throw e;
   }
 }

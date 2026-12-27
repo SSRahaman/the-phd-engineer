@@ -33,22 +33,31 @@ A pasted file that is called unused can be deleted for good, by a person or by t
 - **A new table is searched without anyone thinking of it.** Left out are four tables that cannot show a picture (`NOT_CONTENT`) and three columns with the paths of a project’s code (`NO_TEXT`). Never add one that a person or Claude writes a text into.
 - **`force` goes only with files that the question named as used.** The server looks up all others once more before it deletes them.
 
-## An asset that is moved
+## A storage name holds one version of one file
 
-The key of an asset’s file is made of its folder and name, so a move to another folder also moves the file. The order protects it (`PATCH` in `src/app/api/assets/[id]/route.ts`, #card1566):
+The bytes are stored first, under a name that nothing has: `drive/<random id>` for the Drive, `assets/<project>/<random id>/<file name>` for a project (`src/lib/storeFile.ts`). The row that names them is what makes them the file. **Nothing is ever stored over the bytes of a file.** Until 27 Dec 2026 an upload under a taken name did exactly that, and the older file was in no Bin (#card1581). The reasons are in ADR-023.
 
-1. Is there another file of this name in the new folder? Then the answer is 409. The move would replace that file.
-2. Store a copy under the new key.
-3. Write down the new place, if the asset has not changed since its file was read. A new version has the same key, so the time of the asset is compared as well.
-4. Delete the old copy, unless somebody has uploaded a file of that name to the old folder meanwhile.
+| What happens | The row | The older bytes |
+| --- | --- | --- |
+| An upload under a taken name, **Replace** | keeps its id and names the new bytes, so a link, the logo and an icon show the new file | go to the Bin as a file of their own, "replaced by a newer file" |
+| The same, **Keep both** | a new one: `plan 2.md` in the Drive, `plan-2.md` for an asset | stay |
+| The same file sent again | as it was | stay |
+| A document saved by its name alone, as `phd_add_drive_doc` does | as with **Replace** | go to the Bin |
+| An edit of a text in the Drive | keeps its id and names the new bytes | are deleted after the row is stored. The edit says which text it began from, and is refused when the file holds another one |
+| A move to another folder, or a new name | only the row changes | stay |
 
-When step 3 fails, or somebody deletes or moves the asset in that moment, only a copy goes that no asset, no Drive file and nothing in the Bin names (`unreferenced` in `rowStore.ts`). Until 27 Dec 2026 step 4 came before step 3, and the asset or the entry in the Bin was left without its file.
+- **The new version and the entry in the Bin are one write** (`putFile` in `src/lib/store/rowStore.ts`). It counts only while the row is the one that was read. Otherwise the server looks again, up to five times: somebody has replaced, renamed, moved or deleted the file in that moment.
+- **Deleting works the same way.** A version that comes in while a file is deleted gets into the Bin too, and so does a file that comes into a folder while the folder is deleted.
+- **What is put into a folder of the Drive writes the folder along.** A folder that is gone answers 404 with a sentence, and nothing is stored.
+- **When the row was not stored, the bytes go again,** but only when no row and no entry of the Bin names them. A row can be stored although its answer got lost.
+- **A reader can hold an older row.** `readDriveFile` looks at the row again when the bytes it names are gone. The search for used pictures does so too: without the words of a text, a picture in it would count as unused.
+- **Restore** gives a file the next free name when its own is taken, and answers it (`as`). A file whose folder is in the Bin is refused with a sentence. A file whose folder was deleted for good comes back at the top of the Drive (`atTop`).
+- **Deleting for good** asks every row and every entry of the Bin of that kind who else names the bytes (`unreferenced`). The nightly run does this once for up to 100 files. One by one it would read the whole Bin for each.
+- **Files from before keep their older storage names,** and everything reads them as before. The next version gets a new one.
 
-An upload stores the file first and then writes the asset. A move that ends between the two takes the file away, so the upload looks once more and stores it again (`POST` in `src/app/api/projects/[id]/assets/route.ts`). The new version is then an asset of its own in the old folder.
+The question is asked by the page (`src/components/useUpload.tsx`), once for the whole selection and before the first file is sent. It reads the folder and compares the names that the server will give (`src/lib/fileName.ts`, the same code on both sides). When the folder cannot be read, nothing is uploaded. Every file is sent with `taken=both` unless the person chose to replace it, so a name that somebody takes in the meantime costs nobody a file.
 
-A folder name goes through `assetFolder` in `src/lib/assetKey.ts`, wherever it comes in. The object store leaves `.` and empty parts out of a key. `./icons` would be a second folder with the files of `icons`.
-
-Drive has no such step. The key there is made of the id, and a file that is renamed or moved keeps it.
+A folder name goes through `assetFolder` in `src/lib/assetKey.ts`, wherever it comes in. `./icons` would be a second folder beside `icons` that looks like the same one.
 
 ## Cost and memory
 
@@ -59,7 +68,7 @@ Drive has no such step. The key there is made of the id, and a file that is rena
 ## Check it
 
 ```sh
-node --import ./test/resolve-ts.mjs --test test/filesOpen.test.ts test/filesFeed.test.ts test/secData2Files.test.ts test/assetMove.test.ts test/readCost.test.ts
+node --import ./test/resolve-ts.mjs --test test/filesOpen.test.ts test/filesFeed.test.ts test/secData2Files.test.ts test/takenNames.test.ts test/assetMove.test.ts test/readCost.test.ts
 ```
 
-`filesOpen` holds the care of the search and the two answers, `filesFeed` what the page says and asks, `secData2Files` deleting, `assetMove` the move of an asset, and `readCost` the limit on reads.
+`filesOpen` holds the care of the search and the two answers, `filesFeed` what the page says and asks, `secData2Files` deleting, `takenNames` uploads under a taken name, `assetMove` the move of an asset, and `readCost` the limit on reads.

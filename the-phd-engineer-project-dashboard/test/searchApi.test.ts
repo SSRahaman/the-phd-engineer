@@ -117,7 +117,7 @@ test("every kind is found, each through its own bounded read", async () => {
   const s = await store.addSopStep({ projectId: p.id, text: "Count each quokka at dusk" });
   const ch = await store.setCheatsheet({ projectId: p.id, library: "quokka-js", content: "run()" });
   const a = await store.createAbbreviation({ key: "qk", value: "quokka" });
-  const f = await store.upsertDriveFile({ parentId: null, name: "quokka.pdf", contentType: "application/pdf", size: 10 });
+  const f = await store.upsertDriveFile({ key: "drive/quokka.pdf", parentId: null, name: "quokka.pdf", contentType: "application/pdf", size: 10 });
   const now = new Date().toISOString();
   await docs.set(CLAUDE_SESSIONS, "sess-quokka-1", { projectId: p.id, deviceId: "dev-q", deviceName: "laptop", devices: ["dev-q"], cwd: "/work/zoo", gitBranch: "main", title: "where does the quokka sleep", model: null, startedAt: now, lastActivityAt: now, status: "idle", turnCount: 1, lineCount: 1, byteCount: 1, parts: 1 });
   await docs.set(DEVICES, "dev-quokka", { name: "quokka-mini", hostname: "mini.local", platform: "darwin", userId: "u_owner", tokenId: null, agentVersion: null, createdAt: now, lastSeenAt: now, paths: {} });
@@ -177,7 +177,7 @@ test("nothing deleted is found: a card, a note, a memory entry, a file", async (
   const kept = await store.createCard({ columnId: col, title: "Xylograph two" });
   const note = await store.createNote({ projectId: made.project, title: "Xylograph note", content: "x" });
   const mem = await store.addMemory({ projectId: made.project, content: "Xylograph memory", author: "you" });
-  const file = await store.upsertDriveFile({ parentId: null, name: "xylograph.txt", contentType: "text/plain", size: 1 });
+  const file = await store.upsertDriveFile({ key: "drive/xylograph.txt", parentId: null, name: "xylograph.txt", contentType: "text/plain", size: 1 });
   assert.equal((await search("xylograph")).total, 5);
   await store.deleteCard(gone.id);
   await store.deleteNote(note.id);

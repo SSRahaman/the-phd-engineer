@@ -20,7 +20,9 @@ const errCode = (err: unknown): string | null =>
  * accent is typed, by default. "Logo.png" and "logo.png" are one file there, and so are "é" typed
  * as one character and as "e" + a combining accent. A bucket and a Linux disk keep them apart.
  * Without this refusal the second upload silently replaced the first: two asset rows named one
- * file, and deleting one deleted the other's bytes. `status` is what a route answers (409).
+ * file, and deleting one deleted the other's bytes. Since 27 Dec 2026 the storage name of an asset
+ * begins with an id of its own (#card1581), so no upload gets here. A name from outside still can,
+ * such as one in a backup. `status` is what a route answers (409).
  */
 export class ObjectKeyClash extends Error {
   readonly status = 409;
@@ -32,14 +34,6 @@ export class ObjectKeyClash extends Error {
     this.key = key;
     this.existing = existing;
   }
-}
-
-/**
- * Is `err` an `ObjectKeyClash`? By name, not `instanceof`: the proxy and the routes can be
- * compiled into separate module graphs in one process (store/index.ts), each with its own class.
- */
-export function isKeyClash(err: unknown): err is ObjectKeyClash {
-  return err instanceof Error && err.name === "ObjectKeyClash";
 }
 
 /** The names this store gives to files that are not finished: `tempFor` and `deleteIfOlder`. */

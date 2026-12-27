@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, intoFolder } from "@/lib/api";
 
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 
@@ -11,5 +11,6 @@ export async function POST(req: Request) {
   if (!name) return fail("a folder name is required");
   const color = b.color && HEX.test(b.color) ? b.color : null;
   const addedBy = actorOf(req);
-  return json(await (await getStore()).createDriveFolder({ parentId: b.parentId ?? null, name, color, addedBy }), 201);
+  const store = await getStore(), folder = await intoFolder(() => store.createDriveFolder({ parentId: b.parentId ?? null, name, color, addedBy }));
+  return folder instanceof Response ? folder : json(folder, 201);
 }

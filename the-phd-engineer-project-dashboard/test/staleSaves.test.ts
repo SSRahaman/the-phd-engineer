@@ -161,7 +161,7 @@ test("words for the Drive are never written over a file that somebody else made 
 test("a Drive file that is longer than the editor holds loses nothing", async () => {
   const drive = await import("../src/app/api/drive/doc/route"), one = await import("../src/app/api/drive/[id]/route");
   const store = await getStore(), save = saver((req) => drive.POST(req), "", "POST"), long = `${"word ".repeat(100_001)}The end.`;
-  const node = await store.upsertDriveFile({ parentId: null, name: "long.md", contentType: "text/markdown", size: long.length });
+  const node = await store.upsertDriveFile({ key: "drive/long.md", parentId: null, name: "long.md", contentType: "text/markdown", size: long.length });
   await getObjectStore().put(node.objectKey!, long, "text/markdown");
   const served = await (await one.GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id: node.id }) })).json() as { content: string; cut?: boolean };
   assert.deepEqual([served.content.length, served.cut], [500_000, true], "the page is told, and offers no editor");

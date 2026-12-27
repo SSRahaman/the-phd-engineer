@@ -10,9 +10,13 @@ what it takes and what it answers.
 A change of one thing by its id answers 404 when that thing is gone, also when somebody deletes it while the change is
 on its way. `test/lateEdits.test.ts` holds the routes to it.
 
-What is saved under a name (an asset, an icon, a cheatsheet, an abbreviation, a file in Drive) is found by that name.
-Gone before, it is stored as new. Deleted in that very moment, the answer is 404 with a sentence that says to try again
-(`unlessDeleted` in `src/lib/api.ts`).
+What is saved under a name (an icon, a cheatsheet, an abbreviation) is found by that name. Gone before, it is stored as
+new. Deleted in that very moment, the answer is 404 with a sentence that says to try again (`unlessDeleted` in
+`src/lib/api.ts`).
+
+**RULE: a file never takes the bytes of another one.** An upload under a taken name puts the older version into the Bin
+(`replaced` in the answer), or keeps both with `taken=both`. The bytes go through `storeFile` and the row through
+`upsertAsset` or `upsertDriveFile` (`Files.md` in `phd documentation/dev documentation`, #card1581).
 
 **RULE: a route that adds something to a project asks `projectGone` first**, or for the project itself. A page can still be
 open on a project that was deleted for good, and nobody would ever see or remove what it stores (#card1576).

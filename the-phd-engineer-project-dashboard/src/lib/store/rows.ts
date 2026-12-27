@@ -65,7 +65,7 @@ export class StaleDoc extends Error {
 }
 
 /**
- * Is `err` a `StaleDoc`? By name, not `instanceof` (like `isKeyClash`): the build holds this file more than
+ * Is `err` a `StaleDoc`? By name, not `instanceof`: the build holds this file more than
  * once, and the one store of a server comes from whichever copy was asked first. A page asked before an API
  * route made every stale save a bare 500 (#card1431).
  */

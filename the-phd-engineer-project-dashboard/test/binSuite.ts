@@ -389,7 +389,7 @@ test("removing one entry reads a few rows, however full the Bin is", async () =>
   const project = await entryOf(p.id);
   cost.project = await reads(() => purge(project));
   assert.equal((await store.listTrash(500)).some((e) => e.id === file), false, "an entry inside a project goes into the project's");
-  const drive = await store.upsertDriveFile({ parentId: null, name: "a.txt", contentType: "text/plain", size: 5 });
+  const drive = await store.upsertDriveFile({ key: "drive/a.txt", parentId: null, name: "a.txt", contentType: "text/plain", size: 5 });
   await objects.put(drive.objectKey!, "bytes", "text/plain");
   await store.deleteDriveNode(drive.id);
   const [driveEntry] = await store.listTrash(1);
@@ -443,9 +443,9 @@ test("an entry that cannot be removed does not hold up the older ones, and one n
   const all = (await store.rawRead("trash", 0, 10_000)).map((r) => String(r.id));
   const { RowStore } = await import("../src/lib/store/rowStore");
   const real = RowStore.prototype.purgeTrash, stuck = new Set(all.slice(0, 30));
-  const broken = mock.method(RowStore.prototype, "purgeTrash", function (this: InstanceType<typeof RowStore>, id: string) {
-    if (stuck.has(id)) throw new Error("the database did not answer");
-    return real.call(this, id);
+  const broken = mock.method(RowStore.prototype, "purgeTrash", function (this: InstanceType<typeof RowStore>, ids: string | string[]) {
+    if ([ids].flat().some((id) => stuck.has(id))) throw new Error("the database did not answer");
+    return real.call(this, ids);
   });
   const quiet = mock.method(console, "error", () => {});
   assert.equal((await cleanBin(30)).purged, 470, "500 entries were tried");
@@ -453,5 +453,28 @@ test("an entry that cannot be removed does not hold up the older ones, and one n
   quiet.mock.restore();
   assert.equal((await cleanBin(30)).purged, 60, "the next night goes on");
   assert.deepEqual(await store.listTrash(), []);
+});
+
+test("many versions that were replaced go in one night without a look through the whole Bin for each (#card1581)", async () => {
+  await empty();
+  const versions = 41, save = async (n: number) => { const key = `drive/v${n}`; await objects.put(key, "bytes", "text/plain"); return store.upsertDriveFile({ parentId: null, name: "notes.md", key, contentType: "text/plain", size: 5 }); };
+  let live = await save(0);
+  for (let n = 1; n <= versions + 200; n++) live = await save(n);
+  const entries = await store.listTrash(500, "oldest");
+  await deletedAt(daysAgo(40), ...entries.slice(0, versions).map((e) => e.id));
+  const cost = await reads(async () => assert.deepEqual(await cleanBin(30), { purged: versions, objects: versions }));
+  assert.ok(cost <= 1200, `${cost} reads. An entry is two, and one by one they were all read ${versions} times`);
+  assert.deepEqual([(await store.listTrash(500)).length, !!(await objects.get(live.objectKey!)), (await objects.list("drive/")).length], [200, true, 201]);
+  // One that cannot go does not keep the others.
+  const { RowStore } = await import("../src/lib/store/rowStore");
+  const left = (await store.listTrash(500, "oldest")).slice(0, 5).map((e) => e.id), real = RowStore.prototype.purgeTrash;
+  await deletedAt(daysAgo(40), ...left);
+  const broken = mock.method(RowStore.prototype, "purgeTrash", function (this: InstanceType<typeof RowStore>, ids: string | string[]) {
+    if ([ids].flat().includes(left[2])) throw new Error("the database did not answer");
+    return real.call(this, ids);
+  }), quiet = mock.method(console, "error", () => {});
+  assert.deepEqual(await cleanBin(30), { purged: 4, objects: 4 });
+  broken.mock.restore(); quiet.mock.restore();
+  await store.deleteDriveNode(live.id);
 });
 }

@@ -1,15 +1,23 @@
 import { getStore, getObjectStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf, savedSince, unlessDeleted } from "@/lib/api";
+import { isStaleDoc } from "@/lib/store/rows";
+import { driveKey, readDriveFile, storeFile } from "@/lib/storeFile";
+import { json, fail, guard, readJson, actorOf, intoFolder, savedSince } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
 import type { DriveNode } from "@/lib/store/types";
 
-const textOf = async (file: DriveNode) => (await getObjectStore().get(file.objectKey!))?.toString("utf8") ?? "";
+const MARKDOWN = "text/markdown";
+/** The file as it is now, and its words. */
+const readText = async (file: DriveNode) => {
+  const now = await readDriveFile(file, (key) => getObjectStore().get(key));
+  return { file: now?.file ?? file, text: now?.got.toString("utf8") ?? "" };
+};
+const CHANGED = "This file has changed. Keep your text and open the latest version.";
 const tooLong = () => fail("A document in the Drive holds at most 500,000 characters here. Split it, or change it on your computer and upload it.", 413);
 
 /**
  * Create or overwrite a **markdown** doc in Drive (the MD store/editor). Body:
- * { parentId?, name, content, id?, was? }. Upserts on (parent, name.md) — editing keeps the
- * node id. Content is stored raw (markdown); rendered by the viewer.
+ * { parentId?, name, content, id?, was? }. Upserts on (parent, name.md) — the file keeps its
+ * node id, and what it held goes to the Bin. Content is stored raw (markdown); rendered by the viewer.
  * An edit sends the node it is about (`id`) and the text it began from (`was`): 409, and nothing
  * saved, when the file holds another text by now. A new document sends `was` "" and no `id`: 409 when the name is taken.
  * >>> RULE: an edit belongs to its file, not to a name. Somebody renamed or moved it meanwhile, and the
@@ -24,27 +32,40 @@ export async function POST(req: Request) {
   if (!/\.md$/i.test(name)) name += ".md";
   const content = String(b.content ?? "");
   if (content.length > MAX_DRIVE_TEXT) return tooLong();
-  const store = await getStore();
-  const node = b.id ? await store.getDriveNode(b.id) : null, before = node?.kind === "file" ? node : null;
-  if (before?.objectKey && b.was !== undefined) {
-    const there = await textOf(before);
-    if (there.length > MAX_DRIVE_TEXT) return tooLong();             // the editor had only its beginning
-    if (savedSince(b.was, there, content)) return fail("This file has changed. Keep your text and open the latest version.", 409);
-  }
-  // The edited file was deleted, perhaps with its folder: nobody would find the words in a folder that is gone.
-  const lost = !!b.id && !before && !!b.parentId && !(await store.getDriveNode(b.parentId));
-  const parentId = lost ? null : b.parentId ?? null;
-  if (!before && (b.id || b.was !== undefined)) {
-    // With the same words in it, it is this save, sent again.
-    const taken = async (as: string) => { const file = await store.findDriveFile(parentId, as); return !!file && await textOf(file) !== content; };
-    if (await taken(name)) {
-      if (!b.id) return fail(`There is a file called ${name} here already. Choose another name.`, 409);
-      const stem = name.replace(/\.md$/i, "");
-      for (let n = 2; await taken(name); n++) name = `${stem} ${n}.md`;
+  const store = await getStore(), key = driveKey(), next = { key, contentType: MARKDOWN, size: Buffer.byteLength(content) };
+
+  for (let left = 5; b.id && left; left--) {
+    const node = await store.getDriveNode(b.id);
+    if (node?.kind !== "file") break;
+    const { file, text } = await readText(node);
+    if (b.was !== undefined && text.length > MAX_DRIVE_TEXT) return tooLong();             // the editor had only its beginning
+    if (savedSince(b.was, text, content)) return fail(CHANGED, 409);
+    if (text === content && file.objectKey) return json(file, 201);
+    try {
+      const saved = await storeFile(key, content, MARKDOWN, () => store.editDriveFile(file, next));
+      if (!saved) break;
+      // The older words are nowhere else. >>> RULE: last, and never an error: the edit is stored.
+      if (file.objectKey) await getObjectStore().delete(file.objectKey).catch(() => {});
+      return json(saved, 201);
+    } catch (e) {
+      // Somebody saved, renamed or moved it in this moment. What it holds now decides.
+      if (!isStaleDoc(e)) throw e;
+      if (left === 1) return fail(CHANGED, 409);
     }
   }
-  const saved = await unlessDeleted(() => store.upsertDriveFile({ id: before?.id, parentId, name, contentType: "text/markdown", size: Buffer.byteLength(content), addedBy: actorOf(req) }));
-  if (saved instanceof Response) return saved;
-  await getObjectStore().put(saved.objectKey!, content, "text/markdown");
-  return json(saved, 201);
+
+  // The edited file was deleted, perhaps with its folder: nobody would find the words in a folder that is gone.
+  const lost = !!b.id && !!b.parentId && !(await store.getDriveNode(b.parentId));
+  const parentId = lost ? null : b.parentId ?? null;
+  for (let n = 1, asked = name; ; n++) {
+    if (n > 1) name = asked.replace(/\.md$/i, ` ${n}.md`);
+    const there = await store.findDriveFile(parentId, name);
+    if (!there) break;
+    // With the same words in it, it is this save, sent again.
+    if ((await readText(there)).text === content) return json({ ...there, replaced: false }, 201);
+    if (!b.id && b.was === undefined) break;
+    if (!b.id) return fail(`There is a file called ${name} here already. Choose another name.`, 409);
+  }
+  const saved = await intoFolder(() => storeFile(key, content, MARKDOWN, () => store.upsertDriveFile({ ...next, parentId, name, addedBy: actorOf(req) })));
+  return saved instanceof Response ? saved : json(saved, 201);
 }

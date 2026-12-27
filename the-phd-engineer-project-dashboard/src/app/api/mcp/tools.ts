@@ -890,7 +890,7 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_add_drive_doc",
       title: "Save a Drive document",
-      description: "Save a markdown document to the Drive. A document with the same name in the same folder is overwritten.",
+      description: "Save a markdown document to the Drive. It takes the place of a document with the same name in the same folder, and the older one goes to the Bin.",
       destructive: true,
       inputSchema: schema({ name: s.str("the document's name"), content: s.str("the document (markdown)"), parentId: s.str("the id of the folder to save it in") }, ["name", "content"]),
       run: (a) => call(driveDoc, "POST", "/api/drive/doc", { body: { name: need(a, "name"), content: need(a, "content"), parentId: opt(a, "parentId") ?? null } }),

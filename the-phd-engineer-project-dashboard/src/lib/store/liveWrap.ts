@@ -27,7 +27,7 @@ const AREAS: Record<string, LiveArea> = {
   createDoc: "docs", updateDoc: "docs", deleteDoc: "docs", setCheatsheet: "docs", deleteCheatsheet: "docs",
   createFolder: "assets", deleteFolder: "assets", upsertAsset: "assets", updateAsset: "assets", moveAsset: "assets", deleteAsset: "assets",
   setIconConfig: "assets", deleteIconConfig: "assets",
-  createDriveFolder: "drive", upsertDriveFile: "drive", updateDriveNode: "drive", deleteDriveNode: "drive",
+  createDriveFolder: "drive", upsertDriveFile: "drive", editDriveFile: "drive", updateDriveNode: "drive", deleteDriveNode: "drive",
   createBoard: "boards", updateBoard: "boards", deleteBoard: "boards",
   createColumn: "boards", renameColumn: "boards", deleteColumn: "boards",
   createCard: "cards", updateCard: "cards", moveCard: "cards", deleteCard: "cards", addCardFeedback: "cards",
@@ -82,8 +82,8 @@ export function withLive(store: DataStore): DataStore {
               projectId: field(result, "projectId"), entityId: field(result, "entityId"), by: null });
           }
         }
-        // A delete that lands in the bin changes the bin too.
-        if (/^delete/.test(prop) && prop !== "deleteMemory") publish({ area: "trash", action: "create", projectId: null, entityId: null, by: null });
+        // A delete that lands in the bin changes the bin too. So does a file that takes the place of another one.
+        if ((/^delete/.test(prop) && prop !== "deleteMemory") || (result as { replaced?: boolean } | null)?.replaced) publish({ area: "trash", action: "create", projectId: null, entityId: null, by: null });
         return result;
       };
     },

@@ -12,6 +12,7 @@ import { cleanBin } from "./bin";
 import { eachLimit } from "./skills/pool";
 import { stripTags } from "./longText";
 import { sweepSkills, type SkillsSweepReport } from "./skills/gc";
+import { readDriveFile } from "./storeFile";
 import type { DataStore } from "./store/types";
 import {
   filterFiles, inferProject, isUnused, sumOf, withPlaces,
@@ -271,7 +272,7 @@ async function scanUsage(): Promise<Usage> {
   const boardProject = new Map<string, string | null>();
   const laneBoard = new Map<string, string>();
   const cardInfo = new Map<string, { label: string; lane: string }>();
-  const textFiles: Array<{ key: string; what: string; place: UsedIn }> = [];
+  const textFiles: Array<{ key: string; what: string; driveId: string; place: UsedIn }> = [];
   const inTables = new Map<string, Found[]>();
   const readTable = (table: string) => step(`the ${table.replace(/_/g, " ")} table`, async () => {
     const found: Found[] = [];
@@ -284,7 +285,7 @@ async function scanUsage(): Promise<Usage> {
       else if (table === "board_columns") laneBoard.set(id, text(r.board_id));
       else if (table === "cards") cardInfo.set(id, { label: placeOf(table, r).label, lane: text(r.column_id) });
       else if (table === "drive_nodes" && r.kind === "file" && typeof r.object_key === "string" && isTextFile(text(r.content_type), text(r.name))) {
-        textFiles.push({ key: r.object_key, what: `the Drive file "${text(r.name)}"`, place: { type: "drive", id, label: `Drive: ${short(text(r.name))}`, projectId: null } });
+        textFiles.push({ key: r.object_key, driveId: id, what: `the Drive file "${text(r.name)}"`, place: { type: "drive", id, label: `Drive: ${short(text(r.name))}`, projectId: null } });
       }
       const ids = shownIn(Object.values(r));
       if (ids.length) found.push({ ids, place: placeOf(table, r), card: table === "cards" ? id : table === "card_moves" ? text(r.card_id) : undefined });
@@ -294,13 +295,14 @@ async function scanUsage(): Promise<Usage> {
   /* 2. documents in the object store — at most the first MAX_TEXT_BYTES of each */
   const objects = getObjectStore();
   /** What each of these texts shows, in their order. */
-  const readTexts = async (texts: ReadonlyArray<{ key: string; what: string }>): Promise<string[][]> => {
+  const readTexts = async (texts: ReadonlyArray<{ key: string; what: string; driveId?: string }>): Promise<string[][]> => {
     const found: string[][] = texts.map(() => []);
     await eachLimit([...texts.keys()], TEXTS_AT_ONCE, async (i) => {
       if (stopped) return;
-      // >>> Always a bounded read, whatever size the listing says: a Drive file's recorded size is
-      // written before its bytes, so two uploads under one name can leave a small size beside a large object.
-      const buf = await step(texts[i].what, () => objects.getHead(texts[i].key, MAX_TEXT_BYTES));
+      // >>> Always a bounded read: an uploaded text can be 30 MB, and many are read at once. >>> RULE: a Drive file that is edited
+      // in this moment is read again. Without its words a picture in it would count as unused, and that is what deletes.
+      const { key, what, driveId } = texts[i], head = (at: string) => objects.getHead(at, MAX_TEXT_BYTES);
+      const buf = await step(what, async () => (driveId ? (await readDriveFile({ id: driveId, objectKey: key }, head))?.got ?? null : head(key)));
       if (buf) found[i] = shownIn([buf.toString("utf8")]);
     });
     return found;

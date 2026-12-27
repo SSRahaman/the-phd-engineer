@@ -1,13 +1,16 @@
-import { getStore, getObjectStore } from "@/lib/store";
+import { getStore } from "@/lib/store";
+import { driveFileName } from "@/lib/fileName";
+import { driveKey, holds, storeFile } from "@/lib/storeFile";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { SVG, typeForName } from "@/lib/contentType";
 import { MAX_UPLOAD_BODY, sizeLabel } from "@/lib/auth/policy";
 import { tell } from "@/lib/live";
-import { json, fail, guard, actorOf, unlessDeleted } from "@/lib/api";
+import { json, fail, guard, actorOf, intoFolder } from "@/lib/api";
 
 /**
- * Upload a file into Drive. Raw body = bytes; `?parent=&name=`. Id-stable (upsert
- * on parent+name). SVGs sanitized; object key is `drive/{nodeId}` (path-guarded).
+ * Upload a file into Drive. Raw body = bytes; `?parent=&name=`. SVGs sanitized.
+ * When the folder has a file of that name, this is its new version: it keeps its id, and what it held goes to the Bin
+ * (`replaced` in the answer). `taken=both` leaves it alone and stores this one under the next free name.
  * >>> RESTRICTION: the stored type comes from the name's extension only (lib/contentType) — the
  * request's Content-Type is never stored, or a caller could save `text/html` and have it served as a
  * page on this origin. The SVG scrub runs exactly when that stored type is SVG: a header that only
@@ -21,20 +24,23 @@ export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const url = new URL(req.url);
   const parentId = url.searchParams.get("parent") || null;
-  const name = (url.searchParams.get("name") || "file").split(/[/\\]/).pop()!.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 160) || "file";
+  const asked = driveFileName(url.searchParams.get("name") || ""), both = url.searchParams.get("taken") === "both";
 
   const buf = Buffer.from(await req.arrayBuffer());
   if (buf.length === 0) return fail("empty upload");
   if (buf.length > MAX_UPLOAD_BODY) return fail(`The file is larger than ${sizeLabel(MAX_UPLOAD_BODY)}, the most the Drive takes in one upload.`, 413);
 
-  const contentType = typeForName(name);
+  const contentType = typeForName(asked);
   if (contentType === SVG && buf.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);
   const data: Buffer | string = contentType === SVG ? sanitizeSvg(buf.toString("utf8")) : buf;
 
-  const store = await getStore();
-  const node = await unlessDeleted(() => store.upsertDriveFile({ parentId, name, contentType, size: buf.length, addedBy: actorOf(req) }), "Upload it again to keep your file.");
+  const store = await getStore(), there = both ? null : await store.findDriveFile(parentId, asked);
+  if (there && await holds(there.objectKey, data)) return json({ ...there, replaced: false }, 201);
+  const node = await intoFolder(async () => {
+    const name = both ? await store.freeDriveName(parentId, asked) : asked, key = driveKey();
+    return storeFile(key, data, contentType, () => store.upsertDriveFile({ parentId, name, key, contentType, size: buf.length, addedBy: actorOf(req) }));
+  });
   if (node instanceof Response) return node;
-  await getObjectStore().put(node.objectKey!, data, contentType);
-  tell({ by: actorOf(req), text: `uploaded ${name} to Drive`, area: "drive" });
+  tell({ by: actorOf(req), text: `uploaded ${node!.name} to Drive`, area: "drive" });
   return json(node, 201);
 }

@@ -158,7 +158,7 @@ test("drive: a file stored BEFORE the fix with a bad type is served safely (deci
     ["legacy-js", "text/javascript", "alert(1)", "application/octet-stream", true],
   ];
   for (const [name, stored, body, served, attachment] of cases) {
-    const node = await store.upsertDriveFile({ parentId: null, name, contentType: stored, size: body.length, addedBy: "you" });
+    const node = await store.upsertDriveFile({ key: `drive/${name}`, parentId: null, name, contentType: stored, size: body.length, addedBy: "you" });
     await objects.put(node.objectKey!, body, stored);
     const res = await driveServe(node.id);
     assert.equal(res.headers.get("content-type"), served, `${stored} → ${served}`);

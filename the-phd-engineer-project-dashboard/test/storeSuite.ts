@@ -719,8 +719,8 @@ export function storeSuite(h: StoreHarness): void {
 
   t("a file that something else still names keeps its bytes", async (store) => {
     const p = await store.createProject({ name: "Atlas", slug: "atlas" });
+    // One storage name for all three, as files from before 27 Dec 2026 can have: it was made of the folder and the name.
     const plan = { projectId: p.id, folder: "docs", name: "plan.txt", key: `assets/${p.id}/docs/plan.txt`, contentType: "text/plain", size: 5 };
-    // The same name uploaded again has the same key: twice in the bin, then once more in the project.
     await store.deleteAsset((await store.upsertAsset(plan)).id);
     await store.deleteAsset((await store.upsertAsset(plan)).id);
     const [second, first] = await store.listTrash();
@@ -729,9 +729,56 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual(await store.purgeTrash(second.id), { keys: [], projects: [] }, "it is in the project again");
     await store.deleteAsset(live.id);
     assert.deepEqual((await store.emptyTrash()).keys, [plan.key]);
-    const file = await store.upsertDriveFile({ parentId: null, name: "a.txt", contentType: "text/plain", size: 5 });
+    const file = await store.upsertDriveFile({ key: "drive/a.txt", parentId: null, name: "a.txt", contentType: "text/plain", size: 5 });
     await store.deleteDriveNode(file.id);
     assert.deepEqual(await store.purgeTrash((await store.listTrash())[0].id), { keys: [file.objectKey], projects: [] });
+  });
+
+  t("a file that takes the place of another one keeps its id, and the older one is a file of its own in the Bin (#card1581)", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" }), folder = await store.createDriveFolder({ parentId: null, name: "Designs" });
+    for (const [kind, put, all] of [
+      ["asset", (key: string, size: number) => store.upsertAsset({ projectId: p.id, folder: "docs", name: "plan.txt", key, contentType: "text/plain", size, by: "ai" }), () => store.listAssets(p.id)],
+      ["drive", (key: string, size: number) => store.upsertDriveFile({ parentId: folder.id, name: "plan.txt", key, contentType: "text/plain", size, addedBy: "ai" }), () => store.listDrive(folder.id)],
+    ] as const) {
+      const at = kind === "asset" ? `assets/${p.id}` : "drive", first = await put(`${at}/one`, 1), second = await put(`${at}/two`, 2), third = await put(`${at}/three`, 3);
+      assert.deepEqual(await store.unreferenced(["one", "two", "three", "four"].map((n) => `${at}/${n}`)), [`${at}/four`], "what the Bin names is in use");
+      assert.deepEqual([first.replaced, second.replaced, third.replaced, second.id, third.id], [false, true, true, first.id, first.id]);
+      const inBin = (await store.listTrash()).filter((e) => e.kind === kind);
+      assert.deepEqual(inBin.map((e) => [e.label, e.deletedBy, e.entityId === first.id]), [["plan.txt", "ai", false], ["plan.txt", "ai", false]]);
+      const gap = kind === "asset" ? "-" : " ", back = [];
+      for (const e of inBin) back.push((await store.restoreTrash(e.id))?.as);
+      assert.deepEqual(back, [`plan${gap}2.txt`, `plan${gap}3.txt`]);
+      assert.deepEqual((await all()).map((f) => [f.name, f.size, "key" in f ? f.key : f.objectKey]).sort(), [[`plan${gap}2.txt`, 2, `${at}/two`], [`plan${gap}3.txt`, 1, `${at}/one`], ["plan.txt", 3, `${at}/three`]].sort());
+      assert.deepEqual(await store.unreferenced(["one", "two", "three", "four"].map((n) => `${at}/${n}`)), [`${at}/four`]);
+    }
+    assert.equal(await store.freeAssetName(p.id, "docs", "plan.txt"), "plan-4.txt");
+    assert.equal(await store.freeAssetName(p.id, "docs", "plan.txt", "shop"), "plan.txt", "another app of the bench");
+    assert.deepEqual([await store.freeDriveName(folder.id, "plan.txt"), await store.freeDriveName(null, "plan.txt")], ["plan 4.txt", "plan.txt"]);
+    assert.equal((await store.findDriveFile(folder.id, "plan 2.txt"))?.size, 2);
+    assert.equal(await store.findDriveFile(null, "plan 2.txt"), null);
+    assert.equal((await store.getAssetAt(p.id, "docs", "plan-2.txt"))?.size, 2);
+  });
+
+  t("nothing goes into a folder of the Drive that is not there, or into a file (#card1581)", async (store) => {
+    const file = await store.upsertDriveFile({ key: "drive/a.txt", parentId: null, name: "a.txt", contentType: "text/plain", size: 5 });
+    const folder = await store.createDriveFolder({ parentId: null, name: "Designs" }), before = (await store.listDrive(null)).length;
+    for (const parentId of ["gone", file.id]) for (const put of [
+      () => store.upsertDriveFile({ key: "drive/b.txt", parentId, name: "b.txt", contentType: "text/plain", size: 5 }),
+      () => store.createDriveFolder({ parentId, name: "Inside" }), () => store.updateDriveNode(folder.id, { parentId }),
+    ]) await assert.rejects(put(), /FOREIGN KEY constraint failed: drive_nodes\.parent_id/);
+    assert.equal((await store.listDrive(null)).length, before);
+    assert.equal((await store.updateDriveNode(file.id, { parentId: folder.id }))?.parentId, folder.id);
+    assert.equal((await store.updateDriveNode(file.id, { parentId: null }))?.parentId, null);
+  });
+
+  t("an edit of a Drive file counts only while the file is as it was read (#card1581)", async (store) => {
+    const file = await store.upsertDriveFile({ key: "drive/one", parentId: null, name: "a.md", contentType: "text/markdown", size: 1 });
+    const edited = await store.editDriveFile(file, { key: "drive/two", contentType: "text/markdown", size: 2 });
+    assert.deepEqual([edited?.id, edited?.objectKey, (await store.getDriveNode(file.id))?.objectKey], [file.id, "drive/two", "drive/two"]);
+    await assert.rejects(store.editDriveFile(file, { key: "drive/three", contentType: "text/markdown", size: 3 }), StaleDoc);
+    assert.equal((await store.getDriveNode(file.id))?.objectKey, "drive/two");
+    await store.deleteDriveNode(file.id);
+    assert.equal(await store.editDriveFile(edited!, { key: "drive/three", contentType: "text/markdown", size: 3 }), null);
   });
 
   t("a purge names the projects that went, and what they left in the tables can then be dropped", async (store, driver) => {
@@ -904,8 +951,8 @@ export function storeSuite(h: StoreHarness): void {
   t("a drive folder is deleted with everything under it, and files are found by name", async (store) => {
     const root = await store.createDriveFolder({ parentId: null, name: "Specs" });
     const sub = await store.createDriveFolder({ parentId: root.id, name: "2026" });
-    const file = await store.upsertDriveFile({ parentId: sub.id, name: "Importer design.md", contentType: "text/markdown", size: 12 });
-    await store.upsertDriveFile({ parentId: null, name: "loose.txt", contentType: "text/plain", size: 1 });
+    const file = await store.upsertDriveFile({ key: "drive/design.md", parentId: sub.id, name: "Importer design.md", contentType: "text/markdown", size: 12 });
+    await store.upsertDriveFile({ key: "drive/loose.txt", parentId: null, name: "loose.txt", contentType: "text/plain", size: 1 });
     assert.deepEqual((await store.drivePath(file.id)).map((n) => n.name), ["Specs", "2026", "Importer design.md"]);
     assert.deepEqual((await store.searchDrive("importer")).map((n) => n.id), [file.id]);
     assert.deepEqual((await store.listDrive(null)).map((n) => n.name), ["Specs", "loose.txt"], "folders first, then files");

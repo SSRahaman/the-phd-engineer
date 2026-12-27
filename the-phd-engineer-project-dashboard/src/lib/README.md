@@ -54,6 +54,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `changedFields.ts` (pure) | what a person changed in a form: the only fields its save sends |
 | `drafts.ts` · `promptDraft.ts` (browser) | words a person typed that the server does not have yet · the request of the Prompt tab, which saves itself. [Drafts](../../docs/drafts.md) |
 | `boardLanes.ts` (pure) · `boardWork.ts` | lane rules; the one definition of "what is on this board". `currentWork` leaves out finished cards, `projectWork` reads everything |
+| `storeFile.ts` · `fileName.ts` | how a file of the Drive or of a project gets its bytes and its name: each version under a storage name of its own, and the next free name (ADR-023) |
 | `files.ts` · `attachments.ts` · `assetKey.ts` | the Files list, where each upload is used, deleting, retention and the nightly clean-up. Its rules: `Files.md` in `phd documentation/dev documentation` |
 | `fileList.ts` (shared) | a file as the list shows it, when it counts as unused, and the filters. The server's whole answer and the page are built from the same functions |
 | `bin.ts` | deleting for good, by hand and at night. Lists every table, collection and folder with what happens to it when a project goes: a new one gets its line here |

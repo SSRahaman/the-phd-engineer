@@ -332,6 +332,21 @@ double-click, and a forgotten one would lose everything); git tokens sealed as t
 need the old `PHD_SECRET` on the new dashboard); sessions, tokens and invitations in the file (a restore
 could bring back one that was revoked).
 
+**ADR-023 — A storage name holds one version of one file.**
+Context: a file in the Drive had the storage name `drive/<id>`, and an asset `assets/<project>/<folder>/<name>`. An upload under a
+taken name stored its bytes over the older ones, and the Bin, which keeps the bytes of what is deleted, knew nothing of it. Two
+uploads in one moment could leave the size of the one beside the bytes of the other, a move had to copy the file, and purging an
+entry of the Bin could take the bytes of the file that was there now (#card1566, #card1581, 27 Dec 2026). Decision: the bytes go
+under a new random name first (`lib/storeFile.ts`), then one write of rows makes them the file and puts the version before into the
+Bin, as a file of its own. A name in the storage is never written twice. Consequences: replacing, moving, deleting and restoring only
+change rows, so each of them happens as a whole or not at all; a version that was replaced takes up room until the Bin lets it go; the bytes
+of an upload that broke off between the two steps are removed by the same request when it can, and stay as a file that nothing names when the
+server stops in that moment; whoever reads a Drive file looks at its row again when the bytes are gone (`readDriveFile`), because an edit
+deletes the older ones. Files from before keep their names: nothing was moved over. A revision from before 27 Dec 2026 reads the new names
+except in a shared folder, which takes them since `phd-engineer-00057-xeg`. Rejected: the versions that Cloud Storage can keep itself (the
+other three file stores have none, and the Bin would not show them); the time in the name (two uploads in one moment); asking only on the
+server (a page that sends twenty files would be asked in the middle).
+
 ## Where things live
 
 | Path | Role |

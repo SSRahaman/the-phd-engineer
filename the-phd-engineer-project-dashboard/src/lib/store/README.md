@@ -118,6 +118,8 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
   `ObjectStore.listAfter(prefix, afterKey, limit)`; `test/objects.test.ts` holds all three stores to it.
 - **RESTRICTION: read a text file you only search with `getHead(key, maxBytes)`**, not `get` —
   `get` downloads the whole object into memory. Do not choose between them by a size recorded
-  elsewhere (a Drive row's `size`): it is written before the bytes and can disagree with them.
+  elsewhere: a Drive row from before 27 Dec 2026 can hold the size of another version.
+- **RULE: never `put` over the key of a file that is there.** A new version gets a key of its own (`storeFile.ts`), and the
+  version before it goes to the Bin in the same write (ADR-023). Read a Drive file through `readDriveFile`.
 
-See `ARCHITECTURE.md` (ADR-001, ADR-007, ADR-014).
+See `ARCHITECTURE.md` (ADR-001, ADR-007, ADR-014, ADR-023).

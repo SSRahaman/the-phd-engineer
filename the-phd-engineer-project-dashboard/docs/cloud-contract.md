@@ -189,8 +189,8 @@ Bucket layout (the "folders" the deploy creates and the app maps):
 | prefix | holds |
 |---|---|
 | `rich/` | files pasted / attached into prompts and rich text |
-| `assets/<projectId>/…` | project assets (logo, icons, images) |
-| `drive/` | the workspace Drive's file bytes |
+| `assets/<projectId>/…` | project assets (logo, icons, images), each version under an id of its own |
+| `drive/` | the workspace Drive's file bytes, each version under an id of its own |
 | `documentation/<projectId>/…` | pictures of synced documentation pages, named by their SHA-256 |
 | `claude/sessions/<sessionId>/` | raw Claude Code transcript parts (JSONL) |
 | `claude/files/<deviceId>/` | synced `.claude` memory files |
@@ -405,6 +405,12 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
     file nothing is known. `added` > 0: files without a record turned up, read the list again. `?pasted=0`: the list holds no pasted file,
     so nothing is scanned.
 - `DELETE /api/files` `{ ids: [{ kind, id }], force? }` → `{ deleted, skipped: [{ id, reason }] }`. An attachment still referenced by content is skipped unless `force`; the server scans again to know that. Assets and drive files go to the bin (restorable); attachments are deleted for good.
+- `POST /api/drive/upload?parent=&name=` and `POST /api/projects/{id}/assets?folder=&name=[&app=]`, the bytes as the body → 201 with the
+  file and `replaced`. A file with that name keeps its id and gets the new bytes, and what it held goes to the Bin (`replaced: true`).
+  `taken=both` leaves it alone: the new one gets the next free name, which the answer says. `POST /api/drive/doc` replaces by name in the
+  same way when it is sent neither `id` nor `was`. A folder of the Drive that is gone: 404, and nothing is stored.
+- `POST /api/trash/{id}` → `{ ok, restored }`. `restored.as`: the new name of a file whose own is taken. `restored.atTop`: its folder in the
+  Drive was deleted for good, so it is at the top.
 - `PATCH /api/attachments/{id}` `{ projectId }` (file an upload under a project. `null`: a person wants it under none, `noProject` says so, and the search for where it is used leaves it there)
 - `POST /api/files/clean` `{ project?, olderThanDays? }` → deletes attachments that nothing references and that are older than the cut-off.
 - Workspace settings `attachmentRetentionDays` and `binRetentionDays` (default 30 each, 0 = never): `GET /api/files/settings` · `PUT /api/files/settings` (admin). Unreferenced attachments older than the first are removed by housekeeping; bin entries older than the second are purged.

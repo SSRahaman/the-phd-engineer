@@ -173,7 +173,7 @@ The command updates `phd` and the PhD Engineer skill that Claude Code uses. Look
 | Change the rules | Edit the project's **SOP**. Every session picks up the change. |
 | Give a Frappe app its own memory | **Code → Frappe → Set as project app**. In the next session in the bench folder, Claude writes what it learns about the app in `apps/<app>/.claude` and what all apps share in the bench's `.claude`. |
 | Get the latest on another computer | Run `phd pull`. |
-| Remove a file | Open the project's **Files** and delete it. An asset goes to the **Bin** first, and so does a file in **Drive**. A pasted file is deleted for good. |
+| Remove a file | Open the project's **Files** and delete it. An asset goes to the **Bin** first, and so does a file in **Drive**. A file that you replace with a newer one of the same name goes there too. A pasted file is deleted for good. |
 | Undo a delete | Open the **Bin** and restore it. |
 | Tidy unused files | They are cleaned up automatically after 30 days. Change this in **Settings → Files**. |
 

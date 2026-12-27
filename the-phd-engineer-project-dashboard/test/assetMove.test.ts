@@ -8,9 +8,9 @@ import type { RowDriver, RowOp } from "../src/lib/store/rows";
 /*
   A file that is moved to another folder is never lost (#card1566).
 
-  >>> WHY through the route, with real files on disk: the move stored a new copy, deleted the old one and wrote
-  down the new place last. When that last step failed, or somebody deleted or moved the asset in that moment, the
-  row or the entry in the Bin named a file that was gone.
+  >>> WHY through the route, with real files on disk: a move used to store a new copy and delete the old one. When its last step
+  failed, or somebody deleted or moved the asset in that moment, the row or the entry in the Bin named a file that was gone.
+  Now a move changes only the row, and the bytes stay under the name they were stored with (#card1581).
 */
 const dir = mkdtempSync(path.join(tmpdir(), "phd-asset-move-"));
 process.env.PHD_DB_BACKEND = "memory";
@@ -39,7 +39,8 @@ const move = (id: string, folder: string) =>
   assets.PATCH(new Request(`http://localhost/api/assets/${id}`, { method: "PATCH", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ folder }) }), ctx(id));
 /** What a person sees who opens the file. */
 const seen = async (id: string) => { const res = await assets.GET(new Request("http://localhost/x"), ctx(id)); return res.ok ? res.text() : res.status; };
-const files = async () => (await getObjectStore().list(`assets/${projectId}/`)).map((o) => o.key.split("/").slice(2).join("/"));
+/** Every stored file, by its storage name. */
+const files = async () => (await getObjectStore().list(`assets/${projectId}/`)).map((o) => o.key).sort();
 
 /** Run `change`, with `other` right before (or after) its first write of a row, or right before it looks whether the place is free. */
 async function around<T>(when: "find" | "write" | "after", other: (this: RowDriver) => Promise<unknown>, change: () => Promise<T>): Promise<T> {
@@ -55,10 +56,10 @@ async function around<T>(when: "find" | "write" | "after", other: (this: RowDriv
 }
 const breaks = async () => { throw new Error("the connection to the database broke"); };
 
-test("a moved file opens from its new folder, and no copy stays behind", async () => {
-  const id = await put("assets", "a.txt", "a");
+test("a moved file opens from its new folder, and its bytes stay where they are", async () => {
+  const id = await put("assets", "a.txt", "a"), before = await files();
   assert.equal((await move(id, "icons")).status, 200);
-  assert.deepEqual([(await store.getAsset(id))?.folder, await seen(id), await files()], ["icons", "a", ["icons/a.txt"]]);
+  assert.deepEqual([(await store.getAsset(id))?.folder, await seen(id), await files()], ["icons", "a", before]);
   await store.deleteAsset(id);
 });
 
@@ -78,7 +79,7 @@ test("an asset deleted while it is moved comes back from the Bin with its file",
   const id = await put("assets", "d.txt", "d"), before = await files();
   const res = await around("write", () => store.deleteAsset(id), () => move(id, "icons"));
   assert.equal(res.status, 404);
-  assert.deepEqual(await files(), before, "no copy is left where nothing points to it");
+  assert.deepEqual(await files(), before);
   await store.restoreTrash((await store.listTrash()).find((t) => t.entityId === id)!.id);
   assert.equal(await seen(id), "d");
 });
@@ -88,11 +89,11 @@ for (const [name, when, first, second] of [
   ["g.txt", "write", "icons", "live-codebase"], ["h.txt", "write", "icons", "icons"],
 ] as const) {
   test(`two people move one file, to ${first} and to ${second}, the first before the second one's ${when}: it is where the asset says, once`, async () => {
-    const id = await put("assets", name, "both");
+    const id = await put("assets", name, "both"), before = await files();
     const late = await around(when, async () => assert.equal((await move(id, first)).status, 200), () => move(id, second));
     assert.equal(late.status, 409);
     assert.deepEqual([(await store.getAsset(id))?.folder, await seen(id)], [first, "both"]);
-    assert.deepEqual((await files()).filter((f) => f.endsWith(name)), [`${first}/${name}`]);
+    assert.deepEqual(await files(), before);
   });
 }
 
@@ -115,14 +116,6 @@ for (const [name, what, other, change] of [
     assert.ok(texts.includes("new") && !texts.includes(404), String(texts));
   });
 }
-
-test("a new version is uploaded when the move has read the old one: the move is refused, and the new version stays", async () => {
-  const id = await put("assets", "m.txt", "old");
-  const objects = await (globalThis as unknown as { __phdStores: { objects: Promise<{ get?(key: string): Promise<Buffer | null> }> } }).__phdStores.objects, get = objects.get!;
-  objects.get = async function (key) { delete objects.get; const old = await get.call(this, key); await put("assets", "m.txt", "new"); return old; };
-  assert.equal((await move(id, "icons")).status, 409);
-  assert.deepEqual([(await store.getAsset(id))?.folder, await seen(id)], ["assets", "new"]);
-});
 
 test("a folder that is spelled in another way is the same place, so no other asset's file is replaced there", async () => {
   const mine = await put("assets", "l.txt", "mine"), other = await put("icons", "l.txt", "other");

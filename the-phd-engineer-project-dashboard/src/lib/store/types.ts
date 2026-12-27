@@ -297,6 +297,11 @@ export type DocInfo = Omit<Doc, "content">;
 /** The same with the SHA-256 of its file: of its picture, or of its text. What a sync compares. */
 export type DocHash = DocInfo & { hash: string };
 
+/** Did a file take the place of one with its name? That one is in the Bin now. */
+export interface Replaced { replaced: boolean }
+/** What is different about a thing that came back from the Bin: the name of a file whose own is taken, or its place, at the top of the Drive when its folder is gone for good. */
+export interface Restored { as?: string; atTop?: true }
+
 /** A node in the workspace Drive (a file manager over the ObjectStore). */
 export interface DriveNode {
   id: string;
@@ -685,10 +690,10 @@ export interface DataStore {
   // the bin — deletes land here; restore puts them back exactly where they were
   /** Newest first. "oldest" turns the order round, for the nightly run that works from the old end. */
   listTrash(limit?: number, from?: "newest" | "oldest"): Promise<TrashEntry[]>;
-  restoreTrash(id: string): Promise<TrashEntry | null>;
+  restoreTrash(id: string): Promise<(TrashEntry & Restored) | null>;
   // >>> RULE: only lib/bin.ts calls the next three. It does what is left to do after them.
   // `before` is given the projects among the entries, and is waited for before anything is deleted.
-  purgeTrash(id: string, before?: (projects: string[]) => Promise<void>): Promise<Purged>;
+  purgeTrash(ids: string | string[], before?: (projects: string[]) => Promise<void>): Promise<Purged>;
   emptyTrash(before?: (projects: string[]) => Promise<void>): Promise<Purged>;
   /**
    * Drop the rows of a deleted project that its bin entry did not hold. Resolves false, with nothing
@@ -708,16 +713,18 @@ export interface DataStore {
   /** What `listAssets` gives for each project, in one query for all of them. */
   listAllAssets(): Promise<Asset[]>;
   getAsset(id: string): Promise<Asset | null>;
-  /** The asset with this name in this folder. One row. Its file's key is made of the place, so there must not be two. */
+  /** The asset with this name in this folder. */
   getAssetAt(projectId: string, folder: string, name: string, app?: string | null): Promise<Asset | null>;
-  /** Upsert on (projectId, folder, name): re-uploading a file KEEPS its id, bumps updatedAt. */
-  upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null }): Promise<Asset>;
-  updateAsset(id: string, patch: { tags?: string[] }): Promise<Asset | null>;
+  /** This name, or the next one that no asset of the folder has: "logo-2.png". */
+  freeAssetName(projectId: string, folder: string, name: string, app?: string | null): Promise<string>;
   /**
-   * Write down that an asset is in another folder. The caller has copied the file of `copied` to `newKey`, and deletes
-   * the old copy afterwards. Throws `StaleDoc` when the asset has changed since: a new version has the same key.
+   * Upsert on (projectId, folder, name): re-uploading a file KEEPS its id, bumps updatedAt. `key` names the bytes, which are
+   * stored already (`storeFile`). What the file held before is in the Bin then, as a file of its own.
    */
-  moveAsset(id: string, toFolder: string, newKey: string, copied: Asset): Promise<Asset | null>;
+  upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null; by?: string }): Promise<Asset & Replaced>;
+  updateAsset(id: string, patch: { tags?: string[] }): Promise<Asset | null>;
+  /** Puts an asset into another folder. Its bytes stay where they are. Throws `StaleDoc` when it has changed since `seen`. */
+  moveAsset(id: string, toFolder: string, seen: Asset): Promise<Asset | null>;
   deleteAsset(id: string): Promise<void>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<Project | null>;
   setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<Project | null>;
@@ -758,16 +765,17 @@ export interface DataStore {
   /** Search the WHOLE drive by name (type filtering + sort are applied client-side). */
   searchDrive(query: string, limit?: number): Promise<DriveNode[]>;
   getDriveNode(id: string): Promise<DriveNode | null>;
-  /** The file of this name in this folder: the one `upsertDriveFile` replaces when it gets no `id`. */
+  /** The file of this name in this folder: the one `upsertDriveFile` replaces. */
   findDriveFile(parentId: string | null, name: string): Promise<DriveNode | null>;
+  /** This name, or the next one that no file of the folder has: "plan 2.md". */
+  freeDriveName(parentId: string | null, name: string): Promise<string>;
   drivePath(id: string): Promise<DriveNode[]>;               // breadcrumb: root → node
   driveSubtree(id: string): Promise<DriveNode[]>;            // node + all descendants (recursive delete)
   createDriveFolder(input: { parentId: string | null; name: string; color?: string | null; addedBy?: string }): Promise<DriveNode>;
-  /**
-   * Upsert a file on (parentId, name) so re-uploading keeps the id + object key. Key = drive/{id}.
-   * With `id`, that file, whatever its name and folder are now: they stay. When it is gone, as without `id`.
-   */
-  upsertDriveFile(input: { id?: string; parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode>;
+  /** As `upsertAsset`, on (parentId, name). Throws "FOREIGN KEY constraint failed" when the folder is gone (`intoFolder`, lib/api.ts). */
+  upsertDriveFile(input: { parentId: string | null; name: string; key: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode & Replaced>;
+  /** New bytes for this one file, whatever its name and folder are now. The caller deletes the older ones. Throws `StaleDoc` when it has changed since `seen`. */
+  editDriveFile(seen: DriveNode, next: { key: string; contentType: string; size: number }): Promise<DriveNode | null>;
   updateDriveNode(id: string, patch: { name?: string; color?: string | null; parentId?: string | null }): Promise<DriveNode | null>;
   deleteDriveNode(id: string): Promise<void>;
 

@@ -14,7 +14,7 @@ A deleted thing goes to the Bin first and can be restored. This page says what h
 
 ## What goes with one page or file
 
-A deleted file, a picture of the documentation and an uploaded asset take their stored file along. It stays while anything of the project still shows it: another page or asset, or another entry of the Bin. Two pages with the same picture share one file, and the same name uploaded again has the same key.
+A deleted file, a picture of the documentation and an uploaded asset take their stored file along. It stays while anything of the project still shows it: another page or asset, or another entry of the Bin. Two pages with the same picture share one file. Two versions of an asset or a Drive file from before 27 Dec 2026 can share one too. Newer ones never do ([Files](Files.md#a-storage-name-holds-one-version-of-one-file)).
 
 Until 27 Dec 2026 a picture of the documentation left its file behind until the project itself was deleted for good (#card1574).
 

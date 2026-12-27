@@ -103,23 +103,27 @@ for (const [what, table, make, handler, method, body, says] of CHANGES) {
   });
 }
 
-/** What is saved under a name is found by it. Gone before, it is stored as new. Gone in that moment, the person is told (#card1567). */
+/**
+ * What is saved under a name is found by it. Gone before, it is stored as new. Gone in that moment, the person is told
+ * (#card1567), except for a file: its bytes are stored already, so the server tries again by itself (#card1581).
+ */
 const upload = (route: (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>, query: string) => (words: string) =>
   route(new Request(`http://localhost/api/x?${query}`, { method: "POST", headers: { "sec-fetch-site": "same-origin" }, body: words }), { params: Promise.resolve({ id: projectId }) });
-const NAMED: Array<[what: string, table: string, save: (words: string) => Promise<Response>, again: RegExp]> = [
-  ["an icon", "project_icons", (assetId) => send(icons.POST, "POST", projectId, { scope: "option", key: "board", assetId }), /Save it again/],
-  ["a cheatsheet", "project_cheatsheets", (content) => send(cheatsheets.POST, "POST", projectId, { library: "react", content }), /Save it again/],
-  ["an uploaded asset", "project_assets", upload(projectAssets.POST, "folder=assets&name=plan.txt"), /Upload it again/],
-  ["an abbreviation", "abbreviations", (value) => send(abbreviations.POST, "POST", "", { key: "atl", value }), /Save it again/],
-  ["a text in Drive", "drive_nodes", (content) => send(driveDoc.POST, "POST", "", { name: "Plan", content }), /Save it again/],
-  ["a file in Drive", "drive_nodes", upload(driveUpload.POST, "name=plan.txt"), /Upload it again/],
+const NAMED: Array<[what: string, table: string, save: (words: string) => Promise<Response>, told: boolean]> = [
+  ["an icon", "project_icons", (assetId) => send(icons.POST, "POST", projectId, { scope: "option", key: "board", assetId }), true],
+  ["a cheatsheet", "project_cheatsheets", (content) => send(cheatsheets.POST, "POST", projectId, { library: "react", content }), true],
+  ["an uploaded asset", "project_assets", upload(projectAssets.POST, "folder=assets&name=plan.txt"), false],
+  ["an abbreviation", "abbreviations", (value) => send(abbreviations.POST, "POST", "", { key: "atl", value }), true],
+  ["a text in Drive", "drive_nodes", (content) => send(driveDoc.POST, "POST", "", { name: "Plan", content }), false],
+  ["a file in Drive", "drive_nodes", upload(driveUpload.POST, "name=plan.txt"), false],
 ];
-for (const [what, table, save, again] of NAMED) {
-  test(`${what} that is saved while somebody deletes the one of that name: the answer says so, and another try stores it`, async () => {
+for (const [what, table, save, told] of NAMED) {
+  test(`${what} that is saved while somebody deletes the one of that name: ${told ? "the answer says so, and another try stores it" : "it is stored as a new one"}`, async () => {
     const { id } = await (await save("first")).json() as { id: string };
-    const late = await deletedMeanwhile(table, id, () => save("second")), says = (await late.json() as { error: string }).error;
-    assert.deepEqual([late.status, says.startsWith("This was deleted meanwhile."), again.test(says)], [404, true, true], says);
-    const { id: next } = await (await save("second")).json() as { id: string };
+    const late = await deletedMeanwhile(table, id, () => save("second")), answer = await late.json() as { id: string; error?: string };
+    assert.deepEqual([late.status, answer.error], told ? [404, "This was deleted meanwhile. Save it again to keep your version."] : [201, undefined]);
+    const next = told ? (await (await save("second")).json() as { id: string }).id : answer.id;
+    assert.notEqual(next, id);
     assert.equal((await (await save("third")).json() as { id: string }).id, next, "stored as a new one, which the next save finds");
   });
 }

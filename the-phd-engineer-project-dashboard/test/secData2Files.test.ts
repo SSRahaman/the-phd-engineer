@@ -133,7 +133,7 @@ test(`D7: a Drive text file is read up to ${MAX_TEXT_BYTES} bytes — a referenc
   ];
   const keys = new Map<string, string>();
   for (const f of files) {
-    const node = await store.upsertDriveFile({ parentId: null, name: f.name, contentType: "text/markdown", size: f.body.length, addedBy: "you" });
+    const node = await store.upsertDriveFile({ key: `drive/${f.name}`, parentId: null, name: f.name, contentType: "text/markdown", size: f.body.length, addedBy: "you" });
     await getObjectStore().put(node.objectKey!, f.body, "text/markdown");
     keys.set(f.name, node.objectKey!);
   }
@@ -225,8 +225,8 @@ test("R3 D7: a Drive file is never read whole, whatever size its row records", a
   const late = await image("late-in-mislabelled");
   const body = Buffer.alloc(3 * 1024 * 1024, 0x20);
   body.write(late.md, MAX_TEXT_BYTES + 4096);
-  // The row says 10 bytes (a second upload under the same name wrote its size first); the object is 3 MB.
-  const node = await store.upsertDriveFile({ parentId: null, name: "mislabelled.md", contentType: "text/markdown", size: 10, addedBy: "you" });
+  // The row says 10 bytes, as one from before 27 Dec 2026 can: two uploads under one name left the size of the one. The object is 3 MB.
+  const node = await store.upsertDriveFile({ key: "drive/mislabelled.md", parentId: null, name: "mislabelled.md", contentType: "text/markdown", size: 10, addedBy: "you" });
   await getObjectStore().put(node.objectKey!, body, "text/markdown");
   const objects = await (globalThis as unknown as { __phdStores: { objects: Promise<{ get(k: string): Promise<Buffer | null> }> } }).__phdStores.objects;
   const get = objects.get.bind(objects);

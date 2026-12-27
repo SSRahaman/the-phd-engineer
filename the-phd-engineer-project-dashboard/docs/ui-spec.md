@@ -318,6 +318,10 @@ naming where, and says so when it is not known yet. A summary line above the lis
 (12 MB)" and, when a retention is set, "Unused pasted files are removed after 30 days" with a link to the setting.
 An image row opens a `Dialog` preview.
 
+Uploads into Drive and Assets (`useUpload.tsx`): when a name is taken, one `Dialog` names all of them before the first
+file is sent. **Replace** (primary) · **Keep both** · **Cancel**, and Escape cancels. The receipt says when an older file
+went to the Bin. No file ever takes the place of another one without this question.
+
 Skills (`/skills`) — the App global skills. ONE segmented control says which list is showing: **All skills** ·
 **Update requests** (`?show=waiting`) · **Deleted** (`?show=deleted`, only when there are any), each with its
 count. It sits first in the toolbar, then the search (which searches the view it is in), then the tags.

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import type { TrashEntry } from "@/lib/store/types";
+import type { Restored, TrashEntry } from "@/lib/store/types";
 import { useLive } from "@/lib/useLive";
 import { usePageShown } from "@/lib/useRefresh";
 import { plural } from "@/lib/fmt";
@@ -47,7 +47,12 @@ export function BinView({ initial }: { initial: Entry[] }) {
     setBusy(e.id);
     const res = await fetch(`/api/trash/${e.id}`, { method: "POST" }).catch(() => null);
     setBusy(null);
-    if (res?.ok) { drop(e.id); toast(`${e.label} was restored to where it was.`, "success"); return; }
+    if (res?.ok) {
+      const { as, atTop } = ((await res.json().catch(() => null)) as { restored?: Restored } | null)?.restored ?? {};
+      drop(e.id);
+      toast(`${e.label} was restored ${atTop ? "to the top of the Drive, because its folder was deleted for good" : "to where it was"}.${as ? ` Its name is taken there, so it is called ${as} now.` : ""}`, "success");
+      return;
+    }
     // The server knows WHY (its board is gone, its place is taken) — say that.
     const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
     toast(why || "It was not restored. Check the connection and try again.", "error");

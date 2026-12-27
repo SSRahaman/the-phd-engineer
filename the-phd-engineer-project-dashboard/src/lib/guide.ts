@@ -256,7 +256,7 @@ A conversation holds everything Claude read, including parts of your files. Give
 
 ### Add files
 
-Drag files from your computer into an open **Drive** folder or into **Assets**. The place that will receive them is highlighted. You can also use the upload button.
+Drag files from your computer into an open **Drive** folder or into **Assets**. The place that will receive them is highlighted. You can also use the upload button. If a file with the same name is already there, you choose **Replace**, **Keep both** or **Cancel** before anything is sent. A replaced file goes to the **Bin**.
 
 To put a picture in a text, drop it into the editor, paste it or choose **Insert image**. Save the page after the picture appears.
 
@@ -719,7 +719,7 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 ### If you delete something
 
-Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files. You can put it back where it was. After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
+Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. You can put it back where it was. After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
 
 A project that is removed for good takes everything that was kept for it along: its files, its prompt, requests nobody sent yet and the access you gave to guests. Conversations with Claude stay under **Sessions** until you remove them there.
 

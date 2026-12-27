@@ -1,0 +1,233 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { RowOp } from "../src/lib/store/rows";
+import type { ObjectStore, TrashEntry } from "../src/lib/store/types";
+
+/*
+  An upload under a name that is taken never costs anybody a file (#card1581).
+
+  >>> WHY through the routes, with real files on disk: a new version was stored over the bytes of the one before, and the
+  Bin knew nothing of it. What counts is what a person can open afterwards, in the folder and in the Bin.
+*/
+const dir = mkdtempSync(path.join(tmpdir(), "phd-taken-names-"));
+process.env.PHD_DB_BACKEND = "memory";
+process.env.PHD_OBJECTS_BACKEND = "fs";
+process.env.PHD_DATA_DIR = dir;
+process.env.PHD_MODE = "local";
+delete process.env.PHD_AUTH;
+delete process.env.PHD_GCS_BUCKET;
+const { getStore, getObjectStore, resetStores } = await import("../src/lib/store");
+const { rowsInUse } = await import("./rowsInUse");
+const { deleteForGood } = await import("../src/lib/bin");
+const { assetFileName, driveFileName, freeName } = await import("../src/lib/fileName");
+const upload = await import("../src/app/api/drive/upload/route");
+const docs = await import("../src/app/api/drive/doc/route");
+const node = await import("../src/app/api/drive/[id]/route");
+const raw = await import("../src/app/api/drive/[id]/raw/route");
+const newFolder = await import("../src/app/api/drive/folder/route");
+const uploadAsset = await import("../src/app/api/projects/[id]/assets/route");
+const asset = await import("../src/app/api/assets/[id]/route");
+const trash = await import("../src/app/api/trash/[id]/route");
+after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
+
+const store = await getStore(), objects = getObjectStore();
+const projectId = (await store.createProject({ name: "Atlas", slug: "atlas" })).id;
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) }), headers = { "sec-fetch-site": "same-origin" };
+const request = (url: string, method: string, body?: string) => new Request(`http://localhost${url}`, { method, headers, body });
+const read = async (res: Response) => ({ status: res.status, ...(await res.json()) }) as { status: number; id: string; name: string; size: number; replaced?: boolean; error?: string };
+
+/** The two places that keep files under their name: how one is sent, what a person sees who opens it, and the name of the second. */
+interface Place { send(name: string, bytes: string, more?: string): Promise<Response>; open(id: string): Promise<Response>; list(): Promise<Array<{ id: string; name: string; size: number }>>; second: string; remove(id: string): Promise<unknown> }
+const PLACES: Record<string, Place> = {
+  "the Drive": {
+    send: (name, bytes, more = "") => upload.POST(request(`/api/drive/upload?name=${encodeURIComponent(name)}${more}`, "POST", bytes)),
+    open: (id) => raw.GET(request("/raw", "GET"), ctx(id)), list: () => store.listDrive(null), second: "plan 2.txt", remove: (id) => store.deleteDriveNode(id),
+  },
+  "a project's assets": {
+    send: (name, bytes, more = "") => uploadAsset.POST(request(`/api/projects/${projectId}/assets?folder=docs&name=${encodeURIComponent(name)}${more}`, "POST", bytes), ctx(projectId)),
+    open: (id) => asset.GET(request("/x", "GET"), ctx(id)), list: () => store.listAssets(projectId, "docs"), second: "plan-2.txt", remove: (id) => store.deleteAsset(id),
+  },
+};
+const text = async (res: Response) => (res.ok ? res.text() : res.status);
+const stored = async () => (await Promise.all(["drive/", "assets/"].map((p) => objects.list(p)))).flat().map((o) => o.key).sort();
+const restore = async (entry: TrashEntry) => (await (await trash.POST(request("/x", "POST"), ctx(entry.id))).json()) as { restored?: TrashEntry & { as?: string; atTop?: true }; error?: string };
+/** Nothing in the folders, nothing in the Bin, and no bytes left that nothing names. */
+async function clear() {
+  for (const n of await store.listDrive(null)) await store.deleteDriveNode(n.id);
+  for (const a of await store.listAssets(projectId)) await store.deleteAsset(a.id);
+  for (const e of await store.listTrash()) await deleteForGood(e.id);
+  assert.deepEqual(await stored(), [], "bytes that nothing names");
+}
+/** Run `change`, and right before (or after) the write that stores the file, `other`. */
+async function around<T>(when: "before" | "after", other: () => Promise<unknown>, change: () => Promise<T>): Promise<T> {
+  const rows = rowsInUse(), { write } = rows, stores = (op: RowOp) => (op.op === "insert" || op.op === "update") && (op.table === "drive_nodes" || op.table === "project_assets");
+  rows.write = async function (ops: RowOp[]) {
+    if (!ops.some(stores)) return write.call(this, ops);
+    rows.write = write;
+    if (when === "before") await other();
+    await write.call(this, ops);
+    if (when === "after") await other();
+  };
+  try { return await change(); } finally { rows.write = write; }
+}
+const breaks = async () => { throw new Error("the connection to the database broke"); };
+
+for (const [where, place] of Object.entries(PLACES)) {
+  test(`${where}: a file that replaces another one keeps its id, and the older one can be opened again from the Bin`, async () => {
+    const first = await read(await place.send("plan.txt", "the first plan")), second = await read(await place.send("plan.txt", "another plan"));
+    assert.deepEqual([first.replaced, second.replaced, second.id, second.size], [false, true, first.id, 12]);
+    assert.equal(await text(await place.open(first.id)), "another plan");
+    const [entry] = await store.listTrash();
+    assert.deepEqual([entry.label, entry.origin?.includes("replaced by a newer file")], ["plan.txt", true]);
+    const back = await restore(entry);
+    assert.equal(back.restored?.as, place.second, "its name is taken, so the person is told the new one");
+    assert.deepEqual(await Promise.all((await place.list()).map(async (f) => [f.name, await text(await place.open(f.id))])).then((l) => l.sort()), [[place.second, "the first plan"], ["plan.txt", "another plan"]].sort());
+    await clear();
+  });
+
+  test(`${where}: to keep both, the new one gets a number`, async () => {
+    const names = [];
+    for (const words of ["one", "two", "three"]) names.push((await read(await place.send("plan.txt", words, "&taken=both"))).name);
+    assert.deepEqual(names, ["plan.txt", place.second, place.second.replace("2", "3")]);
+    assert.deepEqual(await store.listTrash(), []);
+    await clear();
+  });
+
+  test(`${where}: the same file sent twice is one version`, async () => {
+    const first = await read(await place.send("plan.txt", "same")), before = await stored(), again = await read(await place.send("plan.txt", "same"));
+    assert.deepEqual([again.id, again.replaced, await store.listTrash(), await stored()], [first.id, false, [], before]);
+    await clear();
+  });
+
+  test(`${where}: two people send another file under one name in the same moment, and both can be opened`, async () => {
+    for (const old of [true, false]) {
+      if (old) await place.send("plan.txt", "the first plan");
+      assert.equal((await around("before", () => place.send("plan.txt", "the other person's"), () => place.send("plan.txt", "mine"))).status, 201);
+      for (const entry of await store.listTrash()) assert.equal((await restore(entry)).error, undefined);
+      const words = await Promise.all((await place.list()).map(async (f) => { const t = String(await text(await place.open(f.id))); assert.equal(f.size, t.length, "the size is the one of its own bytes"); return t; }));
+      assert.deepEqual(words.sort(), [...(old ? ["the first plan"] : []), "mine", "the other person's"].sort());
+      await clear();
+    }
+  });
+
+  test(`${where}: a file that is deleted while its new version comes in stays in the Bin as it was`, async () => {
+    const first = await read(await place.send("plan.txt", "the first plan"));
+    const next = await read(await around("before", () => place.remove(first.id), () => place.send("plan.txt", "another plan")));
+    assert.deepEqual([next.status, next.replaced, await text(await place.open(next.id))], [201, false, "another plan"]);
+    const back = await restore((await store.listTrash())[0]);
+    assert.equal(await text(await place.open(back.restored!.entityId)), "the first plan");
+    await clear();
+  });
+
+  test(`${where}: when a new version comes in while the file is deleted, the Bin has the newest one`, async () => {
+    const first = await read(await place.send("plan.txt", "the first plan")), rows = rowsInUse(), { write } = rows;
+    rows.write = async function (ops) { rows.write = write; await place.send("plan.txt", "another plan"); return write.call(this, ops); };
+    try { await place.remove(first.id); } finally { rows.write = write; }
+    assert.deepEqual(await place.list(), []);
+    const words = await Promise.all((await store.listTrash()).map(async (e) => text(await place.open((await restore(e)).restored!.entityId))));
+    assert.deepEqual(words.sort(), ["another plan", "the first plan"]);
+    await clear();
+  });
+
+  test(`${where}: an upload that is not stored leaves nothing behind, and one whose answer gets lost keeps its bytes`, async () => {
+    const first = await read(await place.send("plan.txt", "the first plan")), before = await stored();
+    await assert.rejects(around("before", breaks, () => place.send("plan.txt", "another plan")));
+    assert.deepEqual([await text(await place.open(first.id)), await stored(), await store.listTrash()], ["the first plan", before, []]);
+    await assert.rejects(around("after", breaks, () => place.send("plan.txt", "another plan")));
+    assert.equal(await text(await place.open(first.id)), "another plan");
+    await clear();
+  });
+}
+
+test("a replaced file that is deleted for good takes its own bytes along, and no others", async () => {
+  const send = PLACES["the Drive"].send, first = await read(await send("plan.txt", "one"));
+  await send("plan.txt", "two"); await send("plan.txt", "three");
+  const [second, oldest] = await store.listTrash();
+  await deleteForGood(oldest.id);
+  assert.deepEqual([(await stored()).length, await text(await PLACES["the Drive"].open(first.id))], [2, "three"]);
+  assert.equal(await text(await PLACES["the Drive"].open((await restore(second)).restored!.entityId)), "two");
+  await clear();
+});
+
+const saveDoc = async (body: object) => read(await docs.POST(new Request("http://localhost/api/drive/doc", { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) })));
+test("an edit of a text changes the file itself: no entry in the Bin, and the older bytes go", async () => {
+  const made = await saveDoc({ name: "plan.md", content: "one", was: "" });
+  const edited = await saveDoc({ id: made.id, name: "plan.md", content: "one, two", was: "one" });
+  assert.deepEqual([edited.id, edited.size, (await stored()).length, await store.listTrash()], [made.id, 8, 1, []]);
+  assert.equal(await text(await PLACES["the Drive"].open(made.id)), "one, two");
+  await clear();
+});
+
+test("a text saved by its name alone, as Claude does, puts the older one into the Bin", async () => {
+  const made = await saveDoc({ name: "plan.md", content: "a person's words" }), next = await saveDoc({ name: "plan.md", content: "Claude's words" });
+  assert.deepEqual([next.id, next.replaced], [made.id, true]);
+  const [entry] = await store.listTrash();
+  assert.equal(await text(await PLACES["the Drive"].open((await restore(entry)).restored!.entityId)), "a person's words");
+  await clear();
+});
+
+test("an edit of a text that was deleted, while its name went to another file, gets a name of its own", async () => {
+  const made = await saveDoc({ name: "plan.md", content: "one", was: "" });
+  await store.deleteDriveNode(made.id);
+  await saveDoc({ name: "plan.md", content: "somebody else's", was: "" });
+  const saved = await saveDoc({ id: made.id, name: "plan.md", content: "one, two", was: "one" });
+  assert.deepEqual([saved.status, saved.name], [201, "plan 2.md"]);
+  await clear();
+});
+
+test("two edits in one moment: the second person is told, and nothing is lost", async () => {
+  const made = await saveDoc({ name: "plan.md", content: "one", was: "" }), edit = (content: string) => saveDoc({ id: made.id, name: "plan.md", content, was: "one" });
+  const late = await around("before", () => edit("one, by the first"), () => edit("one, by the second"));
+  assert.deepEqual([late.status, await text(await PLACES["the Drive"].open(made.id)), (await stored()).length], [409, "one, by the first", 1]);
+  await clear();
+});
+
+test("a text is read while somebody saves it: the reader gets the newer one, never an error", async () => {
+  const made = await saveDoc({ name: "plan.md", content: "one", was: "" });
+  const held = await (globalThis as unknown as { __phdStores: { objects: Promise<ObjectStore> } }).__phdStores.objects, get = held.get;
+  for (const open of [async () => text(await PLACES["the Drive"].open(made.id)), async () => (await (await node.GET(request("/x", "GET"), ctx(made.id))).json() as { content?: string }).content]) {
+    const was = String(await text(await PLACES["the Drive"].open(made.id)));
+    held.get = async function (key) { held.get = get; await saveDoc({ id: made.id, name: "plan.md", content: `${was}, more`, was }); return get.call(this, key); };
+    try { assert.equal(await open(), `${was}, more`); } finally { held.get = get; }
+  }
+  await clear();
+});
+
+test("a file for a folder that is gone, before or in that moment, is refused with a sentence and leaves nothing behind", async () => {
+  const says = "This folder was deleted meanwhile. Choose another folder.";
+  for (const send of [
+    (parent: string) => PLACES["the Drive"].send("plan.txt", "words", `&parent=${parent}`),
+    (parent: string) => docs.POST(new Request("http://localhost/api/drive/doc", { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ name: "plan", content: "words", parentId: parent }) })),
+    (parent: string) => newFolder.POST(new Request("http://localhost/api/drive/folder", { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ name: "Inside", parentId: parent }) })),
+  ]) {
+    const folder = await store.createDriveFolder({ parentId: null, name: "Designs" });
+    const late = await read(await around("before", () => store.deleteDriveNode(folder.id), () => send(folder.id)));
+    assert.deepEqual([late.status, late.error], [404, says], "in that moment");
+    const later = await read(await send(folder.id));
+    assert.deepEqual([later.status, later.error], [404, says], "before");
+    await clear();
+  }
+});
+
+test("a file comes back to its folder, and to the top of the Drive when the folder was deleted for good", async () => {
+  const folder = await store.createDriveFolder({ parentId: null, name: "Designs" }), send = (words: string) => PLACES["the Drive"].send("plan.txt", words, `&parent=${folder.id}`);
+  await send("one"); await send("two");
+  const [older] = await store.listTrash();
+  await store.deleteDriveNode(folder.id);
+  assert.match((await restore(older)).error ?? "", /Its folder in the Drive is in the Bin too\. Restore the folder first/);
+  const [whole] = await store.listTrash();
+  await deleteForGood(whole.id);
+  const back = await restore(older);
+  assert.deepEqual([back.restored?.atTop, back.restored?.as, (await store.listDrive(null)).map((n) => n.name)], [true, undefined, ["plan.txt"]]);
+  await clear();
+});
+
+test("the names a file gets", async () => {
+  assert.deepEqual([driveFileName("C:\\Users\\me\\Größe 1.pdf"), driveFileName("a/b/c.txt"), driveFileName(""), assetFileName("my logo.png")], ["Gr__e 1.pdf", "c.txt", "file", "my_logo.png"]);
+  const free = (used: string[], name: string) => freeName(name, async (names) => names.filter((n) => used.includes(n)));
+  assert.deepEqual(await Promise.all([free([], "plan.md"), free(["plan.md"], "plan.md"), free(["plan.md", "plan 2.md"], "plan.md"), free(["README"], "README"), free([".env"], ".env")]), ["plan.md", "plan 2.md", "plan 3.md", "README 2", ".env 2"]);
+  assert.equal(await free(["a.txt", ...Array.from({ length: 40 }, (_, i) => `a ${i + 2}.txt`)], "a.txt"), "a 42.txt", "asked for twenty at a time");
+});
