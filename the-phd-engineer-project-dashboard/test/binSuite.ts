@@ -1,6 +1,6 @@
 import { after, mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Row } from "../src/lib/store/rows";
@@ -43,6 +43,7 @@ const oneRoute = await import("../src/app/api/trash/[id]/route");
 const binRoute = await import("../src/app/api/trash/route");
 const templateRoute = await import("../src/app/api/projects/[id]/template/route");
 const featuresRoute = await import("../src/app/api/projects/[id]/features/route");
+const boardsRoute = await import("../src/app/api/boards/route");
 
 after(() => { mock.restoreAll(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -210,6 +211,61 @@ test("an open page that saves for a project in the Bin, or for one that is gone,
   assert.equal((await put(templateRoute, { before: "our rules" })).status, 404);
   assert.equal((await put(featuresRoute, { docs: { api: { purpose: "words" } } })).status, 404);
   assert.deepEqual([...(await heldBy([p.id])).keys()], []);
+});
+
+test("no address stores anything for a project that was deleted for good", async () => {
+  // What to send to each address under a project, and what it answers for one that is there and for one that is gone.
+  const saves: Record<string, [body: object | string, there: number, gone: number]> = {
+    "PATCH ": [{ name: "Late" }, 200, 404],
+    "POST assets?name=late.txt": ["late", 201, 404],
+    "POST cheatsheets": [{ library: "serde", content: "late" }, 201, 404],
+    "POST connections": [{ app: "shop", connectedId: "another" }, 400, 404],   // only for a Frappe bench
+    "POST docs": [{ title: "Late", content: "late" }, 201, 404],
+    "POST docs/sync": [{ deviceId: DEVICE }, 403, 403],   // only from a computer that is linked to it
+    "PUT docs/sync": [{ deviceId: DEVICE }, 403, 403],
+    "PUT facets/[name]": [{ data: { apps: [] } }, 200, 404],
+    "PUT features": [{ docs: { api: { purpose: "late" } } }, 200, 404],
+    "POST folders": [{ path: "late" }, 201, 404],
+    "POST git": [{ action: "late" }, 400, 404],
+    "PUT git/snapshot": [{ deviceId: DEVICE, repos: [] }, 200, 404],
+    "POST icons": [{ scope: "module", key: "late", assetId: "a1" }, 201, 404],
+    "PUT index": [{ index: { dirTree: { name: "late", children: [] } } }, 200, 404],
+    "POST log": [{ action: "late" }, 201, 404],
+    "POST logo": [{ assetId: "a1" }, 200, 404],
+    "POST memory": [{ content: "late" }, 201, 404],
+    "POST notes": [{ title: "Late" }, 201, 404],
+    "POST palette": [{ palette: [] }, 200, 404],
+    "POST roadmap": [{ title: "Late" }, 201, 404],
+    "POST skills": [{ name: "nextjs", shown: true }, 200, 404],
+    "POST sop": [{ text: "late" }, 201, 404],
+    "PUT template": [{ before: "late" }, 200, 404],
+    "PUT template/draft": [{ text: "late", revision: null }, 200, 404],
+  };
+  const folder = new URL("../src/app/api/projects/[id]/", import.meta.url), handlers = new Map<string, (req: Request, ctx: object) => Promise<Response>>();
+  for (const file of (readdirSync(folder, { recursive: true }) as string[]).filter((f) => f.endsWith("route.ts"))) {
+    const route = await import(new URL(file, folder).href);
+    for (const method of ["POST", "PUT", "PATCH"]) if (route[method]) handlers.set(`${method} ${file.replace(/\/?route\.ts$/, "")}`, route[method]);
+  }
+  const address = (save: string) => save.split("?")[0];
+  assert.deepEqual(Object.keys(saves).map(address).sort(), [...handlers.keys()].sort(), "a new address gets its line here");
+  const send = (save: string, id: string) => {
+    const [method, path] = save.split(" "), body = saves[save][0];
+    return handlers.get(address(save))!(new Request(`http://localhost/api/projects/${id}/${path}`, { method, headers: PAGE, body: typeof body === "string" ? body : JSON.stringify(body) }), { params: Promise.resolve({ id, name: "frappe" }) });
+  };
+  const board = (projectId: string) => boardsRoute.POST(new Request("http://localhost/api/boards", { method: "POST", headers: PAGE, body: JSON.stringify({ title: "Late", projectId }) }));
+
+  const there = await makeProject();
+  for (const save of Object.keys(saves)) assert.equal((await send(save, there.id)).status, saves[save][1], save);
+  assert.equal((await board(there.id)).status, 201);
+
+  const gone = await makeProject();
+  await store.deleteProject(gone.id);
+  assert.equal((await send("POST memory", gone.id)).status, 201, "in the Bin: the project can come back");
+  await purge(await entryOf(gone.id));
+  for (const save of Object.keys(saves)) assert.equal((await send(save, gone.id)).status, saves[save][2], save);
+  const refused = await board(gone.id);
+  assert.deepEqual([refused.status, await refused.json()], [404, { error: "This project was deleted for good, so this was not saved. Copy what you still need from this page." }]);
+  assert.deepEqual([...(await heldBy([gone.id])).keys()], []);
 });
 
 test("nothing is removed for a project that is there, or that another entry can still bring back", async () => {

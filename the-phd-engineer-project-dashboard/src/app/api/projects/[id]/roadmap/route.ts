@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, projectGone, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const STATUS = ["planned", "in_progress", "done"] as const;
@@ -14,6 +14,7 @@ export async function GET(_req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
+  const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ title?: string; detail?: string; status?: string; app?: string }>(req);
   if (!b.title) return fail("title is required");
   const status = STATUS.includes(b.status as typeof STATUS[number]) ? b.status as typeof STATUS[number] : "planned";

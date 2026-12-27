@@ -14,6 +14,10 @@ What is saved under a name (an asset, an icon, a cheatsheet, an abbreviation, a 
 Gone before, it is stored as new. Deleted in that very moment, the answer is 404 with a sentence that says to try again
 (`unlessDeleted` in `src/lib/api.ts`).
 
+**RULE: a route that adds something to a project asks `projectGone` first**, or for the project itself. A page can still be
+open on a project that was deleted for good, and nobody would ever see or remove what it stores (#card1576).
+`test/binSuite.ts` lists every address under `projects/[id]`, and a new one fails until it has a line there.
+
 **RULE: never answer with the message of an error you did not write.** It can name files and tables of the server. Throw it
 on: Next puts it into the log and answers 500 without a body, and the page has its own words for that (#card1567).
 

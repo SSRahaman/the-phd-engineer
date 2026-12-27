@@ -37,6 +37,7 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 | A folder upload stops | Keep the computer awake. Check for an existing version before retrying. Try the unzipped folder and review any rejected paths in [Skills](04-skills.md). |
 | **Not saved yet** beside a text you wrote | Your words are kept in this browser for 30 days, but the dashboard does not have them. Check the connection, open the same card, note or page in this browser and save it. |
 | “Someone changed … after you began” | Claude or another person saved a newer text. Open **See the other text**, then choose **Keep my text** and save, or **Use the other text**. |
+| “This project was deleted for good” when you save | Somebody deleted the project, and it left the Bin too. This page is an old copy of it. Copy the text you still need before you close it. |
 | A file seems lost | Check search filters, **Drive**, the original card and [Bin](09-files.md). Avoid emptying the Bin while investigating. |
 
 ## Help Terminal find the agent

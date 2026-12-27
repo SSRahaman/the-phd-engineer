@@ -2,7 +2,7 @@ import { getStore } from "@/lib/store";
 import { newPageId } from "@/lib/noteDoc";
 import { noteFields, type NoteBody } from "@/lib/noteFields";
 import { isStaleDoc, isTaken } from "@/lib/store/rows";
-import { chosenId, json, fail, guard, readJson } from "@/lib/api";
+import { chosenId, json, fail, guard, projectGone, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -20,6 +20,7 @@ export async function GET(req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
+  const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<NoteBody & { app?: string; format?: string; id?: string }>(req);
   if (!b.title?.trim()) return fail("title is required");
   // >>> `format` is fixed HERE, at creation, and can never be patched later (a doc and a markdown

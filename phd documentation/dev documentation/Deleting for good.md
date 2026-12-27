@@ -41,7 +41,9 @@ Until 27 Dec 2026 a picture of the documentation left its file behind until the 
 - **The nightly run starts at the oldest entry** and stops at the first one that is too young. It removes up to 500 a night and goes on from there the next night. Before, it read the newest 500 entries, and an older one behind them stayed for ever.
 - **An entry that cannot be removed is passed over** until the next night.
 - **A session that goes on after the purge is still stored.** Its skills make no new list (`src/lib/skills/used.ts` asks for the project only when a list would be made). What a computer sends by itself is refused, and so are the prompt template and the feature notes.
-- **Not covered:** a page that is still open on the project can add a note, a memory entry, an SOP step, a roadmap item, a page, a log line, a cheatsheet, a file, a folder or a board after the purge. Those routes do not ask whether the project is there. The row stays, and no page shows it.
+- **Nothing new is stored for a project that is gone.** A page can still be open on it. Every address that adds something to a project asks first. For a note, a memory entry, an SOP step, a roadmap item, a page, a log line, a cheatsheet, an icon, a file, a folder or a board that is `projectGone` in `src/lib/api.ts`: one database read for each save, and the answer is 404 with "This project was deleted for good, so this was not saved. Copy what you still need from this page." The words stay in the page and in the browser. The other addresses ask for the project itself. `test/binSuite.ts` holds the list of addresses, and a new one fails until it has a line there. Before 27 Dec 2026 such a row stayed for ever and no page showed it (#card1576).
+- **While the project is in the Bin, such a save is still stored.** It is there again when the project is restored, and goes along when it is not.
+- **Not covered:** a save that asks in the very moment before the purge and is written after its rows were looked for.
 
 ## Drafts from before 27 Dec 2026
 

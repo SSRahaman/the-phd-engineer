@@ -767,6 +767,7 @@ Google can also copy the database every day and keep earlier versions of the fil
 | A document shows a conflict | See [Control background sync](/guide?section=sync), under **If two copies differ** |
 | **Not saved yet** beside a text | Your words are kept in this browser for 30 days, but the dashboard does not have them. Check the connection and save again |
 | **Someone changed** a text **after you began** | Open **See the other text**. Then choose **Keep my text** and save, or **Use the other text** |
+| **This project was deleted for good** when you save | Somebody deleted the project, and it left the Bin too. This page is an old copy of it. Copy the text you still need before you close it |
 | A card, file or project is gone | Look in the [Bin](/bin) |
 | **Could not be loaded**, or **The server cannot be reached** | Your work is still there. Check the internet connection. The page reads again by itself when the connection is back, or choose **Try again** |
 | The website is slow or shows an error | The owner opens **Settings → Cloud**, which checks each part |

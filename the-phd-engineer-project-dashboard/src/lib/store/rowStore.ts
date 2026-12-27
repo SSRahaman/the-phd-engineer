@@ -839,9 +839,12 @@ export class RowStore implements DataStore {
     return this.purge(t ? [t] : [], before);
   }
   async emptyTrash(before?: (projects: string[]) => Promise<void>) { return this.purge(await this.d.find("trash"), before); }
+  /** One row for a project that is there, which nearly every caller asks about. */
+  async projectGone(pid: string) {
+    return !(await this.getProjectInfo(pid)) && !(await this.d.find("trash", { entity_id: pid }, { limit: 1, omit: ["snapshot"] })).length;
+  }
   async forgetProject(pid: string) {
-    if (await this.d.get("projects", pid)) return false;
-    if ((await this.d.find("trash", { entity_id: pid }, { limit: 1, omit: ["snapshot"] })).length) return false;
+    if (!(await this.projectGone(pid))) return false;
     // `project_items` holds the tasks from before they became cards; the deletion never took them along.
     // The other tables can hold what an open page saved after the deletion, a new board for example, and the Bin what it
     // deleted again: without the project nothing can be restored from such an entry.

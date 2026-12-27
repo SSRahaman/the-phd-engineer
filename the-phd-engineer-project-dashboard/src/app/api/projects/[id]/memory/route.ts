@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, projectGone, readJson, actorOf } from "@/lib/api";
 import { memoryInForce } from "@/lib/projectMemory";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -23,6 +23,7 @@ export async function GET(req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
+  const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ content?: string; author?: string; app?: string }>(req);
   if (!b.content) return fail("content is required");
   const actor = (b.author || actorOf(req)).slice(0, 80);

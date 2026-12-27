@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, projectGone, readJson } from "@/lib/api";
 import { sopInForce } from "@/lib/projectSop";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -18,6 +18,7 @@ export async function GET(req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
+  const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ text?: string; dirRef?: string; skillRef?: string; app?: string }>(req);
   if (typeof b.text !== "string" || !b.text.trim()) return fail("text is required");
   const step = await (await getStore()).addSopStep({ projectId: id, text: b.text, dirRef: b.dirRef ?? null, skillRef: b.skillRef ?? null, appRef: b.app ?? null });

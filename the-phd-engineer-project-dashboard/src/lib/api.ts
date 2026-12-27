@@ -3,6 +3,7 @@ import { authRequired } from "./runtime";
 import { bearerOf, principalForToken } from "./auth/authenticate";
 import { hasScope, localPrincipal, readPrincipal, type Principal, type Scope } from "./auth/principal";
 import { DEVICE_HEADER, DEVICE_PAUSED, MAX_JSON_BODY, maxBodyFor, pausedStatus, sizeLabel } from "./auth/policy";
+import { getStore } from "./store";
 import { isMissingRow, isStaleDoc } from "./store/rows";
 import type { Card } from "./store/types";
 
@@ -220,6 +221,16 @@ export async function withBody(fn: () => Promise<Response>): Promise<Response> {
     if (e instanceof BodyError) return fail(e.message, e.status);
     throw e;
   }
+}
+
+/**
+ * The answer to a save for a project that was deleted for good, or null. A page can still be open on it, and what it
+ * saved stayed for ever where nobody sees it (#card1576). One in the Bin still takes it, because it can come back.
+ * >>> RULE: whatever adds something to a project asks this, or for the project itself, before it stores anything.
+ */
+export async function projectGone(id: string): Promise<Response | null> {
+  if (!(await (await getStore()).projectGone(id))) return null;
+  return fail("This project was deleted for good, so this was not saved. Copy what you still need from this page.", 404);
 }
 
 /** Moves or adds a card; null when it is done. If not, the answer to give: the card or its new lane was deleted, or it is not in the lane the caller saw it in. */

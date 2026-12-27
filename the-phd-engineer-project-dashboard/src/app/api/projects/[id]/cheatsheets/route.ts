@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson, savedSince, unlessDeleted } from "@/lib/api";
+import { json, fail, guard, projectGone, readJson, savedSince, unlessDeleted } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -16,6 +16,7 @@ export async function GET(_req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
+  const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ library?: string; content?: string; version?: string; was?: string }>(req);
   if (!b.library || !b.content) return fail("library and content are required");
   const store = await getStore(), library = b.library.slice(0, 120), content = b.content.slice(0, 40000);

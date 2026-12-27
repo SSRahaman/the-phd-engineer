@@ -695,6 +695,8 @@ export interface DataStore {
    * touched, when the project is there or can still be restored.
    */
   forgetProject(id: string): Promise<boolean>;
+  /** Is this project neither there nor in the Bin? Then nothing brings it back. */
+  projectGone(id: string): Promise<boolean>;
   /** Those of these object-store keys that no asset, no Drive file, no page and nothing in the bin names. */
   unreferenced(keys: string[]): Promise<string[]>;
 

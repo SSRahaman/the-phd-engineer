@@ -4,7 +4,7 @@ import { assetFolder, assetKey } from "@/lib/assetKey";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { SVG, typeForName } from "@/lib/contentType";
 import { tell } from "@/lib/live";
-import { json, fail, guard, actorOf, unlessDeleted } from "@/lib/api";
+import { json, fail, guard, projectGone, actorOf, unlessDeleted } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const MAX = 10 * 1024 * 1024; // 10 MB
@@ -31,6 +31,7 @@ export async function GET(req: Request, ctx: Ctx) {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
+  const gone = await projectGone(id); if (gone) return gone;
   const url = new URL(req.url);
   const folder = assetFolder(url.searchParams.get("folder") || "") || "assets";
   const name = (url.searchParams.get("name") || "file").split(/[/\\]/).pop()!.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120) || "file";

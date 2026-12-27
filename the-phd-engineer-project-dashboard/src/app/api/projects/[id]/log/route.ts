@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, projectGone, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,6 +30,7 @@ const canonicalActor = (a?: string) => {
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
+  const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ action?: string; actor?: string; sessionId?: string }>(req);
   if (!b.action) return fail("action is required");
   const actor = canonicalActor(b.actor);
