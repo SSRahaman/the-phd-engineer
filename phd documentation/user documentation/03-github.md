@@ -134,7 +134,7 @@ The old token keeps working until its last day. If nothing else uses it, delete 
 | **This is a different GitHub account** | The new token belongs to another account. Sign in to GitHub with the login name that stands in the row. Nothing was changed |
 | **GitHub could not read pull requests for** a repository, when you renew a token | The new token does not open that repository, or it lacks the right **Pull requests**. Change it on GitHub and choose **Check and update** again. Until then, the old token stays saved |
 | An account **is already saved** | It is in the list already. Choose **Update access** beside it |
-| **Only an admin can manage Git credentials** | You are a member. Ask an owner to save the account |
+| **Only an owner can manage Git credentials** | You are a member. Ask an owner to save the account |
 | No field **GitHub account** in the project | **Repository** is empty, or no address on GitHub or GitLab |
 | No pull requests, although there are some | Compare the address, the repositories of the token and its rights. An organization may still have to approve it |
 

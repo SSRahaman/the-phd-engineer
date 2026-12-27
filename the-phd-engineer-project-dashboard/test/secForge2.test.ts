@@ -189,7 +189,7 @@ test("F2: with the environment token a member can list but not open or merge; an
   const asMember = (await (await listPrs(p.id, WRITE)).json()) as ForgeAnswer;
   assert.equal(asMember.forge.configured, true);
   assert.equal(asMember.forge.canAct, false);
-  assert.match(asMember.forge.hint ?? "", /admin/);
+  assert.match(asMember.forge.hint ?? "", /owner/);
   assert.deepEqual(used(secret), ["GET https://api.github.com/repos/victim-org/prod/pulls?state=open&per_page=30"], "reads are fine");
 
   answerWith();
@@ -197,7 +197,7 @@ test("F2: with the environment token a member can list but not open or merge; an
   const open = await gitAction(p.id, { action: "pr-create", title: "x", base: "main", head: "f" });
   assert.equal(merge.status, 403);
   assert.equal(open.status, 403);
-  assert.match(((await merge.json()) as { error: string }).error, /needs an admin/);
+  assert.match(((await merge.json()) as { error: string }).error, /^Only an owner can open or merge/);
   assert.deepEqual(used(secret), [], "the env token opened and merged nothing for a member");
 
   const asAdmin = (await (await listPrs(p.id, ADMIN)).json()) as ForgeAnswer;
@@ -419,7 +419,7 @@ test("F8: an admin's choice that lands between a member's write and the re-check
   try {
     const res = await patch(p.id, { repoUrl: "https://github.com/victim-org/prod" });
     assert.equal(res.status, 409);
-    assert.match(((await res.json()) as { error: string }).error, /until an admin sets the repository again/);
+    assert.match(((await res.json()) as { error: string }).error, /until an owner sets the repository again/);
   } finally { delete store.updateProject; }
   const now = await (await getStore()).getProject(p.id);
   // Round three: the value read before the admin's write may itself be stale, so nothing is put back.

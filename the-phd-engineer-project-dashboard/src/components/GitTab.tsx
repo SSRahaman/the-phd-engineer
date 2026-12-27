@@ -189,13 +189,13 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
   // Why the assigned credential is not used: another provider, or the same provider on another server.
   const provider = (h: string) => PROVIDER[h] ?? h;
   const elsewhereHint = !assigned ? undefined
-    : !forge?.host ? `The chosen credential is for ${provider(assigned.host)}, and this repository is not on GitHub or GitLab, so it is not used here.`
-    : assigned.host !== forge.host ? `The chosen credential is for ${provider(assigned.host)}, and this repository is on ${provider(forge.host)}, so it is not used here. Choose a credential for ${provider(forge.host)}, or None.`
-    : "The chosen credential is for another server than this repository's, so it is not used here. Choose one for this repository's server, or None.";
+    : !forge?.host ? `The chosen account is for ${provider(assigned.host)}, and this repository is not on GitHub or GitLab, so it is not used here.`
+    : assigned.host !== forge.host ? `The chosen account is for ${provider(assigned.host)}, and this repository is on ${provider(forge.host)}, so it is not used here. Choose an account for ${provider(forge.host)}, or No assigned account.`
+    : "The chosen account is for another server than this repository's, so it is not used here. Choose one for this repository's server, or No assigned account.";
   function choose(id: string) {
     if (!id || !repoShown) { setPin(null); void assign(id, repoShown); return; }
     const c = forge?.availableCredentials.find((x) => x.id === id) ?? (assigned?.id === id ? assigned : null);
-    setPin({ id, label: c?.label ?? "this credential", repo: repoShown });
+    setPin({ id, label: c?.label ?? "this account", repo: repoShown });
   }
 
   return (
@@ -231,7 +231,7 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
             </div>}
           {forge && (forge.availableCredentials.length > 0 || assigned || pin) && (
             <div className="form-narrow">
-              <Field label={forge.host === "github" ? "GitHub account" : "Credential"} hint={assignedElsewhere ? elsewhereHint : repoShown && !forge.repoUrl ? `Choosing one also saves the repository: ${bare(repoShown)}.` : undefined}>
+              <Field label={forge.host === "github" ? "GitHub account" : "Account"} hint={assignedElsewhere ? elsewhereHint : repoShown && !forge.repoUrl ? `Choosing one also saves the repository: ${bare(repoShown)}.` : undefined}>
                 <Dropdown value={assigned?.id ?? ""} onChange={choose}
                   options={[
                     { value: "", label: "No assigned account" },

@@ -83,7 +83,7 @@ async function call(host: "github" | "gitlab", url: string, auth: ForgeAuth, ini
   try { target = new URL(url); } catch { return { ok: false, status: 0, data: { message: "The repository address could not be turned into an API address." } }; }
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (target.origin !== auth.apiOrigin) {
-      return { ok: false, status: 0, data: { message: `This credential is only sent to ${auth.apiOrigin}, and the request was for ${target.origin}, so it was not sent.` } };
+      return { ok: false, status: 0, data: { message: `This token is only sent to ${auth.apiOrigin}, and the request was for ${target.origin}, so it was not sent.` } };
     }
     const res = await fetch(target.href, { ...init, headers: host === "github" ? ghHeaders(auth.token) : glHeaders(auth.token), redirect: "manual", signal: AbortSignal.timeout(20000) });
     const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;

@@ -214,7 +214,7 @@ test("a folder without an address: the name and the e-mail address are saved, an
   assert.equal(r.code, 1, "the account is not set yet: what stands behind && must not push");
   assert.match(r.stdout, /✓ Saved for the commits of this folder\n\n +name +Sam Office\n +e-mail +sam\.office@example\.com\n\n {2}Only this folder was changed\.\n/);
   assert.match(r.stdout, /The account was not set, because this folder has no address on GitHub or GitLab yet\.\n +To put it on GitHub as demo-work:\n\n +1\. In the browser, signed in as demo-work, open https:\/\/github\.com\/new\n +Make a repository with the name sales_app\. Leave it empty[^\n]*\n +Choose Private[^\n]*\n +2\. In this folder: git remote add origin https:\/\/demo-work@github\.com\/demo-work\/sales_app\.git\n +3\. Then, in a terminal: git push -u origin version-16\n/);
-  assert.doesNotMatch(r.stdout, /<|main/);
+  assert.doesNotMatch(r.stdout, /<|main|4\. /, "no project is linked here, so no dashboard waits for the address");
 
   // the two commands do what they say, and then the folder has its account
   git(dir, box.env, ...r.stdout.match(/2\. .*?: git (.*)/)[1].split(" "));
@@ -229,7 +229,7 @@ test("a folder without an address: the name and the e-mail address are saved, an
   link(web, "p_app");
   fake.accounts.p_app.project.repository = "gitlab.com/demo-shop/app";
   r = await phd(web, "git", "account", "demo-shop");
-  assert.match(r.stdout, /To put it on gitlab\.com as demo-shop:\n\n[^\n]*signed in as demo-shop, make the repository demo-shop\/app, if it is not there yet\.\n +Leave[\s\S]*git remote add gitlab https:\/\/demo-shop@gitlab\.com\/demo-shop\/app\.git\n/);
+  assert.match(r.stdout, /To put it on gitlab\.com as demo-shop:\n\n[^\n]*signed in as demo-shop, make the repository demo-shop\/app, if it is not there yet\.\n +Leave[\s\S]*git remote add gitlab https:\/\/demo-shop@gitlab\.com\/demo-shop\/app\.git\n[^\n]*git push[^\n]*\n +4\. Last: phd git\. Then the dashboard knows the address, and you can choose the account there\.\n/);
   assert.doesNotMatch(r.stdout, /github\.com\/new/);
 });
 

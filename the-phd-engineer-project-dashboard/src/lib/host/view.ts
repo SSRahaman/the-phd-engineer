@@ -137,7 +137,7 @@ export interface Refusal { title: string; body: string }
 export function refusalFor(status: number): Refusal {
   if (status === 401) return { title: "Sign in to see this machine.", body: "Your sign-in has ended. Sign in again and come back to this page." };
   return {
-    title: "Only an admin can see this machine.",
+    title: "Only an owner can see this machine.",
     body: "This page lists the programs that run on the machine and the ports that are open, so it is limited to people with the admin permission.",
   };
 }

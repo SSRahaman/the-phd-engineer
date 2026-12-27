@@ -48,7 +48,7 @@ function notesOf(r: ServiceRow, canChoose: boolean): ReactNode[] {
   if (r.needsApp) notes.push(<>This bench has no project app yet. Open its <Link className="link" href={`/projects/${r.projectId}?tab=code&sub=frappe`}>Code → Frappe</Link> and choose <strong>Set as project app</strong>.</>);
   else if (!r.reported) notes.push(<>No computer has sent this folder yet. Run <Command>phd git</Command> there.</>);
   else if (!r.isRepo) notes.push(<>This folder is not a Git repository. If it should be one, run <Command>git init</Command> there, then <Command>phd git</Command>.</>);
-  else if (!r.webUrl) notes.push(<>This repository has no address on GitHub yet. Publish it there, then run <Command>phd git</Command> in the folder.</>);
+  else if (!r.webUrl) notes.push(<>This repository has no address on GitHub yet. Run <Command>phd git account</Command> in its folder. It says how to put it there.</>);
   if (r.account.state === "gone") notes.push(<>The account that was chosen here is deleted. {canChoose ? "Choose another one." : "An owner can choose another one."}</>);
   for (const o of r.others) notes.push(<>{o.computer} uses the account <strong>{o.login}</strong> in {o.folder ?? "this folder"}. Run <Command>{`phd git account ${r.account.login}`}</Command> there, then <Command>phd git</Command>.</>);
   return notes;

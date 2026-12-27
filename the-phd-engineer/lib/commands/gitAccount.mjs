@@ -198,7 +198,7 @@ async function notSet(ctx, root, login, read) {
     say(`${why("an address with an SSH key, and that key decides it")}.\n    With an address like this one, the login name decides:\n      ${b(`git remote ${read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${to}`))}`)}\n`);
     return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: to.includes("<") ? "" : to.slice(to.indexOf("/")) })}\n`);
   }
-  const known = (await ofProject(ctx, root))?.chosen?.repository, own = known ?? `github.com/${login}/${nameOnline(root)}`;
+  const project = await ofProject(ctx, root), known = project?.chosen?.repository, own = known ?? `github.com/${login}/${nameOnline(root)}`;
   const host = own.split("/")[0], at = own.slice(host.length + 1), site = host === "github.com" ? "GitHub" : host;
   const { branch, lastCommit } = await repoState(root);
   // >>> RULE: the name of the branch is read, never assumed. An app from `bench new-app` can be on `version-16`
@@ -208,6 +208,7 @@ async function notSet(ctx, root, login, read) {
   say("       Choose Private, unless everybody may read the code.");
   say(`    2. In this folder: ${b(`git remote add ${remote} ${spoken(printable(`https://${login}@${own}.git`))}`)}`);
   say(`    3. ${lastCommit ? "Then" : "After the first commit"}, in a terminal: ${b(`git push -u ${remote} ${branch ? spoken(printable(branch)) : "<branch>"}`)}`);
+  if (project) say(`    4. Last: ${b("phd git")}. Then the dashboard knows the address, and you can choose the account there.`);
   say(`\n${await aboutPassword(root, login, { protocol: "https", host, path: `/${at}.git` })}`);
   if (await holdsOthers(root, ctx.env)) say(`\n  ${OTHERS}`);
   say("");

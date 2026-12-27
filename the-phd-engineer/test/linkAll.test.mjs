@@ -223,6 +223,7 @@ test("a bench is one project, and only the files of PhD Engineer get into its re
   assert.match(r.stdout, /sales-bench is a Frappe bench with 1 app of your own/);
   assert.match(r.stdout, /sales_app +a part of this bench's project +github\.com\/demo-work\/sales_app/);
   assert.match(r.stdout, /frappe and erpnext come from Frappe and stay as they are\./);
+  assert.match(r.stdout, /Next\n +All apps in one table[^\n]*\n +The GitHub account of an app[^\n]*\n +Start Claude Code[^\n]*\n\n?$/, "no Commit: this repository has no address");
   assert.match(r.stdout, /0  This folder +a new project "sales-bench"\. It gets a Git repository that leaves out everything except the files of PhD Engineer/);
   assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
   assert.deepEqual(fake.projects.map((p) => p.name), ["sales-bench"], "no project for an app");
@@ -635,6 +636,7 @@ test("one repository for everything is one project", async () => {
   const r = await pc.run(["--all", "--yes"], top);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /Shop is one Git repository for everything\n\n +backend +a part of this folder: it has no Git repository of its own\n +website +a part of this folder/);
+  assert.match(r.stdout, /Next\n +The GitHub account of the project +choose it on its page, under Code, Git\n +Start Claude Code +in this folder\n +Commit +the new files here, such as \.phd\.json and CLAUDE\.md, for your other computers\n/);
   assert.deepEqual(pc.fake.projects.map((p) => p.name), ["Shop"]);
   assert.equal(pc.fake.groups.length, 0);
   assert.equal(existsSync(path.join(top, ".gitignore")), false);

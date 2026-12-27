@@ -40,7 +40,7 @@ export function bindingOrigin(host: Kind, entered: string | null | undefined): {
   if (host === "github") {
     return u.origin === "https://github.com" || u.origin === PUBLIC_API_ORIGIN.github
       ? { origin: PUBLIC_API_ORIGIN.github }
-      : { error: "A GitHub credential is always used with github.com. Leave the server address empty." };
+      : { error: "A GitHub account is always used with github.com. Leave the server address empty." };
   }
   if (u.protocol !== "https:") return { error: "The GitLab server address must start with https://, so the token is never sent unencrypted." };
   if (u.username || u.password || u.search || u.hash || !/^\/(?:api\/v4\/?)?$/.test(u.pathname)) {
@@ -104,7 +104,7 @@ export function sealedAccountId(cred: ForgeCredentialFull): string | null {
 /** Check the account against the repository before saving the two together. No provider calls. */
 export async function assignmentError(id: string, url: string | null | undefined): Promise<string | null> {
   const cred = await (await getStore()).getForgeCredential(id);
-  if (!cred) return "There is no git credential with that id. Add one under Settings, Git credentials, then choose it.";
+  if (!cred) return "There is no Git account with that id. Add one under Settings → Git credentials, then choose it.";
   const { host, webUrl } = normalizeRepoUrl(url);
   const info = forgeInfo(host, webUrl);
   if (!info.owner || !info.repo) return "Enter the repository address, including its owner and name, before choosing an account.";
@@ -188,7 +188,7 @@ export function forgeRepo(
   if (chosen) return { ...normalizeRepoUrl(chosen.repoUrl), forgeCredentialId: chosen.forgeCredentialId };
   const none = { host: null, webUrl: null, forgeCredentialId: null };
   if (p.forgeCredentialId && !p.repoUrl) {
-    return { ...none, forgeCredentialId: p.forgeCredentialId, refused: "This project has a git credential but no repository address, so the credential was not used. Set the project's repository first: an admin can enter it in the project's settings, or use the credential on the repository the Git tab shows." };
+    return { ...none, forgeCredentialId: p.forgeCredentialId, refused: "This project has a Git account but no repository address, so the account was not used. Set the project's repository first: an owner can enter it under Overview → Repository and setup, or use the account on the repository that the Git tab shows." };
   }
   const repo = p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: reported?.host ?? null, webUrl: reported?.webUrl ?? null };
   /*
@@ -221,7 +221,7 @@ export function forgeRepo(
 export function mayChangePrs(source: ProjectAuth["source"], admin: boolean): boolean {
   return source === "credential" || admin;
 }
-export const ENV_TOKEN_NEEDS_ADMIN = "Opening or merging a pull request with the server's own GitHub/GitLab token needs an admin, because that token can reach every repository it was given. Ask an admin to choose a git credential for this project on the Git tab; then you can open and merge pull requests here.";
+export const ENV_TOKEN_NEEDS_ADMIN = "Only an owner can open or merge a pull request with the server's own GitHub or GitLab token, because that token can reach every repository it was given. Ask an owner to choose an account for this project on the Git tab. Then you can open and merge pull requests here.";
 
 export interface ProjectAuth {
   auth: ForgeAuth | null;
@@ -254,14 +254,14 @@ export async function tokenForProject(forgeCredentialId: string | null, host: st
     if (cred && sealed) {
       const named = { source: "credential" as const, label: cred.label, username: cred.username };
       if (cred.host !== kind) {
-        const why = (which: string) => `${which} is for ${NAME[cred.host as Kind] ?? cred.host}, and this repository is ${kind ? `on ${NAME[kind]}` : "not on GitHub or GitLab"}. Choose a credential for its provider.`;
-        return { auth: null, ...named, refused: why("The credential chosen here"), refusedDetail: why(`The credential "${cred.label}"`) };
+        const why = (which: string) => `${which} is for ${NAME[cred.host as Kind] ?? cred.host}, and this repository is ${kind ? `on ${NAME[kind]}` : "not on GitHub or GitLab"}. Choose an account of its provider.`;
+        return { auth: null, ...named, refused: why("The account chosen here"), refusedDetail: why(`The account "${cred.label}"`) };
       }
       if (sealed.apiOrigin !== target) {
         return {
           auth: null, ...named,
-          refused: "The credential chosen here is for another server than this repository's, so it was not used. An admin can choose a credential for this repository's server on the Git tab.",
-          refusedDetail: `The credential "${cred.label}" is only sent to ${sealed.apiOrigin}, and this repository is ${target ? `served by ${target}` : "not on a server this app can reach"}, so it was not used. An admin can add a credential for that server under Settings, Git credentials.`,
+          refused: "The account chosen here is for another server than this repository's, so it was not used. An owner can choose an account of this repository's server on the Git tab.",
+          refusedDetail: `The token of "${cred.label}" is only sent to ${sealed.apiOrigin}, and this repository is ${target ? `served by ${target}` : "not on a server this app can reach"}, so it was not used. An owner can add an account of that server under Settings → Git credentials.`,
         };
       }
       await store.touchForgeCredential(cred.id);
@@ -274,7 +274,7 @@ export async function tokenForProject(forgeCredentialId: string | null, host: st
   if (!kind || !token) return { auth: null, source: null };
   const apiOrigin = PUBLIC_API_ORIGIN[kind];
   if (apiOrigin !== target) {
-    return { auth: null, source: "env", refused: `The ${NAME[kind]} token set in the environment is only sent to ${apiOrigin}, and this repository is elsewhere. An admin can add a credential for its server under Settings, Git credentials.` };
+    return { auth: null, source: "env", refused: `The ${NAME[kind]} token set in the environment is only sent to ${apiOrigin}, and this repository is elsewhere. An owner can add an account of its server under Settings → Git credentials.` };
   }
   return { auth: { token, apiOrigin }, source: "env" };
 }

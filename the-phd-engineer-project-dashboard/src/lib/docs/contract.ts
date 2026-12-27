@@ -449,7 +449,7 @@ export const DOC_ERROR_TEXT: Readonly<Record<DocErrorCode, string>> = {
   protected: "This is part of a .claude folder the dashboard keeps for every scope. It cannot be moved or deleted.",
   gone: "This old address is gone. Docs are files now.",
   too_large: "That file is too big.",
-  quota: "This project's docs are full. Delete files you no longer need and empty the bin, or ask an admin to raise the limit.",
+  quota: "This project's docs are full. Delete files you no longer need and empty the bin, or ask an owner to raise the limit.",
   claude_quota: `The .claude files of one scope may hold ${LIMITS.claudeScopeBytes / MB} MB in total. Remove something first.`,
   too_many: `That holds more than ${LIMITS.folderOpNodes.toLocaleString("en-US")} items. Do it in smaller parts.`,
   not_text: "That file is not text, so it cannot be changed here.",

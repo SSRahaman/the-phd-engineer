@@ -77,8 +77,8 @@ export function ForgeVault() {
     health.reload();
   }
 
-  if (!data && failed?.status === 403) return <p className="muted">Only an admin can manage Git credentials.</p>;
-  if (!data) return failed ? <LoadFailed what="The accounts" {...failed} /> : <Spinner label="Loading credentials" />;
+  if (!data && failed?.status === 403) return <p className="muted">Only an owner can manage Git credentials.</p>;
+  if (!data) return failed ? <LoadFailed what="The accounts" {...failed} /> : <Spinner label="Loading accounts" />;
   const creds = data.credentials;
   const current = form?.current;
   const linked = data.projects.filter(p => p.credentialId === current?.id);
@@ -96,9 +96,9 @@ export function ForgeVault() {
         <div className="stack">
           <p className="muted">Choose <strong>Update access</strong> to replace a key or reconnect with OAuth. Linked projects keep their account. Assign an account in <Link className="link" href="/projects">New project</Link> or Overview → Edit.</p>
           <p className="hint">You’ll see a warning 7 days before a known GitHub expiry. Dates use your local time.</p>
-          {fromEnv.length > 0 && <p className="note">A token for {fromEnv.join(" and ")} is set in the environment. It is used for a project that has no credential of its own.</p>}
+          {fromEnv.length > 0 && <p className="note">A token for {fromEnv.join(" and ")} is set in the environment. It is used for a project that has no account of its own.</p>}
           {form && (
-            <form className="panel stack form-narrow" aria-label={current ? "Update GitHub access" : "New credential"} onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
+            <form className="panel stack form-narrow" aria-label={current ? "Update GitHub access" : "New account"} onSubmit={(e) => { e.preventDefault(); void submit(false); }}>
               <h3 className="section-title">{current ? "Update access for @" + current.username : "Add account"}</h3>
               {current && <p className="muted">{current.label} · {current.tokenTail} · {linked.length ? "Used by " + linked.map(p => p.name).join(", ") : "No projects assigned"}</p>}
               <Field label="Name" hint="Choose a label you can recognize on a project.">

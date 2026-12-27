@@ -97,7 +97,7 @@ test("a write caller cannot move a credentialed project's repository; the token 
 
   const res = await patch(p.id, { repoUrl: "https://gitlab.attacker.example/a/b" });
   assert.equal(res.status, 403, "changing the repository of a project with a credential needs an admin");
-  assert.match(((await res.json()) as { error: string }).error, /admin/i);
+  assert.match(((await res.json()) as { error: string }).error, /owner/i);
   assert.equal((await (await getStore()).getProject(p.id))?.repoUrl, "https://github.com/owner/app", "nothing changed");
 
   answerWith(() => okJson([]));

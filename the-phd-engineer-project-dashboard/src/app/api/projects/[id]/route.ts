@@ -71,8 +71,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if ((credChange || repoMove) && !admin) {
     return json({
       error: credChange
-        ? "Only an admin can choose or remove a project's git credential."
-        : "Only an admin can change the repository of a project that has a git credential, because the credential is used against that repository. Ask an admin to change it.",
+        ? "Only an owner can choose or remove the Git account of a project."
+        : "Only an owner can change the repository of a project that has a Git account, because the account is used for that repository. Ask an owner to change it.",
       code: "forbidden",
     }, 403);
   }
@@ -84,7 +84,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const credAfter = "forgeCredentialId" in patch ? patch.forgeCredentialId : current.forgeCredentialId;
   const repoAfter = "repoUrl" in patch ? patch.repoUrl : current.repoUrl;
   if (credAfter && !repoAfter?.trim() && (credChange || repoChange)) {
-    return fail("A project with a git credential needs its repository address, because the credential is only ever used on that repository. Enter the repository first, or remove the credential.");
+    return fail("A project with a Git account needs its repository address, because the account is only ever used for that repository. Enter the repository first, or remove the account.");
   }
   if (credAfter && (credChange || repoChange)) {
     const error = await assignmentError(credAfter, repoAfter);
@@ -152,7 +152,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
       const after = await store.getProjectInfo(id);
       if (after?.forgeCredentialId && repoKey(after.repoUrl) === repoKey(patch.repoUrl)) {
         await store.updateProject(id, { repoUrl: null });
-        return json({ error: "An admin chose a git credential for this project while your change was being saved, so your repository change was undone and the project's repository was cleared. The credential is not used until an admin sets the repository again.", code: "conflict" }, 409);
+        return json({ error: "An owner chose a Git account for this project while your change was being saved, so your change was undone and the project's repository was cleared. The account is not used until an owner sets the repository again.", code: "conflict" }, 409);
       }
     }
     if (admin && (credChange || repoMove)) {

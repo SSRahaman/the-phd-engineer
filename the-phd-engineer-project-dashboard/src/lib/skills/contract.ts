@@ -518,7 +518,7 @@ export const SKILL_ERROR_TEXT: Readonly<Record<SkillErrorCode, string>> = {
   expired: "That upload ran out of time. Start it again.",
   too_large: "That is too big.",
   too_many: "This archive has too many entries. Extract it and choose the folder.",
-  quota: "The skills library is full. Delete skills you no longer need, or ask an admin to raise the limit.",
+  quota: "The skills library is full. Delete skills you no longer need, or ask an owner to raise the limit.",
   not_text: "That file is not text, so it cannot be shown or changed here.",
   skill_content: "SKILL.md was not accepted. The reasons say what to change.",
   rate_limited: "Too many uploads are open at once. Finish or cancel one, then try again.",

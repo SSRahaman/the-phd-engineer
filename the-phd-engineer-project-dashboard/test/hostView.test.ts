@@ -160,7 +160,7 @@ test("a body that is not the route's answer is not drawn as a machine", () => {
 
 test("a refusal says why in the screen's words: not signed in, or not an admin", () => {
   assert.match(refusalFor(401).title, /Sign in/);
-  assert.match(refusalFor(403).title, /admin/);
+  assert.match(refusalFor(403).title, /owner/);
   assert.notEqual(refusalFor(401).title, refusalFor(403).title);
 });
 

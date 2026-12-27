@@ -67,7 +67,7 @@ export async function POST(req: Request, ctx: Ctx) {
   if (!info.host || !info.owner || !info.repo) return json({ ok: false, error: "This project isn't linked to a GitHub or GitLab repository — set its repository URL in the project settings." }, 400);
   const admin = !(await guard(req, "admin"));
   const { auth, source, refused, refusedDetail } = await tokenForProject(repo.forgeCredentialId, info.host, repoApiOrigin(info.host, repo.webUrl));
-  if (!auth) return json({ ok: false, error: (admin ? refusedDetail : undefined) ?? refused ?? "No token — choose a credential for this project on the Git tab, or add one under Settings → Git credentials." }, 400);
+  if (!auth) return json({ ok: false, error: (admin ? refusedDetail : undefined) ?? refused ?? "No account is chosen. Choose one for this project on the Git tab, or add one under Settings → Git credentials." }, 400);
   if (!mayChangePrs(source, admin)) return json({ ok: false, error: ENV_TOKEN_NEEDS_ADMIN, code: "forbidden" }, 403);
 
   if (body.action === "pr-create") {

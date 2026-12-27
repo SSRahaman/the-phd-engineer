@@ -61,7 +61,7 @@ export function GithubHealthProvider({ children }: { children: ReactNode }) {
         <div className="page github-reminder">
           <div className="notice notice-action" role="status">
             <span>
-              {invalid > 0 && <strong>{plural(invalid, "GitHub credential")} {invalid === 1 ? "needs" : "need"} renewal. </strong>}
+              {invalid > 0 && <strong>{plural(invalid, "GitHub account")} {invalid === 1 ? "needs" : "need"} renewal. </strong>}
               {due.length === 1 && <strong>A GitHub token expires {remaining(due[0].left)}. </strong>}
               {due.length > 1 && <strong>{due.length} GitHub tokens expire soon. The first expires {remaining(Math.min(...due.map(s => s.left)))}. </strong>}
               Update access to keep your projects connected.

@@ -571,7 +571,7 @@ phd index
 phd git
 \`\`\`
 
-To say what a project is built on, open **Overview → Edit → Built on** and tick every item that applies. A Frappe bench has a section of its own in this Guide: **A Frappe bench and all its apps**.`,
+To say what a project is built on, open **Overview → Edit → Built on** and tick every item that applies. A Frappe bench has a section of its own: [A Frappe bench and all its apps](/guide?section=frappe).`,
   },
   {
     id: "connect",
@@ -813,7 +813,7 @@ Claude knows the other services and tells you when a change here needs one there
 git clone https://demo-work@github.com/demo-work/backend.git
 \`\`\`
 
-A Frappe bench is a master folder too, with steps of its own. Open **A Frappe bench and all its apps** in this Guide.`,
+A Frappe bench is a master folder too, with steps of its own: [A Frappe bench and all its apps](/guide?section=frappe).`,
   },
   {
     id: "frappe",

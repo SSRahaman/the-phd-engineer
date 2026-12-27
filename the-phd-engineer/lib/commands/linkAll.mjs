@@ -457,11 +457,13 @@ function finish(seen, plan, { order, done, troubles, ended, cfg, env }) {
     throw new Fail(`${done.length} of ${plural(order.length, "folder")} ${done.length === 1 ? "is" : "are"} done`, { fix: ended?.status === 401 ? "sign in with phd login, then run phd link --all again" : AGAIN });
   }
   const page = master.project && `${cfg.url}/projects/${encodeURIComponent(master.project.id)}`;
+  const one = !seen.apps && plan.folders.filter((f) => f.does !== "out").length === 1;      // one repository for everything is one project
   const next = seen.apps
     ? [["All apps in one table", `${page}  under Code, Frappe`], ["The GitHub account of an app", "choose it in that table"], ["Start Claude Code", "in the folder of the app you work on, or here for the whole bench"]]
-    : [page && plan.group && ["All services in one table", page], ["The GitHub account of a service", page && plan.group ? "choose it in that table" : "choose it on the page of its project, under Code, Git"],
-      ["Start Claude Code", "here to work on several services, or in the folder of one service"]];
-  next.push(["Commit", seen.apps ? "the new files here, such as .gitignore and .phd.json, for your other computers" : "the new files in each folder, such as .phd.json and CLAUDE.md, for your other computers"]);
+    : [page && plan.group && ["All services in one table", page], [`The GitHub account of ${one ? "the project" : "a service"}`, page && plan.group ? "choose it in that table" : `choose it on ${one ? "its page" : "the page of its project"}, under Code, Git`],
+      ["Start Claude Code", one ? "in this folder" : "here to work on several services, or in the folder of one service"]];
+  // The repository of a bench is made for `.phd.json` alone. Without an address no other computer gets it, and beginners are kept away from `git add` there.
+  if (!seen.apps || master.address) next.push(["Commit", `the new files ${seen.apps ? "here, such as .gitignore and .phd.json" : one ? "here, such as .phd.json and CLAUDE.md" : "in each folder, such as .phd.json and CLAUDE.md"}, for your other computers`]);
   const wide = Math.max(...next.filter(Boolean).map(([what]) => what.length));
   say(`\n  ${b("Next")}`);
   for (const [what, how] of next.filter(Boolean)) say(`    ${what.padEnd(wide)}   ${how}`);

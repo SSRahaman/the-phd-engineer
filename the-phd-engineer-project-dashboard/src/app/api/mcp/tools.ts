@@ -453,7 +453,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_git_prs",
       title: "List pull requests",
       openWorld: true,
-      description: "Open pull requests on the project's GitHub or GitLab repository. Needs a git credential chosen for the project in the dashboard; says so when there is none.",
+      description: "Open pull requests on the project's GitHub or GitLab repository. Needs a Git account chosen for the project in the dashboard; says so when there is none.",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(gitPrs, "GET", `/api/projects/${id}/git/prs`, { params: { id }, query: { app: opt(a, "app") } }); },
     },
@@ -941,7 +941,7 @@ export function buildTools(via: Via): McpTool[] {
       title: "Open a pull request",
       openWorld: true,
       destructive: false,
-      description: "Open a pull request on the project's GitHub or GitLab repository, from `head` (default: the branch the latest device is on) into `base`. Push the branch from your terminal first. Uses the git credential chosen for the project in the dashboard.",
+      description: "Open a pull request on the project's GitHub or GitLab repository, from `head` (default: the branch the latest device is on) into `base`. Push the branch from your terminal first. Uses the Git account chosen for the project in the dashboard.",
       inputSchema: schema({ projectId: PROJECT, title: s.str("the pull request title"), base: s.str("the branch to merge into, e.g. main"), head: s.str("the branch with the changes"), body: s.str("the description (markdown)"), app: APP }, ["projectId", "title", "base"]),
       run: async (a) => {
         const id = await pid(a);

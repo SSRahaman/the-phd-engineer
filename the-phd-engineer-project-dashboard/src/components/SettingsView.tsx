@@ -113,7 +113,7 @@ function Retention() {
     // Only what was changed here. Somebody else can have changed the other number since this page was opened (#card1566).
     const reply = await send("PUT", "/api/files/settings", { ...(attachments !== was.attachmentRetentionDays && { attachmentRetentionDays: attachments }), ...(bin !== was.binRetentionDays && { binRetentionDays: bin }) });
     setBusy(false);
-    if (reply.status === 403) { toast("Only an admin can change how long files are kept.", "error"); return; }
+    if (reply.status === 403) { toast("Only an owner can change how long files are kept.", "error"); return; }
     if (!reply.ok) { toast(failure("The settings were not saved.", reply), "error"); return; }
     toast("Settings saved.", "success");
     setDraft(null);

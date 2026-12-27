@@ -64,8 +64,8 @@ export async function GET(req: Request, ctx: Ctx) {
       : !info.host ? "Set the project's repository URL to a GitHub or GitLab repository."
       : !info.owner || !info.repo ? "The repository URL must name an owner and a repository, like https://github.com/owner/repo."
       : notUsed ? notUsed
-      : !auth ? (admin ? "Choose a credential for this project below, or add one under Settings → Git credentials." : "No git credential is chosen for this project. An admin can choose one on this tab.")
-      : !canAct ? "These pull requests are listed with the server's own token. Opening or merging them with it needs an admin. Once an admin chooses a git credential for this project on this tab, you can open and merge them here."
+      : !auth ? (admin ? "Choose an account for this project below, or add one under Settings → Git credentials." : "No account is chosen for this project. An owner can choose one here.")
+      : !canAct ? "These pull requests are listed with the server's own token, and only an owner can open or merge with it. Once an owner chooses an account for this project here, you can open and merge them too."
       : undefined,
   };
   if (!configured) return json({ forge, prs: [] });

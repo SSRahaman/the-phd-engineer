@@ -84,7 +84,7 @@ export async function saveGithubCredential({ id, token: raw, method, label, chec
   const saved = current
     ? await store.updateForgeCredential(current.id, fields)
     : await store.createForgeCredential({ ...fields, host: "github" });
-  if (!saved) return fail("This saved account has been removed. Refresh Git credentials.", 409);
+  if (!saved) return fail("This saved account has been removed. Load the page again.", 409);
   await rememberVerified(saved.id, fields.tokenEnc, identity.expiresAt).catch(() => undefined);
   if (method === "oauth") return json({ id: saved.id, username }, current ? 200 : 201);
   return json({ ...saved, apiOrigin }, current ? 200 : 201);
