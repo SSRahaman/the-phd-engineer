@@ -10,6 +10,7 @@ import { sopInForce } from "@/lib/projectSop";
 import { NO_PROMPT_SKILLS, skillsToLoad, withSkillUpdate, type PromptSkills } from "@/lib/skills/refs";
 import { publishedSkillNames } from "@/lib/skills/service";
 import { usedSkills } from "@/lib/skills/used";
+import { StaleDoc } from "@/lib/store/rows";
 import type { Project } from "@/lib/store/types";
 
 /*
@@ -52,6 +53,12 @@ export interface PromptTemplate {
   /** the freshly generated standard for each section — the baseline "Re-generate" restores */
   beforeGenerated: string;
   afterGenerated: string;
+  /**
+   * What a person saved for each section, as it is stored; "" while the section is the generated text. That one
+   * changes by itself with every rule and note, so an edit names this one as the text it began from (`saveTemplate`).
+   */
+  beforeSaved: string;
+  afterSaved: string;
   /** true when neither section has been edited — both are the current generated standard */
   generated: boolean;
   updatedAt: string | null;
@@ -82,6 +89,10 @@ export interface PromptTemplate {
 const safe = (v: string) => v.replace(/[^A-Za-z0-9_-]/g, "");
 const KEY = (projectId: string, app?: string | null) =>
   `prompt-templates/${safe(projectId)}${app && app.trim() ? `__app-${safe(app.trim())}` : ""}.json`;
+
+/** What is stored. The two `Extra` texts are from before a whole section could be edited. */
+interface Stored { before?: string; after?: string; beforeExtra?: string; afterExtra?: string; updatedAt?: string }
+const savedText = (text?: string, extra?: string) => (text?.trim() ? text : extra?.trim() ? extra : "");
 
 /**
  * Build the first draft of §1 and §3 from what we actually know about the project.
@@ -297,18 +308,18 @@ export async function getTemplate(projectId: string, app?: string | null, known?
   if (!project) throw new Error("project not found");
 
   const gen = await generateTemplate(project, app);
-  let before = gen.before, after = gen.after, overrode = false, updatedAt: string | null = null;
+  let before = gen.before, after = gen.after, beforeSaved = "", afterSaved = "", updatedAt: string | null = null;
   try {
     const buf = await getObjectStore().get(KEY(projectId, app));
     if (buf) {
-      const saved = JSON.parse(buf.toString("utf8")) as { before?: string; after?: string; beforeExtra?: string; afterExtra?: string; updatedAt?: string };
+      const saved = JSON.parse(buf.toString("utf8")) as Stored;
       updatedAt = saved.updatedAt ?? null;
+      beforeSaved = savedText(saved.before, saved.beforeExtra);
+      afterSaved = savedText(saved.after, saved.afterExtra);
       // A saved section is the FULL text — the user's edit wins verbatim. A legacy
       // additions-only save is folded into the now-editable full text, once.
-      if (typeof saved.before === "string" && saved.before.trim()) { before = saved.before; overrode = true; }
-      else if (typeof saved.beforeExtra === "string" && saved.beforeExtra.trim()) { before = `${gen.before}\n\n${saved.beforeExtra.trim()}`; overrode = true; }
-      if (typeof saved.after === "string" && saved.after.trim()) { after = saved.after; overrode = true; }
-      else if (typeof saved.afterExtra === "string" && saved.afterExtra.trim()) { after = `${gen.after}\n\n${saved.afterExtra.trim()}`; overrode = true; }
+      if (beforeSaved) before = beforeSaved === saved.before ? beforeSaved : `${gen.before}\n\n${beforeSaved.trim()}`;
+      if (afterSaved) after = afterSaved === saved.after ? afterSaved : `${gen.after}\n\n${afterSaved.trim()}`;
     }
   } catch { /* no override stored — the generated standard is the template */ }
 
@@ -334,8 +345,8 @@ export async function getTemplate(projectId: string, app?: string | null, known?
 
   return {
     before, after, connected, skills,
-    beforeGenerated: gen.before, afterGenerated: gen.after,
-    generated: !overrode,
+    beforeGenerated: gen.before, afterGenerated: gen.after, beforeSaved, afterSaved,
+    generated: !beforeSaved && !afterSaved,
     // The resolved code path for the scoped app — the ONE authority for the prompt's `# Path:`
     // header, so the client's whole-prompt copy uses it too instead of the raw rootPath.
     path: appCodeRoot(project, app),
@@ -374,10 +385,14 @@ function refreshCodebasePath(before: string, livePath: string | null): string {
  * Save the full text of §1 and/or §3. An empty section clears its override and returns to
  * the generated standard. Only the sections actually passed are changed, so an untouched
  * section keeps tracking the latest standard.
+ * With `was`, the `beforeSaved` or `afterSaved` an edit began from, it throws `StaleDoc` when somebody saved
+ * another text since (#card1372).
  */
-export async function saveTemplate(projectId: string, patch: { before?: string; after?: string }, app?: string | null): Promise<PromptTemplate> {
-  let stored: { before?: string; after?: string } = {};
+export async function saveTemplate(projectId: string, patch: { before?: string; after?: string }, app?: string | null, was: { before?: string; after?: string } = {}): Promise<PromptTemplate> {
+  let stored: Stored = {};
   try { const buf = await getObjectStore().get(KEY(projectId, app)); if (buf) stored = JSON.parse(buf.toString("utf8")); } catch { /* first save */ }
+  for (const [began, mine, now] of [[was.before, patch.before, savedText(stored.before, stored.beforeExtra)], [was.after, patch.after, savedText(stored.after, stored.afterExtra)]])
+    if (began !== undefined && now !== began && now !== mine) throw new StaleDoc();
   const next = {
     before: patch.before !== undefined ? patch.before : stored.before,
     after: patch.after !== undefined ? patch.after : stored.after,
