@@ -10,6 +10,8 @@ import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isNeverRead } from "../lib/codemap/engine/secrets.mjs";
+import { tryLock } from "../lib/lock.mjs";
+import { lockDir } from "../lib/paths.mjs";
 import { planFolders, planGroup } from "../lib/services.mjs";
 import { applySop } from "../lib/sop.mjs";
 import { updateState } from "../lib/state.mjs";
@@ -856,6 +858,30 @@ test("somebody connects a project while the run is under way: their group stays"
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.deepEqual([named("Shop website").groupId, named("Shop website").groupRole], ["g_theirs", "theirs"]);
   assert.equal(named("My product backend").groupId, fake.groups[0].id);
+});
+
+test("two windows at the same time, or a plan that has grown old, make no second group", async () => {
+  const { fake, run, top, env, named, box } = await product(), before = photo(top);
+  const first = tryLock(path.join(lockDir(env), "link-all.lock"));      // the other window is at work
+  assert.equal((await run(["--all", "--check"], top)).code, 0);
+  let r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 1, r.stdout);
+  assert.match(r.stderr, /phd link --all is at work in another window already\. Nothing was changed here\n +fix: wait until it is done, then run phd link --all again\. It does what is left/);
+  assert.deepEqual(writes(fake), []);
+  assert.deepEqual(photo(top), before);
+  first.release();
+
+  // the other one was done while the plan stood here: its group is found, although the plan says that there is none
+  fake.onWrite = (entry, when) => {
+    if (when !== "after" || !/\/index$/.test(entry.path) || fake.groups.length) return;
+    fake.groups.push({ id: "g_first", ref: "grp1", name: "My product", description: null });
+    Object.assign(named("Shop website"), { groupId: "g_first", groupRole: "website" });
+  };
+  r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(fake.groups.length, 1);
+  assert.deepEqual(fake.projects.map((p) => p.groupId), Array(4).fill("g_first"));
+  assert.equal(existsSync(path.join(lockDir(env), "link-all.lock")), false, box.root);
 });
 
 test("a .gitignore that is a link is not written through, and no repository is made without it", async () => {

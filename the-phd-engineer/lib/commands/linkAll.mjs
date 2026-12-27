@@ -12,12 +12,15 @@
  * under a second name. A new step here needs such a sign too, or a second run repeats it for ever.
  */
 import { constants } from "node:os";
+import path from "node:path";
 import { explain, isPaused } from "../api.mjs";
 import { cachedAt, LOST_AFTER, passing, syncDocs } from "../documentation.mjs";
 import { leftOutAmong, remoteOf } from "../git.mjs";
 import { benchContext } from "../index/frappe.mjs";
+import { tryLock } from "../lock.mjs";
 import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { leaveOut, makeRepository, notLeftOut, notSearched, passwordsInGit, sameFolder, takesTooMuch } from "../masterRepo.mjs";
+import { lockDir } from "../paths.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
@@ -66,7 +69,19 @@ export async function linkAll({ check, yes }, ctx) {
   }
   let app = plan.app;
   if (plan.askApp.length && !yes && (app = await chooseApp(plan.askApp)) === STOPPED) return say("\n  Nothing was changed.\n");
-  await carryOut(seen, plan, app, ctx, cfg, api);
+  await alone(ctx.env, () => carryOut(seen, plan, app, ctx, cfg, api));
+}
+
+/**
+ * >>> RULE: one run at a time on this computer. Two windows at once made half of the projects each, and a group each: the product stayed
+ * divided, and the next run called that done. What a run leaves that was killed is taken over at once (lib/lock.mjs).
+ */
+async function alone(env, work) {
+  const lock = tryLock(path.join(lockDir(env), "link-all.lock"));
+  if (!lock) throw new Fail("phd link --all is at work in another window already. Nothing was changed here", { fix: "wait until it is done, then run phd link --all again. It does what is left" });
+  const beat = setInterval(() => lock.touch(), 30_000);
+  beat.unref();
+  try { await work(); } finally { clearInterval(beat); lock.release(); }
 }
 
 /** Everything the plan needs. Only reads. */
@@ -386,19 +401,25 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
 
   /** One group for the ones that have none. A role that a person wrote stays, and so does a group. */
   async function connect() {
-    const joins = plan.group?.joins.filter((f) => f.linked) ?? [], members = going.filter((f) => f.linked);
-    if (!joins.length || members.length < 2) return;
+    if (!plan.group?.joins.some((f) => f.linked) || going.filter((f) => f.linked).length < 2) return;
     line.show("  Connecting the projects…");
-    let group = plan.group.id;
     try {
-      group ??= (await api.post("/api/groups", { name: plan.group.name })).id;
-      for (const f of joins) {
-        try { await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group, ...(f.project.groupRole ? {} : { groupRole: f.role }), was: { groupId: "" } }); }
+      const group = plan.group.id ? plan.group : await groupNow();
+      group.id ??= (await api.post("/api/groups", { name: group.name })).id;
+      for (const f of group.joins.filter((f) => f.linked)) {
+        try { await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group.id, ...(f.project.groupRole ? {} : { groupRole: f.role }), was: { groupId: "" } }); }
         catch (e) { if (e?.code !== "changed") throw e; }      // somebody connected it meanwhile: that stays
       }
       line.clear();
-      say(`  ${ok("✓")} Connected as ${plan.group.name}`);
+      say(`  ${ok("✓")} Connected as ${group.name}`);
     } catch (e) { line.clear(); troubles.push({ name: "Connecting", text: said(e) }); if (hopeless(e)) ended ??= e; }
+  }
+
+  /** There was no group when the plan was made. Another computer can have made it since, and a second one would divide the product. */
+  async function groupNow() {
+    const [projects, groups] = await Promise.all([api.get("/api/projects"), api.get("/api/groups")]);
+    for (const f of going) f.project = projects.find((p) => p.id === f.project?.id) ?? f.project;
+    return planGroup({ product: plan.product, folders: plan.folders, groups });
   }
 
   finish(seen, plan, { order, done, troubles, ended, cfg, env });

@@ -102,6 +102,8 @@ A new step needs such a sign too. Without one, a second run does it again and ne
 
 The pages of a project belong to a branch (`syncDocs`). A submodule stands on no branch after every clone, so there the pages wait. The plan says so, and `leftFor` does not count their sign (`loose`). On another branch than the one the pages belong to, the end names `phd docs status`. Neither is a fault: the folder is linked.
 
+One run at a time on a computer (`alone`, the lock `link-all.lock`). Two windows at once made half of the projects each and a group each, and the product stayed divided. Before a new group is made, the projects and groups are read again: another computer can have made it since the plan (`groupNow`).
+
 What a person set stays. The group, the role and the project app are sent with `was`, what they held when the plan was made. If somebody chose one meanwhile, the server answers 409 `changed` and theirs stays.
 
 ### The repository of the master folder
