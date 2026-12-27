@@ -17,7 +17,7 @@ process.env.PHD_DATA_DIR = dir;
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 const { getStore, resetStores } = await import("../src/lib/store");
-const { MemoryRows } = await import("../src/lib/store/memoryRows");
+const { rowsInUse } = await import("./rowsInUse");
 const cards = await import("../src/app/api/cards/[id]/route");
 const feedback = await import("../src/app/api/cards/[id]/feedback/route");
 const docs = await import("../src/app/api/docs/[id]/route");
@@ -60,7 +60,7 @@ const other = async () => { const n = await count("projects"); return store.crea
 
 /** Run `change`, with somebody else who deletes this row right before the change is written. */
 async function deletedMeanwhile<T>(table: string, id: string, change: () => Promise<T>): Promise<T> {
-  const rows = MemoryRows.prototype, write = rows.write;
+  const rows = rowsInUse(), write = rows.write;
   rows.write = async function (ops) { await write.call(this, [{ op: "delete", table, id }]); return write.call(this, ops); };
   try { return await change(); } finally { rows.write = write; }
 }

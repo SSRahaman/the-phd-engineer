@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { RowOp } from "../src/lib/store/rows";
+import type { RowDriver, RowOp } from "../src/lib/store/rows";
 
 /*
   A file that is moved to another folder is never lost (#card1566).
@@ -20,7 +20,7 @@ process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 delete process.env.PHD_GCS_BUCKET;
 const { getStore, getObjectStore, resetStores } = await import("../src/lib/store");
-const { MemoryRows } = await import("../src/lib/store/memoryRows");
+const { rowsInUse } = await import("./rowsInUse");
 const upload = await import("../src/app/api/projects/[id]/assets/route");
 const assets = await import("../src/app/api/assets/[id]/route");
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
@@ -41,8 +41,8 @@ const seen = async (id: string) => { const res = await assets.GET(new Request("h
 const files = async () => (await getObjectStore().list(`assets/${projectId}/`)).map((o) => o.key.split("/").slice(2).join("/"));
 
 /** Run `change`, with `other` right before (or after) its first write of a row, or right before it looks whether the place is free. */
-async function around<T>(when: "find" | "write" | "after", other: (this: InstanceType<typeof MemoryRows>) => Promise<unknown>, change: () => Promise<T>): Promise<T> {
-  const rows = MemoryRows.prototype, { find, write } = rows, back = () => Object.assign(rows, { find, write });
+async function around<T>(when: "find" | "write" | "after", other: (this: RowDriver) => Promise<unknown>, change: () => Promise<T>): Promise<T> {
+  const rows = rowsInUse(), { find, write } = rows, back = () => Object.assign(rows, { find, write });
   if (when === "find") rows.find = async function (...args) { back(); await other.call(this); return find.apply(this, args); };
   else rows.write = async function (ops: RowOp[]) {
     back();

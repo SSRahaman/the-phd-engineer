@@ -9,6 +9,7 @@ const { parseFile, manifest, removePage, fileId, deleted } = await import("../sr
 const { docsStamp } = await import("../src/lib/docs/pageTree");
 const { getDocStore } = await import("../src/lib/store");
 const { StaleDoc } = await import("../src/lib/store/rows");
+const { rowsInUse } = await import("./rowsInUse");
 const { detectedRepository, connectRemote } = await import("../src/lib/autoRepository");
 const { localPrincipal } = await import("../src/lib/auth/principal");
 const { agentBriefing } = await import("../src/lib/agentBriefing");
@@ -177,7 +178,7 @@ test("a sync check answers byte for byte what the texts of the pages would give,
   const { digest, docPath } = await import("../src/lib/docs/projectSync");
   const { contextSnapshot } = await import("../src/lib/projectContext");
   const store = await getStore(), docs = await getDocStore();
-  const rows = (globalThis as unknown as {__phdStores:{data:{d:import("../src/lib/store/rows").RowDriver}}}).__phdStores.data.d;
+  const rows = rowsInUse();
   const p = await store.createProject({name:"Same answer",slug:"same-answer"});
   const path = (s:string)=>({syncPath:s,syncId:fileId(p.id,s)});
   const add = (title:string,content:string,more={})=>store.createDoc({projectId:p.id,kind:"user",title,content,...more});
