@@ -1,0 +1,19 @@
+[2] $ phd link --all
+
+  My product holds 4 services
+
+    1  backend       a new project "My product backend"
+                     github.com/demo-work/backend
+    2  mobile app    a new project "My product mobile app"
+                     no address on GitHub yet
+    3  website       a new project "My product website"
+                     github.com/demo-shop/website
+       desktop app   left out: it has no Git repository of its own
+
+    0  This folder   a new project "My product". It gets a Git repository that
+                     leaves out the services
+
+  The projects are connected, so Claude knows that they belong together.
+  The code index and the state of Git of each folder are sent to the dashboard.
+
+[4]   Go on? y for yes, n for no, or a number to change one: y

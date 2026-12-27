@@ -1,0 +1,17 @@
+[2] $ phd git account demo-work
+
+  Every commit from this folder carries a name and an e-mail address. Return keeps what stands in brackets.
+
+[3]   Name [Alex]:
+  E-mail [alex@example.com]:
+
+  ✓ Git now uses demo-work in this folder  github.com/demo-work/backend
+
+    name         Alex  (from the general settings of Git on this computer)
+    e-mail       alex@example.com  (from the general settings of Git on this computer)
+
+  Only this folder was changed.
+  Do the first push with this account yourself, in a terminal.
+  When Git asks for a password, put in a personal access token of demo-work, not the password of the website.
+  You make one at https://github.com/settings/personal-access-tokens, with Contents: Read and write.
+  phd and Claude never see it.

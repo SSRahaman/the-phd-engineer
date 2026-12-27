@@ -2,6 +2,10 @@
 import type { ShippedPicture } from "../../MarkdownViewer";
 import accessPeople from "./access-people.webp";
 import accessPeopleDark from "./access-people.dark.webp";
+import accountRenew from "./account-renew.webp";
+import accountRenewDark from "./account-renew.dark.webp";
+import addAccount from "./add-account.webp";
+import addAccountDark from "./add-account.dark.webp";
 import addCard from "./add-card.webp";
 import addCardDark from "./add-card.dark.webp";
 import backupDownload from "./backup-download.webp";
@@ -34,6 +38,8 @@ import claudeLog from "./claude-log.webp";
 import claudeLogDark from "./claude-log.dark.webp";
 import cloudChecks from "./cloud-checks.webp";
 import cloudChecksDark from "./cloud-checks.dark.webp";
+import codeGit from "./code-git.webp";
+import codeGitDark from "./code-git.dark.webp";
 import connectCommands from "./connect-commands.webp";
 import connectCommandsDark from "./connect-commands.dark.webp";
 import deviceOffline from "./device-offline.webp";
@@ -50,12 +56,22 @@ import driveUpload from "./drive-upload.webp";
 import driveUploadDark from "./drive-upload.dark.webp";
 import filesUnused from "./files-unused.webp";
 import filesUnusedDark from "./files-unused.dark.webp";
+import firstPush from "./first-push.webp";
+import firstPushDark from "./first-push.dark.webp";
 import firstSignIn from "./first-sign-in.webp";
 import firstSignInDark from "./first-sign-in.dark.webp";
+import gitAccount from "./git-account.webp";
+import gitAccountDark from "./git-account.dark.webp";
+import gitAccountNew from "./git-account-new.webp";
+import gitAccountNewDark from "./git-account-new.dark.webp";
 import home from "./home.webp";
 import homeDark from "./home.dark.webp";
 import invitePerson from "./invite-person.webp";
 import invitePersonDark from "./invite-person.dark.webp";
+import linkAllDone from "./link-all-done.webp";
+import linkAllDoneDark from "./link-all-done.dark.webp";
+import linkAllPlan from "./link-all-plan.webp";
+import linkAllPlanDark from "./link-all-plan.dark.webp";
 import linkFolder from "./link-folder.webp";
 import linkFolderDark from "./link-folder.dark.webp";
 import macSetupBackup from "./mac-setup-backup.webp";
@@ -64,8 +80,12 @@ import newProject from "./new-project.webp";
 import newProjectDark from "./new-project.dark.webp";
 import phdPull from "./phd-pull.webp";
 import phdPullDark from "./phd-pull.dark.webp";
+import projectAccount from "./project-account.webp";
+import projectAccountDark from "./project-account.dark.webp";
 import searchBox from "./search-box.webp";
 import searchBoxDark from "./search-box.dark.webp";
+import serviceAccount from "./service-account.webp";
+import serviceAccountDark from "./service-account.dark.webp";
 import sessionRename from "./session-rename.webp";
 import sessionRenameDark from "./session-rename.dark.webp";
 import sessionsFind from "./sessions-find.webp";
@@ -87,6 +107,8 @@ import syncOnceDark from "./sync-once.dark.webp";
 
 export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/access-people.webp": { light: accessPeople, dark: accessPeopleDark },
+  "/guide/account-renew.webp": { light: accountRenew, dark: accountRenewDark },
+  "/guide/add-account.webp": { light: addAccount, dark: addAccountDark },
   "/guide/add-card.webp": { light: addCard, dark: addCardDark },
   "/guide/backup-download.webp": { light: backupDownload, dark: backupDownloadDark },
   "/guide/bench-apps.webp": { light: benchApps, dark: benchAppsDark },
@@ -103,6 +125,7 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/check-card.webp": { light: checkCard, dark: checkCardDark },
   "/guide/claude-log.webp": { light: claudeLog, dark: claudeLogDark },
   "/guide/cloud-checks.webp": { light: cloudChecks, dark: cloudChecksDark },
+  "/guide/code-git.webp": { light: codeGit, dark: codeGitDark },
   "/guide/connect-commands.webp": { light: connectCommands, dark: connectCommandsDark },
   "/guide/device-offline.webp": { light: deviceOffline, dark: deviceOfflineDark },
   "/guide/devices-update.webp": { light: devicesUpdate, dark: devicesUpdateDark },
@@ -111,14 +134,21 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/doctor-good.webp": { light: doctorGood, dark: doctorGoodDark },
   "/guide/drive-upload.webp": { light: driveUpload, dark: driveUploadDark },
   "/guide/files-unused.webp": { light: filesUnused, dark: filesUnusedDark },
+  "/guide/first-push.webp": { light: firstPush, dark: firstPushDark },
   "/guide/first-sign-in.webp": { light: firstSignIn, dark: firstSignInDark },
+  "/guide/git-account.webp": { light: gitAccount, dark: gitAccountDark },
+  "/guide/git-account-new.webp": { light: gitAccountNew, dark: gitAccountNewDark },
   "/guide/home.webp": { light: home, dark: homeDark },
   "/guide/invite-person.webp": { light: invitePerson, dark: invitePersonDark },
+  "/guide/link-all-done.webp": { light: linkAllDone, dark: linkAllDoneDark },
+  "/guide/link-all-plan.webp": { light: linkAllPlan, dark: linkAllPlanDark },
   "/guide/link-folder.webp": { light: linkFolder, dark: linkFolderDark },
   "/guide/mac-setup-backup.webp": { light: macSetupBackup, dark: macSetupBackupDark },
   "/guide/new-project.webp": { light: newProject, dark: newProjectDark },
   "/guide/phd-pull.webp": { light: phdPull, dark: phdPullDark },
+  "/guide/project-account.webp": { light: projectAccount, dark: projectAccountDark },
   "/guide/search-box.webp": { light: searchBox, dark: searchBoxDark },
+  "/guide/service-account.webp": { light: serviceAccount, dark: serviceAccountDark },
   "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
   "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
   "/guide/share-docs.webp": { light: shareDocs, dark: shareDocsDark },

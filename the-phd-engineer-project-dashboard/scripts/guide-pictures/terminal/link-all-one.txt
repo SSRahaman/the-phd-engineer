@@ -1,0 +1,15 @@
+$ phd link --all --check
+
+  My product is one Git repository for everything
+
+       backend       a part of this folder: it has no Git repository of its own
+       desktop app   a part of this folder: it has no Git repository of its own
+       mobile app    a part of this folder: it has no Git repository of its own
+       website       a part of this folder: it has no Git repository of its own
+
+    0  This folder   a new project "My product"
+                     github.com/demo-work/my-product
+
+  The code index and the state of Git of each folder are sent to the dashboard.
+
+  This was only a look. Nothing was changed. To do it: phd link --all

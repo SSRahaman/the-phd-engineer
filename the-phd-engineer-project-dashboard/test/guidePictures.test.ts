@@ -19,14 +19,10 @@ pages.push({ ...top, text: top.text.replaceAll("](phd%20documentation/user%20doc
 
 /** Sections and pages that are still to get their pictures. The list only gets shorter: one that has a picture has to leave it. */
 const WITHOUT = new Set([
-  // code and services
-  "code", "services",
 ]);
 
 /** Pictures made by hand before the command was there. It cannot take them again, so each one is replaced. This list only gets shorter too. */
 const BY_HAND = new Set([
-  // code and services
-  "github-project.png", "github-accounts.png", "github-expiry.png", "github-renew.png", "github-token.png", "connected-projects.png",
 ]);
 
 const inGuide = sections.flatMap((s) => [...s.text.matchAll(/!\[([^\]]*)\]\(\/guide\/([^)]*)\.webp\)/g)].map(([, words, name]) => ({ at: s.name, words, name })));

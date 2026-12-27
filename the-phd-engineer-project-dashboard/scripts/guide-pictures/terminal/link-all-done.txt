@@ -1,0 +1,14 @@
+  ✓ backend       My product backend #proj4 · new project
+  ✓ mobile app    My product mobile app #proj5 · new project
+  ✓ website       My product website #proj6 · new project
+  ✓ This folder   My product #proj7 · new project · new Git repository
+  ✓ Connected as My product
+
+  Left out
+    desktop app: it has no Git repository of its own. The Guide in the dashboard has the steps: Several services in one folder
+
+  Next
+    All services in one table         https://your-dashboard.example.com/projects/4yT87XRPAslB
+    The GitHub account of a service   choose it in that table
+    Start Claude Code                 here to work on several services, or in the folder of one service
+    Commit                            the new files in each folder, such as .phd.json and CLAUDE.md, for your other computers
