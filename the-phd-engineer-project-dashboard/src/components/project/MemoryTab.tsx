@@ -28,13 +28,14 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
   const [content, setContent] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const reload = () => { kept.reload(); removed.reload(); };
+
   async function send(url: string, method: string, body?: unknown): Promise<boolean> {
     setBusy(true);
     const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
     setBusy(false);
     if (!res?.ok) { toast("That was not saved. Check the connection and try again.", "error"); return false; }
-    kept.reload();
-    removed.reload();
+    reload();
     return true;
   }
   async function add() {
@@ -55,7 +56,7 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
       </section>
 
       {kept.data === undefined && <Spinner label="Loading memory" />}
-      {kept.failed && <LoadFailed what="The memory" {...kept.failed} />}
+      {kept.failed && <LoadFailed what="The memory" {...kept.failed} onRetry={reload} />}
       {kept.data?.length === 0 && <div className="panel"><EmptyState title="Nothing in memory yet." /></div>}
       {entries.length > 0 && (
         <ul className="list card">

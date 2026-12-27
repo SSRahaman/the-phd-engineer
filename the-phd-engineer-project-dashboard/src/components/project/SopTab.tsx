@@ -61,7 +61,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
   const [app, setApp] = useState(defaultApp ?? "");
   const q = app ? `?app=${encodeURIComponent(app)}` : "";
   const { data: steps, failed, reload } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
-  const { data: shared, failed: sharedFailed } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
+  const { data: shared, failed: sharedFailed, reload: reloadShared } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
   const [draft, setDraft] = useState<StepDraft>(EMPTY);
   const [edit, setEdit] = useState<{ id: string; draft: StepDraft } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,7 +116,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
         </details>
       )}
 
-      {failed && <LoadFailed what="The SOP" {...failed} />}
+      {failed && <LoadFailed what="The SOP" {...failed} onRetry={() => { reload(); if (sharedFailed) reloadShared(); }} />}
       {steps && steps.length === 0 && (
         <div className="panel">
           {app && shared?.length !== 0
