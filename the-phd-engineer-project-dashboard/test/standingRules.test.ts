@@ -51,7 +51,8 @@ test("in an app of the bench both rules name that app, and in a stock app none",
   assert.match(benchReminder(bench, "hr_tools")!, /apps\/hr_tools\/\.claude/);
   assert.match(benchRule(bench, "hr_tools")!, /You are working on `hr_tools`, so its memory is in `apps\/hr_tools\/\.claude`/);
   for (const told of [benchReminder(bench, "hr_tools")!, benchRule(bench, "hr_tools")!]) assert.doesNotMatch(told, /sales_app/, "the project app counts in the bench folder only");
-  for (const none of [null, undefined, "", " "]) assert.match(benchReminder(bench, none)!, /apps\/sales_app\/\.claude/, "in the bench folder itself");
+  for (const none of [null, "", " "]) assert.match(benchReminder(bench, none)!, /apps\/sales_app\/\.claude/, "in the bench folder itself");
+  assert.match(benchReminder(bench)!, /apps\/<app>\/\.claude/, "nobody knows where the session is, so no app is named");
 
   // Claude never writes in one, and a name that is no app gets no path.
   for (const app of ["frappe", "erpnext", "../other"]) for (const told of [benchReminder(bench, app)!, benchRule(bench, app)!]) {
@@ -83,7 +84,7 @@ test("the bench rule reaches an existing Frappe project by every route, and a ch
     "work prompt": await composePrompt(p.id, "Add a field"),
   };
   for (const [route, text] of Object.entries(routes)) assert.ok(text.includes(rule), `${route} lacks the rule`);
-  assert.ok(brief.digest.includes(benchReminder(p)!), "every prompt carries the reminder");
+  assert.ok(brief.digest.includes(benchReminder(p, null)!), "every prompt carries the reminder");
 
   // The Prompt tab works the rules out from what this route sends about the project.
   const ask = (q: string) => template.GET(new Request(`http://localhost/api/projects/${p.id}/template${q}`), { params: Promise.resolve({ id: p.id }) });
@@ -205,7 +206,7 @@ test("a long SOP and fresh feedback still fit, and what the person wrote is not 
   await seedStandardSop(p.id);
   const quiet = (await agentBriefing(p.id, { sessionId: "sess-rules-1" }))!;
   assert.ok(quiet.text.length <= TEXT_BUDGET && quiet.digest.length <= DIGEST_BUDGET);
-  assert.ok(quiet.digest.includes(benchReminder(p)!));
+  assert.ok(quiet.digest.includes(benchReminder(p, null)!));
   for (let i = 1; i <= 7; i++) assert.match(quiet.digest, new RegExp(`\\n${i}\\. `), `step ${i} is missing from the digest`);
 
   const board = await store.createBoard({ projectId: p.id, title: "Board" });

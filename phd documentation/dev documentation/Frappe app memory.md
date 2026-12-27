@@ -20,7 +20,11 @@ On a Frappe bench, `apps/<app>/.claude` holds in-depth memory of one app and the
 | In `apps/hr_tools`, also when an older `phd link` left a `.phd.json` there that names the project of the bench (`benchScope` in `lib/project.mjs`) | The memory of `hr_tools` |
 | In the bench folder, with a project app | The memory of the project app |
 | In the bench folder, without one | `apps/<app>/.claude`, and no name |
+| In an app that is a project of its own | The memory of that app |
 | In a stock app that the dashboard knows by name (`isCoreApp`) | `apps/<app>/.claude`, and no name |
+| At a prompt of an older `phd` that does not say where it is | `apps/<app>/.claude`, and no name |
+
+`phd` says it with each prompt: the name of the app whose folder this is, or `null` where the project app counts. Up to 0.3.6 it left the second one out. That was also so in an app with a leftover `.phd.json`, so the dashboard cannot take silence for the bench folder.
 
 Until #card1658 it was always the project app. Every prompt in `apps/hr_tools` then said to keep the memory in `apps/sales_app/.claude`. A caller that knows the app hands it to `benchRule`, `benchReminder`, `standingRules` or `withStandingRules`: the brief, the digest, the project context, the copied briefing, the prompts, and the **SOP** and **Prompt** tabs with the app that is chosen there. `sopFile` and `sopHashOf` never do, because one file serves all apps.
 

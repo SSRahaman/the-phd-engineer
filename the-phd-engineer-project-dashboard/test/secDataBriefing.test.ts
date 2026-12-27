@@ -106,4 +106,11 @@ test("the digest has the steps of the app the prompt was typed in, and a name th
     assert.match(d, /Read before you touch code/);
     assert.doesNotMatch(d, /invoice totals/);
   }
+  // the project app's memory is named in the bench folder itself, which a newer phd says with null (#card1658)
+  await store.updateProject(projectId, { framework: "frappe", frappeApp: "sales_app" });
+  const memory = async (app?: unknown) => /Keep app memory in `(apps\/[^`]+)`/.exec(await digest(app))?.[1];
+  assert.equal(await memory(null), "apps/sales_app/.claude");
+  assert.equal(await memory("hr_tools"), "apps/hr_tools/.claude");
+  // up to 0.3.6 it says nothing there, and before 0.3.3 nothing in an app either. A folder with a dash is no app name.
+  for (const unknown of [undefined, "hr-tools"]) assert.equal(await memory(unknown), "apps/<app>/.claude", "nobody knows which app it is");
 });

@@ -58,10 +58,14 @@ export function benchRule(p: RuledProject, inApp?: string | null): string | null
   ].filter(Boolean).join(" ");
 }
 
-/** The same rule in one short line: the digest that comes with every prompt holds 900 characters. */
+/**
+ * The same rule in one short line: the digest that comes with every prompt holds 900 characters.
+ * `inApp`: null in the bench folder itself. Left out, nobody knows where the session is, and no app is named.
+ */
 export function benchReminder(p: RuledProject, inApp?: string | null): string | null {
   if (!hasFramework(p.framework, "frappe")) return null;
-  return `Keep app memory in \`apps/${memoryApp(p, inApp) ?? "<app>"}/.claude\` (create it if missing).`;
+  const app = inApp === undefined ? null : memoryApp(p, inApp);
+  return `Keep app memory in \`apps/${app ?? "<app>"}/.claude\` (create it if missing).`;
 }
 
 export const standingRules = (p: RuledProject, inApp?: string | null): string[] =>

@@ -40,7 +40,7 @@ another account → the agent mints a new one.
 | call | used by | body → answer |
 |---|---|---|
 | `GET /api/agent/briefing?project=&app=&session=&event=` | SessionStart (`event` = `start` \| `resume` \| `compact`), `phd link` | → `{ project, sopHash, text (≤ 9500), digest (≤ 900), feedback, sopMarkdown }`. `text` is printed as `additionalContext`; `sopMarkdown` is written verbatim to `.phd/SOP.md` when `sopHash` changed. |
-| `POST /api/agent/prompt` | UserPromptSubmit | `{ projectId, sessionId, prompt, deviceId }` → `{ ok, digest }`. The server logs the prompt (actor "you"); `digest` is printed as `additionalContext`. |
+| `POST /api/agent/prompt` | UserPromptSubmit | `{ projectId, sessionId, prompt, deviceId, app }` → `{ ok, digest }`. `app`: the app of a bench whose folder this is, for its steps and its memory. `null`: the project app counts, in the bench folder and where the project is that one app. The server logs the prompt (actor "you"); `digest` is printed as `additionalContext`. |
 
 ## Claude Code sessions — `lib/sessions.mjs`, `lib/pull.mjs`, `lib/claudeFiles.mjs`
 
