@@ -1,0 +1,54 @@
+/** What `phd index` and `phd git` tell of a Frappe bench with several apps of one's own (#card1657, #card1659). */
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { scanBench } from "../lib/index/frappe.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+
+let fake;
+before(async () => { fake = await startFakeDashboard(); });
+after(async () => { await fake.close(); cleanup(); });
+
+/** A bench after some weeks: an app of Frappe, two of one's own, a site, and what `bench` keeps beside them. */
+function makeBench(box) {
+  const bench = writeTree(path.join(box.root, "frappe-bench"), {
+    Procfile: "web: bench serve\n",
+    "sites/apps.txt": "frappe\nhr_tools\nsales_app\n", "sites/assets/app.js": "",
+    "sites/shop.localhost/site_config.json": "{}", "sites/flow-server/flows.json": "{}",
+    "archived/apps/old_app-2026-12-20/old_app/hooks.py": "x = 1\n".repeat(400),
+    "flow-server/index.js": "run()\n", "env/bin/tool.py": "x = 1\n", "config/redis.py": "x = 1\n", "logs/web.py": "x = 1\n",
+    "apps/sales_app.old/sales_app/hooks.py": "x = 1\n",
+  });
+  git(bench, box.env, "init", "-q");
+  makeRepo(path.join(bench, "apps", "frappe"), box.env, { "frappe/hooks.py": "x = 1\n".repeat(900) });
+  makeRepo(path.join(bench, "apps", "sales_app"), box.env, { "sales_app/hooks.py": "app_name = 'sales_app'\n", "sales_app/api/orders.py": "import frappe\n", "README.md": "# Sales\n" });
+  makeRepo(path.join(bench, "apps", "hr_tools"), box.env, { "hr_tools/hooks.py": "app_name = 'hr_tools'\n" });
+  return bench;
+}
+
+/** The bench linked to a project of its own on a computer of its own. */
+async function linkedBench(name) {
+  const box = sandbox(), bench = makeBench(box), env = { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN };
+  const run = async (...args) => { const r = await runCli(args, { env, cwd: bench }); assert.equal(r.code, 0, r.stdout + r.stderr); return r.stdout; };
+  await run("link", "--create", name);
+  const project = fake.projects.find((p) => p.name === name);
+  return { bench, project, run, index: () => fake.index.get(project.id), facet: () => fake.facets.get(`${project.id}:frappe`).data };
+}
+
+test("a site is a folder that holds a site_config.json: that is how bench itself knows its sites", async () => {
+  const { sites } = await scanBench(makeBench(sandbox()));
+  assert.deepEqual(sites, ["shop.localhost"]);
+});
+
+test("without a project app the index holds the apps of one's own, and nothing else of the bench", async () => {
+  const { bench, run, index } = await linkedBench("Several apps");
+  await run("index");
+  const { root, index: sent } = index();
+  assert.equal(root, bench);
+  assert.deepEqual(sent.dirTree.children.map((c) => c.path).sort(), ["apps/hr_tools", "apps/sales_app"], "Code → Directory begins with the apps");
+  assert.equal(sent.dirTree.name, "frappe-bench");
+  assert.equal(sent.fileCount, 4);
+  assert.deepEqual(sent.features.map((f) => [f.name, f.dirs]).sort(), [["hr_tools", ["apps/hr_tools"]], ["sales_app", ["apps/sales_app"]]], "each app is a feature");
+  assert.deepEqual(sent.docs.files, ["apps/sales_app/README.md"], "paths begin at the bench, where Claude works");
+});

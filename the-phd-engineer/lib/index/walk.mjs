@@ -57,7 +57,9 @@ export const LANG_EXT = {
 
 /**
  * @param {string} rootAbs
- * @param {{ skipDirs?: string[], wantManifest?: (name: string, rel: string, isDir: boolean) => boolean }} [opts]
+ * @param {{ skipDirs?: string[], from?: string, wantManifest?: (name: string, rel: string, isDir: boolean) => boolean }} [opts]
+ *   `from`: walk this folder of the project only, such as `apps` of a bench. The tree begins there, and every path still
+ *   begins at `rootAbs`.
  *   `wantManifest` says which entries stack detection wants to hear about; the index hands in the
  *   registry's rule (`manifestWanted()` in lib/stacks.mjs), so a marker a new row asks for is kept
  *   with no change here.
@@ -66,7 +68,7 @@ export const LANG_EXT = {
  *   the real children, not the 60 biggest). Paths are repo-relative with forward slashes.
  *   `manifests` holds at most MAX_STACK_MANIFESTS paths, the shallowest first.
  */
-export async function walkProject(rootAbs, { skipDirs = [], wantManifest = anyManifest } = {}) {
+export async function walkProject(rootAbs, { skipDirs = [], from = "", wantManifest = anyManifest } = {}) {
   const ctx = {
     languages: new Map(), incomplete: false,
     files: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs),
@@ -79,7 +81,7 @@ export async function walkProject(rootAbs, { skipDirs = [], wantManifest = anyMa
     */
     stack: Array.from({ length: MANIFEST_DEPTH + 1 }, () => []),
   };
-  const root = await walk(rootAbs, path.basename(rootAbs) || rootAbs, "", 0, ctx);
+  const root = await walk(path.join(rootAbs, from), path.basename(rootAbs) || rootAbs, from, 0, ctx);
   ctx.docs.files = ctx.docs.files.slice(0, MAX_DOC_FILES).sort();
   ctx.docs.undocumentedDirs = ctx.docs.undocumentedDirs.slice(0, MAX_UNDOCUMENTED);
   const manifests = ctx.stack.flat().slice(0, MAX_STACK_MANIFESTS);

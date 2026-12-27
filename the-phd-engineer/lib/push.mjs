@@ -7,6 +7,7 @@
  * with the device's id and name, so it can say "as of 3 min ago, from Work laptop".
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { projectRepos } from "./git.mjs";
@@ -39,9 +40,11 @@ async function indexTarget(root, { app, frappeApp }) {
   const own = facet.apps.filter((a) => !a.core).map((a) => a.name);
   const pick = [app, frappeApp].find((n) => n && facet.apps.some((a) => a.name === n)) ?? (own.length === 1 ? own[0] : null);
   if (pick) return { target: path.join(root, "apps", pick), bench: root, facet, app: pick, skipDirs: [] };
-  // >>> a bench with several of the team's apps and none chosen: index the bench, but never the
-  // framework's own apps (read-only to the AI, and hundreds of thousands of files) or runtime folders.
-  return { target: root, bench: root, facet, app: null, skipDirs: [...facet.apps.filter((a) => a.core).map((a) => `apps/${a.name}`), "sites", "env", "logs", "config"] };
+  // >>> RULE (#card1659): a bench with several of the team's apps and none chosen is the sum of those apps. Never the
+  // framework's own (read-only to the AI, and hundreds of thousands of files), and nothing beside `apps/`: `archived`
+  // holds every app and site that was ever removed, and tools leave folders such as `flow-server`.
+  const inApps = await readdir(path.join(root, "apps"), { withFileTypes: true }).catch(() => []);
+  return { target: root, bench: root, facet, app: null, from: "apps", skipDirs: inApps.filter((d) => d.isDirectory() && !own.includes(d.name)).map((d) => `apps/${d.name}`) };
 }
 
 /**
@@ -56,7 +59,7 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   const cacheFile = path.join(cacheDir(env), `imports-${createHash("sha256").update(`${projectId}\0${t.target}`).digest("hex").slice(0, 24)}.json`);
   let cache = {};
   try { cache = JSON.parse(readFileSync(cacheFile, "utf8")); } catch { /* first run */ }
-  const built = await buildProjectIndex(t.target, { cache, skipDirs: t.skipDirs, onPhase });
+  const built = await buildProjectIndex(t.target, { cache, skipDirs: t.skipDirs, from: t.from, onPhase });
   try { mkdirSync(path.dirname(cacheFile), { recursive: true }); writeFileSync(cacheFile, JSON.stringify(built.cache)); } catch { /* a cache is optional */ }
 
   onPhase("sending");
