@@ -140,7 +140,7 @@ function tryLater() {
 /** The status of the server's answer, 0 when nobody answered. */
 const ask = (): Promise<number> => fetch("/api/live", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) }).then((r) => r.status, () => 0);
 /** A 502 is no answer: a proxy says that it found nobody. */
-const isAnswer = (status: number): boolean => status > 0 && status < 500;
+export const isAnswer = (status: number): boolean => status > 0 && status < 500;
 
 /** Is anybody there? A refusal is an answer: the sign-in has ended. */
 export const anybodyThere = (): Promise<boolean> => ask().then(isAnswer);

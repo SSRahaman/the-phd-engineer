@@ -16,7 +16,9 @@ Moves go to the server in the order they were made, each when the one before is 
 
 After the browser’s **Back**, Next shows a page with the last answer it got, however old. `useBoard` finds the board of that visit by this very answer, so it keeps the board under each answer the page gets. The moves are there at once, and one read brings what else has changed. Home reads its page once more for the same reason (`LiveRefresh`). A page opened by a link is new. It reads once more only when moves of the page before were still on their way.
 
-Any other page hears of such a move too. Somebody moves a card and clicks **Home** at once: Home was read before the move was saved, and showed the old count until they came back to it. Now `boardStore.ts` tells the open page when the last move is saved (`savedHere` in `src/lib/liveConnection.ts`), and that page reads once more. It costs that one read, and only then (#card1655). With live updates on, the server says it.
+Any other page hears of such a move too. Somebody moves a card and clicks **Home** at once: Home was read before the move was saved, and showed the old count until they came back to it. Now `boardStore.ts` tells the open page when the last move is saved (`savedHere` in `src/lib/liveConnection.ts`), and that page reads once more. It costs that one read, and only for a move that was saved after the open page was asked for (#card1655). With live updates on, the server says it.
+
+When the last of these moves reached nobody, the server is looked for first ([Lost connection](Lost%20connection.md)). A page that reads into a dead line gives its place to the browser’s own error page.
 
 **Refresh** cancels any queued reload and reads immediately. Keep the last board on failure and show a message. Search, app scope and kind filters stay local.
 
