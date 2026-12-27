@@ -167,19 +167,22 @@ const pushThere = (read) => `git push ${spoken(printable(read.remote))}`;
 /**
  * What to do when Git asks for a password at this address.
  * >>> RULE: say as whom to sign in. GitHub goes by the token and not by the name in front of it, so a token made while the
- * browser is signed in as somebody else sends the push out as the wrong account again.
+ * browser is signed in as somebody else sends the push out as the wrong account again. The new kind of token reaches what a person
+ * or a company of theirs owns. For a repository that another person shares, GitHub offers only the old kind.
  * >>> RULE: never say who keeps it without a look, see `whyAskedAgain`. The line that is shown helps for this repository only.
  */
 async function aboutPassword(root, login, a) {
-  const owner = a.path.split("/")[1] ?? "", another = owner && owner.toLowerCase() !== login.toLowerCase();
+  const owner = printable(a.path.split("/")[1] ?? ""), own = !owner || owner.toLowerCase() === login.toLowerCase();
+  const which = own ? "Choose this repository there, and Contents: Read and write."
+    : `Choose ${owner} under Resource owner, then this repository, and Contents: Read and write.\n  If ${owner} is not in that list, open https://github.com/settings/tokens/new instead, and tick repo.`;
   return `  When Git asks for a password, put in a personal access token of ${login}, not the password of the website.\n`
-    + (a.host === "github.com" ? `  To make one, sign in to GitHub as ${login} and open https://github.com/settings/personal-access-tokens\n  Choose ${another ? `${printable(owner)} under Resource owner, then this repository` : "this repository there"}, and Contents: Read and write.\n` : "")
+    + (a.host === "github.com" ? `  To make one, sign in to GitHub as ${login} and open https://github.com/settings/personal-access-tokens\n  ${which}\n` : "")
     + "  phd and Claude never see it."
     + (AGAIN[await whyAskedAgain(root, a)] ?? "");
 }
-const IN_MEMORY = ['"cache --timeout=36000"', "With this it keeps it for up to ten hours, in memory only."];
+const IN_MEMORY = ['"cache --timeout=36000"', "With this line Git keeps it for up to ten hours, in memory only."];
 /** The program that comes with Git and keeps a password on this computer. */
-const KEEPER = { darwin: ["osxkeychain", "With this Keychain keeps it."], win32: ["manager", "With this Windows keeps it."] }[process.platform] ?? IN_MEMORY;
+const KEEPER = { darwin: ["osxkeychain", "With this line Keychain keeps it."], win32: ["manager", "With this line Windows keeps it."] }[process.platform] ?? IN_MEMORY;
 const again = (why, [program, result]) => `\n\n  ${warn("!")} ${why}\n    ${result} Run it in this folder before the push:\n      ${b(`git config credential.helper ${program}`)}`;
 const AGAIN = {
   none: again("Git on this computer keeps no password, so it asks at every push, and Claude cannot push.", IN_MEMORY),

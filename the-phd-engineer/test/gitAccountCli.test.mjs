@@ -86,7 +86,8 @@ test("phd git account shows what Git uses here and what the project uses; with a
   assert.doesNotMatch(r.stdout, /To use/);
   r = await phd(dir, "git", "account", "sam-private");
   assert.match(r.stdout, /! The dashboard has demo-work for this project\. If sam-private is right, an owner\n +chooses it there, under Overview, Edit\./);
-  assert.match(r.stdout, /Choose demo-work under Resource owner, then this repository, and Contents: Read and write\./, "the repository is not one of the account's own");
+  // the repository is not one of the account's own. GitHub offers its owner only when that is a company of this account, and not a person who shares it
+  assert.match(r.stdout, /Choose demo-work under Resource owner, then this repository, and Contents: Read and write\.\n +If demo-work is not in that list, open https:\/\/github\.com\/settings\/tokens\/new instead, and tick repo\./);
 });
 
 test("phd git account without a sign-in, without a link, and with a dashboard that does not know the question", async () => {
