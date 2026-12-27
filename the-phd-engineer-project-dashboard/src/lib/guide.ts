@@ -455,7 +455,7 @@ You do not need to copy the PhD Engineer repository to the computer. **Install f
 
 **You should see** the words **All good**. Open a new Claude Code conversation in that folder.
 
-If the project's files are not on this computer yet, get them with Git first. You can link the same project on several computers.
+If the project's files are not on this computer yet, get them with Git first. You can link the same project on several computers. A backend, a website and apps side by side in one folder? Read [Several services in one folder](/guide?section=services) first.
 
 ### Update a computer
 
@@ -478,6 +478,51 @@ The skill teaches Claude the working method. \`phd setup\` installs it, so there
 ### Only the tools, without the helper
 
 Another program that supports MCP can use the dashboard directly. Its address is on [Connect](/connect), under **Alternative**. You then have no automatic rules and no conversations here.`,
+  },
+  {
+    id: "services",
+    group: "Your computers",
+    title: "Several services in one folder",
+    body: `A product can have a backend, a website and apps, side by side in one **master folder**. Each service can have its own board, its own rules and its own GitHub account. Claude still knows that they belong together.
+
+**One Git repository is one project here, and one project uses one GitHub account.** GitHub gives access to a whole repository, never to one folder in it. So a service needs its own repository before it can have its own account.
+
+### See what you have
+
+1. Open Terminal in the folder of one service.
+2. Run \`git rev-parse --show-toplevel\`. It changes nothing.
+
+**You should see** the path of a folder. If it is the folder of the service, the service has its own repository. If it is the master folder, the services share one.
+
+**One team and one account for everything?** Keep the one repository, run \`phd link\` once in the master folder, and stop here.
+
+To give a service its own repository, ask Claude in that folder: "Give this folder its own Git repository. Show me the list of files before the first commit, and delete nothing." Passwords and key files must not be in that list.
+
+### Set up each service
+
+First check that the folder is a repository of its own. Otherwise step 1 links the whole master folder to the new project.
+
+1. In the folder of the service, run \`phd link --create "My product backend"\`. Write your own name for the project.
+2. Open the new project here and choose **Overview → Edit**. Check **Repository** and choose the **GitHub account**. You save each account once in [Settings](/settings?tab=git), under **Git credentials**.
+3. Open the project that the others belong to, and choose **Overview → Connect a project**. Choose the service. Write its role and what the two share.
+
+**You should see** the other services on the page of each project. Start Claude Code in the folder of the service you work on. It tells you when a change there needs a change in another service.
+
+### The Git account on your computer
+
+The account above is for this website. Your code is sent by Git on your computer, and Git can use a different account in each folder. Run these lines in the folder of the service. Put your own account, repository, name and address in place of the examples.
+
+\`\`\`
+git remote set-url origin https://demo-work@github.com/demo-work/backend.git
+git config user.name "Sam Office"
+git config user.email "sam@office.example"
+\`\`\`
+
+The name before the @ sign in the first line decides which account signs in. Run the first \`git push\` yourself in Terminal. When it asks for a password, paste a token of that account from GitHub.
+
+### Apps of one Frappe bench
+
+One project serves the whole bench, and it uses one GitHub account. If an app needs its own account or its own board, run \`phd link --create "Sales app"\` in the folder \`apps/<app>\`. Claude uses that project when you start it in that folder. The cards and notes that the bench already has for the app stay with the bench.`,
   },
   {
     id: "sync",
