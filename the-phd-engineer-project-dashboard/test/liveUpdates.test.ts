@@ -237,17 +237,45 @@ test("on: the page connects at once, lets go while hidden and reconnects when sh
   assert.equal(FakeSource.made[1].readyState, FakeSource.CLOSED);
 });
 
+test("a laptop that wakes up comes back and finds a network at once: one read, not two", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 35_000_000 });
+  const { listen } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), false);
+  for (const n of [1, 2]) { t.mock.timers.tick(60_000); focus(); answers(FakeSource.made[n - 1]); }
+  t.mock.timers.tick(2_000);
+  win.on.get("online")!();
+  assert.equal(asked(), 2, "the server answered two seconds ago");
+  t.mock.timers.tick(20_000);
+  win.on.get("online")!();
+  answers(FakeSource.made[2]);
+  assert.deepEqual(heard.slice(1), [false, true]);
+  leave();
+});
+
+test("on: the server hangs up now and then, and that is no lost connection. Two errors in a row are one", async () => {
+  const { listen } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), true), [es] = FakeSource.made;
+  es.onopen!();
+  es.onerror!(); es.onopen!();
+  assert.deepEqual(heard, [false, false], "all lists on the screen would be read again every ten minutes");
+  es.onerror!(); es.onerror!(); es.onopen!();
+  assert.deepEqual(heard, [false, false, true]);
+  leave();
+});
+
 test("on: a line the browser has given up is opened again", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 40_000_000 });
   const { listen, WAITS_S } = await import("../src/lib/liveConnection");
   FakeSource.made.length = 0;
-  const heard: string[] = [], leave = listen((ev) => heard.push(ev.action), true);
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), true);
   FakeSource.made[0].onopen!();
   FakeSource.made[0].readyState = FakeSource.CLOSED;   // a proxy answered 502 while the server started again
   FakeSource.made[0].onerror!();
   t.mock.timers.tick(WAITS_S[0] * 1000);
   assert.equal(asked(), 2);
   FakeSource.made[1].onopen!();
-  assert.deepEqual(heard, ["resync", "resync"]);
+  assert.deepEqual(heard, [false, true]);
   leave();
 });

@@ -59,6 +59,7 @@ let status: LiveStatus = "off";
 let revision: string | null = null;
 let standing = false;
 let lastRead = 0;
+let lastAnswer = 0;
 let wired = false;
 let lost = false;
 let tries = 0;
@@ -87,14 +88,17 @@ function open() {
   const es = new EventSource("/api/live");
   source = es;
   let answered = false;
-  es.onopen = () => { answered = true; setStatus("live"); resync(); };
+  es.onopen = () => { answered = true; lastAnswer = Date.now(); setStatus("live"); resync(); };
   es.onerror = () => {
     if (es !== source) return;
-    // On: the browser tries again by itself, unless it has given up.
-    if (standing && es.readyState !== EventSource.CLOSED) { setStatus("connecting"); return; }
+    const over = !standing || es.readyState === EventSource.CLOSED;
+    // On: the server hangs up now and then and the browser opens the line again. Two errors in a row mean nobody is there.
+    if (!answered || (standing && over)) lost = true;
+    answered = false;
+    if (!over) { setStatus("connecting"); return; }
     // Off: the server has answered and hung up. Closing here is what stops the browser's own retry.
     close();
-    if (standing || !answered) { lost = true; tryLater(); }
+    if (lost) tryLater();
   };
   es.addEventListener("release", (event) => {
     const id = (event as MessageEvent<string>).data;
@@ -150,8 +154,9 @@ function wire() {
   // A window beside the terminal is never hidden, so coming back to it is only a focus.
   window.addEventListener("focus", comeBack);
   window.addEventListener("online", () => {
+    if (status === "connecting") close();                 // begun without a network: it may hang for minutes
+    else if (Date.now() - lastAnswer < 10_000) return;    // a laptop that wakes up: the return was answered a moment ago
     lost = true;
-    if (status === "connecting") close();          // begun without a network: it may hang for minutes
     askNow();
   });
 }
