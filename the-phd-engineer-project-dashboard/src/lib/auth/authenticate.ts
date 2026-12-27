@@ -106,7 +106,7 @@ async function tokenIdentity(raw: string): Promise<Principal | null> {
     const legacy = await store.findApiKeyByHash(id);
     if (legacy) {
       store.touchApiKey(legacy.id).catch(() => {});
-      const principal: Principal = { kind: "token", userId: null, name: legacy.name || "API key", email: null, role: null, scopes: expandScopes(["write"]), tokenId: `legacy_${legacy.id}`, deviceId: null };
+      const principal: Principal = { kind: "token", userId: null, name: legacy.name || "API token", email: null, role: null, scopes: expandScopes(["write"]), tokenId: `legacy_${legacy.id}`, deviceId: null };
       putCredential(key, principal, null);
       return principal;
     }

@@ -131,8 +131,8 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
           <button type="button" className={openKey ? "btn" : "btn btn-primary"} onClick={seen}>Close</button>
         </>}>
         <div className="stack">
-          {openKey && <p>{d.name} is off the list of devices. It signed in with the access key “{openKey}”, and that key still works, because another computer can be using it. Revoke it under {others ? "Access → People, with Sign-ins beside the person" : "Access → Tokens"}. After that, every computer with this key has to sign in again.</p>}
-          {alsoOut.length > 0 && <p>{!openKey && `${d.name} was removed and signed out. `}An access key that belonged to it is revoked now. These computers used the same key: {alsoOut.join(", ")}. Run <code className="code">phd login</code> there to sign in again.</p>}
+          {openKey && <p>{d.name} is off the list of devices. It signed in with the token “{openKey}”, and that token still works, because another computer can be using it. Revoke it under {others ? "Access → People, with Sign-ins beside the person" : "Access → Tokens"}. After that, every computer with this token has to sign in again.</p>}
+          {alsoOut.length > 0 && <p>{!openKey && `${d.name} was removed and signed out. `}A token that belonged to it is revoked now. These computers used the same token: {alsoOut.join(", ")}. Run <code className="code">phd login</code> there to sign in again.</p>}
         </div>
       </Dialog>
       {canManage && <Dialog open={renaming} onClose={() => setRenaming(false)} title="Rename device"
