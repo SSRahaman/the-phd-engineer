@@ -99,6 +99,10 @@ async function main() {
     phd context start | stop           background sync: look for changes every minute, also while nobody works
     phd docs watch                     the same in this terminal, until Ctrl+C
     phd git [--fetch]                 send the git state (never fetches unless --fetch)
+    phd git account                   which GitHub or GitLab account Git uses in this folder, and which one the project uses
+    phd git account <login name> [--name "…"] [--email "…"]
+                                      use that account in this folder, and change nothing else on this computer
+    phd git account --all             the same for every service of a master folder, or every app of a bench
     phd sync [--all] [--session <id>] upload Claude Code transcripts + the .claude files report
     phd pull [<session id>] [--list [--all]] [--force]
                                       continue a session from another machine here (then: claude --resume <id>);
@@ -140,7 +144,9 @@ async function main() {
       case "link": return await (await import("../lib/commands/link.mjs")).link(rest, ctx);
       case "index": return await (await import("../lib/commands/push.mjs")).index(rest, ctx);
       case "context": case "docs": return await (await import("../lib/commands/docs.mjs")).docs(rest, ctx);
-      case "git": return await (await import("../lib/commands/push.mjs")).git(rest, ctx);
+      case "git":
+        if (rest[0] === "account") return await (await import("../lib/commands/gitAccount.mjs")).gitAccount(rest.slice(1), ctx);
+        return await (await import("../lib/commands/push.mjs")).git(rest, ctx);
       case "sync": return await (await import("../lib/commands/push.mjs")).sync(rest, ctx);
       case "pull": case "resume": return await (await import("../lib/commands/pull.mjs")).pull(rest, ctx);
       case "skills": return await (await import("../lib/commands/skills.mjs")).skills(rest, ctx);

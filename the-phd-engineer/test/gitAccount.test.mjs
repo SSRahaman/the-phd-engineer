@@ -11,7 +11,7 @@ import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, readFileSync,
 import http from "node:http";
 import path from "node:path";
 import tls from "node:tls";
-import { addressParts, isLogin, readAccount, setAccount } from "../lib/gitAccount.mjs";
+import { accountNote, addressParts, isLogin, readAccount, setAccount } from "../lib/gitAccount.mjs";
 import { cleanup, git, makeRepo, sandbox, tempDir } from "./helpers/fixtures.mjs";
 
 const box = sandbox();
@@ -237,4 +237,19 @@ test("working copies of one repository share the account, and a setting that a c
   assert.deepEqual([local(own, "credential.https://github.com.username", "--worktree"), local(own, "user.name", "--worktree")], ["demo-shop", "Sam Shop"]);
   assert.equal((await readAccount(dir)).login, "demo-work", "the other copies keep theirs");
   assert.equal(readFileSync(GLOBAL, "utf8"), general);
+});
+
+// ---------------------------------------------------------------- the line for Claude
+
+test("a brief that names the account and not its repository: the dashboard is asked, and only when another account is used here", async () => {
+  const { dir } = repo("backend", [origin("https://sam-private@github.com/demo-work/backend.git")]);
+  let asked = 0;
+  const note = (gitAccount, repository) => accountNote({ api: { get: async () => { asked++; return { project: { account: gitAccount, repository } }; } }, env, root: dir, projectId: "p_1", project: { gitAccount } });
+  assert.match(await note("demo-work", "github.com/demo-work/backend"), /goes out as sam-private, but this project uses demo-work/);
+  assert.equal(await note("demo-work", "github.com/demo-work/website"), "", "chosen for another repository");
+  assert.equal(await note("demo-work", null), "", "and for one that nobody knows");
+  assert.equal(asked, 3);
+  assert.equal(await note("sam-private", "github.com/demo-work/backend"), "");
+  assert.equal(await note(null, null), "");
+  assert.equal(asked, 3);
 });

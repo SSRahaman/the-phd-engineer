@@ -1,0 +1,190 @@
+/**
+ * The account of a folder where a person or Claude meets it (#card1612): `phd git account`, `phd status`, `phd doctor`, the
+ * Git snapshot. The real CLI, made-up repositories, a fake dashboard.
+ * What Git itself does with these settings is in gitAccount.test.mjs.
+ */
+import test, { after, before, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { saveConfig } from "../lib/config.mjs";
+import { readState } from "../lib/state.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox } from "./helpers/fixtures.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+
+/** Another one for each test: the worker of a session start can still be asking when the next test begins. */
+let device = 0;
+const id = () => `dev_${String(device).padStart(24, "0")}`;
+/** What this test's computer asked for. */
+const requests = (path = null) => fake.requests.filter((r) => r.device === id() && (!path || r.path === path));
+const ACCOUNTS = "/api/agent/accounts";
+/** Made up, in the form of a real one. */
+const KEY = "ghp_MADEUPmadeup0123456789";
+const GENERAL = "[user]\n\tname = Sam Private\n\temail = sam@private.example\n";
+let fake, box, top, bench;
+
+before(async () => {
+  fake = await startFakeDashboard({ projects: [
+    { id: "p_master", ref: "proj1", name: "My product" }, { id: "p_backend", ref: "proj2", name: "Shop backend" }, { id: "p_app", ref: "proj3", name: "Shop app" },
+    { id: "p_bench", ref: "proj4", name: "Sales bench", framework: "frappe", frappeApp: "sales_app" },
+  ] });
+});
+after(async () => { await fake.close(); cleanup(); });
+beforeEach(() => {
+  box = sandbox(); device++;
+  for (const who of ["AUTHOR", "COMMITTER"]) for (const what of ["NAME", "EMAIL"]) delete box.env[`GIT_${who}_${what}`];
+  writeFileSync(box.env.GIT_CONFIG_GLOBAL, GENERAL);
+  fake.reset(); fake.git.clear(); fake.links.length = 0; fake.failNext.length = 0; fake.down = false;
+  fake.accounts = {
+    p_backend: { project: { repository: "github.com/demo-work/backend", account: "demo-work" } },
+    p_app: { project: { repository: "github.com/demo-shop/app", account: "demo-shop" } },
+    p_bench: { project: { repository: "github.com/demo-work/sales_app", account: "demo-work" }, apps: { sales_app: { repository: "github.com/demo-work/sales_app", account: "demo-work" }, crm_plus: { repository: "github.com/demo-shop/crm_plus", account: "demo-shop" } } },
+  };
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: id(), deviceName: "test box" }, box.env);
+  top = path.join(box.root, "home", "My product");
+  bench = path.join(box.root, "home", "bench");
+});
+
+/** A repository below the made-up home folder, with an address and a link. */
+function repo(dir, url = null, project = null) {
+  makeRepo(dir, box.env);
+  if (url) git(dir, box.env, "remote", "add", "origin", url);
+  if (project) link(dir, project);
+  return dir;
+}
+const link = (dir, project, more = {}) => { mkdirSync(dir, { recursive: true }); writeFileSync(path.join(dir, ".phd.json"), JSON.stringify({ project, url: fake.url, ...more })); return dir; };
+const backend = (url = "https://sam-private@github.com/demo-work/backend.git") => repo(path.join(top, "backend"), url, "p_backend");
+const phd = (cwd, ...args) => runCli(args, { env: box.env, cwd });
+const account = (dir) => git(dir, box.env, "config", "--local", "--get-regexp", "^(remote\\..*url|credential\\..*)$").split("\n");
+/** Everything phd keeps on this computer, as one text. */
+const kept = (dir = box.configDir) => readdirSync(dir, { withFileTypes: true }).map((e) => (e.isDirectory() ? kept(path.join(dir, e.name)) : readFileSync(path.join(dir, e.name), "utf8"))).join("\n");
+// ---------------------------------------------------------------- phd git account
+
+test("phd git account shows what Git uses here and what the project uses; with a name it changes this folder only", async () => {
+  const dir = backend();
+  let r = await phd(dir, "git", "account");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /repository +github\.com\/demo-work\/backend\n +account +sam-private\n +project +demo-work, another account than this folder uses\n +name +Sam Private\n +e-mail +sam@private\.example/);
+  assert.match(r.stdout, /To use demo-work in this folder: phd git account demo-work/);
+
+  r = await phd(dir, "git", "account", "@demo-work", "--name", "Sam Office", "--email", "sam@office.example");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /✓ Git now uses demo-work in this folder[\s\S]*Only this folder was changed\.\n.*first push with this account yourself[\s\S]*personal access token of demo-work/);
+  assert.deepEqual(account(dir), ["remote.origin.url https://demo-work@github.com/demo-work/backend.git"]);
+  assert.equal(readFileSync(box.env.GIT_CONFIG_GLOBAL, "utf8"), GENERAL, "the general settings are the same, byte for byte");
+  assert.equal(readState(box.env).projects.p_backend.gitAccounts.project.account, "demo-work", "the hook knows it from now on");
+
+  r = await phd(dir, "git", "account");
+  assert.match(r.stdout, /account +demo-work\n +project +demo-work, the same\n +name +Sam Office/);
+  assert.doesNotMatch(r.stdout, /To use/);
+  r = await phd(dir, "git", "account", "sam-private");
+  assert.match(r.stdout, /! The dashboard has demo-work for this project\. If sam-private is right, an owner chooses it there\./);
+});
+
+test("phd git account without a sign-in, without a link, and with a dashboard that does not know the question", async () => {
+  const dir = backend(), before = JSON.stringify(fake.accounts);
+  fake.accounts = null;
+  let r = await phd(dir, "git", "account");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /account +sam-private\n +name/, "nothing is said of the project");
+  assert.equal((await phd(dir, "status")).code, 0);
+  r = await phd(dir, "git", "account", "demo-work");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Git now uses demo-work/);
+  assert.equal(requests(ACCOUNTS).length, 3);
+
+  fake.accounts = JSON.parse(before); fake.reset();
+  const alone = repo(path.join(box.root, "alone"), "https://github.com/demo/x.git");
+  assert.match((await phd(alone, "git", "account")).stdout, /account +not set, so Git takes the one this computer has kept for github\.com, or asks\n +name/);
+  saveConfig({ url: undefined, token: undefined }, box.env);
+  writeFileSync(path.join(box.configDir, "config.json"), "{}");
+  r = await phd(dir, "git", "account", "demo-shop");
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(requests().length, 0);
+});
+
+test("a key: never shown, changed, kept or sent, and one that is typed is not repeated", async () => {
+  const dir = backend(`https://x-access-token:${KEY}@github.com/demo-work/backend.git`), file = path.join(dir, ".git", "config"), was = readFileSync(file, "utf8");
+  const runs = [
+    await phd(dir, "git", "account"), await phd(dir, "git", "account", "demo-work"), await phd(dir, "git", "account", KEY), await phd(top, "git", "account", "--all"),
+    await phd(dir, "status"), await phd(dir, "doctor"), await phd(dir, "git"), await phd(dir, "git", "account", "demo-work", KEY), await phd(dir, "git", "account", "--name", `<${KEY}>`),
+  ];
+  for (const r of runs) assert.ok(!`${r.stdout}${r.stderr}`.includes(KEY), r.stdout + r.stderr);
+  assert.equal(readFileSync(file, "utf8"), was);
+  assert.ok(!kept().includes(KEY));
+  assert.ok(!JSON.stringify(fake.requests).includes(KEY));
+  assert.match(runs[0].stdout, /not shown, because a key stands in the address[\s\S]*Put the address without it in its place: git remote set-url origin https:\/\/demo-work@github\.com\/demo-work\/backend\.git\n +Then delete that key on github\.com\./);
+  assert.deepEqual([runs[1].code, runs[2].code], [1, 1]);
+  assert.match(runs[1].stderr, /phd did not change anything\n +fix: git remote set-url origin https:\/\/demo-work@github\.com/);
+  assert.match(runs[2].stderr, /That is no login name\. If it was a key, it was not used or kept by phd/);
+  assert.match(runs[3].stdout, /! backend +a key +github\.com\/demo-work\/backend\n +a key stands in the address\. What to do: cd backend && phd git account/);
+  assert.equal(fake.git.get("p_backend").at(-1).repos[0].account, null);
+});
+
+test("what is not a login name is refused, and what cannot be set is said", async () => {
+  const dir = backend(), was = account(dir);
+  for (const [args, words] of [[["sam@office.example"], /That is an e-mail address, not a login name/], [["Sam Office"], /A login name has no space in it/], [["demo-work", "Office"], /more than one login name/],
+    [["demo-work", "--name", "a\u001b[2Jb"], /--name needs/], [["demo-work", "--email", "nobody"], /--email needs/], [["--all", "demo-work"], /--all only shows/]]) {
+    const r = await phd(dir, "git", "account", ...args);
+    assert.equal(r.code, 1, args.join(" "));
+    assert.match(r.stderr, words);
+  }
+  assert.deepEqual(account(dir), was);
+  assert.match((await phd(top, "git", "account")).stderr, /has no Git repository of its own[\s\S]*phd git account --all/);
+
+  const ssh = repo(path.join(top, "tools"), "git@github.com:demo-work/tools.git");
+  assert.match((await phd(ssh, "git", "account")).stdout, /account +the SSH key on this computer decides it/);
+  let r = await phd(ssh, "git", "account", "demo-work", "--name", "Sam Office");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /Saved for the commits of this folder[\s\S]*The account was not set, because this folder has an address with an SSH key[\s\S]*git remote set-url origin https:\/\/demo-work@github\.com\/demo-work\/tools\.git[\s\S]*Only this folder was changed/);
+  assert.equal(git(ssh, box.env, "config", "--local", "user.name"), "Sam Office");
+  r = await phd(repo(path.join(top, "new")), "git", "account", "demo-work");
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /has no address on GitHub or GitLab yet[\s\S]*git remote add origin https:\/\/demo-work@github\.com\/<owner>\/<repository>\.git[\s\S]*Nothing was changed/);
+});
+
+test("phd git account --all: one line for each service, one for each own app of a bench, and one question for each project", async () => {
+  backend(); repo(path.join(top, "mobile app"), "https://demo-shop@github.com/demo-shop/app.git", "p_app"); repo(path.join(top, "libs", "deep", "tools"));
+  repo(path.join(top, "node_modules", "x")); mkdirSync(path.join(top, "docs"));
+  let r = await phd(top, "git", "account", "--all");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /My product holds 3 folders\n\n +! backend +sam-private +github\.com\/demo-work\/backend\n +the project uses demo-work\. To use it there: cd backend && phd git account demo-work\n +– libs\/deep\/tools +no address *\n +✓ mobile app +demo-shop +github\.com\/demo-shop\/app\n/);
+
+  link(bench, "p_bench");
+  mkdirSync(path.join(bench, "sites"), { recursive: true });
+  writeFileSync(path.join(bench, "sites", "apps.txt"), "frappe\nsales_app\ncrm_plus\n");
+  repo(path.join(bench, "apps", "frappe"), "https://github.com/frappe/frappe.git");
+  for (const [name, owner] of [["sales_app", "demo-work"], ["crm_plus", "demo-shop"]]) repo(path.join(bench, "apps", name), `https://demo-work@github.com/${owner}/${name}.git`);
+  fake.reset();
+  r = await phd(path.join(bench, "apps", "sales_app"), "git", "account", "--all");
+  assert.match(r.stdout, /bench holds 2 apps of your own\n\n +! apps\/crm_plus +demo-work +github\.com\/demo-shop\/crm_plus\n +the project uses demo-shop\. To use it there: cd \.\.\/crm_plus && phd git account demo-shop\n +✓ apps\/sales_app[\s\S]*Left out, because they are apps of Frappe itself: frappe/);
+  assert.equal(requests(ACCOUNTS).length, 1);
+
+  // the dashboard does not answer: the last answer counts, and it is asked once
+  fake.reset(); fake.failNext.push({ match: /accounts/, status: 500, times: 99 });
+  r = await phd(path.join(bench, "apps", "crm_plus"), "git", "account");
+  assert.match(r.stdout, /project +demo-shop, another account than this folder uses {2}\(from .*, because the dashboard did not answer\)/);
+  r = await phd(path.join(box.root, "home"), "git", "account", "--all");
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /meant for the folder of one product/);
+});
+
+// ---------------------------------------------------------------- status, doctor, the snapshot
+
+test("phd status and phd doctor name the two accounts only when they differ, and the snapshot tells the dashboard", async () => {
+  const dir = backend();
+  let r = await phd(dir, "status");
+  assert.match(r.stdout, /account +Git uses sam-private in this folder, and the project uses demo-work {2}→ phd git account demo-work/);
+  r = await phd(dir, "doctor");
+  assert.match(r.stdout, /! Git uses the account sam-private in this folder, and the project uses demo-work\. To use demo-work here: phd git account demo-work/);
+  await phd(dir, "git");
+  assert.equal(fake.git.get("p_backend").at(-1).repos[0].account, "sam-private");
+  await phd(dir, "git", "account", "demo-work");
+  for (const what of ["status", "doctor"]) assert.doesNotMatch((await phd(dir, what)).stdout, /sam-private|git account/);
+
+  // pushed to a fork of one's own: the snapshot names the project's repository, so this account is not told as its own
+  git(dir, box.env, "remote", "set-url", "--push", "origin", "https://sam-private@github.com/sam-private/backend.git");
+  await phd(dir, "git");
+  assert.equal(fake.git.get("p_backend").at(-1).repos[0].account, null);
+  assert.doesNotMatch((await phd(dir, "status")).stdout, /Git uses/);
+});

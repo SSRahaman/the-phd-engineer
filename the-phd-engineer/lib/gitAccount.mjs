@@ -16,10 +16,11 @@
  * lib/git.mjs only reads. What writes is here: `setAccount`.
  */
 import { execFile } from "node:child_process";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config.mjs";
 import { gitEnv, SAFE_CONFIG } from "./git.mjs";
+import { isAppName } from "./index/frappe.mjs";
 import { Fail, printable } from "./log.mjs";
 import { home } from "./paths.mjs";
 import { activeLink } from "./project.mjs";
@@ -28,7 +29,12 @@ import { projectState, readState, updateState } from "./state.mjs";
 
 const DAY = 24 * 60 * 60_000;
 const GOOD_FOR = 7 * DAY;        // a session can stay open for days. After a week without an answer nobody knows
-const AT_ONCE = 4;
+/** `work` for each of `list`, four at a time: Git and the dashboard are asked for up to 30 folders. → the answers, in order */
+export async function fewAtATime(list, work) {
+  const out = [];
+  for (let n = 0; n < list.length; n += 4) out.push(...await Promise.all(list.slice(n, n + 4).map(work)));
+  return out;
+}
 
 /* ── names and addresses ──────────────────────────────────────────────────────────────── */
 
@@ -57,6 +63,8 @@ export function addressParts(url) {
 /** `github.com/demo-work/backend`: how the dashboard names a repository, and all that is shown of an address. */
 const repositoryOf = ({ host, path: at }) => (host ? printable(`${host}${at.replace(/\/+$/, "").replace(/\.git$/i, "")}`) : null);
 const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+/** A folder's name in a command or a sentence: in quotes when it holds a space or anything a shell would take for its own. */
+export const spoken = (dir) => (/^[\p{L}\p{N}\p{M}._/~@+-]+$/u.test(dir) ? dir : `"${dir.replace(/(["\\$`])/g, "\\$1")}"`);
 /** The address with this login name in front of the host. */
 export const addressFor = (login, a) => `${a.protocol === "http" ? "http" : "https"}://${login}@${a.host}${a.path}`;
 
@@ -115,7 +123,7 @@ async function loginAt(dir, conf, a) {
 /**
  * The account of a push from `dir`.
  * @param {string | null} [remote]   a remote's name or an address; null for the one `git push` takes by itself
- * @returns {Promise<null | { remote: string, addresses: { kind: string, login: string | null, inAddress: boolean, host: string | null,
+ * @returns {Promise<null | { remote: string, pushUrl: boolean, addresses: { kind: string, login: string | null, inAddress: boolean, host: string | null,
  *   path: string | null, protocol: string | null, repository: string | null }[], login: string | null, name: string | null, email: string | null }>}
  *   null: `dir` is in no repository. `login` is the one of the first address
  */
@@ -125,7 +133,16 @@ export async function readAccount(dir, { remote = null } = {}) {
   const to = remote ?? usualRemote(conf, head.trim());
   const parts = (await pushAddresses(dir, conf, to)).map(addressParts);
   const addresses = await Promise.all(parts.map(async (a) => ({ ...a, inAddress: !!a.login, login: await loginAt(dir, conf, a), repository: repositoryOf(a) })));
-  return { remote: to, addresses, login: addresses[0]?.login ?? null, name: last(conf, "user.name"), email: last(conf, "user.email") };
+  return { remote: to, pushUrl: values(conf, `remote.${to}.pushurl`).length > 0, addresses, login: addresses[0]?.login ?? null, name: last(conf, "user.name"), email: last(conf, "user.email") };
+}
+
+/**
+ * The login name for the Git snapshot, or null. The snapshot names one repository, so an account for another one is not told:
+ * who fetches from the project and pushes to a fork would look as if they used the wrong account for the project.
+ */
+export async function reportedLogin({ root, webUrl }) {
+  const read = await readAccount(root);
+  return read?.addresses.find((a) => same(a.repository, webUrl?.replace(/^https?:\/\//, "")))?.login ?? null;
 }
 
 /* ── setting it ───────────────────────────────────────────────────────────────────────── */
@@ -211,7 +228,10 @@ export const chosenFor = (accounts, app = null) => (app && Object.hasOwn(account
  * Where Git would use another account than the chosen one: that address, or null. Null also when one of the two is not known.
  * >>> The repository has to be the same. The dashboard's choice belongs to one repository, never to a fork or a second remote.
  */
-export const otherAccount = (read, chosen) => read?.addresses.find((a) => a.login && same(a.repository, chosen?.repository) && !same(a.login, chosen.account)) ?? null;
+export const otherAccount = (read, chosen) => read?.addresses.find((a) => a.login && sameRepository(a, chosen) && !same(a.login, chosen.account)) ?? null;
+export const sameRepository = (a, chosen) => same(a?.repository, chosen?.repository);
+/** The app of a bench that `dir` is in, by its place. The bench is the linked folder: an app with a link of its own is a project. */
+export const appIn = (link, dir) => /^apps[\\/]([^\\/]+)/.exec(path.relative(link.root, dir))?.[1] ?? null;
 
 /**
  * Whose accounts are to be asked for at the start of a session: this project's and those of the services below its folder,
@@ -226,21 +246,24 @@ export function accountsDue(state, { root, projectId, links, project = null, app
   return [...due];
 }
 
-export async function refreshAccounts({ api, env, ids }) {
-  for (let n = 0; n < ids.length; n += AT_ONCE) await Promise.all(ids.slice(n, n + AT_ONCE).map((projectId) => askAccounts({ api, env, projectId })));
+/** For `phd status` and `phd doctor`: `{ uses, chosen }` when this folder and its project have different accounts, else null. `api` null: from the last answer only. */
+export async function differsHere({ api, env, cwd, link }) {
+  const accounts = (api && await askAccounts({ api, env, projectId: link.project }).catch(() => null)) ?? knownAccounts(readState(env), link.project);
+  const chosen = chosenFor(accounts, appIn(link, path.resolve(cwd))), other = chosen && otherAccount(await readAccount(cwd), chosen);
+  return other ? { uses: other.login, chosen: chosen.account } : null;
 }
 
 /* ── the words ────────────────────────────────────────────────────────────────────────── */
 
-const spoken = (dir) => (/\s/.test(dir) ? `"${dir}"` : dir);
-
 /**
  * For Claude, in the brief of a session: "" when both accounts are the same or one is not known. `project` is the brief's.
  * The dashboard is asked only when this folder uses another account and the brief does not say for which repository it was chosen.
+ * @param {string | null} [app]   the app of the bench at `root`. Without one, the app that is the project, when `root` holds it
  */
 export async function accountNote({ api, env, root, app = null, projectId, project }) {
   const said = pair({ account: project?.gitAccount, repository: project?.gitRepository });
   if (!said) return "";
+  if (!app && isAppName(project.frappeApp ?? "") && existsSync(path.join(root, "apps", project.frappeApp))) app = project.frappeApp;
   const read = await readAccount(app ? path.join(root, "apps", app) : root);
   if (!read?.addresses.some((a) => a.login && !same(a.login, said.account))) return "";
   const chosen = said.repository ? said : chosenFor(await askAccounts({ api, env, projectId }), app), other = otherAccount(read, chosen);
@@ -265,8 +288,7 @@ export async function wordBeforePush(input, env = process.env) {
     const { link } = activeLink(dir, cfg);
     const accounts = link && knownAccounts(state, link.project);
     if (!accounts) return null;
-    const app = /^apps[\\/]([^\\/]+)/.exec(path.relative(link.root, dir))?.[1] ?? null;
-    const chosen = chosenFor(accounts, app);
+    const app = appIn(link, dir), chosen = chosenFor(accounts, app);
     const other = chosen && otherAccount(await readAccount(dir, { remote }), chosen);
     if (!other) return null;
     const own = app && chosen === accounts.apps[app], away = path.relative(cwd, dir), where = away.startsWith("..") ? dir : away;

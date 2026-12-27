@@ -44,6 +44,11 @@ export async function startFakeDashboard(opts = {}) {
     deviceFlow: new Map(),   // device_code → { user_code, polls, status }
     approveAfterPolls: opts.approveAfterPolls ?? 2,
     interval: opts.interval ?? 5,
+    /**
+     * The accounts an owner chose: project id → `{ project: { repository, account }, apps: { <app>: { … } } }`.
+     * null (the default) is a dashboard before that release: 404, and no `gitAccount` in the brief.
+     */
+    accounts: null,
     /** behaviour knobs a test can turn */
     delayMs: 0,              // added to every answer
     slowPaths: new Map(),    // path → ms: ONE route answers late while the others are quick
@@ -133,11 +138,14 @@ export async function startFakeDashboard(opts = {}) {
   };
 
   const sopHash = () => createHash("sha256").update(fake.sop.join("\u0001")).digest("hex").slice(0, 16);
-  const briefing = (project, event) => {
+  const NOBODY = { repository: null, account: null };
+  /** As the dashboard does it: the choice for the app, else for the project. Of an app without one the brief says nothing. */
+  const chosen = (id, app) => { const a = fake.accounts?.[id]; return (app ? a?.apps?.[app] : a?.project) ?? NOBODY; };
+  const briefing = (project, event, app = null) => {
     const steps = fake.sop.map((s, i) => `${i + 1}. ${s}`).join("\n");
     const fb = fake.feedback.splice(0);
     return {
-      project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp },
+      project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp, ...(fake.accounts && { gitAccount: chosen(project.id, app).account, gitRepository: chosen(project.id, app).repository }) },
       sopHash: sopHash(),
       text: `[PhD Engineer] ${project.name} (#${project.ref}) — standing brief (${event})${/frappe/.test(project.framework ?? "") ? "\n\nMemory on this bench. Each app keeps its own." : ""}\n\nSOP — follow every step:\n${steps}\n\nOpen cards:\n- #c12 Fix checkout rounding (Working on it)`,
       digest: `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${steps}${fb.length ? `\nNew from the person:\n${fb.map((f) => `- ${f}`).join("\n")}` : ""}`,
@@ -320,7 +328,12 @@ export async function startFakeDashboard(opts = {}) {
       const project = fake.projects.find((p) => p.id === url.searchParams.get("project"));
       if (!project) return fail(res, 404, "no such project");
       const event = ["start", "resume", "compact", "prompt"].find((e) => e === url.searchParams.get("event")) ?? "start";
-      return send(res, 200, briefing(project, event));
+      return send(res, 200, briefing(project, event, url.searchParams.get("app")));
+    }
+    if (path === "/api/agent/accounts" && req.method === "GET" && fake.accounts) {
+      const id = url.searchParams.get("project");
+      if (!fake.projects.some((p) => p.id === id)) return fail(res, 404, "no such project");
+      return send(res, 200, { project: NOBODY, apps: {}, ...fake.accounts[id] });
     }
     if (path === "/api/agent/prompt" && req.method === "POST") {
       const project = fake.projects.find((p) => p.id === body?.projectId);
