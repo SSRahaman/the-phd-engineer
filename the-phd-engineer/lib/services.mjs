@@ -7,7 +7,7 @@
  * >>> RESTRICTION: a folder can come from a downloaded archive, with a `.git/config` that runs programs. So every question about a
  * repository goes through lib/git.mjs, and the walk follows no link.
  */
-import { lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { commonGitDir, remoteOf, repoRoot } from "./git.mjs";
@@ -69,9 +69,9 @@ const program = manifestWanted();
 /** A page alone is a document as often as a website, so `index.html` is no sign of a program here. */
 const isProgram = (e, rel) => e.name !== "index.html" && program(e.name, rel ? `${rel}/${e.name}` : e.name, e.isDirectory());
 
-/** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). */
+/** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a repository, which are only named. */
 async function walk(root) {
-  const repositories = [], programs = [], benches = [];
+  const repositories = [], programs = [], benches = [], links = [];
   const queue = [{ dir: root, rel: "", depth: 0, inProgram: false }];
   for (let opened = 0; queue.length; opened++) {
     if (opened > MOST_FOLDERS) throw new Fail(`More than ${MOST_FOLDERS.toLocaleString("en-US")} folders are in this one. ${ONE_PRODUCT}`, { fix: RUN_THERE });
@@ -89,19 +89,20 @@ async function walk(root) {
       if (!here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
     }
     if (depth === DEPTH) continue;
-    const below = entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !IGNORE.has(e.name)).map((e) => e.name).sort((a, b) => a.localeCompare(b));
-    for (const name of below) queue.push({ dir: path.join(dir, name), rel: rel ? `${rel}/${name}` : name, depth: depth + 1, inProgram: here });
+    const relOf = (name) => (rel ? `${rel}/${name}` : name), wanted = entries.filter((e) => !e.name.startsWith(".") && !IGNORE.has(e.name)).sort((a, b) => a.name.localeCompare(b.name));
+    for (const { name } of wanted.filter((e) => e.isDirectory())) queue.push({ dir: path.join(dir, name), rel: relOf(name), depth: depth + 1, inProgram: here });
+    links.push(...wanted.filter((e) => e.isSymbolicLink() && existsSync(path.join(dir, e.name, ".git"))).map((e) => relOf(e.name)));
   }
-  return { repositories, programs, benches };
+  return { repositories, programs, benches, links };
 }
 
 /**
  * The services of a master folder.
  * → `{ services: [{ rel, dir, address }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
- *   working copy of the repository in `of`), "bench" or "closed" (Git does not open it).
+ *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else) or "closed" (Git does not open it).
  */
 export async function findServices({ root, repository }) {
-  const { repositories, programs, benches } = await walk(root);
+  const { repositories, programs, benches, links } = await walk(root);
   const looked = [];
   for (let i = 0; i < repositories.length; i += AT_ONCE) {
     looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
@@ -119,7 +120,7 @@ export async function findServices({ root, repository }) {
     else { owner.set(s.shared, s.rel); services.push({ rel: s.rel, dir: s.dir, address: s.address }); }
   }
   services.sort((a, b) => repositories.indexOf(a.rel) - repositories.indexOf(b.rel));
-  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
+  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
 }
 
 /** The apps of a bench: the team's own, each with the project it was given by hand, and the ones of Frappe. */

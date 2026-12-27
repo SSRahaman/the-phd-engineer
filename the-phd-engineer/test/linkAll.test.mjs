@@ -324,11 +324,15 @@ test("another copy of a repository is left out: a worktree, a second clone, a co
   service("Shop/api-old", { address: "git@github.com:Demo-Work/API" });
   assert.equal((await run(["--create", "Web"], web)).code, 0);
   cpSync(web, at("Shop/web copy"), { recursive: true });
+  symlinkSync(service("elsewhere/bot"), at("Shop/bot"));      // the walk follows no link, and the plan says so
   const r = await run(["--all", "--yes"], at("Shop"));
   assert.equal(r.code, 0, r.stdout + r.stderr);
   for (const line of [/a feature +left out: another copy of api\n/, /api-old +left out: another copy of api /, /web copy +left out: another copy of web /]) assert.match(r.stdout, line);
   assert.deepEqual(fake.projects.map((p) => p.name), ["Web", "Shop api", "Shop"]);
   assert.deepEqual(wouldAdd(at("Shop"), env).filter((f) => /feature|old|copy/.test(f)), [], "none of them is a part of the new repository either");
+  assert.match(r.stdout, /bot +left out: a link to a folder somewhere else\. Run phd link in that folder\n/);
+  assert.equal(existsSync(at("elsewhere/bot/.phd.json")), false);
+  assert.match((await run(["--all", "--yes"], at("Shop"))).stdout, /Everything is linked already/);
 });
 
 test("names with spaces, quotes, Bengali letters, a leading dash and signs of .gitignore", async () => {

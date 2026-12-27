@@ -77,7 +77,7 @@ async function look({ env, cwd }, cfg, api) {
     // Folders with a repository of their own are never a part of this one. A folder without one is, unless this repository is new or leaves it out.
     const without = left.filter((l) => l.why === "none"), out = master.repository ? await leftOutAmong(master.root, without.map((l) => l.rel)) : null;
     for (const l of without) l.part = master.repository && !out?.includes(l.rel);
-    const inside = [...services, ...left.filter((l) => !l.part)].map((s) => s.rel);
+    const inside = [...services, ...left.filter((l) => !l.part && l.why !== "link")].map((s) => s.rel);      // to Git a link is no folder
     const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null }, ...services];
     return {
       env, cfg, master, apps, left, projects, groups, state, inside,
@@ -142,6 +142,7 @@ const WHY = {
   none: () => "it has no Git repository of its own",
   bench: () => "a Frappe bench. Run phd link --all in it first, then here again",
   closed: () => "Git does not open its repository. git status in that folder says why",
+  link: () => "a link to a folder somewhere else. Run phd link in that folder",
 };
 const leftOut = (f) => `left out: ${WHY[f.why](f)}`;
 const BY = { address: ", by its Git address", path: ", which was made for this folder", name: ", which has this name already", choice: ", as you chose" };
