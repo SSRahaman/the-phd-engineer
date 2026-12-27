@@ -288,7 +288,7 @@ phd documentation/
 
 Put pages in folders when there are many: one folder for each app or topic, and folders inside those if you need them. The dashboard and the Guest Portal show the same folders, which open and close. `README.md` comes first in its folder and the other pages follow their file names, so `01-start.md` comes before `02-orders.md`.
 
-To publish local edits and download available changes once, run `phd context sync` from that project folder. Check **Knowledge → Docs** for your computer’s last report. If you see a conflict, save a separate copy of your changes and compare both versions before choosing which to keep.
+To publish local edits and download available changes once, run `phd context sync` from that project folder. Check **Knowledge → Docs** for your computer’s last report. If you see a conflict, save your own text in a file outside the project folder and compare both versions before choosing which to keep.
 
 See [Control background sync](#control-background-sync) to choose when your computer checks for updates. Use Git separately to move source code between computers.
 
@@ -311,7 +311,7 @@ choose. The steps, and how to check a file, are in
 
 **Copies that make themselves.** To protect against losing the database or the storage, you can also turn
 on Google Cloud's own backups. They cost a little extra, so the deploy does not switch them on for you.
-Run these in Cloud Shell (use your project's name):
+Run these in Cloud Shell (put in the ID of your project, not its name):
 
 ```sh
 # A daily copy of the database, kept for a week
