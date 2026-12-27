@@ -26,7 +26,7 @@ delete process.env.PHD_GCS_BUCKET;
 const { getStore, getDocStore, getObjectStore, resetStores } = await import("../src/lib/store");
 const { CLAUDE_SESSIONS } = await import("../src/lib/store/collections");
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
-const { saveAttachment, attachmentUrl, getAttachment } = await import("../src/lib/attachments");
+const { saveAttachment, attachmentUrl, getAttachment, setAttachmentProject } = await import("../src/lib/attachments");
 const { saveDoc } = await import("../src/lib/resources");
 const { usageIndex } = await import("../src/lib/files");
 const { filterFiles, withPlaces } = await import("../src/lib/fileList");
@@ -121,6 +121,22 @@ test("the list and the places put together are the full answer, in every view", 
   }
   assert.equal((await getAttachment(one.id))?.projectId, other.id, "filed where it is used");
   assert.equal((await getAttachment(two.id))?.projectId, null);
+});
+
+test("a project that a person chose while the search ran is kept", async () => {
+  const store = await getStore(), [shop, other] = await store.listProjects();
+  const pic = await image("filed by hand");
+  await store.createNote({ projectId: shop.id, title: "Shows it", content: pic.md });
+  for (const answer of [() => places(), () => open("/api/files")]) {
+    await setAttachmentProject(pic.id, null);
+    delete (globalThis as { __phdAttachReconciled?: number }).__phdAttachReconciled;   // an hour later: what is filed nowhere is read again
+    await reading(async (read, table, ...rest) => {
+      if (table === "trash") await setAttachmentProject(pic.id, other.id);   // the last thing that is read
+      return read(table, ...rest);
+    }, answer as () => Promise<unknown>);
+    for (let i = 0; i < 20; i++) await tick();
+    assert.equal((await getAttachment(pic.id))?.projectId, other.id);
+  }
 });
 
 test("without a pasted file nothing is searched, and a file without a record is reported", async () => {

@@ -435,11 +435,14 @@ export async function listFileInfo(project?: string | null): Promise<FileInfoLis
   return { files, projects: projects.map(({ id, name, brandColor }) => ({ id, name, brandColor })), retentionDays: settings.attachmentRetentionDays };
 }
 
-/** File each paste that was made before the editor knew its project where its content lives. */
+/**
+ * File each paste that was made before the editor knew its project where its content lives.
+ * >>> RULE: look at the file again first. The page shows it while the search runs, and a person may have chosen its project meanwhile (#card1368).
+ */
 function fileUnfiled(ids: readonly string[], places: Places): void {
   for (const id of ids) {
     const projectId = inferProject(places.get(id) ?? []);
-    if (projectId) void setAttachmentProject(id, projectId).catch(() => {});
+    if (projectId) void getAttachment(id).then((a) => a && !a.projectId && setAttachmentProject(id, projectId)).catch(() => {});
   }
 }
 
