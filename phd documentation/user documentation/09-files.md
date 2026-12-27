@@ -49,7 +49,7 @@ If the page says **Where the files are used could not be looked up**, choose **T
 
 1. Open [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin). Find the correct name and check which project it belongs to.
 2. Choose **Restore**. Return to the original project or folder and check that the item is back.
-3. If the item is missing, check the original page, search filters and your local copies. An unused attachment can be cleaned up separately from items in the Bin.
+3. If the item is missing, check the original page, search filters and your local copies. Pasted files never go to the Bin. They are deleted for good, by a person or by the daily clean-up of unused ones.
 
 **Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin. Avoid both while trying to recover work.
 
