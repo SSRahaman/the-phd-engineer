@@ -20,7 +20,7 @@ function server() {
   const ask: Ask = { list: () => new Promise((done) => lists.push(done)), places: (pasted) => new Promise((end) => searches.push({ pasted, end })) };
   const feed = filesFeed(ask);
   const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
-  const says = () => Object.fromEntries((feed.state().files ?? []).map((f) => [f.id, f.usedIn === undefined ? "not known" : isUnused(f) ? "not used" : "used"]));
+  const says = () => Object.fromEntries((feed.state().files ?? []).map((f) => [f.id, isUnused(f) ? "not used" : f.usedIn ? "used" : "not known"]));
   return {
     feed, lists, searches, says,
     async list(...files: ListedFile[]) { lists.shift()!(listOf(...files)); await settle(); },

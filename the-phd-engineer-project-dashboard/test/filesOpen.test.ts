@@ -123,19 +123,19 @@ test("the list and the places put together are the full answer, in every view", 
   assert.equal((await getAttachment(two.id))?.projectId, null);
 });
 
-test("a project that a person chose while the search ran is kept", async () => {
+test("a paste is filed where it is used, unless a person chose its project while the search ran", async () => {
   const store = await getStore(), [shop, other] = await store.listProjects();
   const pic = await image("filed by hand");
   await store.createNote({ projectId: shop.id, title: "Shows it", content: pic.md });
-  for (const answer of [() => places(), () => open("/api/files")]) {
+  for (const answer of [() => places(), () => open("/api/files")]) for (const chosen of [null, other.id]) {
     await setAttachmentProject(pic.id, null);
     delete (globalThis as { __phdAttachReconciled?: number }).__phdAttachReconciled;   // an hour later: what is filed nowhere is read again
-    await reading(async (read, table, ...rest) => {
-      if (table === "trash") await setAttachmentProject(pic.id, other.id);   // the last thing that is read
+    await reading<unknown>(async (read, table, ...rest) => {
+      if (table === "trash" && chosen) await setAttachmentProject(pic.id, chosen);   // the last thing that is read
       return read(table, ...rest);
-    }, answer as () => Promise<unknown>);
+    }, answer);
     for (let i = 0; i < 20; i++) await tick();
-    assert.equal((await getAttachment(pic.id))?.projectId, other.id);
+    assert.equal((await getAttachment(pic.id))?.projectId, chosen ?? shop.id);
   }
 });
 
@@ -204,7 +204,7 @@ test("after a failure nothing more is read", async () => {
   let inLog = false, known = false, late = 0;
   await assert.rejects(reading(async (read, table, ...rest) => {
     if (known) late++;
-    if (table === "project_log") { inLog = true; while (!known) await tick(); }   // in the middle of a table of two pages
+    if (table === "project_log") { inLog = true; for (let i = 0; i < 1000 && !known; i++) await tick(); }   // in the middle of a table of two pages
     else if (inLog) { setImmediate(() => { known = true; }); throw new Error("deadline exceeded"); }
     return read(table, ...rest);
   }, () => usageIndex()), /table failed \(deadline exceeded\)/);
