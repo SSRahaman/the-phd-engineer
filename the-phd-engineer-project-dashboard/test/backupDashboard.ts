@@ -11,7 +11,7 @@ import { gzipSync } from "node:zlib";
 
       fill FOLDER          makes up a workspace, and writes its backup and its credentials file (passphrase on stdin)
       backup FOLDER        writes the backup of what is there
-      small NAME           a workspace with one project of this name and one file
+      small NAME           a workspace with one project of this name and one file, and an owner where people sign in
       read EMAIL           signs in (password on stdin) and says what the app's own routes answer
 
   It answers with one line of JSON. Not `*.test.ts` on purpose: it only does what a test asks for.
@@ -57,7 +57,7 @@ async function fill(folder: string) {
 
 async function small(name: string) {
   const { createUser } = await import("../src/lib/auth/users");
-  await createUser({ email: "before@example.com", name: "Bea Before", role: "owner" });
+  if (process.env.PHD_AUTH) await createUser({ email: "before@example.com", name: "Bea Before", role: "owner" });
   await (await getStore()).createProject({ name, slug: "before" });
   await getObjectStore().put("drive/one.txt", `a file of ${name}`);
   await getObjectStore().put(`drive/only-in-${name}.txt`, name);

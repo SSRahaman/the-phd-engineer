@@ -69,7 +69,7 @@ It writes where the environment says that the dashboard keeps its data: SQLite o
 
 What was there before is kept: `replaced-<time>/` beside the SQLite file and in the folder of the files, the schema `phd_replaced_<time>`, or `replaced-<time>/` in the bucket. Nothing deletes it. The way back is in the README of the Mac kit.
 
-**Signing in afterwards.** The workspace has its owner, so `/setup` stays closed. If no owner of the backup has a way in that works here, the setup code (`PHD_SETUP_CODE`) becomes the password of the owner who signed in last, and sign-in with a password is switched on. The command names everybody else who cannot sign in yet, and each git sign-in without a token.
+**Signing in afterwards.** The workspace has its owner, so `/setup` stays closed. Only a backup of a dashboard without sign-in has none: then somebody becomes the owner at `/setup` with the setup code, and the command says so. If no owner of the backup has a way in that works here, the setup code (`PHD_SETUP_CODE`) becomes the password of the owner who signed in last, and sign-in with a password is switched on. The command names everybody else who cannot sign in yet, and each git sign-in without a token.
 
 **Settings in the credentials file** are never taken by the command. It names them. `setup.sh` offers those it has a place for: Google sign-in, GitHub sign-in and the list of addresses.
 

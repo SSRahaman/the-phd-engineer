@@ -44,6 +44,8 @@ export interface Restored {
   signIn: SignIn;
 }
 export interface SignIn {
+  /** The backup has no owner, as one of a dashboard without sign-in. Somebody becomes it at /setup, as in a new workspace. */
+  noOwner: boolean;
   /** The owner whose password becomes the setup code, because no owner has a way in that works here. */
   setupCodeFor: { id: string; email: string; name: string } | null;
   /** Everybody else who cannot sign in yet, by e-mail. */

@@ -24,9 +24,9 @@ import { pathToFileURL } from "node:url";
 import { looksLocked, unlock } from "../src/lib/backup/locked.ts";
 import { FilesWaiting, finishStopped, inspect, restore, setupCodeProblem, signInAfter } from "../src/lib/backup/restore.ts";
 import { places } from "../src/lib/backup/target.ts";
-import { BackupError } from "../src/lib/backup/tar.ts";
 import { fmtDateTime, humanBytes, plural } from "../src/lib/fmt.ts";
-import { askHidden, describe } from "./backup-check.mjs";
+import { authRequired } from "../src/lib/runtime.ts";
+import { askHidden, describe, verdict, wholeText } from "./backup-check.mjs";
 
 const USAGE = `Usage: npm run backup:restore -- THE-BACKUP-FILE [--credentials THE-CREDENTIALS-FILE]
 
@@ -92,14 +92,17 @@ function table(counts) {
 /** Did deploy/macmini start this? Its commands have other names. */
 const onKit = process.env.PHD_PLATFORM?.trim() === "macmini";
 
-function next({ setupCodeFor, noWayIn, noToken }, settings) {
+function next({ noOwner, setupCodeFor, noWayIn, noToken }, settings) {
   const at = process.env.PHD_PUBLIC_URL?.trim() || "THE-ADDRESS-OF-THIS-DASHBOARD";
   const some = (list) => `${list.slice(0, 10).join(", ")}${list.length > 10 ? ` and ${list.length - 10} more` : ""}`;
+  // >>> deploy/macmini/setup.sh looks for the name of this command, to know whether it has to show the code.
+  const code = onKit ? "sudo /opt/phd/bin/phdctl setup-code shows it" : "PHD_SETUP_CODE";
+  const signIn = noOwner ? `Open ${at}/setup and type the setup code (${code}). The backup has no owner, so you become the owner now.`
+    : setupCodeFor ? `Open ${at} and sign in as ${setupCodeFor.email}. Your password is the setup code now (${code}). Then choose a new one: Access, Password.`
+      : `Open ${at} and sign in the way you did before.`;
   const steps = [
     ...(onKit ? [] : ["Start the dashboard."]),
-    setupCodeFor
-      ? `Open ${at} and sign in as ${setupCodeFor.email}. Your password is the setup code now${onKit ? " (sudo /opt/phd/bin/phdctl setup-code shows it)" : " (PHD_SETUP_CODE)"}. Then choose a new one: Access, Password.`
-      : `Open ${at} and sign in the way you did before.`,
+    authRequired() ? signIn : `Open ${at}.`,
     ...(noWayIn.length ? [`These people cannot sign in yet: ${some(noWayIn)}. Remove and invite them again under Access. Their work stays. Or set up Google or GitHub if they used it.`] : []),
     ...(noToken.length ? [`Add these git sign-ins again under Settings, Git credentials: ${some(noToken)}.`] : []),
     `On each computer that uses phd, run: phd login --url ${at}\n     Then run phd link in the folder of each project. Its file .phd.json still names the old dashboard.`,
@@ -141,11 +144,12 @@ export async function main(args, { say = console.log, ask = askWord, askPassphra
 
     let credentials = null;
     if (given.credentials) {
-      const text = (await Array.fromAsync(createReadStream(given.credentials, "utf8"))).join("");
-      if (!looksLocked(text)) { say(`${path.basename(given.credentials)} is not a credentials file. Its name begins with phd-credentials.`); return 2; }
+      const text = (part) => wholeText(createReadStream(given.credentials, part));
+      // Its beginning first: with the two names in the wrong order this is the backup, which can be too large to be one text.
+      if (!looksLocked(await text({ end: 99 }))) { say(`${path.basename(given.credentials)} is not a credentials file. Its name begins with phd-credentials.`); return 2; }
       const passphrase = await (given.onStdin ? lineFromStdin() : askPassphrase("Passphrase of the credentials file (it is not shown): "));
       if (passphrase === null) { say("Stopped. Nothing was changed."); return 2; }
-      credentials = await unlock(text, passphrase);
+      credentials = await unlock(await text(), passphrase);
     }
 
     say(`Reading ${path.basename(given.file)} (${humanBytes(size)}) to its last byte. A large backup takes some minutes. Nothing is changed yet.\n`);
@@ -177,8 +181,8 @@ export async function main(args, { say = console.log, ask = askWord, askPassphra
     return wrong.length ? 1 : 0;
   } catch (e) {
     if (e instanceof FilesWaiting) say(`The data is loaded, but not all files are in their place yet: ${e.message}\nRun the same command again. It goes on from here.`);
-    else if (e instanceof BackupError && e.kind !== "other") say(`${e.kind === "cut" ? "This backup is NOT complete. " : "This file is DAMAGED. "}${e.message}\nNothing was changed. Download it again.`);
-    else say(`${e.message}${/changed|before\.$/.test(e.message) ? "" : "\nNothing was changed."}`);
+    else if (verdict(e)) say(`${verdict(e)}${e.message}\nNothing was changed. Download it again.`);
+    else say(`${e.message}${/(Nothing was changed|changed nothing|had before)\.$/.test(e.message) ? "" : "\nNothing was changed."}`);
     return 1;
   } finally { process.off("SIGINT", stop); await letOthers?.(); }
 }

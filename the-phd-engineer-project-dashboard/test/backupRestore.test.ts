@@ -151,12 +151,29 @@ test("without the credentials file an owner signs in with the setup code, and th
   assert.deepEqual(everyFile(path.join(dir, "nocode")), {}, "it is said before anything is written");
 });
 
+test("a backup of a dashboard without sign-in has no owner, and the text says how to become one", async () => {
+  const laptop = at("laptop", { PHD_AUTH: "" }), folder = path.join(dir, "from-laptop");
+  await mkdir(folder);
+  await dashboard(laptop, "small", "Laptop");
+  const { backup } = await dashboard<{ backup: string }>(laptop, "backup", folder), env = at("claims");
+  const first = async (to: Env) => {
+    const { code, out } = await start(to, RESTORE, [backup]);
+    assert.equal(code, 0, out);
+    return /What to do now:\n(?: {2}1\. Start the dashboard\.\n {2}2| {2}1)\. (.*)\n/.exec(out)?.[1];
+  };
+  assert.equal(await first(env), "Open https://mac.example.com/setup and type the setup code (PHD_SETUP_CODE). The backup has no owner, so you become the owner now.");
+  assert.equal((await read(env)).claimed, false, "/setup is open");
+  // setup.sh reads the name of the command in this line, and shows the code at its end.
+  assert.match((await first(at("claims-mac", { PHD_PLATFORM: "macmini" })))!, /\/setup and type the setup code \(sudo \/opt\/phd\/bin\/phdctl setup-code shows it\)/);
+  assert.equal(await first(at("laptop-too", { PHD_AUTH: "" })), "Open https://mac.example.com.", "where nobody signs in, nobody has to");
+});
+
 test("a wrong passphrase, a wrong file and a wrong place stop the command before it writes", async () => {
   const env = at("wrong"), other = path.join(dir, "download", "notes.txt");
   writeFileSync(other, "a letter");
   const cloud = { ...env, PHD_DB_BACKEND: "firestore", PHD_GCP_PROJECT: "a-project" };
   for (const [e, args, input, exit, says] of [
-    [env, both(), "another passphrase", 1, /the passphrase is not right, or the file was changed\.\nNothing was changed\./],
+    [env, both(), "another passphrase", 1, /^It cannot be opened: the passphrase is not right, or the file was changed\.\nNothing was changed\.\n$/],
     [env, [old.backup, "--credentials", other], "", 2, /notes\.txt is not a credentials file/],
     [env, [old.credentials], "", 1, /This is not a backup of PhD Engineer/],
     [env, [path.join(dir, "nothing.tar.gz")], "", 2, /There is no file/],

@@ -414,6 +414,9 @@ with `--restore-settings google,github,emails`. For Google and GitHub, register 
 **Access → Password**. Remove and invite the other people again under **Access**; their work stays. Add
 the git sign-ins again under **Settings → Git credentials**.
 
+**When nobody had to sign in to the old dashboard**, the backup has no owner. Open
+`https://<address>/setup` and type the setup code, as on a new dashboard. The setup says so at its end.
+
 **Afterwards.** The setup ends with this list, filled in for your backup:
 
 1. Open the address and sign in.
