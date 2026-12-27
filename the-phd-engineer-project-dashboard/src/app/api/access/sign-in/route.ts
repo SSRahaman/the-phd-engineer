@@ -4,8 +4,8 @@ import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
 import { callbackUrl } from "@/lib/auth/providers";
 import {
-  METHOD_LABEL, SESSION_DAYS, SESSION_LIMIT, SIGN_IN_METHODS, activeMethods, applyPatch, configuredNow, describeChange,
-  getSignInSettings, lockoutProblem, saveSignInSettings, setUpHint, usableBy, type SignInSettings,
+  METHOD_LABEL, SESSION_DAYS, SESSION_LIMIT, SIGN_IN_METHODS, activeMethods, applyPatch, changeSignInSettings, configuredNow,
+  describeChange, getSignInSettings, lockoutProblem, setUpHint, usableBy, type SignInSettings,
 } from "@/lib/auth/signInSettings";
 import { getUser, type User } from "@/lib/auth/users";
 
@@ -65,13 +65,17 @@ export async function PUT(req: Request) {
     if (e instanceof BodyError) return fail(e.message, e.status);
     throw e;
   }
-  const cur = await getSignInSettings();
-  const changed = applyPatch(cur, body);
-  if ("error" in changed) return fail(changed.error);
-  const problem = lockoutProblem(changed.next, me);
-  if (problem) return json({ error: problem, code: "lockout" }, 409);
-  await saveSignInSettings(changed.next, p.name);
-  audit("signin.settings", { actor: p.name, userId: p.userId, detail: describeChange(cur, changed.next) });
+  let refused = null as Response | null, change = "";
+  await changeSignInSettings(p.name, (cur) => {
+    const changed = applyPatch(cur, body);
+    const problem = "error" in changed ? null : lockoutProblem(changed.next, me);
+    refused = "error" in changed ? fail(changed.error) : problem ? json({ error: problem, code: "lockout" }, 409) : null;
+    if (refused || "error" in changed) return null;
+    change = describeChange(cur, changed.next);
+    return changed.next;
+  });
+  if (refused) return refused;
+  audit("signin.settings", { actor: p.name, userId: p.userId, detail: change });
   publish({ area: "access", action: "update", projectId: null, entityId: "sign-in", by: p.name });
-  return json(answer(req, changed.next, me));
+  return json(answer(req, await getSignInSettings(), me));
 }

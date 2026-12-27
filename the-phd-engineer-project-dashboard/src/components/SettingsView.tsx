@@ -101,10 +101,12 @@ function Retention() {
   const shown = draft ?? { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays) };
 
   async function save() {
+    const was = data!.settings, attachments = Number(shown.attachments) || 0, bin = Number(shown.bin) || 0;
     setBusy(true);
     const res = await fetch("/api/files/settings", {
       method: "PUT", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ attachmentRetentionDays: Number(shown.attachments) || 0, binRetentionDays: Number(shown.bin) || 0 }),
+      // Only what was changed here. Somebody else can have changed the other number since this page was opened (#card1566).
+      body: JSON.stringify({ ...(attachments !== was.attachmentRetentionDays && { attachmentRetentionDays: attachments }), ...(bin !== was.binRetentionDays && { binRetentionDays: bin }) }),
     }).catch(() => null);
     setBusy(false);
     if (res?.status === 403) { toast("Only an admin can change how long files are kept.", "error"); return; }

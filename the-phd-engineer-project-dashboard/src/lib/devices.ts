@@ -1,7 +1,7 @@
 import "server-only";
 import { getDocStore, getStore } from "./store";
 import { forgetDeviceInstalls } from "./skills/sync";
-import type { DocRow } from "./store/docs";
+import { changeDoc, type DocRow } from "./store/docs";
 import { DEVICES, TOKENS, DEVICE_PAUSES } from "./store/collections";
 import { evictCredential } from "./auth/credentialCache";
 import { hasScope, type Principal } from "./auth/principal";
@@ -91,28 +91,25 @@ export async function registerDevice(input: { id?: unknown; name?: unknown; host
   const id = typeof input.id === "string" && DEVICE_ID.test(input.id) ? input.id : null;
   if (!id) return { error: "a device id is required (6–80 characters: letters, digits, . _ -)", status: 400 };
   const docs = await getDocStore();
-  const now = new Date().toISOString();
-  const existing = await getDevice(id);
-  if (existing && existing.userId && who.userId && existing.userId !== who.userId) return { error: "that device is registered to someone else", status: 403 };
-  if (existing && who.kind !== "local" && authRequired()) {
-    if (existing.userId === null && who.userId !== null && !isWorkspaceOwner(who)) {
-      return { error: "that device was set up before sign-in was switched on — only a workspace owner can take it over", status: 403 };
-    }
-    if (existing.userId !== null && who.userId === null) return { error: "that device is registered to someone else", status: 403 };
-  }
-
-  const doc: DeviceDoc = {
-    name: clean(input.name, 80) || existing?.name || clean(input.hostname, 80) || "Device",
-    hostname: clean(input.hostname, 120) ?? existing?.hostname ?? null,
-    platform: clean(input.platform, 40) ?? existing?.platform ?? null,
-    userId: who.userId ?? existing?.userId ?? null,
-    tokenId: who.tokenId ?? existing?.tokenId ?? null,
-    agentVersion: clean(input.agentVersion, 40) ?? existing?.agentVersion ?? null,
-    createdAt: existing?.createdAt ?? now,
-    lastSeenAt: now,
-    paths: existing?.paths ?? {},
-  };
-  await docs.set(DEVICES, id, { ...doc });
+  let refused = null as { error: string; status: number } | null;
+  const saved = await changeDoc<DeviceDoc>(docs, DEVICES, id, (existing) => {
+    refused = takeoverRefusal(existing, who);
+    if (refused) return null;
+    const now = new Date().toISOString();
+    return {
+      name: clean(input.name, 80) || existing?.name || clean(input.hostname, 80) || "Device",
+      hostname: clean(input.hostname, 120) ?? existing?.hostname ?? null,
+      platform: clean(input.platform, 40) ?? existing?.platform ?? null,
+      userId: who.userId ?? existing?.userId ?? null,
+      tokenId: who.tokenId ?? existing?.tokenId ?? null,
+      agentVersion: clean(input.agentVersion, 40) ?? existing?.agentVersion ?? null,
+      lastSeenAt: now,
+      ...(!existing && { createdAt: now, paths: {} }),
+    };
+  });
+  if (refused) return refused;
+  // Removed in Devices in this moment. The person who did that has the last word.
+  if (!saved) return { error: "unknown device — run `phd login` on this machine", status: 404 };
 
   // Bind the token to the device, so the token list can say "Work laptop" and removing the device
   // can revoke it. (Only a token that is not already bound elsewhere.) For a device token this is
@@ -124,7 +121,19 @@ export async function registerDevice(input: { id?: unknown; name?: unknown; host
       evictCredential(`t:${t.id}`);
     }
   }
-  return { ...doc, id };
+  return saved;
+}
+
+/** Why `who` may not register the device that has this id now. The rules are above, at `registerDevice`. */
+function takeoverRefusal(existing: DocRow<DeviceDoc> | null, who: Principal): { error: string; status: number } | null {
+  const other = { error: "that device is registered to someone else", status: 403 };
+  if (!existing) return null;
+  if (existing.userId && who.userId && existing.userId !== who.userId) return other;
+  if (who.kind === "local" || !authRequired()) return null;
+  if (existing.userId === null && who.userId !== null && !isWorkspaceOwner(who)) {
+    return { error: "that device was set up before sign-in was switched on — only a workspace owner can take it over", status: 403 };
+  }
+  return existing.userId !== null && who.userId === null ? other : null;
 }
 
 /**
@@ -172,18 +181,19 @@ export async function patchDevice(id: string, patch: { name?: unknown; paths?: u
     next.paths = paths;
   }
   if (!Object.keys(next).length) return d;
-  await (await getDocStore()).patch(DEVICES, id, next);
-  return { ...d, ...next };
+  const saved = await changeDoc<DeviceDoc>(await getDocStore(), DEVICES, id, (now) => now && next);
+  return saved && { ...d, ...saved };
 }
 
 /** Record where `projectId` is checked out on this device. (`path` null = unlink.) */
 export async function linkDevicePath(deviceId: string, projectId: string, path: string | null): Promise<Device | null> {
-  const d = await getDevice(deviceId);
-  if (!d) return null;
-  const paths = { ...d.paths };
-  if (path) paths[projectId] = path; else delete paths[projectId];
-  await (await getDocStore()).patch(DEVICES, deviceId, { paths, lastSeenAt: new Date().toISOString() });
-  return { ...d, paths };
+  if (!DEVICE_ID.test(deviceId)) return null;
+  return changeDoc<DeviceDoc>(await getDocStore(), DEVICES, deviceId, (d) => {
+    if (!d) return null;
+    const paths = { ...d.paths };
+    if (path) paths[projectId] = path; else delete paths[projectId];
+    return { paths, lastSeenAt: new Date().toISOString() };
+  });
 }
 
 /** Remove a device and cut its access. The sessions it synced stay (they are history). */

@@ -110,7 +110,13 @@ function SessionRules({ data, busy, onSave }: { data: SignInAnswer; busy: boolea
   async function save(e: FormEvent) {
     e.preventDefault();
     if (limitBad || daysBad || draft === null) return;
-    const ok = await onSave({ multipleSessions: shown.several, ...(shown.several ? { maxSessions: limit } : {}), sessionDays: days }, "Saved. It applies from the next sign-in.", "The settings were not saved.", "sessions");
+    // Only what was changed here. Another owner can have changed the rest since this page was opened (#card1566).
+    const changed = {
+      ...(shown.several !== s.multipleSessions && { multipleSessions: shown.several }),
+      ...(shown.several && limit !== s.maxSessions && { maxSessions: limit }),
+      ...(days !== s.sessionDays && { sessionDays: days }),
+    };
+    const ok = !Object.keys(changed).length || await onSave(changed, "Saved. It applies from the next sign-in.", "The settings were not saved.", "sessions");
     if (ok) setDraft(null);
   }
 

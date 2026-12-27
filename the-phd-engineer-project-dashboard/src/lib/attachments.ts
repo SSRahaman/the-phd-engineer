@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import { getDocStore, getObjectStore } from "./store";
-import { compareStrings, type DocQuery, type DocRow } from "./store/docs";
+import { changeDoc, compareStrings, type DocQuery, type DocRow } from "./store/docs";
 import { ATTACHMENTS, SETTINGS } from "./store/collections";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "./sanitize";
 import { OCTET, mediaType, ownType } from "./contentType";
@@ -225,20 +225,24 @@ const days = (v: unknown, fallback: number): number => {
   return Number.isFinite(n) && n >= 0 && n <= 3650 ? n : fallback;
 };
 
+const fileSettings = (d: Partial<FileSettings> | null): FileSettings => ({
+  attachmentRetentionDays: days(d?.attachmentRetentionDays, DEFAULT_FILE_SETTINGS.attachmentRetentionDays),
+  binRetentionDays: days(d?.binRetentionDays, DEFAULT_FILE_SETTINGS.binRetentionDays),
+});
+
 export async function getFileSettings(): Promise<FileSettings> {
-  const d = await (await getDocStore()).get<Partial<FileSettings>>(SETTINGS, "files");
-  return {
-    attachmentRetentionDays: days(d?.attachmentRetentionDays, DEFAULT_FILE_SETTINGS.attachmentRetentionDays),
-    binRetentionDays: days(d?.binRetentionDays, DEFAULT_FILE_SETTINGS.binRetentionDays),
-  };
+  return fileSettings(await (await getDocStore()).get<Partial<FileSettings>>(SETTINGS, "files"));
 }
 
+/** Changes only what `patch` names: somebody else can have the other number open. */
 export async function saveFileSettings(patch: { attachmentRetentionDays?: unknown; binRetentionDays?: unknown }): Promise<FileSettings> {
-  const cur = await getFileSettings();
-  const next: FileSettings = {
-    attachmentRetentionDays: patch.attachmentRetentionDays === undefined ? cur.attachmentRetentionDays : days(patch.attachmentRetentionDays, cur.attachmentRetentionDays),
-    binRetentionDays: patch.binRetentionDays === undefined ? cur.binRetentionDays : days(patch.binRetentionDays, cur.binRetentionDays),
-  };
-  await (await getDocStore()).set(SETTINGS, "files", { ...next, updatedAt: new Date().toISOString() });
-  return next;
+  const saved = await changeDoc<FileSettings & { updatedAt: string }>(await getDocStore(), SETTINGS, "files", (now) => {
+    const cur = fileSettings(now);
+    return {
+      ...(patch.attachmentRetentionDays !== undefined && { attachmentRetentionDays: days(patch.attachmentRetentionDays, cur.attachmentRetentionDays) }),
+      ...(patch.binRetentionDays !== undefined && { binRetentionDays: days(patch.binRetentionDays, cur.binRetentionDays) }),
+      updatedAt: new Date().toISOString(),
+    };
+  });
+  return fileSettings(saved);
 }

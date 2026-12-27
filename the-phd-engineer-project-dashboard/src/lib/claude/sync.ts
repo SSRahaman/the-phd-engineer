@@ -76,8 +76,8 @@ export type SessionDoc = Omit<ClaudeSession, "id"> & {
   /**
    * Every attachment this session's turns show, and up to which turn that list is complete. Kept
    * so housekeeping can tell an image a session still shows without reading every turn of every
-   * session (lib/files.ts). Absent on a session synced before it existed, or with more than
-   * MAX_INDEXED_ATTACHMENTS images — those are read turn by turn.
+   * session (lib/files.ts). Absent on a session synced before it existed, and it stops at
+   * MAX_INDEXED_ATTACHMENTS images. Whatever comes after `attachmentIdsAt` is read turn by turn.
    */
   attachmentIds?: string[];
   attachmentIdsAt?: number;
@@ -437,8 +437,19 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
   const seen = projectId && existing?.projectId === projectId ? existing.skillNames ?? [] : [];
   const used = projectId ? parsed.skills.filter((n) => !seen.includes(n)).slice(0, MAX_SESSION_SKILLS - seen.length) : [];
   const skillNames = projectId && (await rememberSkills(projectId, used, now)) ? [...seen, ...used] : seen;
-  if (skillNames.length) doc.skillNames = skillNames;
-  await docs.set(CLAUDE_SESSIONS, sessionId, { ...doc });
+  if (skillNames.length || existing?.skillNames) doc.skillNames = skillNames;
+  /*
+    >>> RULE: a row that is there is changed, never written anew. A person can remove the session while its
+    piece is being stored. It then came back with a copy that lacked its beginning (#card1566). Now the piece
+    goes too, and the device hears what it hears after any removal: begin again.
+  */
+  if (!existing) await docs.set(CLAUDE_SESSIONS, sessionId, { ...doc });
+  else if (!(await docs.patch(CLAUDE_SESSIONS, sessionId, { ...doc }))) {
+    await getObjectStore().delete(key);
+    await docs.delete(claudeParts(sessionId), pad(offset, 15));
+    for (const r of rows) await docs.delete(claudeTurns(sessionId), r.id);
+    return { ok: false, status: 409, expectedOffset: 0 };
+  }
   publish({ area: "claude", action: event ? "end" : "sync", projectId, entityId: sessionId, by: device.name });
   if (rows.some((r) => (r.data.attachments as string[]).length)) publish({ area: "attachments", action: "create", projectId, entityId: null, by: device.name });
   return { ok: true, byteCount: doc.byteCount, turnCount: doc.turnCount, projectId, added: rows.length };

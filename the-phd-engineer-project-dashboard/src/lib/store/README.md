@@ -5,6 +5,14 @@ never on Firestore or Cloud Storage directly.
 
 For [prompt drafts](../../../docs/prompt-drafts.md), `DocStore.patch` can require an expected revision. Each backend checks it in the same atomic operation as the write. Omitting the revision retains ordinary patch behaviour.
 
+**Two changes of one document at once.** Written back as a whole, the later one takes the earlier one away: a computer that reported itself while a folder was linked lost the link (#card1566). So a document is written in one of three ways:
+
+- `patch` for fields that do not depend on what is stored, such as `lastSeenAt`.
+- `changeDoc` in `docs.ts` for a change that is worked out from what is stored: a computer's folders, the sign-in settings, the file settings. It reads, writes with the revision it saw, and begins again when that was not the last one.
+- `set` only for a whole document that one writer owns: what one computer reports, a new token, a cache.
+
+`test/twoChanges.test.ts` puts a second change between the read and the write of the first, on the memory store and on Firestore's rules.
+
 | Contract | Holds | Implementations |
 |----------|-------|-----------------|
 | `DataStore` (`types.ts`) | the domain: projects, boards, cards, notes, log, SOP, bin… | `rowStore.ts` — one implementation, over a `RowDriver` |
