@@ -68,7 +68,7 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
   as before. Every write tool either says `adds` in `tools.ts` or stands in the list in
   `test/mcpOnce.test.ts`. The dev page `Claude calls.md` has the whole behaviour.
 - **A move or an edit names what it started from** (`edits.ts`): `from` for a move, `bodyVersion` for a
-  card's description, `textVersion` for an SOP step. If that is not how things are now, nothing is
+  card's description, `textVersion` for an SOP step or a project's texts. If that is not how things are now, nothing is
   written and the answer says how they are. The tool looks first, and the route compares once more as
   it writes, because someone can write in between.
 - **A refusal of the whole request carries the id of the call** (`refused` in `lib/mcp/rpc.ts`). A

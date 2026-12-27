@@ -197,6 +197,15 @@ function leanCard(data: unknown): unknown {
 }
 /** An SOP step as a model needs it. phd_update_sop asks for `textVersion`. */
 const sopStep = (step: unknown) => ({ textVersion: textVersion((step as SopStep).text), ...(step as SopStep) });
+/**
+ * The texts of a project that phd_update_project replaces as a whole. One version stands for all four, because one
+ * call can bring several of them.
+ */
+const PROJECT_TEXTS = ["description", "setupGuide", "aiPhilosophy", "uiPhilosophy"] as const;
+type ProjectTexts = Partial<Record<(typeof PROJECT_TEXTS)[number], string | null>>;
+const projectText = (p: ProjectTexts): string => PROJECT_TEXTS.map((k) => `## ${k}\n\n${p[k] || "(empty)"}`).join("\n\n");
+/** A project as a model needs it. `textVersion` comes first, as with a card. */
+const projectWithVersion = (p: unknown) => ({ textVersion: textVersion(projectText(p as ProjectTexts)), ...(p as object) });
 
 const list = (args: Args, key: string): string[] | undefined => {
   const v = args[key];
@@ -296,9 +305,9 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_get_project",
       title: "Get a project",
-      description: "One project's details: description, repository, framework, philosophies, and what its devices last reported about the code (stack, size, libraries).",
+      description: "One project's details: description, repository, framework, philosophies, and what its devices last reported about the code (stack, size, libraries). `textVersion` names its texts as you read them: phd_update_project asks for it.",
       inputSchema: schema({ projectId: PROJECT }, ["projectId"]),
-      run: async (a) => { const id = await pid(a); return call(getProject, "GET", `/api/projects/${id}`, { params: { id } }); },
+      run: async (a) => { const id = await pid(a); return projectWithVersion(await call(getProject, "GET", `/api/projects/${id}`, { params: { id } })); },
     },
     {
       name: "phd_project_context",
@@ -596,15 +605,15 @@ export function buildTools(via: Via): McpTool[] {
         repoUrl: s.str("its git repository URL"),
         framework: s.str("one or more comma-separated technology IDs, e.g. frappe,python or nextjs,react,nodejs"),
       }, ["name"]),
-      run: (a) => call(createProject, "POST", "/api/projects", { body: { name: need(a, "name"), description: opt(a, "description"), repoUrl: opt(a, "repoUrl"), framework: opt(a, "framework") } }),
+      run: async (a) => projectWithVersion(await call(createProject, "POST", "/api/projects", { body: { name: need(a, "name"), description: opt(a, "description"), repoUrl: opt(a, "repoUrl"), framework: opt(a, "framework") } })),
     },
     {
       name: "phd_update_project",
       title: "Update a project",
       destructive: true,
-      description: "Change a project's details: description, repository URL, homepage, setup guide, framework, the AI philosophy (how Claude should work here), the UI philosophy (look and feel), brand colour. Only what you pass changes. Returns the project.",
+      description: "Change a project's details: description, repository URL, homepage, setup guide, framework, the AI philosophy (how Claude should work here), the UI philosophy (look and feel), brand colour. Only what you pass changes. The description, the setup guide and the two philosophies are each replaced as a whole, so pass the `textVersion` that came with the project: if one of them has changed since, nothing is saved and you get the present texts to put your change into. Returns the project.",
       inputSchema: schema({
-        projectId: PROJECT, name: s.str("new name"), description: s.str("what the codebase is"), repoUrl: s.str("git repository URL"),
+        projectId: PROJECT, textVersion: s.str("needed with `description`, `setupGuide`, `aiPhilosophy` or `uiPhilosophy`: the textVersion of the project you read (phd_get_project)"), name: s.str("new name"), description: s.str("what the codebase is"), repoUrl: s.str("git repository URL"),
         homepage: s.str("where the product runs"), setupGuide: s.str("how to set the project up (markdown)"), framework: s.str("one or more comma-separated technology IDs such as frappe,python"),
         aiPhilosophy: s.str("how Claude should work on this project"), uiPhilosophy: s.str("the look and feel to keep to"), brandColor: s.str("hex colour, like #2f6fed"),
       }, ["projectId"]),
@@ -613,7 +622,20 @@ export function buildTools(via: Via): McpTool[] {
         const body: Record<string, string> = {};
         for (const k of ["name", "description", "repoUrl", "homepage", "setupGuide", "framework", "aiPhilosophy", "uiPhilosophy", "brandColor"]) if (typeof a[k] === "string") body[k] = a[k] as string;
         if (!Object.keys(body).length) throw new ToolError("Pass at least one field to change.");
-        return call(patchProject, "PATCH", `/api/projects/${id}`, { params: { id }, body });
+        const save = async (was?: ProjectTexts) => projectWithVersion(await call(patchProject, "PATCH", `/api/projects/${id}`, { params: { id }, body: { ...body, was } }));
+        const texts = PROJECT_TEXTS.filter((k) => body[k] !== undefined);
+        if (!texts.length) return save();
+        let seen: ProjectTexts = {};
+        return replaceText({
+          what: "The project's text", field: "textVersion", version: opt(a, "textVersion"),
+          get next() { return projectText({ ...seen, ...Object.fromEntries(texts.map((k) => [k, body[k].slice(0, 20_000)])) }); },
+          present: async () => {
+            const project = await (await getStore()).getProject(id);
+            if (!project) throw new ToolError("project not found");
+            return projectText(seen = project);
+          },
+          save: () => save(Object.fromEntries(texts.map((k) => [k, seen[k] ?? ""]))),
+        });
       },
     },
     {

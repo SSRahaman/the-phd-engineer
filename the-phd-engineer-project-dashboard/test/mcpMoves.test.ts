@@ -11,11 +11,12 @@ import { BACKENDS, dashboard, person } from "./claudeCalls";
 */
 const { PATCH: patchCard } = await import("../src/app/api/cards/[id]/route");
 const { PATCH: patchSop } = await import("../src/app/api/sop/[id]/route");
+const { PATCH: patchProject } = await import("../src/app/api/projects/[id]/route");
 const { buildTools } = await import("../src/app/api/mcp/tools");
 
 type Store = Awaited<ReturnType<typeof dashboard>>["store"];
 /** Somebody else is quicker by a moment: `first` runs once, just before the store does `method`. */
-function before(store: Store, method: "moveCard" | "updateCard" | "updateSopStep", first: () => Promise<unknown>) {
+function before(store: Store, method: "moveCard" | "updateCard" | "updateSopStep" | "updateProject", first: () => Promise<unknown>) {
   const s = store as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   const real = s[method].bind(store);
   s[method] = async (...args) => { s[method] = real; await first(); return real(...args); };
@@ -132,6 +133,36 @@ for (const backend of BACKENDS) {
     assert.equal((await claude("phd_update_card", { card: card.ref, body: both + " Mended.", bodyVersion: saved.data.bodyVersion })).failed, false);
   });
 
+  test(`${backend}: a project's texts that began with older ones do not replace a person's newer ones (#card1562)`, async () => {
+    const { store, claude, project } = await dashboard(backend), id = project.id, now = async () => (await store.getProject(id))!;
+    await person(patchProject, id, { description: "Sells shoes.", setupGuide: "npm ci" });
+    const read = (await claude("phd_get_project", { projectId: id })).data;
+    await person(patchProject, id, { description: "Sells shoes, only in Europe." });
+    const old = await claude("phd_update_project", { projectId: id, description: "Sells shoes and boots.", homepage: "https://example.com", textVersion: read.textVersion });
+    assert.deepEqual([old.failed, (await now()).description, (await now()).homepage], [true, "Sells shoes, only in Europe.", null], "nothing at all was saved");
+    const version = /^Nothing was saved\. The project's text is another one by now\. The present text is below, textVersion "([0-9a-f]{12})"\. [^]*## description\n\nSells shoes, only in Europe\.\n\n## setupGuide\n\nnpm ci\n/.exec(old.text)?.[1];
+    assert.ok(version, old.text);
+    const both = { projectId: id, description: "Sells shoes and boots, only in Europe.", textVersion: version };
+    const saved = await claude("phd_update_project", both);
+    assert.deepEqual([saved.failed, (await now()).description], [false, both.description]);
+    assert.equal((await claude("phd_update_project", both)).failed, false, "the same call again: the text is there already");
+    assert.equal((await claude("phd_update_project", { projectId: id, uiPhilosophy: "Quiet.", textVersion: saved.data.textVersion })).failed, false, "the answer of an edit is enough for the next one");
+    assert.match((await claude("phd_update_project", { projectId: id, setupGuide: "yarn" })).text, /^Nothing was saved\. Say in `textVersion` which text you began with\./);
+    assert.equal((await claude("phd_update_project", { projectId: id, homepage: "https://example.com", brandColor: "#2f6fed" })).failed, false, "none of these texts, no version");
+    const made = (await claude("phd_create_project", { name: "Second shop" })).data;
+    assert.equal((await claude("phd_update_project", { projectId: made.id, description: "New.", textVersion: made.textVersion })).failed, false, "a project Claude has just made");
+    // A person writes between the look and the write.
+    const last = (await claude("phd_get_project", { projectId: id })).data;
+    before(store, "updateProject", () => person(patchProject, id, { description: "The person was faster." }));
+    assert.equal((await claude("phd_update_project", { projectId: id, description: "Claude's words.", textVersion: last.textVersion })).failed, true);
+    assert.equal((await now()).description, "The person was faster.");
+    // Something else about the project changed in that moment: Claude's text is saved.
+    const free = (await claude("phd_get_project", { projectId: id })).data;
+    before(store, "updateProject", () => person(patchProject, id, { homepage: "https://example.org" }));
+    assert.equal((await claude("phd_update_project", { projectId: id, description: "Claude's words.", textVersion: free.textVersion })).failed, false);
+    assert.deepEqual([(await now()).description, (await now()).homepage], ["Claude's words.", "https://example.org"]);
+  });
+
   test(`${backend}: an edit without a version is refused, except when no text can be lost`, async () => {
     const { store, claude, card } = await withCard({ body: "Totals are off." });
     const none = await claude("phd_update_card", { card: card.ref, title: "Other", body: "New" });
@@ -225,11 +256,12 @@ test("firestore: the check and the write are one step, also when many calls over
   assert.equal(moves.filter((m) => m.note).length, told.filter(Boolean).length);
 });
 
-test("the tools ask for it: `from` is required, the two versions are named with the text they belong to", () => {
+test("the tools ask for it: `from` is required, each version is named with the text it belongs to", () => {
   const tool = (name: string) => buildTools({ origin: "http://dashboard", headers: {} }).find((t) => t.name === name)!;
   const schemaOf = (name: string) => tool(name).inputSchema as { required?: string[]; properties: Record<string, { description: string }> };
   assert.deepEqual(schemaOf("phd_move_card").required, ["card", "lane", "from"]);
   assert.match(tool("phd_move_card").description, /Name the lane you saw it in as `from`/);
   assert.match(schemaOf("phd_update_card").properties.bodyVersion.description, /^needed with `body`/);
   assert.match(schemaOf("phd_update_sop").properties.textVersion.description, /^needed with `text`/);
+  assert.match(schemaOf("phd_update_project").properties.textVersion.description, /^needed with `description`, `setupGuide`, `aiPhilosophy` or `uiPhilosophy`/);
 });

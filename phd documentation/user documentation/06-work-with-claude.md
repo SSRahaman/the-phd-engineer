@@ -34,7 +34,7 @@ You can move a card or rewrite its text at any time. Claude cannot undo it by ac
 | Move a card to **Done** | Moves it to **Testing** | The card stays in **Done**. Claude is told where it is and who moved it. |
 | Rewrite a description, or a step in **SOP** | Sends a text it began before yours | Your text stays. Claude is given it and asked to add its part. |
 
-This covers the lane, the description and the steps in **SOP**. For the title, the tags and the priority, the last change counts.
+This covers the lane, the description and the steps in **SOP**, and the description, the setup steps and the two texts for Claude under **Overview → Edit**. For the title, the tags and the priority, the last change counts.
 
 **If the connection drops** while Claude adds a card or a note, Claude may send it again. Within 10 minutes the dashboard keeps it once. To see what happened to a card, open it and read **History**.
 

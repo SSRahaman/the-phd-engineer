@@ -37,13 +37,15 @@ A call that broke, or whose server stopped, may have stored its thing without te
 | `phd_move_card` | `from`, the lane it saw the card in | Any look at the card or the board |
 | `phd_update_card` with a new `body` | `bodyVersion` | Every answer that shows one card |
 | `phd_update_sop` with a new `text` | `textVersion` | `phd_list_sop`, or the answer of the last change |
+| `phd_update_project` with a new description, setup guide or philosophy | `textVersion`, one for all four texts | `phd_get_project`, or the answer of the last change. Not `phd_project_context`: it shortens a long text |
 
 A version is twelve characters of the SHA-256 of the text. When things have changed, nothing is written. The answer says where the card is, who moved it last and when. For a text it holds the present one and its version, so Claude can put both together and send the call again.
 
-The tool looks first. The route compares once more in the write (`fromColumnId`, `bodyWas`, `textWas`), because a person can be quicker by a moment. Its 409 means: look again.
+The tool looks first. The route compares once more in the write (`fromColumnId`, `bodyWas`, `textWas`, `was`), because a person can be quicker by a moment. Its 409 means: look again.
 
 - **A card that is in the new lane already is no fault,** and neither is a text that is there already. The note is kept once, and the order of the lane stays.
-- **Not checked:** title, kind, tags, priority and app. There the last change counts.
+- **Not checked:** title, kind, tags, priority and app of a card; name, addresses, framework and colour of a project. There the last change of Claude's counts. A person's form names all its fields ([Releases](Releases.md)).
+- **One version for the four texts of a project,** because one call can bring several. When a person changed another of the four meanwhile, Claude is asked too, and sends the call again with the new version (#card1562).
 - **A late copy of a move is carried out** when the card is back in the lane it names. Nothing in the call tells the two apart.
 
 ## An older client
@@ -51,7 +53,7 @@ The tool looks first. The route compares once more in the write (`fromColumnId`,
 The list of tools comes from the dashboard, so `phd` needs no update. A session that began before the release keeps the old list until it is started again:
 
 - A move without `from` works as before, except that it takes no card out of the last lane.
-- A new description or step without its version is refused. The answer names the field and holds the present text.
+- A new description, step or project text without its version is refused. The answer names the field and holds the present text.
 
 ## When no answer comes
 
