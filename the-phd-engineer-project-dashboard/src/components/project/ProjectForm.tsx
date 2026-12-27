@@ -40,9 +40,12 @@ const KEYS = Object.keys(FIELDS) as Key[];
 const fieldsOf = (project: Project) => Object.fromEntries(KEYS.map((k) => [k, project[k] ?? ""])) as Form;
 /** The fields a person changed: what each is now, and what it was when they began with it. */
 interface Edits { value: Partial<Form>; was: Partial<Form> }
+const differs = ({ value, was }: Edits) => KEYS.some((k) => value[k] !== was[k]);
 
 export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved }: { project: Project; canAssignAccounts?: boolean; open: boolean; onClose: () => void; onSaved: () => void }) {
-  const there = fieldsOf(project);
+  // A save answers with the project. That one counts until the page has been read again.
+  const [answered, setAnswered] = useState<Project | null>(null);
+  const there = fieldsOf(answered && answered.updatedAt > project.updatedAt ? answered : project);
   const draft = useDraft<Edits>(`project/${project.id}/form`);
   const { value, was } = draft.now ?? { value: {}, was: {} };
   const form: Form = { ...there, ...value };
@@ -50,7 +53,8 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
   const strayed = KEYS.filter((k) => value[k] !== undefined && was[k] !== there[k] && value[k] !== there[k]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  function keep(next: Edits) { setError(""); draft.set(KEYS.some((k) => next.value[k] !== next.was[k]) ? next : null); }
+  /** Typed back to what it was is no edit, unless a save is on its way: the server has the other words by then. */
+  function keep(next: Edits) { setError(""); draft.set(busy || differs(next) ? next : null); }
   const set = (k: Key) => (typed: string) => {
     const now = draft.read() ?? { value: {}, was: {} };
     keep({ value: { ...now.value, [k]: typed }, was: { ...now.was, [k]: now.was[k] ?? there[k] } });
@@ -65,16 +69,22 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
     if (!Object.keys(body).length) { draft.set(null); onClose(); return; }
     setBusy(true); setError("");
     const res = await fetch(`/api/projects/${project.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, was: sent!.was }) }).catch(() => null);
+    const answer = (await res?.json().catch(() => null)) as (Project & { error?: string; code?: string }) | null;
     setBusy(false);
-    const answer = (await res?.json().catch(() => null)) as (Partial<Project> & { error?: string; code?: string }) | null;
     if (!res?.ok) {
+      const left = draft.read();
+      if (left) keep(left);                             // typed back while it was on its way: nothing to save
       draft.wait();
       if (answer?.code === "changed") onSaved();        // reads the page again, so the form can show the other text
       setError(res?.status === 409 && answer?.code !== "changed" ? "Another project already has that name. Choose a different one." : answer?.error || "The project was not saved. Check the connection and try again.");
       return;
     }
+    setAnswered(answer);
     // Typed on while it was saved: that goes on from what the server has now.
-    const left = !draft.saved(sent, (since) => ({ ...since, was: { ...since.was, ...Object.fromEntries(Object.keys(body).map((k) => [k, answer?.[k as Key] ?? ""])) } }));
+    const left = !draft.saved(sent, ({ value, was }) => {
+      const next = { value, was: { ...was, ...Object.fromEntries(Object.keys(body).map((k) => [k, answer?.[k as Key] ?? ""])) } };
+      return differs(next) ? next : null;
+    });
     toast("Project saved.", "success");
     onSaved();
     if (left) draft.wait(); else onClose();
