@@ -1,6 +1,6 @@
 # src/components/board
 
-BoardView renders the card lanes and filters. Keep the open badge totals separate from search results and per-lane counts. Refresh, coming back to the tab and live changes (off by default) share `useBoard`. See [the board guide](../../../docs/board.md).
+The board of a project: its lanes, its cards, and the panel of the open card.
 
 | File | What it holds |
 | --- | --- |
@@ -13,3 +13,5 @@ BoardView renders the card lanes and filters. Keep the open badge totals separat
 | `api.ts` | One way to send a request, and what to tell the person when it fails. |
 
 The tests are `boardDrag`, `boardModel` and `boardStore` in `test/`.
+
+BoardView renders the card lanes and filters. Keep the open badge totals separate from search results and per-lane counts. Refresh, coming back to the tab and live changes (off by default) share `useBoard`. See [the board guide](../../../docs/board.md).

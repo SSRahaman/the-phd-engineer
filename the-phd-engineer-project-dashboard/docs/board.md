@@ -14,7 +14,7 @@ With `PHD_LIVE_UPDATES=1` the board also follows the shared `/api/live` stream. 
 
 Moves go to the server in the order they were made, each when the one before is answered: the server counts a place as it finds the lane. After the last one the board is read once. A page that is closed sends what still waits at once.
 
-After the browser’s **Back**, Next shows a page with the answer of its first visit, however old. `useBoard` finds the board of that visit by this very answer. The moves are there at once, and one read brings what else has changed. Home reads its page once more for the same reason (`afterBack` of `LiveRefresh`). A page opened by a link is new and reads nothing more.
+After the browser’s **Back**, Next shows a page with the answer of its first visit, however old. `useBoard` finds the board of that visit by this very answer. The moves are there at once, and one read brings what else has changed. Home reads its page once more for the same reason (`LiveRefresh`). A page opened by a link is new and reads nothing more.
 
 **Refresh** cancels any queued reload and reads immediately. Keep the last board on failure and show a message. Search, app scope and kind filters stay local.
 
@@ -34,6 +34,10 @@ A lane is drawn to its end after a card was added to it, so that the new card is
 
 To test, use a board with more than 50 cards in one lane. Drag a card below the last one shown and check that it stays on screen. Search for a card that is not drawn. Open a card, edit its description and save. Pick up the 49th card with **Space** and press the down arrow four times: it stays in its lane.
 
+## Two people write one description
+
+A draft remembers the text it began with and sends it along (`bodyWas`). When the card holds another text by then, usually Claude’s, the answer is 409 and nothing is saved. The editor stays open with what was typed, and a message says what to do. A move of the card in the meantime does not matter. A caller that sends no `bodyWas`, like `phd_update_card`, replaces the text as before.
+
 ## Which lane and which place a dragged card gets
 
 **The pointer decides the lane, and the nearest card only the place in it** (`laneAt` and `placeOver` in `model.ts`). The lane is the one the pointer is over, or the nearest one beside it. How tall it is and what it holds does not matter.
@@ -49,10 +53,6 @@ Until 27 Dec 2026 the nearest corner of any card or lane decided both. In the mi
 The checks are in `boardDrag.test.ts` (which lane, with the old back and forth played again), `boardModel.test.ts` (which place, and the words) and `boardStore.test.ts` (which answer counts, and the order of the moves).
 
 To test, let a card go in the middle of an empty lane, slowly, near its top. Put one back in its place with **Bugs** on, and look with **All** whether it still lies there. Press **Space** on a card, an arrow key three times and **Space** again.
-
-## Two people write one description
-
-A draft remembers the text it began with and sends it along (`bodyWas`). When the card holds another text by then, usually Claude’s, the answer is 409 and nothing is saved. The editor stays open with what was typed, and a message says what to do. A move of the card in the meantime does not matter. A caller that sends no `bodyWas`, like `phd_update_card`, replaces the text as before.
 
 ## Where a moved card lands
 
