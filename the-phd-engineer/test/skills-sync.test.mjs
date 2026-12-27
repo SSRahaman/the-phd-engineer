@@ -656,6 +656,14 @@ test("a change that waits is not sent again because somebody else's version came
   assert.match(r.stdout, /v3, sent from somewhere else, waits for the owner too/);
 });
 
+test("an edit that goes back to an earlier text of one's own is sent: the owner publishes the newest version, and that one held the other text (#card1560)", async () => {
+  await installed();
+  for (const text of ["first\n", "second\n", "first\n"]) { put({ "references/guide.md": text }); await sync("field-notes"); }
+  assert.deepEqual([fake.pending.get("field-notes").label, waiting()["references/guide.md"]], ["v4", "first\n"]);
+  const r = await sync("field-notes");
+  assert.match(r.stdout, /sent already v4\./, "said once, sent once");
+});
+
 test("the owner went back to a version sent from here: the text they took back is replaced here, never sent again (#card1560)", async () => {
   await installed();
   put({ "SKILL.md": md("# Mine") }); await sync("field-notes"); fake.publish("field-notes"); await sync("field-notes");

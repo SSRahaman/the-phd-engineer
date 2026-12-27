@@ -411,9 +411,10 @@ function guideProblem({ name, pub }, { guide, removed }) {
 async function send(c, { files, digest, changed, added, replaced, removed }) {
   const { api, env, name, pub, check, library } = c, versions = await c.versions();
   const lists = { brought: pub ? [...changed, ...added] : true, dropped: removed };
-  // the very same files are there already: as the newest version, or as one that is still open or was turned down.
+  // the very same files are there already: as the newest version, or as one that is still open or was turned down. Not as
+  // one that a later version from here has replaced: the owner publishes the newest, and it holds the other text (#card1560).
   // Also a version whose answer was lost on the way back: from now on it is known as this folder's
-  const held = versions.find((v, i) => v.digest === digest && (i === 0 || v.state === "pending" || v.state === "rejected"));
+  const held = versions.find((v, i) => v.digest === digest && (i === 0 || (v.state === "pending" && v.seq > (c.waits?.seq ?? 0)) || v.state === "rejected"));
   if (held) {
     if (!check) rememberSent(env, c.dir, { library, name, ...held, ...lists });
     return known(c, held);
