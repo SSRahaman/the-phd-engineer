@@ -1,0 +1,268 @@
+/**
+ * One product, several services: what a master folder or a bench holds, and what `phd link --all` makes of each folder.
+ *
+ * >>> RULE: nothing here writes, on this computer or in the dashboard. A person sees the plan first and says yes to it
+ * (lib/commands/linkAll.mjs).
+ *
+ * >>> RESTRICTION: a folder can come from a downloaded archive, with a `.git/config` that runs programs. So every question about a
+ * repository goes through lib/git.mjs, and the walk follows no link.
+ */
+import { lstatSync, realpathSync } from "node:fs";
+import { readdir } from "node:fs/promises";
+import path from "node:path";
+import { commonGitDir, remoteOf, repoRoot } from "./git.mjs";
+import { isBench, scanBench } from "./index/frappe.mjs";
+import { IGNORE } from "./index/walk.mjs";
+import { Fail, printable } from "./log.mjs";
+import { sameFolder } from "./masterRepo.mjs";
+import { home } from "./paths.mjs";
+import { activeLink } from "./project.mjs";
+import { describeRemote } from "./remoteUrl.mjs";
+import { manifestWanted } from "./stacks.mjs";
+
+const DEPTH = 3;              // folders below the master folder
+const MOST = 30;              // repositories: with more it is the folder of everything, not of one product
+const MOST_FOLDERS = 4000;    // looked into, for the same reason
+const AT_ONCE = 6;            // repositories that Git is asked about at the same time
+
+const ONE_PRODUCT = "This is meant for the folder of one product";
+const RUN_THERE = "open the folder that holds the services of one product, and run phd link --all there";
+
+const isDir = (p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
+/** Is `dir` the folder `inner`, or one above it? Compared on the disk. */
+function holds(dir, inner) {
+  for (let cur = inner; ; cur = path.dirname(cur)) {
+    if (sameFolder(dir, cur)) return true;
+    if (path.dirname(cur) === cur) return false;
+  }
+}
+/** A bench always has the framework among its apps. A repository of several programs can have `apps` and a `Procfile` too. */
+const realBench = async (dir) => await isBench(dir) && isDir(path.join(dir, "apps", "frappe"));
+async function benchAround(dir) {
+  for (let cur = dir; ; cur = path.dirname(cur)) {
+    if (await realBench(cur)) return cur;
+    if (path.dirname(cur) === cur) return null;
+  }
+}
+
+/** The folder that the command is about: the bench around `cwd`, or `cwd` itself. → `{ root, bench, repository }` */
+export async function masterFolder(cwd, env) {
+  const here = path.resolve(cwd);
+  let house = home(env);
+  try { house = realpathSync(house); } catch { /* no such folder: nothing holds it */ }
+  const tooWide = (dir) => holds(dir, house);
+  const bench = await benchAround(here);
+  if (bench && !tooWide(bench)) return { root: bench, bench: true, repository: await isRepository(bench) };
+  if (tooWide(here)) throw new Fail(`${ONE_PRODUCT}, and this is ${sameFolder(here, house) ? "your home folder" : "a folder around your home folder"}`, { fix: RUN_THERE });
+  const top = await repoRoot(here);
+  // A home folder kept in Git (its settings files) is around everything, and says nothing about this folder.
+  if (!top || tooWide(top)) return { root: here, bench: false, repository: false };
+  if (!sameFolder(top, here)) throw new Fail(`This folder is a part of the repository ${printable(top)}`, { fix: `run phd link --all in that folder, or in the one around it that holds all services` });
+  return { root: top, bench: false, repository: true };
+}
+async function isRepository(dir) {
+  const top = await repoRoot(dir);
+  return !!top && sameFolder(top, dir);
+}
+
+const program = manifestWanted();
+/** A page alone is a document as often as a website, so `index.html` is no sign of a program here. */
+const isProgram = (e, rel) => e.name !== "index.html" && program(e.name, rel ? `${rel}/${e.name}` : e.name, e.isDirectory());
+
+/** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). */
+async function walk(root) {
+  const repositories = [], programs = [], benches = [];
+  const queue = [{ dir: root, rel: "", depth: 0, inProgram: false }];
+  for (let opened = 0; queue.length; opened++) {
+    if (opened > MOST_FOLDERS) throw new Fail(`More than ${MOST_FOLDERS.toLocaleString("en-US")} folders are in this one. ${ONE_PRODUCT}`, { fix: RUN_THERE });
+    const { dir, rel, depth, inProgram } = queue.shift();
+    let entries;
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { continue; }      // not ours to read
+    let here = inProgram;
+    if (depth) {
+      if (entries.some((e) => e.name === ".git")) {
+        repositories.push(rel);
+        if (repositories.length > MOST) throw new Fail(`More than ${MOST} repositories are in this folder. ${ONE_PRODUCT}`, { fix: RUN_THERE });
+        continue;
+      }
+      if (await realBench(dir)) { benches.push(rel); continue; }
+      if (!here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
+    }
+    if (depth === DEPTH) continue;
+    const below = entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !IGNORE.has(e.name)).map((e) => e.name).sort((a, b) => a.localeCompare(b));
+    for (const name of below) queue.push({ dir: path.join(dir, name), rel: rel ? `${rel}/${name}` : name, depth: depth + 1, inProgram: here });
+  }
+  return { repositories, programs, benches };
+}
+
+/**
+ * The services of a master folder.
+ * → `{ services: [{ rel, dir, address }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
+ *   working copy of the repository in `of`), "bench" or "closed" (Git does not open it).
+ */
+export async function findServices({ root, repository }) {
+  const { repositories, programs, benches } = await walk(root);
+  const looked = [];
+  for (let i = 0; i < repositories.length; i += AT_ONCE) {
+    looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
+      const dir = await repoRoot(path.join(root, rel));
+      if (!dir || !sameFolder(dir, path.join(root, rel))) return { rel };
+      return { rel, dir, shared: await commonGitDir(dir), address: await remoteOf(dir), copy: !isDir(path.join(dir, ".git")) };
+    })));
+  }
+  const services = [], left = [], owner = new Map();
+  if (repository) owner.set(await commonGitDir(root), "");
+  // the first copy keeps the repository itself, and the others only point to it
+  for (const s of [...looked].sort((a, b) => (a.copy ? 1 : 0) - (b.copy ? 1 : 0))) {
+    if (!s.dir) left.push({ rel: s.rel, why: "closed" });
+    else if (owner.has(s.shared)) left.push({ rel: s.rel, why: "copy", of: owner.get(s.shared) });
+    else { owner.set(s.shared, s.rel); services.push({ rel: s.rel, dir: s.dir, address: s.address }); }
+  }
+  services.sort((a, b) => repositories.indexOf(a.rel) - repositories.indexOf(b.rel));
+  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
+}
+
+/** The apps of a bench: the team's own, each with the project it was given by hand, and the ones of Frappe. */
+export async function findApps(bench, cfg) {
+  const facet = await scanBench(bench);
+  const own = facet.apps.filter((a) => !a.core).map((a) => {
+    const dir = path.join(bench, "apps", a.name), { link } = activeLink(dir, cfg);
+    return { name: a.name, dir, address: a.remoteUrl, project: link && sameFolder(link.root, dir) ? link.project : null };
+  });
+  return { own, stock: facet.apps.filter((a) => a.core).map((a) => a.name) };
+}
+
+/** Does this folder itself hold a program, beside the ones in the folders below? */
+export async function holdsProgram(dir) {
+  try { return (await readdir(dir, { withFileTypes: true })).some((e) => isProgram(e, "")); } catch { return false; }
+}
+
+/** Is `phd link --all` the command for this folder? For `phd link` in a folder without a repository. Never throws. */
+export async function holdsServices(cwd, env) {
+  try {
+    const master = await masterFolder(cwd, env);
+    return master.bench || (await findServices(master)).services.length > 0;
+  } catch { return false; }
+}
+
+/** What `.phd.json` in this very folder says. → `{ project }`, `{ other: true }` (another dashboard) or null */
+export function ownLink(dir, cfg) {
+  const { link, found } = activeLink(dir, cfg), at = link ?? found;
+  if (!at || !sameFolder(at.root, dir)) return null;
+  return link ? { project: link.project } : { other: true };
+}
+
+/** Two names that differ only in capital letters and signs are one name to the dashboard (`slugify` in its projects route). */
+export const nameKey = (name) => name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || name.toLowerCase();
+/** A folder's name as a person reads it: no signs that a terminal would act on, one space between words. */
+export const plainName = (name) => printable(name.normalize("NFC").replace(/\s+/g, " ")).trim().slice(0, 200);
+/** `github.com/demo-work/backend`: how two spellings of one address are known as one, here and in the dashboard (`repoSlug`). */
+export const shortAddress = (url) => describeRemote(url).webUrl?.replace(/^https:\/\//, "") ?? null;
+const addressKey = (url) => shortAddress(url)?.toLowerCase() ?? null;
+const addressesOf = (p) => [p.repoUrl, p.githubUrl, p.gitlabUrl].map(addressKey).filter(Boolean);
+
+/** What a service is called beside the others: the name of its folder, or the way to it when two folders have one name. */
+function rolesOf(services) {
+  const last = (rel) => plainName(path.posix.basename(rel)) || "service", count = new Map();
+  for (const s of services) count.set(nameKey(last(s.rel)), (count.get(nameKey(last(s.rel))) ?? 0) + 1);
+  return new Map(services.map((s) => [s, count.get(nameKey(last(s.rel))) > 1 ? plainName(s.rel.replaceAll("/", " ")) : last(s.rel)]));
+}
+
+/**
+ * What becomes of each folder.
+ *
+ * >>> RULE: one project belongs to one folder. The dashboard keeps one folder of a computer for each project, so a second one would take it
+ * from the first. And what is sure comes first: what the person chose, then `.phd.json`, the Git address, the path, and the
+ * name last.
+ *
+ * >>> WHY it does not ask `/api/agent/resolve` for each folder: that answers with the project of the folder AROUND when it
+ * knows nothing better. As soon as the master folder is linked, every new service in it would belong to the master's project.
+ *
+ * @param {object} o
+ * @param {{ dir: string, rel: string, address: string | null, own: object | null }[]} o.folders   the master folder first (`rel` is "")
+ * @param {object[]} o.projects       what `GET /api/projects` serves
+ * @param {Map<string, object>} o.choices   dir → `{ out }`, `{ project }` (an id) or `{ name }`: what the person typed
+ * @param {(project: string, dir: string) => string | null} o.elsewhere   the other folder on this computer that has the project
+ * @returns {{ product: string, folders: object[] }}   each folder with `role`, `does` ("linked", "join", "new" or "out"), and with it
+ *   `project` and `by`, `name`, or `why` with `of` (the folder that has it) or `at` (its path)
+ */
+export function planFolders({ folders, projects, choices = new Map(), elsewhere = () => null }) {
+  const [master, ...services] = folders, roles = rolesOf(services);
+  const plan = folders.map((f) => ({ ...f, role: f === master ? "master folder" : roles.get(f) }));
+  const usedBy = new Map(), open = () => plan.filter((f) => !f.does);
+  const give = (f, project, does, by) => {
+    const other = usedBy.get(project.id), at = other ? null : elsewhere(project.id, f.dir);
+    if (other) return Object.assign(f, { does: "out", why: "copy", of: other.rel, project });
+    if (at) return Object.assign(f, { does: "out", why: "elsewhere", at, project });
+    usedBy.set(project.id, f);
+    return Object.assign(f, { does, by, project });
+  };
+
+  for (const f of plan) {
+    const c = choices.get(f.dir);
+    if (c?.out) Object.assign(f, { does: "out", why: "chosen" });
+    else if (c?.project) give(f, projects.find((p) => p.id === c.project), "join", "choice");
+    else if (c?.name) Object.assign(f, { does: "new", name: c.name });
+  }
+  for (const f of open()) {
+    if (!f.own) continue;
+    const project = projects.find((p) => p.id === f.own.project);
+    if (project) give(f, project, "linked", "link");
+    else Object.assign(f, { does: "out", why: f.own.other ? "dashboard" : "gone" });
+  }
+  const seen = new Map(plan.filter((f) => f.does && f.does !== "out" && f.address).map((f) => [addressKey(f.address), f]));
+  for (const f of open()) {
+    const key = addressKey(f.address);
+    if (!key) continue;
+    if (seen.has(key)) { Object.assign(f, { does: "out", why: "copy", of: seen.get(key).rel }); continue; }
+    seen.set(key, f);
+    const all = projects.filter((p) => addressesOf(p).includes(key)), project = all.find((p) => !usedBy.has(p.id)) ?? null;
+    if (project) give(f, project, "join", "address");
+  }
+  /** A project that has another Git address is about another repository, whatever its path or name says. */
+  const fits = (f, p) => !usedBy.has(p.id) && !(f.address && addressesOf(p).length);
+  for (const f of open()) {
+    const project = projects.find((p) => p.rootPath && p.rootPath.replace(/\/+$/, "") === f.dir && fits(f, p));
+    if (project) give(f, project, "join", "path");
+  }
+
+  const planned = new Set(plan.filter((f) => f.does === "new").map((f) => nameKey(f.name)));
+  const settle = (f, wanted, others) => {
+    const same = projects.find((p) => nameKey(p.name) === nameKey(wanted));
+    if (same && !planned.has(nameKey(wanted)) && fits(f, same) && !elsewhere(same.id, f.dir)) return give(f, same, "join", "name");
+    const free = (name) => !planned.has(nameKey(name)) && !projects.some((p) => nameKey(p.name) === nameKey(name));
+    let name = wanted;
+    for (let i = 0; !free(name); i++) name = others(i);
+    planned.add(nameKey(name));
+    return Object.assign(f, { does: "new", name });
+  };
+  const folder = plainName(path.basename(master.dir)) || "My product", first = plan[0];
+  if (!first.does) settle(first, folder, (i) => `${folder} master folder${i ? ` ${i + 1}` : ""}`);
+  const product = first.does === "new" ? first.name : first.project && first.does !== "out" ? plainName(first.project.name) : folder;
+  for (const f of open()) {
+    // "shop-backend" in the folder "shop" has the name of the product already
+    const name = nameKey(f.role).startsWith(`${nameKey(product)}-`) ? f.role : `${product} ${f.role}`;
+    settle(f, name, (i) => `${name} ${i + 2}`);
+  }
+  return { product, folders: plan };
+}
+
+/**
+ * The group that connects them: the one of the master folder, else the one most services are in, else an empty one with the name of the
+ * product (a run that was cut off left it), else a new one.
+ * → null when there is nothing to connect, or `{ id, name, joins: [folder], stays: [{ folder, group }] }`; `id` null is a new group
+ */
+export function planGroup({ product, folders, groups }) {
+  const members = folders.filter((f) => f.does !== "out");
+  if (members.length < 2) return null;
+  const count = new Map();
+  for (const f of members) if (f.project?.groupId) count.set(f.project.groupId, (count.get(f.project.groupId) ?? 0) + 1);
+  const mine = folders[0].does === "out" ? null : folders[0].project?.groupId, most = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const known = (id) => groups.find((g) => g.id === id) ?? (id ? { id, name: product } : null);
+  const group = known(mine) ?? known(most) ?? groups.find((g) => !g.members?.length && nameKey(g.name) === nameKey(product)) ?? { id: null, name: product };
+  return {
+    id: group.id, name: plainName(group.name),
+    joins: members.filter((f) => !f.project?.groupId),
+    stays: members.filter((f) => f.project?.groupId && f.project.groupId !== group.id).map((f) => ({ folder: f, group: plainName(known(f.project.groupId).name) })),
+  };
+}
