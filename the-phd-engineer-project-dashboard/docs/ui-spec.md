@@ -169,7 +169,7 @@ never broken: a table with no room scrolls inside itself.
   than a word. The words stay until they are saved, **Cancel** becomes **Discard**, and nobody's text is replaced
   without a question ([Drafts](drafts.md)).
 - Existing house components stay and are restyled: `Dropdown`, `MultiSelect`, `ConfirmButton`
-  (two-step destructive), `Tooltip`, `Toaster` (`toast()`), `ProjectPicker`, `AppScope`.
+  (two-step destructive), `Tooltip`, `Toaster` (`toast()`), `AppScope`.
 
 ## 4. Shell (`src/app/layout.tsx` + `src/components/AppShell.tsx`)
 
@@ -240,14 +240,15 @@ One box that finds anything in the workspace and jumps to any page. Design: `doc
   selection; it never shows a second "hovered" row beside the selected one.
 - **Keys.** Up and Down move and wrap; Page Up and Page Down move by eight; Home and End go to the
   first and last row only while the field is empty (with words in it they are the caret's). Enter opens;
-  Ctrl or Cmd with Enter opens in a new tab; Esc closes. Focus never leaves the field.
+  Ctrl or Cmd with Enter opens in a new tab; Esc closes. Focus never leaves the field,
+  except with Tab to **Try again**, which gives it back when it is pressed.
 - **A row is a link** (`<a role="option">`): middle click and "open in a new tab" work as on any link.
 - **Matches** are marked with `<mark>`: weight plus `--accent-soft`, never colour alone. Titles and
   excerpts are drawn as text; nothing stored in the workspace is ever turned into markup.
 - **Honesty.** While the answer for the typed words is on its way, the old hits stay (no flicker), a
   `Spinner` shows in the head, and Enter does not open an old hit. An answer that is not whole says so
-  under the list ("Not searched just now: …", "Only the newest part was searched: …"). A failure says
-  "Search is not available right now." and the page rows still work.
+  under the list ("Not searched just now: …", "Only the newest part was searched: …"). A failure
+  says why under the list, with **Try again** beside it (`LoadFailed`), and the page rows still work.
 - **Screen readers.** The field is a `combobox` that controls a `listbox` of `option`s in labelled
   `group`s; the selected option is announced through `aria-activedescendant`; the count is spoken from
   a polite live region once the answer is in, and never while typing. The button names its key with

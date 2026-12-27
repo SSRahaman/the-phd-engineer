@@ -1,8 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { noAnswer, refused } from "@/lib/liveConnection";
 import { useLive } from "@/lib/useLive";
-import { explain, request } from "../auth/api";
+import { getJson, type Failed } from "../ui/useFetched";
 
 /**
  * One list of the Access page (GET `url`), kept current.
@@ -14,18 +13,17 @@ import { explain, request } from "../auth/api";
  * >>> A failed reload keeps what is on screen and says so — an empty list would read as
  * "nothing has access", which is the one thing this page must never get wrong.
  */
-export function useAccessList<T>(url: string): { data: T | null; error: string; loaded: boolean; reload: () => void } {
-  const [state, setState] = useState<{ data: T | null; error: string; loaded: boolean }>({ data: null, error: "", loaded: false });
+export function useAccessList<T>(url: string): { data: T | null; failed: Failed | null; loaded: boolean; reload: () => void } {
+  const [state, setState] = useState<{ data: T | null; status: number | null; busy: boolean; loaded: boolean }>({ data: null, status: null, busy: false, loaded: false });
   const seq = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const since = useRef(0);
 
   const load = useCallback(async () => {
     const mine = ++seq.current;
-    const r = await request<T>("GET", url);
+    const { data, status } = await getJson<T>(url, "no-store");
     if (mine !== seq.current) return;
-    if (r.status === 0) noAnswer(); else if (r.status === 401) refused();
-    setState((s) => (r.ok ? { data: r.data, error: "", loaded: true } : { data: s.data, error: explain(r, "This list could not be loaded."), loaded: true }));
+    setState((s) => ({ data: status === null ? data : s.data, status, busy: false, loaded: true }));
   }, [url]);
 
   useEffect(() => {
@@ -50,6 +48,7 @@ export function useAccessList<T>(url: string): { data: T | null; error: string; 
     return () => window.removeEventListener("focus", onFocus);
   }, [onLive]);
 
-  const reload = useCallback(() => { void load(); }, [load]);
-  return { ...state, reload };
+  const reload = useCallback(() => { setState((s) => ({ ...s, busy: true })); void load(); }, [load]);
+  const { data, status, busy, loaded } = state;
+  return { data, loaded, reload, failed: status === null ? null : { stale: data !== null, status, busy, onRetry: reload } };
 }

@@ -18,7 +18,7 @@ import { useAccessList } from "./useAccessList";
  * whether it may still come in.
  */
 export function DevicesTab() {
-  const { data, error, loaded, reload } = useAccessList<{ tokens: AccessToken[] }>("/api/access/tokens");
+  const { data, failed, loaded, reload } = useAccessList<{ tokens: AccessToken[] }>("/api/access/tokens");
   const [failure, setFailure] = useState("");
   const devices = (data?.tokens ?? []).filter((t) => t.kind === "device");
 
@@ -31,7 +31,7 @@ export function DevicesTab() {
   }
 
   return (
-    <Section title="Devices" action={<Link href="/devices">Open Devices</Link>} loaded={loaded} error={error} onRetry={reload} failure={failure} isEmpty={devices.length === 0}
+    <Section title="Devices" action={<Link href="/devices">Open Devices</Link>} what="The devices" loaded={loaded} failed={failed} failure={failure} isEmpty={devices.length === 0}
       empty={<EmptyState title="No device is signed in." body={<>Run <code className="code">phd login</code> on a computer to connect it.</>} />}>
       <ul className="list">
         {devices.map((t) => (

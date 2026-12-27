@@ -12,7 +12,9 @@ import {
 import type { SearchKind } from "@/lib/search/rank";
 import { useRuntime } from "../RuntimeProvider";
 import { Kbd } from "../ui/Kbd";
+import { LoadFailed } from "../ui/LoadFailed";
 import { Spinner } from "../ui/Spinner";
+import { getJson } from "../ui/useFetched";
 import { useHydrated } from "../ui/useHydrated";
 import { useModal } from "../ui/useModal";
 import { NAV_BOTTOM, NAV_GROUPS, type NavItem } from "./nav";
@@ -101,18 +103,21 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   return createPortal(<Palette mac={mac} onClose={() => onOpenChange(false)} />, document.body);
 }
 
-interface Answered extends PaletteAnswer { for: string; failed: boolean }
-const NOTHING: Answered = { for: "", failed: false, hits: [], total: 0, partial: false, note: "" };
+/** `turn`: which question this answers. `failed`: why there is no answer, as in `Failed` (ui/useFetched.ts), or null. */
+interface Answered extends PaletteAnswer { for: string; turn: number; failed: number | null }
+const NOTHING: Answered = { for: "", turn: 0, failed: null, hits: [], total: 0, partial: false, note: "" };
 
 function Palette({ mac, onClose }: { mac: boolean; onClose: () => void }) {
   const router = useRouter();
   const { authRequired, machine } = useRuntime();
   const ref = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const byKeyboard = useRef(false);
   const listId = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [answer, setAnswer] = useState<Answered>(NOTHING);
+  const [turn, setTurn] = useState(0);            // counts "Try again"
   const [recents] = useState<Recent[]>(loadRecents);
   useModal(ref, true, onClose);
 
@@ -126,15 +131,16 @@ function Palette({ mac, onClose }: { mac: boolean; onClose: () => void }) {
     if (!hasWords(asked)) return;
     const ctl = new AbortController();
     const timer = window.setTimeout(() => {
-      fetch(`/api/search?q=${encodeURIComponent(asked)}&limit=${SHOWN}`, { signal: ctl.signal, headers: { accept: "application/json" } })
-        .then((r) => (r.ok ? (r.json() as Promise<unknown>) : Promise.reject(new Error(String(r.status)))))
-        .then((body) => { if (!ctl.signal.aborted) { setAnswer({ ...readAnswer(body), for: asked, failed: false }); setActive(0); } })
-        .catch(() => { if (!ctl.signal.aborted) setAnswer({ ...NOTHING, for: asked, failed: true }); });
+      void getJson<unknown>(`/api/search?q=${encodeURIComponent(asked)}&limit=${SHOWN}`, undefined, ctl.signal).then(({ data, status }) => {
+        if (ctl.signal.aborted) return;
+        setAnswer({ ...(status === null ? readAnswer(data) : NOTHING), for: asked, turn, failed: status });
+        if (status === null) setActive(0);
+      });
     }, DEBOUNCE_MS);
     // A new keystroke cancels the wait AND the request already on its way: a slow answer for the
     // old words can never land on top of the new ones.
     return () => { window.clearTimeout(timer); ctl.abort(); };
-  }, [asked]);
+  }, [asked, turn]);
 
   const pages = useMemo<NavItem[]>(() => [...NAV_GROUPS.flatMap((g) => g.items), ...NAV_BOTTOM].filter((i) => navVisible(i, { authRequired, machine })), [authRequired, machine]);
   const rows = useMemo(() => buildRows({ query: asked, hits: answer.hits, nav: pages, recents }), [asked, answer.hits, pages, recents]);
@@ -142,7 +148,7 @@ function Palette({ mac, onClose }: { mac: boolean; onClose: () => void }) {
   const at = rows.length === 0 ? -1 : Math.min(active, rows.length - 1);
   const optionId = (i: number) => `${listId}-o${i}`;
   const activeId = at >= 0 ? optionId(at) : undefined;
-  const failed = typed && !stale && answer.failed;
+  const failed = typed && !stale && answer.failed !== null;
   const pageCount = rows.filter((r) => r.kind === "page").length;
   const total = typed ? pageCount + answer.total : rows.length;
 
@@ -192,7 +198,7 @@ function Palette({ mac, onClose }: { mac: boolean; onClose: () => void }) {
         <div className="palette-head">
           <Search size={16} aria-hidden />
           <input
-            data-autofocus className="palette-input" type="text" role="combobox" inputMode="search" enterKeyHint="go"
+            ref={field} data-autofocus className="palette-input" type="text" role="combobox" inputMode="search" enterKeyHint="go"
             aria-label="Search the workspace" aria-autocomplete="list" aria-expanded={rows.length > 0} aria-controls={listId} aria-activedescendant={activeId}
             placeholder="Search cards, notes, docs, sessions and skills"
             autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} maxLength={200}
@@ -231,10 +237,17 @@ function Palette({ mac, onClose }: { mac: boolean; onClose: () => void }) {
               </div>
             );
           })}
-          {failed && <p className="palette-empty">Search is not available right now. Try again in a moment.</p>}
           {typed && !stale && !failed && rows.length === 0 && <p className="palette-empty">No results for <strong>{asked}</strong>. Try fewer or different words.</p>}
           {typed && !stale && answer.note && <p className="palette-note">{answer.note}</p>}
         </div>
+
+        {/* Not in the list: a list of results may hold nothing but results. The field gets the focus back, because the
+            button goes away as soon as there is an answer. */}
+        {failed && (
+          <div className="palette-failed" onMouseDown={(e) => e.preventDefault()}>
+            <LoadFailed what="The results" line stale={false} status={answer.failed!} busy={answer.turn !== turn} onRetry={() => { field.current?.focus(); setTurn((n) => n + 1); }} />
+          </div>
+        )}
 
         {/* What a screen reader hears when the list changes. Silent while the answer is on its way. */}
         <div className="sr-only" role="status" aria-live="polite">
