@@ -186,16 +186,27 @@ You can also ask Claude to add a card.
     id: "sop",
     group: "Every day",
     title: "Your rules, and how Claude remembers them",
-    body: `You write your rules once, in the **SOP** tab of a project. Claude then gets them at every start, so you do not have to repeat them.
+    body: `You write your rules once, in the **SOP** tab of a project. Claude then gets them at every start, so you do not have to repeat them. The SOP is a list of steps, and each step is one rule.
 
-### Change the rules
+### Add a rule
 
 1. Open the project and choose **SOP**.
-2. Add, edit or remove steps. Write each one as an instruction, such as "Run the tests before you say it is finished."
+2. Scroll down to **New step**, below the last rule. Type your rule as an instruction, such as "Run the tests before you say it is finished."
+3. Choose **Add step**. The two small boxes above it can stay empty.
 
-**You should see** Claude follow the new rules in its next conversation. This works on each computer where the project is linked.
+![The SOP tab of a project, with a new rule typed into the box New step](/guide/sop-add-step.webp)
 
-Above the steps, open **Always included in Claude's instructions** to see the rules that every project has, such as keeping the documentation up to date.
+**You should see** your rule at the end of the list. Claude follows it from its next conversation on, on each computer where the project is linked.
+
+### Change or remove a rule
+
+1. To change a rule, choose the pencil beside it.
+2. Change the words and choose **Save step**.
+3. To remove a rule, choose the bin beside it, then **Delete**.
+
+![The list of rules, with a pencil and a bin at the right end of each rule](/guide/sop-edit-step.webp)
+
+Above the list, open **Always included in Claude's instructions** to see the rules that every project has, such as keeping the documentation up to date.
 
 ### When Claude gets the rules
 
