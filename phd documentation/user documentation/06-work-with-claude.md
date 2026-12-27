@@ -96,6 +96,8 @@ Claude keeps notes about each app beside that app’s code, so it does not have 
 
 **If nothing is created**, run `phd status` in the bench folder. Check that it names this project. Then start a new session.
 
+An app that needs its own GitHub account or its own board can be [a project of its own](13-several-services.md#make-an-app-a-project-of-its-own).
+
 ## Read the language percentages
 
 1. Open the project’s **Overview → Full report**, or choose **Code → Languages**.
