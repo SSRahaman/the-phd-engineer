@@ -44,7 +44,7 @@ Until 27 Dec 2026 a picture of the documentation left its file behind until the 
 
 ## Drafts from before 27 Dec 2026
 
-A request that was not sent is kept under a hash of the person, the project and the app, and it did not say which project it is for. Drafts have no expiry. So the purge makes the hash again for each person and each app of the project. A draft saved since then carries the project's id.
+A request that was not sent is kept under a hash of the person, the project and the app, and it did not say which project it is for. Drafts have no expiry. So the purge makes the hash again for each person and each app of the project. A draft saved since then carries the project's id. An older one stays when its writer was removed, or its app left the bench, before the project was deleted.
 
 Projects that were deleted for good before this release left their files and drafts behind. Nothing looks for those.
 
