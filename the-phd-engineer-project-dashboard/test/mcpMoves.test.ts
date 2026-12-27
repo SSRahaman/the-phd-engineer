@@ -170,9 +170,9 @@ for (const backend of BACKENDS) {
     assert.deepEqual([(await store.getCard(card.id))!.title, (await store.getCard(card.id))!.body], ["Round the totals", "Totals are off."], "nothing at all was saved");
     assert.equal((await claude("phd_update_card", { card: card.ref, title: "Round the totals once", tags: ["billing"] })).failed, false, "no description, no version");
     // The same call again, after its answer was lost: the text is there already.
-    const edit = { card: card.ref, body: "Totals are off. <script>x</script>Cause: rounding.", bodyVersion: card.bodyVersion };
+    const edit = { card: card.ref, body: "<p>Totals are off. <script>x</script>Cause: rounding.</p>", bodyVersion: card.bodyVersion };
     const [first, again] = [await claude("phd_update_card", edit), await claude("phd_update_card", edit)];
-    assert.deepEqual([first.failed, again.failed, again.data.body], [false, false, "Totals are off. Cause: rounding."]);
+    assert.deepEqual([first.failed, again.failed, again.data.body], [false, false, "<p>Totals are off. Cause: rounding.</p>"]);
     assert.equal((await store.listCardMoves(card.id)).filter((m) => m.kind === "edit" && /description/.test(m.note!)).length, 1);
     // A description a person emptied counts as a text like any other.
     await person(patchCard, card.id, { body: "" });
