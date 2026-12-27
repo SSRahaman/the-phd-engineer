@@ -448,13 +448,14 @@ async function listed(project: string | null | undefined, kind?: FileKind | null
       id: a.id, kind: "attachment", name: a.name, contentType: a.contentType, size: a.size, projectId: a.projectId, noProject: a.noProject || undefined,
       url: attachmentUrl(a.id), source: a.source, uploadedBy: a.uploadedBy, createdAt: a.createdAt, sessionId: a.sessionId,
     })),
+    // The time is in the address: the browser keeps a file for some minutes, and opened the older one after a new version (#card1581).
     ...assets.filter((a) => known.has(a.projectId)).map((a): ListedFile => ({
       id: a.id, kind: "asset", name: a.name, contentType: a.contentType, size: a.size, projectId: a.projectId,
-      url: `/api/assets/${a.id}`, source: a.folder || "assets", uploadedBy: null, createdAt: a.createdAt, sessionId: null,
+      url: `/api/assets/${a.id}?v=${encodeURIComponent(a.updatedAt)}`, source: a.folder || "assets", uploadedBy: null, createdAt: a.createdAt, sessionId: null,
     })),
     ...drive.map((n): ListedFile => ({
       id: n.id, kind: "drive", name: n.name, contentType: n.contentType ?? "application/octet-stream", size: n.size, projectId: null,
-      url: `/api/drive/${n.id}/raw`, source: "drive", uploadedBy: n.addedBy, createdAt: n.createdAt, sessionId: null,
+      url: `/api/drive/${n.id}/raw?v=${encodeURIComponent(n.updatedAt)}`, source: "drive", uploadedBy: n.addedBy, createdAt: n.createdAt, sessionId: null,
     })),
   ];
   return { files: files.sort((a, b) => b.createdAt.localeCompare(a.createdAt)), projects };

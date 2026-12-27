@@ -22,6 +22,7 @@ delete process.env.PHD_GCS_BUCKET;
 const { getStore, getObjectStore, resetStores } = await import("../src/lib/store");
 const { rowsInUse } = await import("./rowsInUse");
 const { deleteForGood } = await import("../src/lib/bin");
+const { listFileInfo } = await import("../src/lib/files");
 const { assetFileName, driveFileName, freeName } = await import("../src/lib/fileName");
 const upload = await import("../src/app/api/drive/upload/route");
 const docs = await import("../src/app/api/drive/doc/route");
@@ -85,6 +86,16 @@ for (const [where, place] of Object.entries(PLACES)) {
     const back = await restore(entry);
     assert.equal(back.restored?.as, place.second, "its name is taken, so the person is told the new one");
     assert.deepEqual(await Promise.all((await place.list()).map(async (f) => [f.name, await text(await place.open(f.id))])).then((l) => l.sort()), [[place.second, "the first plan"], ["plan.txt", "another plan"]].sort());
+    await clear();
+  });
+
+  // The browser keeps what it has read for some minutes, so the same address opened the older file.
+  test(`${where}: a new version has another address on the Files page`, async () => {
+    const address = async (id: string) => (await listFileInfo()).files.find((f) => f.id === id)!.url;
+    const { id } = await read(await place.send("plan.txt", "the first plan")), first = await address(id);
+    await new Promise((r) => setTimeout(r, 2));
+    await place.send("plan.txt", "another plan");
+    assert.notEqual(await address(id), first);
     await clear();
   });
 

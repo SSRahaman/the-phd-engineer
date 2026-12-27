@@ -211,7 +211,7 @@ test("files: used ones are protected, unused ones are cleaned, assets go to the 
 
   await getObjectStore().put(`assets/${projectId}/logo.png`, png, "image/png");
   const asset = await store.upsertAsset({ projectId, folder: "", name: "logo.png", key: `assets/${projectId}/logo.png`, contentType: "image/png", size: png.length });
-  assert.equal((await listFiles({ project: projectId, kind: "asset" })).files[0].url, `/api/assets/${asset.id}`);
+  assert.equal((await listFiles({ project: projectId, kind: "asset" })).files[0].url.split("?")[0], `/api/assets/${asset.id}`);
   assert.equal((await deleteFiles([{ kind: "asset", id: asset.id }], false)).deleted, 1);
   assert.equal((await store.listTrash()).some((t) => t.kind === "asset" && t.entityId === asset.id), true, "an asset is restorable from the bin");
 });
