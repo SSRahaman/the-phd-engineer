@@ -32,7 +32,7 @@ This works in your browser even when background sync on your laptop is off.
 
 > On a phone and a laptop, pressing Contact should open the contact form. The form should have a clearly visible Send button.
 
-**“Not saved yet.”** What you type in a card stays in this browser until you save it. It is still there after you close the card, reload the page or lose the connection. Open the card again and choose **Save description**, or **Discard** to throw your words away. The same is true for the title, the tags, a new card and what you write under **Review**.
+**“Not saved yet.”** What you type in a card stays in this browser until you save it. It is still there after you close the card, reload the page or lose the connection. Open the card again and choose **Save description**, or **Discard** to throw your words away. The same is true for the title, the tags, a new card and what you write under **Review**. If somebody deletes the card that you have open, it closes and a message says so. Restore it from the **Bin**, and your words are in it again.
 
 Unsaved words are kept for **30 days**, only in this browser and only for your account. Save them before you go on at another computer.
 

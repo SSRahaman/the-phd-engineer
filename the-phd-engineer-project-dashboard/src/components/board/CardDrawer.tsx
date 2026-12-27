@@ -19,7 +19,7 @@ import { useFetched } from "../ui/useFetched";
 import { clearDrafts } from "@/lib/drafts";
 import { CardField } from "./CardField";
 import { CardHistory } from "./CardHistory";
-import { failure, send } from "./api";
+import { failure, send, type Reply } from "./api";
 import { isBlank, reworkLane } from "./model";
 
 /*
@@ -79,6 +79,9 @@ export function CardDrawer({ card, lanes, apps, projectId, onClose, onChanged, o
   );
 }
 
+/** Why something about this card was not saved. "Try again" is no way on when somebody deleted the card meanwhile. */
+const refused = (what: string, reply: Reply) => (reply.status === 404 ? `${what} The card was deleted. Restore it from the Bin.` : failure(what, reply));
+
 /** The tags in a line of them. */
 const tagsIn = (line: string) => [...new Set(line.split(",").map((t) => t.trim()).filter(Boolean))];
 const sameText = (a: string, b: string) => a === b || (isBlank(a) && isBlank(b));
@@ -129,7 +132,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
   async function patch(body: Record<string, unknown>, what: string): Promise<Card | null> {
     const reply = await send<Card>("PATCH", `/api/cards/${card.id}`, body);
     if (!reply.ok) {
-      toast(failure(`${what} was not saved.`, reply), "error");
+      toast(refused(`${what} was not saved.`, reply), "error");
       if (reply.status === 409) onChanged(); // brings what is there now, for the person to compare
       return null;
     }
@@ -195,7 +198,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
     setBusy(true);
     const reply = await send("POST", `/api/cards/${card.id}/feedback`, { note: sent.html, rework, toColumnId: rework ? back?.id : undefined });
     setBusy(false);
-    if (!reply.ok) { note.wait(); toast(failure("The feedback was not saved.", reply), "error"); return; }
+    if (!reply.ok) { note.wait(); toast(refused("The feedback was not saved.", reply), "error"); return; }
     noteSent(sent);
     toast(rework ? `Sent back to ${back?.title}.` : "Feedback saved.", "success");
     onChanged(); loadHistory();

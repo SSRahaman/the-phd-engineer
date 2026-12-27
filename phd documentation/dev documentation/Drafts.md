@@ -14,7 +14,7 @@ What a person types stays in their browser from the first key until the server h
 ## Whose they are, and how long
 
 - A draft belongs to one person and one thing. Its name holds the person’s id, so nobody else who signs in on the computer is shown it, and with nobody signed in nothing is stored. It is not encrypted: somebody who can use the same browser profile can read it with the browser’s tools. In local mode the person is `local`.
-- Deleting the thing in this browser deletes its drafts (`clearDrafts`). All others go after **30 days** (`DRAFT_DAYS`), the next time a page with such a field is opened. The Bin keeps a deleted thing that long. Until then it can come back, and its words with it.
+- Deleting the thing in this browser deletes its drafts (`clearDrafts`). All others go after **30 days** (`DRAFT_DAYS`), the next time a page with such a field is opened. The Bin keeps a deleted thing that long. Until then it can come back, and its words with it. When somebody else deletes the open card, its panel closes and a message says this. A save that comes first is refused with **The card was deleted. Restore it from the Bin.**, and the words stay in the field.
 
 ## Where it is used
 

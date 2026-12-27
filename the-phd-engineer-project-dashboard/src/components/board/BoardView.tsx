@@ -129,6 +129,17 @@ function Board({ state, isBench = false }: BoardProps) {
   const [cardId, setCardId] = useCardParam();
   const selected = cardId ? board.cards.find((c) => c.id === cardId) ?? null : null;
 
+  // >>> RULE: a card that somebody else deleted takes its open panel with it, and that is said. In silence it looked as
+  // if the words typed in it were lost. They are kept (docs/drafts.md), and are there again with the restored card.
+  const lastOpen = useRef<CardInfo | null>(null);
+  useEffect(() => {
+    const before = lastOpen.current;
+    lastOpen.current = selected;
+    if (!before || selected || before.id !== cardId) return;
+    setCardId(null);
+    toast(`#${before.ref || before.id.slice(0, 8)} was deleted. Restore it from the Bin to open it again, with what you typed.`, "warning");
+  }, [selected, cardId, setCardId]);
+
   // ── moving ──
   const dragging = useRef(false);
   const dragEndedAt = useRef(0);
