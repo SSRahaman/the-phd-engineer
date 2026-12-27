@@ -799,7 +799,9 @@ Is the account not in the list? Save it once in [Settings](/settings?tab=git), u
    phd git
    \`\`\`
 
-**You should see** the new numbers of the apps under **Code → Frappe**. Never use \`--reset\`, although \`bench\` names it: it throws away what you did not send to GitHub.
+**You should see** the new numbers of the apps under **Code → Frappe**.
+
+**Never use \`--reset\`**, although \`bench\` names it. It throws away what you did not send to GitHub.
 
 **The same bench on another computer.** You make a bench there and get your apps from GitHub.
 
@@ -827,11 +829,19 @@ Is the account not in the list? Save it once in [Settings](/settings?tab=git), u
 
 **You should see** the same board, rules and notes. The data of your site does not come along: it is in the backup of the site.
 
-Do you use both computers? Type this line in the folder of the app before you begin, and you have what the other one sent.
+**Do you use both computers?** Before you begin, get what the other one sent.
 
-\`\`\`
-git pull
-\`\`\`
+1. Go into the folder of the app.
+
+   \`\`\`
+   cd ~/frappe-bench/apps/sales_app
+   \`\`\`
+
+2. Type this line.
+
+   \`\`\`
+   git pull
+   \`\`\`
 
 **A board of its own for one app**, because another team works on it.
 
