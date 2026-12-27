@@ -151,7 +151,7 @@ Claude keeps notes about each app beside that app’s code, so it does not have 
 
 **If nothing is created**, run `phd status` in the bench folder. Check that it names this project. Then start a new session.
 
-An app that needs its own GitHub account or its own board can be [a project of its own](13-several-services.md#make-an-app-a-project-of-its-own).
+Each app can use its own GitHub account, and an app that another team works on can have a board of its own. [A Frappe bench and all its apps](14-frappe-bench.md) shows both.
 
 ## Read the language percentages
 

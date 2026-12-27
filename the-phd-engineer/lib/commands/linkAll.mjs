@@ -136,16 +136,17 @@ function nothingToConnect(master, left) {
  * Each sign is written when its step is done: the dashboard was told, the pages came, the rules are in the folder, the state of Git went up.
  * Without a branch no pages come (`syncDocs`), so there they are not waited for.
  *
- * >>> WHY "git" alone: a service often gets its address on GitHub after it was linked. The plan showed the new address and called
- * the folder linked already, and the table in the dashboard went on without one.
+ * >>> WHY a linked folder can have something left: a service often gets its address on GitHub after it was linked, and an app of a bench is
+ * made, gets its address or is removed long after. Until that is sent, the table in the dashboard shows the old state, and a new app is
+ * missing in the menu of a card. The state of Git has the address of a service. The apps of a bench go up with the index as well.
  */
 function leftFor(f, { cfg, env, state, apps }) {
   if (f.does === "out") return [];
   if (f.does !== "linked") return ["link", "index"];
   const { id } = f.project, at = state.links?.[f.dir], known = state.projects[id] ?? {};
   const linked = at?.posted && at.projectId === id && at.url === cfg.url && (f.loose || cachedAt(cfg, id, f.dir, env)) && ruled(state, f) && known.gitPushedAt;
-  const told = !!apps || (known.gitAddress ?? null) === f.address;
-  return [linked ? !told && "git" : "link", !known.indexedAt && "index"].filter(Boolean);
+  const told = apps ? JSON.stringify(known.benchApps) === JSON.stringify(apps.map((a) => [a.name, a.address])) : (known.gitAddress ?? null) === f.address;
+  return [linked ? !told && "git" : "link", (!known.indexedAt || (apps && !told)) && "index"].filter(Boolean);
 }
 /** Were the rules of the project written into this folder (`applySop`)? */
 const ruled = (state, f) => state.projects[f.project.id]?.sop?.[f.dir] !== undefined;
@@ -385,7 +386,11 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
     } else f.linked = true;
     if (choosing) await setApp(f, app, trouble);
     if (ended) return;
-    if (choosing || todo.includes("git")) { now("sending the state of Git"); await pushGit(where).catch((e) => trouble("the state of Git was not sent", e)); }
+    if (choosing || todo.includes("git")) {
+      now("sending the state of Git");
+      try { await pushGit(where); }
+      catch (e) { trouble("the state of Git was not sent", e); if (todo.includes("git")) return; }      // on a bench the index leaves the sign for both
+    }
     if (todo.includes("index")) { now("sending the code index"); await pushIndex(where).catch((e) => trouble("the code index was not sent", e)); }
   }
 

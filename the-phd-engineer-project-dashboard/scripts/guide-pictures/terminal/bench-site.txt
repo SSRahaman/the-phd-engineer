@@ -1,0 +1,12 @@
+[1] $ bench new-site shop.localhost
+[2] Enter mysql super user [root]:
+[3] MySQL root password:
+
+Installing frappe...
+Updating DocTypes for frappe        : [====================] 100%
+[4] Set Administrator password:
+Updating Dashboard for frappe
+shop.localhost: SystemSettings.enable_scheduler is UNSET
+*** Scheduler is disabled ***
+[5] $ bench use shop.localhost
+Current Site set to shop.localhost

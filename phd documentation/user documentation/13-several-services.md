@@ -163,54 +163,8 @@ A conversation belongs to the project of the folder in which you started it.
 
 ## Several apps in one Frappe bench
 
-A bench is already a master folder: each app in `apps` has its own Git repository.
-
-| Your apps | What to do |
-| --- | --- |
-| Share one team and one board | Keep one project for the whole bench. Each card names its app, and [each app keeps its own memory](06-work-with-claude.md#give-each-frappe-app-its-own-memory). |
-| Need different GitHub accounts, or a board of their own | Make a separate project for each of these apps, as shown below. |
-
-A project has one repository and one GitHub account. For a bench, that is the repository of its **project app**, so the dashboard shows the pull requests of that app only.
-
-### Make an app a project of its own
-
-```sh
-cd ~/frappe-bench/apps/sales_app
-phd link --create "Sales app"
-```
-
-1. Set the account for Git in this folder as in step 3, and the account of the project as in step 5.
-2. Commit the new files in the repository of the app. `bench update` stops while files are not committed.
-3. Start Claude Code in the folder of the app to work in this project. In the bench folder, Claude works in the project of the bench.
-4. Connect the app with a website or a mobile app on **Overview**, as in step 6.
-
-Cards, notes and memory that you wrote for this app before stay in the project of the bench.
-
-### Link the bench folder
-
-The bench folder needs a Git repository before you can link it. Run these lines once in the bench folder and keep their order. The first line lets Git keep only the files of PhD Engineer. The apps, the sites and their passwords stay out, also those of a site that you removed.
-
-```sh
-printf '\n/*\n!/.gitignore\n!/.phd.json\n!/.phd/\n!/CLAUDE.md\n!/.claude/\n!/phd documentation/\n' >> .gitignore
-git init -b main
-phd link --create "My bench"
-```
-
-**Check it before you save anything in Git.** Run `git add --dry-run .` in the bench folder. It lists what Git would keep: `.gitignore`, `.phd.json`, `CLAUDE.md`, and files in `.phd`, `.claude` and `phd documentation`. Nothing from `apps`, `sites` or `archived` may stand there.
-
-#### If you linked a bench with this page on 27 December 2026
-
-The first line was shorter then. It forgot the folder `archived`. `bench drop-site` puts a removed site there, with its password and a copy of its database.
-
-1. Run the first line above once more in the bench folder.
-2. Run `git ls-files archived`. If it prints nothing, you are done.
-3. If it prints files, run `git rm -r --cached archived` and then `git commit -m "Keep removed sites out of Git"`. The files stay on your computer.
-4. Older versions in Git still hold them. If you sent this repository to GitHub, change the passwords of those sites and of their databases.
-
-Then run `phd index` and `phd git` in the bench folder. In the dashboard, open **Code → Frappe** and choose **Set as project app** beside the app you work on most. **Code → Git** shows the repository of that app, and shows none before you choose.
-
-Leave the apps that belong to Frappe, such as `frappe` and `erpnext`, as they are. Claude reads them and never changes them.
+A bench is a master folder too: each app in `apps` has its own Git repository, and so its own GitHub account. [A Frappe bench and all its apps](14-frappe-bench.md) has all steps, from the first site to a second computer.
 
 ---
 
-[← Previous](12-backup.md)  ·  [Contents](README.md)
+[← Previous](12-backup.md)  ·  [Contents](README.md)  ·  [Next · A Frappe bench and all its apps →](14-frappe-bench.md)

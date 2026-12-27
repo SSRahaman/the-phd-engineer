@@ -48,7 +48,7 @@ The dashboard keeps one folder of each computer for a project. `POST /api/agent/
 
 ## Several services of one product
 
-The user chapter `13-several-services.md` has the steps for a master folder with several services, and for bench apps with different GitHub accounts. `phd link --all` does the linking and connecting in one go (below). Both rest on two rules of the dashboard.
+The user chapter `13-several-services.md` has the steps for a master folder with several services, and `14-frappe-bench.md` those for a Frappe bench. `phd link --all` does the linking and connecting in one go (below). Both rest on two rules of the dashboard.
 
 - **An account belongs to one repository.** An owner chooses it for a project, or for one app of a bench, and the address is saved with it. Pull requests then go to that address and to no other, whatever a computer reports. An app in another repository than the project needs an account of its own, and the answer says so ([Table of services](Table%20of%20services.md)).
 - **Connected projects are one group.** Each member is told about all the others (`src/lib/connections.ts`). An app of a bench has its own connections under **Code → Frappe**.
@@ -98,6 +98,7 @@ A run can end at any moment: Ctrl+C, a closed laptop, a line that drops. The sam
 | The folder is linked, and the dashboard knows it | `.phd.json`, and `posted` in `state.json` |
 | The pages and the rules came | The copy of the project for this folder, and the mark that `applySop` leaves |
 | The state of Git and the code index went up | `gitPushedAt` and `indexedAt` in `state.json`. `gitAddress` is the address that went up: a service often gets one after it was linked, and then its state of Git is sent again |
+| The dashboard has the apps of a bench as they are now | `benchApps` in `state.json`: the names and addresses that went up with the last index. An app that came, went or got an address since then is work for the next run |
 | The projects are connected | The group on each project. An empty group with the name of the product is taken again |
 
 A new step needs such a sign too. Without one, a second run does it again and never says "Everything is linked already".

@@ -651,6 +651,294 @@ The name before the @ sign in the first line decides which account signs in. Run
 One project serves the whole bench, and it uses one GitHub account. If an app needs its own account or its own board, run \`phd link --create "Sales app"\` in the folder \`apps/<app>\`. Claude uses that project when you start it in that folder. The cards and notes that the bench already has for the app stay with the bench.`,
   },
   {
+    id: "frappe",
+    group: "Your computers",
+    title: "A Frappe bench and all its apps",
+    body: `A **bench** is the folder in which Frappe keeps everything on one computer: your apps, your sites and their settings. This page is for you if you have your own apps on Frappe, or want to begin with one. You do not have to be a developer. Do one step after the other.
+
+**At the end** you have one project here for the whole bench, and one board on which each card names its app. Each of your apps has its own GitHub account, its own rules and its own notes for Claude.
+
+| Word | What it means |
+|---|---|
+| **App** | A program that runs on Frappe. Each app has its own folder inside the folder \`apps\` |
+| **Your own app** | An app that you or your team write. On this page they are \`sales_app\` and \`hr_tools\` |
+| **Stock app** | An app from the makers of Frappe, such as \`frappe\` or \`erpnext\`. Claude reads it and never changes it |
+| **Site** | What people open in the browser. It has its own data and uses the apps that you put on it |
+| **Repository** | The place on GitHub that keeps every saved version of one app |
+| **Account** | The name you sign in to GitHub with |
+| **Token** | A password for programs. It opens only what you allow on GitHub |
+
+Write your own names in place of \`frappe-bench\`, \`shop.localhost\`, \`sales_app\`, \`hr_tools\`, \`demo-work\` and \`demo-shop\`.
+
+### Before you start
+
+You need three things.
+
+- **A bench.** If you have none, follow [the installation of Frappe](https://docs.frappe.io/framework/user/en/installation) up to the command \`bench init\`. On Windows, Frappe runs inside Ubuntu, and so does everything on this page.
+- **The helper \`phd\`** on the same computer. Do **Once for each computer** in [Connect a computer](/guide?section=connect), then come back here. An older \`phd\` does not know every command of this page: update it in [Connect](/connect#agent) first.
+- **A token of your GitHub account.** [Code and GitHub accounts](/guide?section=code) shows how to get one, and how to save the account here. If your apps belong to several accounts, do both for each.
+
+Then see whether everything is ready.
+
+1. Open Terminal. On a Mac, press Command and Space, type Terminal and press Return.
+2. Go into the folder of the bench. Type this line and press Return.
+
+   \`\`\`
+   cd ~/frappe-bench
+   \`\`\`
+
+3. See your apps.
+
+   \`\`\`
+   bench version
+   \`\`\`
+
+4. See whether the helper is signed in.
+
+   \`\`\`
+   phd status
+   \`\`\`
+
+**You should see** your apps with their numbers, and then **signed in   yes**. Is your bench somewhere else? Type \`cd\` and a space, drag the folder into Terminal and press Return.
+
+Type every command of this page in the folder of the bench, unless a step names another folder.
+
+### 1. Make a site
+
+Do you have a site already? Go on with **2. Make an app**.
+
+1. Type this line and press Return.
+
+   \`\`\`
+   bench new-site shop.localhost
+   \`\`\`
+
+2. At **Enter mysql super user**, press Return.
+3. At **MySQL root password**, type the password of the database and press Return. It was chosen when Frappe was installed. You see no letters while you type.
+4. Wait half a minute. At **Set Administrator password**, choose a password for the site and keep it in your password manager.
+5. Make it the site that \`bench\` uses when you name none.
+
+   \`\`\`
+   bench use shop.localhost
+   \`\`\`
+
+**You should see** \`Current Site set to shop.localhost\`.
+
+### 2. Make an app and put it on the site
+
+Do you have your apps already? Go on with **3. Give each app its place on GitHub**.
+
+1. Type this line with the name of your app. Use small letters, and \`_\` in place of a space.
+
+   \`\`\`
+   bench new-app sales_app
+   \`\`\`
+
+2. Write a description, the name of your company and an e-mail address. At every other question, press Return.
+
+![Terminal asks seven questions about the new app sales_app](/guide/bench-new-app.webp)
+
+**You should see** the words \`'sales_app' created at\` and the folder of the app. Make your other apps in the same way, such as \`hr_tools\`.
+
+Now open the site with your apps.
+
+1. Put the apps on the site.
+
+   \`\`\`
+   bench --site shop.localhost install-app sales_app hr_tools
+   \`\`\`
+
+2. Start the site, and leave this window of Terminal open.
+
+   \`\`\`
+   bench start
+   \`\`\`
+
+3. Open \`http://localhost:8000\` in your browser.
+4. Sign in as **Administrator** with the password of the site.
+
+**You should see** the words **Let's get your workspace ready**. For everything below, open a second window of Terminal and go into the folder of the bench again.
+
+### 3. Give each app its place on GitHub
+
+Do this for your own apps only. A stock app has its place already.
+
+1. Go into the folder of the app.
+
+   \`\`\`
+   cd ~/frappe-bench/apps/sales_app
+   \`\`\`
+
+2. Say which GitHub account this app uses, with its login name in place of \`demo-work\`.
+
+   \`\`\`
+   phd git account demo-work
+   \`\`\`
+
+3. Two questions ask for your name and your e-mail address. Your saved versions show them. Return keeps what stands in brackets.
+4. Terminal now shows three steps. Do the first one in the browser and the other two here.
+5. The last of the three steps asks for a password. Paste the token of this account and press Return. You see nothing while you paste.
+
+![Terminal asks for a name and shows three steps that put sales_app on GitHub](/guide/bench-github.webp)
+
+**You should see** a last line that begins with \`branch\`, and the files of your app on GitHub. Do the same in the folder of \`hr_tools\`. It can use another account.
+
+- **On Linux**, Terminal also shows a line with \`credential.helper\`. Type it before you send the app. Then Git remembers the token for ten hours, and Claude can send code too. A Mac remembers it without that line.
+- **A check mark in place of the three steps** means that the app has its place already. Type \`git push -u origin HEAD\` once and paste the token.
+
+### 4. Link the bench
+
+One command links the whole bench. It shows what it will do, and changes nothing before you say yes.
+
+1. Go back into the folder of the bench.
+
+   \`\`\`
+   cd ~/frappe-bench
+   \`\`\`
+
+2. Type this line.
+
+   \`\`\`
+   phd link --all
+   \`\`\`
+
+3. Read the list. Each of your apps stands there, and the bench is **This folder**.
+4. Type \`y\` and press Return.
+5. Type the number of the app you work on most, and press Return.
+
+![Terminal lists the two apps of the bench, asks whether to go on, and which app you work on most](/guide/bench-link.webp)
+
+**You should see** a check mark beside **This folder**. The bench is now in [Projects](/projects). The last line, **Commit**, is for developers, and you can leave it out.
+
+**Never type \`git init\` or \`git add\` in the folder of the bench yourself.** The folder \`sites\` holds your passwords, and \`phd link --all\` keeps it out of Git. The folders \`sites\` and \`archived\` never leave your computer.
+
+### 5. Choose the account of each app
+
+Only an owner can do this. The dashboard uses the account to show pull requests. A **pull request** is a proposed change that waits for approval.
+
+1. Open the project **frappe-bench** and choose **Code → Frappe**.
+2. In the row of an app, choose **Choose account**.
+3. Choose the account in the list.
+4. Choose **Use it**.
+
+![The apps of the bench, with the question whether hr_tools uses the account Shop](/guide/bench-apps.webp)
+
+**You should see** the login name beside the app. Repeat it for your other apps. If Claude wants to send code with another account than you chose, Claude Code asks you first and names both.
+
+Is the account not in the list? Save it once in [Settings](/settings?tab=git), under **Git credentials**.
+
+**Project app** marks the app you work on most. **Set as project app** in another row changes that.
+
+### 6. Write a card for one app, and let Claude do it
+
+1. Open **Board** and choose **Add card** under **To do**.
+2. Write what should be different afterwards, such as "A night shift counts as one day".
+3. In the menu that says **The bench itself**, choose the app.
+4. Choose **Add card**.
+
+![A new card for the app hr_tools, before it is added to the board](/guide/bench-card.webp)
+
+**You should see** the card with the name of the app below its title. Now give it to Claude.
+
+1. In Terminal, go into the folder of that app.
+
+   \`\`\`
+   cd ~/frappe-bench/apps/hr_tools
+   \`\`\`
+
+2. Start Claude Code.
+
+   \`\`\`
+   claude
+   \`\`\`
+
+3. Write: "Look at the open cards of this app and begin with the first one."
+
+**You should see** that Claude knows the card, the rules and the notes of this app. In a new app it first begins its notes, in the folder \`.claude\` of the app. To change several apps together, start \`claude\` in the folder of the bench.
+
+### 7. Check it, save it and send it
+
+1. When Claude has finished, the card stands under **UAT**, the list of what waits for you. Open it and read how to check it.
+2. Try it on your site.
+3. If it is right, move the card to **Done**. If not, open it, choose **Write feedback** and say what is wrong.
+4. Tell Claude: "Commit your changes and push them." To commit is to save a version. To push is to send it to GitHub.
+5. In the folder of the bench, see whether everything is sent.
+
+   \`\`\`
+   phd git
+   \`\`\`
+
+![Terminal shows the word clean beside three apps, and one changed file in hr_tools](/guide/bench-git.webp)
+
+**You should see** the word \`clean\` beside each app. \`1 changed\` means that one file is not saved yet, and \`↑1\` that one version is not sent yet.
+
+### 8. A rule or a note for one app
+
+1. Open **SOP**. It holds the rules that Claude follows.
+2. Choose the app in the menu **App**. **The bench itself** is for a rule that every app follows.
+3. Under **New step**, write the rule, such as "Ask before you change a shift of the past."
+4. Choose **Add step**.
+
+![The rules of the app hr_tools, with a new step that is ready to be added](/guide/bench-rule.webp)
+
+**You should see** the rule below the steps of the bench. In this app Claude follows both. For a fact or a decision, use the same menu under **Knowledge → Memory**.
+
+### 9. Later
+
+**Another app.** Do 2 and 3 for it. Then type \`phd link --all\` in the folder of the bench again. It keeps what is there and adds the new app.
+
+**Update the bench.** Frappe and all apps get their newest version.
+
+1. See whether each of your own apps is \`clean\`. If one is not, \`bench update\` stops, so commit and push it first.
+
+   \`\`\`
+   phd git
+   \`\`\`
+
+2. Update everything. It takes a while.
+
+   \`\`\`
+   bench update
+   \`\`\`
+
+3. Send the new state to the dashboard.
+
+   \`\`\`
+   phd index
+   phd git
+   \`\`\`
+
+**You should see** the new numbers of the apps under **Code → Frappe**. Never use \`--reset\`, although \`bench\` names it: it throws away what you did not send to GitHub.
+
+**The same bench on another computer.** You make a bench there and get your apps from GitHub.
+
+1. On the new computer, do **Before you start** and **1. Make a site**.
+2. Get your app. When Git asks for a password, paste the token.
+
+   \`\`\`
+   bench get-app https://demo-work@github.com/demo-work/sales_app.git
+   \`\`\`
+
+3. Put it on the site. Repeat both steps for each app.
+
+   \`\`\`
+   bench --site shop.localhost install-app sales_app
+   \`\`\`
+
+4. Link the bench.
+
+   \`\`\`
+   phd link --all
+   \`\`\`
+
+5. Read the line **This folder**. It must name the project you have, such as \`frappe-bench #proj1\`. If it says **a new project**, type \`0\`, press Return and type the short name of your project. It stands on the project's page under **Overview**, beside **Reference**.
+6. Type \`y\` and press Return.
+
+**You should see** the same board, rules and notes. The data of your site does not come along: it is in the backup of the site. If you use both computers, type \`git pull\` in the folder of the app before you begin, and you have what the other one sent.
+
+**A board of its own for one app**, because another team works on it. Type \`phd link --create "Sales app"\` in the folder of the app. Then let Claude commit and push the new files there, because \`bench update\` stops until that is done.`,
+  },
+  {
     id: "sync",
     group: "Your computers",
     title: "Control background sync",

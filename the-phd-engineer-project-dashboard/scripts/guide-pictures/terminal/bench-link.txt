@@ -1,0 +1,24 @@
+[2] $ phd link --all
+
+  frappe-bench is a Frappe bench with 2 apps of your own
+
+       hr_tools      a part of this bench's project
+                     github.com/demo-shop/hr_tools
+       sales_app     a part of this bench's project
+                     github.com/demo-work/sales_app
+
+    0  This folder   a new project "frappe-bench". It gets a Git repository
+                     that leaves out everything except the files of PhD
+                     Engineer
+
+  frappe and blog come from Frappe and stay as they are.
+  The code index and the state of Git of each folder are sent to the dashboard.
+
+[4]   Go on? y for yes, n for no, or a number to change one: y
+
+  Which app do you work on most? The project shows its pull requests and its code index.
+    1  hr_tools
+    2  sales_app
+[5]   A number, or Return to leave it open: 2
+
+  ✓ This folder   frappe-bench #proj1 · new project · new Git repository

@@ -1,0 +1,9 @@
+[1] $ bench new-app sales_app
+App Title [Sales App]:
+[2] App Description: Orders and invoices of the shop
+App Publisher: My shop
+App Email: alex@example.com
+App License (agpl-3.0, apache-2.0, bsd-2-clause, bsd-3-clause, bsl-1.0, cc0-1.0, epl-2.0, gpl-2.0, gpl-3.0, lgpl-2.1, mit, mpl-2.0, unlicense) [mit]:
+Create GitHub Workflow action for unittests [y/N]:
+Branch Name [version-16]:
+'sales_app' created at /Users/alex/frappe-bench/apps/sales_app

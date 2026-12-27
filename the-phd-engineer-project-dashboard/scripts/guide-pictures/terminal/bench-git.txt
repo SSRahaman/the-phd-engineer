@@ -1,0 +1,6 @@
+[5] $ phd git
+  ✓ sales_app: version-16 → origin/version-16  ↑0 ↓0  clean  5d4bdce feat: Initialize App
+  ✓ blog: version-16 → upstream/version-16  ↑0 ↓0  clean  9c4548e chore(release): Bumped to Version 0.0.1
+  ✓ frappe: version-16 → upstream/version-16  ↑0 ↓0  clean  838992b chore(release): Bumped to Version 16.68.0
+  ✓ hr_tools: version-16 → origin/version-16  ↑0 ↓0  1 changed  76c4094 feat: Initialize App
+    local state only (no fetch — pass --fetch to refresh ↓), sent 4 repos to the dashboard
