@@ -744,6 +744,20 @@ test("a run that brought the library's version says that nothing was sent, and n
   assert.match((await sync("field-notes", "--add")).stdout, /sent v3\s+1 added/);
 });
 
+test("the same when that file came after the last answer: --add was typed, and the update used it up (#card1561)", async () => {
+  await installed();
+  put({ "private.txt": "p\n" });
+  assert.match((await sync("field-notes")).stdout, /not part of the skill: private\.txt/);
+  rmSync(at("private.txt"));
+  put({ "new.md": "new\n" });
+  publishV(2, { ...V1, "references/guide.md": "guide two\n" });
+  const r = await sync("field-notes", "--add");
+  assert.match(r.stdout, /v1 → v2/);
+  assert.match(r.stdout, /nothing was sent: this run brought the library's version\. Run it again to send yours\./);
+  assert.match(r.stdout, /not part of the skill: new\.md/);
+  assert.match((await sync("field-notes", "--add")).stdout, /sent v3\s+1 added/);
+});
+
 test("the person's own file is in the way of an update: nothing moves, and the answer says what to do (#card1561)", async () => {
   await installed();
   put({ "topics/new.md": "my own\n" });

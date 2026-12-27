@@ -214,8 +214,8 @@ async function bring(c) {
   const libraryMoved = !!pub && from.digest !== pub.digest;
   if (libraryMoved && (edits(c, from).length || s.leaving.length)) return stop(c, from);
   if (pub && !check && from !== marker) writeMarker(c.dir, from);
-  // one direction a run: nothing is sent now
-  if (libraryMoved) return { ...(await download(c, from)), ...names, own: [...s.own, ...s.joined], again: !!(s.joined.length || c.waits?.brought.length || c.waits?.out.length) };
+  // one direction a run: nothing is sent now, and a yes that came with it (`add`) is used up
+  if (libraryMoved) return { ...(await download(c, from)), ...names, own: [...s.own, ...s.joined], again: !!(s.joined.length || (c.add && s.own.length) || c.waits?.brought.length || c.waits?.out.length) };
 
   const next = nextVersion(c, s), settled = next.digest === c.waits?.digest, toSend = !settled && next.digest !== pub?.digest;
   // >>> WHY a new file stops everything, before one file moves: SKILL.md may already name it, and a version whose
