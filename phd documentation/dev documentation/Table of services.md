@@ -1,6 +1,6 @@
 # Table of services
 
-Somebody with one product has several repositories, and often several GitHub accounts. One table shows for each of them where it lives, which account works on it and what its computers last said (#card1611).
+Somebody with one product has several repositories, and often several GitHub accounts. One table shows for each of them where it lives, which account works on it and what its computers last said (#card1611). How a computer finds out which account it uses: [Git accounts](Git%20accounts.md).
 
 | Where | A row for each |
 | --- | --- |

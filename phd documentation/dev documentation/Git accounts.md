@@ -2,6 +2,8 @@
 
 Somebody with two GitHub accounts finds out after a push that it went out as the wrong one, and GitHub does not take that back. `phd` can tell before, because the login name that Git will use is known on the computer, and the account of the project is known to the dashboard.
 
+The dashboard shows the difference for all services of a product in one place: [Table of services](Table%20of%20services.md).
+
 `phd` handles **names**, never keys. It does not ask for one, and an address that holds one is not shown, changed, kept or sent.
 
 ## What decides the account of a push
