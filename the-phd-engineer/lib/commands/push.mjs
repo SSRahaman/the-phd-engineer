@@ -34,6 +34,8 @@ export async function index(argv, ctx) {
 
 export async function git(argv, ctx) {
   const args = parseArgs(argv, { boolean: ["fetch"] });
+  // after `phd git acount demo-work` the report was sent, and it looked as if the account had been set. What was typed can be a key
+  if (args._.length) throw new Fail("phd git takes no word but account", { fix: "phd git account     shows which account Git uses in this folder" });
   const { cfg: cfg0, api } = signedIn(ctx);
   const l = linked(ctx, cfg0);
   await requireGit(l.root);

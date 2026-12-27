@@ -10,7 +10,7 @@ Somebody with two GitHub accounts finds out after a push that it went out as the
 | --- | --- |
 | `https://demo-work@github.com/…` | `demo-work`, whatever else is set |
 | `https://github.com/…` with a `credential.….username` that fits | That name. Of several, the last one that fits wins: one can name a host, a port, a path or `*.example.com` |
-| `https://github.com/…` and nothing else | Unknown. Git takes what the Keychain has kept, or asks |
+| `https://github.com/…` and nothing else | Unknown. Git takes what a program on this computer has kept, or asks |
 | `git@github.com:…`, or a name from `~/.ssh/config` | Unknown. The SSH key decides |
 | `https://ghp_…@github.com/…`, `https://name:password@…` | Unknown. A key stands in the address |
 
@@ -18,7 +18,28 @@ Somebody with two GitHub accounts finds out after a push that it went out as the
 
 A key can come in by three doors: the address of the remote, an `insteadOf` rule, and `branch.<name>.remote`. After `git push -u https://<key>@… main` that last setting holds the whole address in place of a remote's name. So `readAccount` hands on the name of a remote and never an address in its place.
 
+An address can also be put together wrongly, such as `https:<key>@github.com/…`. An `@` behind the host is the sign of it. Nobody can say which part of it is a key, so nothing of it is told. `sanitizeRemote` in `lib/remoteUrl.mjs`, the gate for every address that is sent, follows the same rule, and cuts the user part at the last `@` before the path.
+
 **Unknown is never a warning.** It is the usual state of a computer with one account.
+
+## Which address of a folder counts
+
+In a Frappe bench the address is almost never called `origin`: `bench get-app` calls it `upstream`, and `bench new-app` leaves none.
+
+1. The one that `git push` takes by itself: what the branch or `remote.pushDefault` says, the only one there is, or `origin`.
+2. Where that leads nowhere on the web, the one that `phd git` reports: `origin`, `upstream`, then the first by name. With two addresses and no `origin`, `git push` stops. A person still wants to know which account the folder has.
+
+With several addresses the command says which one it took. For the second case it adds the push that names it, such as `git push upstream`, and the word before a push stays silent, because Git does not go there by itself.
+
+A folder can lie in a repository that leaves it out. `phd link --all` gives a bench such a repository. An app without a repository of its own then counts as having none, and the repository of the bench is not touched (`placeIn`).
+
+## A folder without an address
+
+`phd git account <login name>` saves the name and the e-mail address and lists three steps: make an empty repository on GitHub, `git remote add`, `git push -u`. The repository is the one that the dashboard has for the project, else `<login name>/<name of the folder>`. The branch is read and never assumed, because an app can be on `version-16`. When `origin` is taken by a folder on the disk, the new address gets another name. The command ends with 1, so that a push behind `&&` does not run.
+
+## Who keeps the password
+
+phd never sees it. Git asks for it and hands it to a program (`credential.helper`). On a Mac that is Keychain. Git on Linux often has none, and then it asks at every push, and Claude, who cannot answer, cannot push. `keepsPasswords` asks Git only whether a program is named for this address, and starts none. Without one the command shows how Git can keep the password in memory, for this repository: `git config credential.helper "cache --timeout=36000"`.
 
 ## What phd git account sets
 
@@ -36,10 +57,11 @@ The general settings of the person are never written.
 2. **Before Claude runs `git push`** the `PreToolUse` hook compares the two again, and Claude Code asks the person. The question names both accounts.
 3. `phd status` and `phd doctor` show the difference. The Git snapshot carries the login name for the dashboard.
 
-Three rules keep the question rare enough to be read:
+Four rules keep it rare enough to be read, and out of the way:
 
 - **The same repository only.** A push to a fork goes out as another account on purpose.
 - **Nobody is asked in that moment.** The hook answers from `state.json`. A worker brings the accounts of the project and of the services below its folder once a day at a session start, and at once when the brief says something new. After seven days without an answer they no longer count.
+- **The brief comes first.** The line about the account gets the time that is left of the hook's four seconds. A slow Git costs the line, never the brief.
 - **It has to know the folder.** `lib/pushCommand.mjs` reads `cd`, `git -C`, groups and quotes. A variable, or a command that changes the settings first, gives no answer.
 
 A push that a person types is not stopped.

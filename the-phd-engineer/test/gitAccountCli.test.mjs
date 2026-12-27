@@ -83,7 +83,7 @@ test("phd git account shows what Git uses here and what the project uses; with a
   assert.match(r.stdout, /account +demo-work\n +project +demo-work, the same\n +name +Sam Office/);
   assert.doesNotMatch(r.stdout, /To use/);
   r = await phd(dir, "git", "account", "sam-private");
-  assert.match(r.stdout, /! The dashboard has demo-work for this project\. If sam-private is right, an owner chooses it there\./);
+  assert.match(r.stdout, /! The dashboard has demo-work for this project\. If sam-private is right, an owner\n +chooses it there, under Overview, Edit\./);
 });
 
 test("phd git account without a sign-in, without a link, and with a dashboard that does not know the question", async () => {
@@ -169,18 +169,130 @@ test("what is not a login name is refused, and what cannot be set is said", asyn
     assert.equal(r.code, 1, args.join(" "));
     assert.match(r.stderr, words);
   }
+  for (const word of ["--help", "-h", "help"]) {
+    const r = await phd(dir, "git", "account", word);
+    assert.deepEqual([r.code, r.stderr], [0, ""], word);
+    assert.match(r.stdout, /phd git account <login name>[\s\S]*phd git account --all/);
+  }
   assert.deepEqual(account(dir), was);
-  assert.match((await phd(top, "git", "account")).stderr, /has no Git repository of its own[\s\S]*phd git account --all/);
+  // one letter wrong, and `phd git` sent its report as if the account had been set
+  fake.reset();
+  const typo = await phd(dir, "git", "acount", "demo-work");
+  assert.equal(typo.code, 1);
+  assert.match(typo.stderr, /phd git takes no word but account\n +fix: phd git account/);
+  assert.equal(requests().length, 0);
+  assert.match((await phd(top, "git", "account")).stderr, /has no Git repository of its own[\s\S]*A new service or app needs a repository first\. In its own top folder: git init\n[\s\S]*phd git account --all/);
 
   const ssh = repo(path.join(top, "tools"), "git@github.com:demo-work/tools.git");
   assert.match((await phd(ssh, "git", "account")).stdout, /account +the SSH key on this computer decides it/);
   let r = await phd(ssh, "git", "account", "demo-work", "--name", "Sam Office");
   assert.equal(r.code, 1);
-  assert.match(r.stdout, /Saved for the commits of this folder[\s\S]*The account was not set, because this folder has an address with an SSH key[\s\S]*git remote set-url origin https:\/\/demo-work@github\.com\/demo-work\/tools\.git[\s\S]*Only this folder was changed/);
+  assert.match(r.stdout, /Saved for the commits of this folder[\s\S]*Only this folder was changed\.\n[\s\S]*The account was not set, because this folder has an address with an SSH key[\s\S]*git remote set-url origin https:\/\/demo-work@github\.com\/demo-work\/tools\.git\n\n +When Git asks for a password, put in a personal access token of demo-work/);
   assert.equal(git(ssh, box.env, "config", "--local", "user.name"), "Sam Office");
-  r = await phd(repo(path.join(top, "new")), "git", "account", "demo-work");
-  assert.equal(r.code, 1);
-  assert.match(r.stdout, /has no address on GitHub or GitLab yet[\s\S]*git remote add origin "https:\/\/demo-work@github\.com\/<owner>\/<repository>\.git"[\s\S]*Nothing was changed/);
+});
+
+/** What `bench new-app` and `bench get-app` leave: no address at all, or one that is called `upstream`. */
+const benchApp = (name, ...remotes) => {
+  const dir = repo(path.join(bench, "apps", name));
+  mkdirSync(path.join(bench, "sites"), { recursive: true }); writeFileSync(path.join(bench, "sites", "apps.txt"), "frappe\nsales_app\ncrm_plus\n");
+  for (const [remote, url] of remotes) git(dir, box.env, "remote", "add", remote, url);
+  return dir;
+};
+
+test("a folder without an address: the name and the e-mail address are saved, and the steps to GitHub are said with what is known", async () => {
+  const dir = benchApp("sales_app");
+  git(dir, box.env, "branch", "-m", "version-16");
+  let r = await phd(dir, "git", "account");
+  assert.match(r.stdout, /account +none yet, because this folder has no address on GitHub or GitLab\n[\s\S]*To put it on GitHub: phd git account <login name>\. It says each step\.\n/);
+  assert.doesNotMatch(r.stdout, /--all/, "an app holds no apps");
+
+  r = await phd(dir, "git", "account", "demo-work", "--name", "Sam Office", "--email", "sam.office@example.com");
+  assert.equal(r.code, 1, "the account is not set yet: what stands behind && must not push");
+  assert.match(r.stdout, /✓ Saved for the commits of this folder\n\n +name +Sam Office\n +e-mail +sam\.office@example\.com\n\n {2}Only this folder was changed\.\n/);
+  assert.match(r.stdout, /The account was not set, because this folder has no address on GitHub or GitLab yet\.\n +To put it on GitHub as demo-work:\n\n +1\. In the browser, signed in as demo-work, open https:\/\/github\.com\/new\n +Make a repository with the name sales_app\. Leave it empty[^\n]*\n +Choose Private[^\n]*\n +2\. In this folder: git remote add origin https:\/\/demo-work@github\.com\/demo-work\/sales_app\.git\n +3\. Then, in a terminal: git push -u origin version-16\n/);
+  assert.doesNotMatch(r.stdout, /<|main/);
+
+  // the two commands do what they say, and then the folder has its account
+  git(dir, box.env, ...r.stdout.match(/2\. .*?: git (.*)/)[1].split(" "));
+  assert.match((await phd(dir, "git", "account")).stdout, /repository +github\.com\/demo-work\/sales_app\n +account +demo-work\n/);
+
+  // the dashboard knows the repository, the folder has a name that GitHub does not take, `origin` is taken, and there is no commit yet
+  const web = path.join(top, "Our web site (new)"); mkdirSync(web, { recursive: true });
+  git(web, box.env, "init", "-q", "-b", "trunk"); git(web, box.env, "remote", "add", "origin", "/srv/git/web.git");
+  r = await phd(web, "git", "account", "demo-work");
+  assert.match(r.stdout, /with the name Our-web-site-new\. Leave[\s\S]*git remote add github https:\/\/demo-work@github\.com\/demo-work\/Our-web-site-new\.git\n +3\. After the first commit[^\n]*: git push -u github trunk\n/);
+  assert.match(r.stdout, /Nothing was changed\./);
+  link(web, "p_app");
+  fake.accounts.p_app.project.repository = "gitlab.com/demo-shop/app";
+  r = await phd(web, "git", "account", "demo-shop");
+  assert.match(r.stdout, /To put it on gitlab\.com as demo-shop:\n\n[^\n]*signed in as demo-shop, make the repository demo-shop\/app, if it is not there yet\.\n +Leave[\s\S]*git remote add gitlab https:\/\/demo-shop@gitlab\.com\/demo-shop\/app\.git\n/);
+  assert.doesNotMatch(r.stdout, /github\.com\/new/);
+});
+
+test("a folder without a repository of its own: the one above is named when it holds this folder, and left alone when it does not", async () => {
+  // what `phd link --all` makes of a bench: a repository that leaves the apps out. This app came from `bench new-app --no-git`
+  repo(bench, null, "p_bench"); writeFileSync(path.join(bench, ".gitignore"), "/*\n!/.gitignore\n!/.phd.json\n");
+  const app = path.join(bench, "apps", "sales_app"), was = readFileSync(path.join(bench, ".git", "config"), "utf8");
+  mkdirSync(app, { recursive: true });
+  for (const args of [[], ["demo-work", "--name", "Sam Office"]]) {
+    const r = await phd(app, "git", "account", ...args);
+    assert.deepEqual([r.code, r.stdout], [1, ""]);
+    assert.match(r.stderr, /apps\/sales_app has no Git repository of its own/);
+  }
+  assert.equal(readFileSync(path.join(bench, ".git", "config"), "utf8"), was);
+
+  const src = path.join(backend(), "src", "api");
+  mkdirSync(src, { recursive: true });
+  const r = await phd(src, "git", "account", "demo-work", "--name", "Sam Office");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /✓ Git now uses demo-work in backend {2}github\.com[\s\S]*Only backend was changed\. src\/api has no Git repository of its own and belongs to it\.\n/);
+  assert.doesNotMatch(r.stdout, /(?:in|Only) this folder (?: |was)/);
+});
+
+test("who keeps the password is said as it is on this computer: on Linux it is often nobody, and then Git asks at every push", async () => {
+  const dir = backend("https://github.com/demo-work/backend.git"), again = /Git on this computer keeps no password, so it asks at every push, and Claude cannot push\./;
+  let r = await phd(dir, "git", "account", "demo-work");
+  assert.match(r.stdout, /When Git asks for a password, put in a personal access token of demo-work, not the password of the website\./);
+  assert.match(r.stdout, again);
+  // the way out that is shown: Git keeps it in memory, for this repository only
+  const fix = /in this folder before the push:\n +(git config credential\.helper "cache --timeout=36000")\n/.exec(r.stdout)?.[1];
+  assert.ok(fix, r.stdout);
+  git(dir, box.env, "config", "credential.helper", fix.match(/"(.*)"/)[1]);
+  r = await phd(dir, "git", "account", "demo-shop");
+  assert.match(r.stdout, /personal access token of demo-shop/);
+  assert.doesNotMatch(r.stdout, again);
+  assert.doesNotMatch(r.stdout, /Keychain/i);
+
+  // one for another host keeps nothing for this one, and an empty line switches off those that stand before it
+  git(dir, box.env, "config", "--unset", "credential.helper");
+  for (const [settings, keeps] of [["[credential]\n\thelper = store\n", true], ['[credential "https://gitlab.com"]\n\thelper = store\n', false], ['[credential "https://github.com"]\n\thelper = store\n', true], ["[credential]\n\thelper = store\n\thelper =\n", false]]) {
+    writeFileSync(box.env.GIT_CONFIG_GLOBAL, GENERAL + settings);
+    r = await phd(dir, "git", "account", keeps ? "demo-work" : "demo-shop");
+    assert.equal(again.test(r.stdout), !keeps, settings);
+    git(dir, box.env, "config", "credential.https://github.com.username", "sam-private");
+  }
+  writeFileSync(box.env.GIT_CONFIG_GLOBAL, GENERAL);
+  assert.match((await phd(repo(path.join(top, "new")), "git", "account", "demo-work")).stdout, again, "a folder without an address yet");
+});
+
+test("an address is found under any name, and with several the command says which one it took", async () => {
+  const one = benchApp("crm_plus", ["upstream", "https://github.com/demo-shop/crm_plus.git"]);
+  let r = await phd(one, "git", "account", "demo-shop");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /✓ Git now uses demo-shop in this folder {2}github\.com\/demo-shop\/crm_plus\n/);
+  assert.match((await phd(one, "git", "account")).stdout, /repository +github\.com\/demo-shop\/crm_plus\n +account +demo-shop\n/, "with one there is nothing to say");
+
+  const two = benchApp("sales_app", ["mine", "https://sam-private@github.com/sam-private/sales_app.git"], ["upstream", "https://demo-shop@github.com/demo-work/sales_app.git"]);
+  link(bench, "p_bench");
+  assert.match((await phd(two, "git", "account")).stdout, /repository +github\.com\/demo-work\/sales_app {2}\(the address called upstream, one of 2\)\n +account +demo-shop\n[\s\S]*A push goes to this address only when you name it: git push upstream\n/);
+  assert.match((await phd(bench, "git", "account", "--all")).stdout, /! apps\/sales_app +demo-shop +github\.com\/demo-work\/sales_app \(upstream\)\n/);
+  // Git itself stops at a push without a name here, so nobody is asked. With the name it goes there
+  known("p_bench");
+  assert.equal(word(await push(two, "git push")), "");
+  assert.match(word(await push(two, "git push upstream")).permissionDecisionReason, /go out as demo-shop, but sales_app uses demo-work/);
+  r = await phd(two, "git", "account", "demo-work");
+  assert.match(r.stdout, /✓ Git now uses demo-work in this folder {2}github\.com\/demo-work\/sales_app {2}\(the address called upstream, one of 2\)\n[\s\S]*first push with this account yourself, in a terminal: git push upstream\n/);
+  assert.deepEqual(account(two), ["remote.mine.url https://sam-private@github.com/sam-private/sales_app.git", "remote.upstream.url https://demo-work@github.com/demo-work/sales_app.git"]);
 });
 
 test("in a terminal the command asks for the name and the address that this folder does not have yet, and only then", async () => {
@@ -200,8 +312,27 @@ test("in a terminal the command asks for the name and the address that this fold
   r = await typed("\n", "demo-work");
   assert.match(r.stdout, /e-mail +sam\.private@example\.com {2}\(from the general settings of Git on this computer\)/);
   assert.throws(() => git(dir, box.env, "config", "--local", "user.email"));
+  // Ctrl+D or Ctrl+C at a question: the person has thought better of it
+  const was = readFileSync(path.join(dir, ".git", "config"), "utf8");
+  for (const input of ["", "Sam Office\n"]) {
+    git(dir, box.env, "config", "--local", "user.name") && git(dir, box.env, "config", "--unset", "user.name");
+    r = await typed(input, "sam-private");
+    assert.deepEqual([r.code, r.stderr], [1, "\n  ✗ Nothing was changed\n\n"]);
+    assert.doesNotMatch(readFileSync(path.join(dir, ".git", "config"), "utf8"), /sam-private|Sam Office/);
+    writeFileSync(path.join(dir, ".git", "config"), was);
+  }
   // without a terminal there is nobody to ask
   assert.doesNotMatch((await phd(dir, "git", "account", "demo-work")).stdout, /in brackets/);
+});
+
+test("a Git that does not answer in time is named, and nothing is changed", async () => {
+  const dir = backend(), bin = path.join(box.root, "slow"), real = process.env.PATH.split(path.delimiter).map((p) => path.join(p, "git")).find(existsSync), was = account(dir);
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *get-regexp*) sleep 7;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const runs = await Promise.all([[], ["demo-work"], ["--all"]].map((args) => runCli(["git", "account", ...args], { cwd: dir, env: { ...box.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } })));
+  for (const r of runs.slice(0, 2)) assert.deepEqual([r.code, r.stdout, r.stderr], [1, "", "\n  ✗ Git did not answer in time. Nothing was changed\n    fix: run the command again. When it happens again, try git status in this folder\n\n"]);
+  assert.match(runs[2].stdout, /this folder +Git did not answer in time/);
+  assert.deepEqual(account(dir), was);
 });
 
 test("phd git account --all: one line for each service, one for each own app of a bench, and one question for each project", async () => {
@@ -255,8 +386,8 @@ test("phd status and phd doctor name the two accounts only when they differ, and
 
 // ---------------------------------------------------------------- the brief
 
-const start = async (cwd, project = cwd) => {
-  const r = await runCli(["hook", "SessionStart"], { env: { ...box.env, CLAUDE_PROJECT_DIR: project }, cwd, input: JSON.stringify({ session_id: SESSION_A, cwd, hook_event_name: "SessionStart", source: "startup" }) });
+const start = async (cwd, project = cwd, env = {}) => {
+  const r = await runCli(["hook", "SessionStart"], { env: { ...box.env, CLAUDE_PROJECT_DIR: project, ...env }, cwd, input: JSON.stringify({ session_id: SESSION_A, cwd, hook_event_name: "SessionStart", source: "startup" }) });
   assert.deepEqual([r.code, r.stderr], [0, ""]);
   return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
 };
@@ -288,6 +419,16 @@ test("the brief names both accounts once when they differ, and says nothing when
   text = await start(dir);
   fake.sop.pop();
   assert.ok(text.length <= 9900 && text.endsWith(LINE));
+});
+
+test("a slow Git costs the line about the account and never the brief", async () => {
+  const dir = backend(), bin = path.join(box.root, "slow"), real = process.env.PATH.split(path.delimiter).map((p) => path.join(p, "git")).find(existsSync);
+  const whole = await start(dir);
+  // as on a computer that is busy, or a folder on a network disk: what the line needs takes longer than there is time
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *get-regexp*) sleep 3;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const text = await start(dir, dir, { PATH: `${bin}${path.delimiter}${process.env.PATH}`, PHD_HOOK_BUDGET_MS: "1500" });
+  assert.equal(`${text}\n\n${LINE}`, whole);
 });
 
 test("in a bench the line names the app, also when the session was opened in the bench itself", async () => {

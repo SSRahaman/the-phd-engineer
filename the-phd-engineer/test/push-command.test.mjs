@@ -45,6 +45,8 @@ test("the folder and the remote of a push, in the ways it is written", () => {
     ["cd backend && git push && cd .. && git push", "backend", "."],
     ["cd backend && git push && cd - && git push", "backend"],
     ["cd web && cd site && git push", "web/site"],
+    ["builtin cd backend && git push", "backend"],
+    ["command cd backend && command git push", "backend"],
     ["cd /srv/site && git push", path.resolve("/srv/site")],
     ["cd ~/other && git push", path.join(HOME, "other")],
     ["cd && git push", HOME],

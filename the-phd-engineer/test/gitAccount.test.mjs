@@ -113,6 +113,8 @@ const CASES = [
   ["the remote for pushes of this branch", [origin(BACKEND), ["remote.mine.url", "https://demo-fork@github.com/demo-fork/backend.git"], ["branch.main.pushRemote", "mine"], ["remote.pushDefault", "origin"]], [], "demo-fork"],
   ["the remote of this branch", [["remote.a.url", BACKEND], ["remote.b.url", "https://demo-b@github.com/demo-b/x.git"], ["branch.main.remote", "b"]], [], "demo-b"],
   ["the only remote, whatever its name", [["remote.upstream.url", "https://demo-up@github.com/demo-up/x.git"]], [], "demo-up"],
+  ["a shortcut of one's own, with another remote beside it", [origin("work/x.git"), ["url.https://demo-work@github.com/demo-work/.insteadOf", "work/"], ["remote.upstream.url", "https://demo-shop@github.com/demo-shop/x.git"]], [], "demo-work"],
+  ["origin before another one", [["remote.a.url", "https://demo-a@github.com/demo-a/x.git"], origin("https://demo-work@github.com/demo-work/x.git")], [], "demo-work"],
 ];
 
 test("the account is the one real Git asks for", async (t) => {
@@ -128,6 +130,22 @@ test("the account is the one real Git asks for", async (t) => {
     assert.equal(asked[n], want, `Git itself: ${what}`);
     assert.equal((read[n] ?? await readIn(r, args)).login, want || null, what);
   }
+});
+
+/** Two addresses, as in an app from `bench get-app` whose developer added a second one. */
+const TWO = [["remote.mine.url", "https://demo-work@github.com/demo-work/x.git"], ["remote.upstream.url", "https://demo-shop@github.com/demo-shop/x.git"]];
+
+test("where Git itself has no address to push to, phd takes one and knows that it did", async () => {
+  const at = async (what, settings) => { const { remote, guessed, remotes, login } = await readAccount(repo(what, settings).dir); return [remote, guessed, remotes.length, login]; };
+  const { dir } = repo("two", TWO);
+  assert.match(spawnSync("git", ["push"], { cwd: dir, env, encoding: "utf8" }).stderr, /^fatal: /, "Git stops here");
+  assert.deepEqual(await at("two", TWO), ["upstream", true, 2, "demo-shop"], "as phd git and the dashboard take it");
+  assert.deepEqual(await at("neither", [["remote.work.url", "https://demo-b@github.com/demo-b/x.git"], ["remote.mine.url", "https://demo-a@github.com/demo-a/x.git"]]), ["mine", true, 2, "demo-a"]);
+  assert.deepEqual(await at("origin is a folder", [origin("/srv/git/x.git"), TWO[0]]), ["mine", true, 2, "demo-work"]);
+  assert.deepEqual(await at("the branch follows one of this repository", [TWO[1], ["branch.main.remote", "."]]), ["upstream", true, 1, "demo-shop"]);
+  assert.deepEqual(await at("the branch says which", [...TWO, ["branch.main.remote", "mine"]]), ["mine", false, 2, "demo-work"]);
+  assert.deepEqual(await at("only a folder", [origin("/srv/git/x.git")]), ["origin", false, 1, null]);
+  assert.deepEqual(await at("none", []), ["origin", false, 0, null]);
 });
 
 // ---------------------------------------------------------------- names and keys
@@ -151,6 +169,14 @@ test("an address is taken apart, and what may be a key is not repeated", () => {
     const parts = addressParts(`https://${before}@github.com/a/b.git`);
     assert.deepEqual([parts.kind, parts.login, parts.host], ["key", null, "github.com"], before);
     assert.ok(!JSON.stringify(parts).includes(before), before);
+  }
+});
+
+test("an address that was put together wrongly, with a key in the middle of it, is not read out at all", async () => {
+  for (const key of ["ghp_MADEUPmadeup0123456789", "made/up?password"]) for (const url of [`x-access-token:${key}@github.com:a/b.git`, `https:${key}@github.com/a/b.git`, `https:/${key}@github.com/a/b.git`, `https://github.com/${key}@github.com/a/b.git`, `https://sam:x/${key}@github.com/a/b.git`]) {
+    assert.deepEqual(addressParts(url), { kind: "other", login: null, protocol: null, host: null, path: null }, url);
+    const read = await readAccount(repo("wrong", [origin(url)]).dir);
+    assert.ok(!JSON.stringify(read).includes(key), url);
   }
 });
 
