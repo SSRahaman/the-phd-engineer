@@ -98,6 +98,7 @@ async function show(ctx, root) {
   row("name", read.name ? printable(read.name) : "not set");
   row("e-mail", read.email ? printable(read.email) : "not set");
   say("");
+  if (a?.kind === "other" && (await benchContext(root) || repositoriesBelow(root).length)) say(`  The services or apps in this folder have accounts of their own: ${b("phd git account --all")}\n`);
   if (a?.kind === "key") say(`  ${warn("!")} ${KEY_WORDS}.\n    Put the address without it in its place: ${b(replaceKey(read, chosen?.account ?? "<login name>"))}\n    Then delete that key on ${a.host}.\n`);
   else if (chosen && here && a.kind === "https" && (other || !a.login)) say(`  To use ${chosen.account} in this folder: ${command(chosen.account)}\n`);
 }
@@ -179,7 +180,7 @@ async function showAll(ctx) {
     return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ?? "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key" };
   });
   const wide = (what) => Math.max(...rows.map((r) => r[what].length)) + 3;
-  say(`\n  ${b(printable(path.basename(top)))} holds ${folders.length} ${bench ? "app" : "folder"}${folders.length === 1 ? "" : "s"}${bench ? " of your own" : ""}\n`);
+  say(`\n  ${b(printable(path.basename(top)))} holds ${folders.length} ${bench ? "app" : "folder"}${folders.length === 1 ? "" : "s"} ${bench ? "of your own" : "with a Git repository"}\n`);
   for (const r of rows) {
     say(`  ${r.other || r.key ? warn("!") : r.same ? ok("✓") : dim("–")} ${r.folder.padEnd(wide("folder"))}${r.short.padEnd(wide("short"))}${dim(r.repository)}`);
     const there = path.relative(ctx.cwd, r.dir), go = there ? `cd ${spoken(printable(there))} && ` : "";

@@ -60,7 +60,7 @@ The prompt hook sends what the person typed (`typed` in `lib/hooks.mjs`):
 
 ## Diagnose a gap
 
-1. Run `phd doctor` and `phd status` from the affected Git checkout. Confirm the dashboard, project, write access, device and six hooks. `phd status` also says whether sessions still wait to be sent. Check **Devices** for a pause.
+1. Run `phd doctor` and `phd status` from the affected Git checkout. Confirm the dashboard, project, write access, device and seven hooks. `phd status` also says whether sessions still wait to be sent. Check **Devices** for a pause.
 2. `lib/sessions.mjs` looks under Claude Code’s projects directory. Folder names can collide, so it checks the recorded working directory or the pull mapping. The installed CLI under `~/.claude/skills/the-phd-engineer` is the hook executable. Skills and project context sync do not supply transcripts.
 3. Compare the local count and upload offsets. From the intended project, `phd sync --no-files` retries incremental transcript uploads without the separate Claude files report. Transcripts can contain private material. Avoid uploading unlinked histories or resetting a remote copy during diagnosis.
 4. Check the same session, project and device in `GET /api/claude/sessions?project=<id>`. Compare counts without printing prompts, titles or transcript data. A file with only metadata can be fully uploaded with zero conversation turns.

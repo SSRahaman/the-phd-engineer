@@ -39,7 +39,8 @@ another account → the agent mints a new one.
 
 | call | used by | body → answer |
 |---|---|---|
-| `GET /api/agent/briefing?project=&app=&session=&event=` | SessionStart (`event` = `start` \| `resume` \| `compact`), `phd link` | → `{ project, sopHash, text (≤ 9500), digest (≤ 900), feedback, sopMarkdown }`. `text` is printed as `additionalContext`; `sopMarkdown` is written verbatim to `.phd/SOP.md` when `sopHash` changed. |
+| `GET /api/agent/briefing?project=&app=&session=&event=` | SessionStart (`event` = `start` \| `resume` \| `compact`), `phd link` | → `{ project, sopHash, text (≤ 9500), digest (≤ 900), feedback, sopMarkdown }`. `text` is printed as `additionalContext`; `sopMarkdown` is written verbatim to `.phd/SOP.md` when `sopHash` changed. `project.gitAccount` and `project.gitRepository` name the account chosen for the project, or for the app asked for, and its repository; an older dashboard leaves them out. |
+| `GET /api/agent/accounts?project=` | `phd git account`, `phd status`, `phd doctor`, and the worker of a SessionStart (each project once a day) | → `{ project: { repository, account }, apps: { "<app>": { repository, account } } }`. `account` is a login name or null, `repository` like `github.com/demo-work/backend`. `404` from a dashboard that does not know the question: no account is known then. |
 | `POST /api/agent/prompt` | UserPromptSubmit | `{ projectId, sessionId, prompt, deviceId }` → `{ ok, digest }`. The server logs the prompt (actor "you"); `digest` is printed as `additionalContext`. |
 
 ## Claude Code sessions — `lib/sessions.mjs`, `lib/pull.mjs`, `lib/claudeFiles.mjs`
@@ -84,7 +85,7 @@ Reading them back — `phd pull` (`lib/pull.mjs`), read scope:
 | call | body |
 |---|---|
 | `PUT /api/projects/{id}/index` | `{ index: ProjectIndex, deviceId, deviceName, root }` — tree, tech stack, libraries, features, docs, dependency graph (`lib/index/`) |
-| `PUT /api/projects/{id}/git/snapshot` | `{ deviceId, deviceName, at, repos: [GitRepoState] }` — one repo, or one per app on a Frappe bench (`app` names it). Each: `{ app, root, isRepo, branch, detached, upstream, remoteUrl, host, webUrl, ahead, behind, fetchedAt, dirty, changed: [{ code, path }] (≤ 200), changedCount, lastCommit, log (≤ 40) }`. Commit `subject` / `author` have control, bidi and invisible characters removed; `hash` / `short` are hex and `date` is an ISO date (or empty) — a commit message cannot shift one field into another. When the repository's own config could not be checked, `changed` is empty (status was not run). |
+| `PUT /api/projects/{id}/git/snapshot` | `{ deviceId, deviceName, at, repos: [GitRepoState] }` — one repo, or one per app on a Frappe bench (`app` names it). Each: `{ app, root, isRepo, branch, detached, upstream, remoteUrl, host, webUrl, ahead, behind, fetchedAt, dirty, changed: [{ code, path }] (≤ 200), changedCount, lastCommit, log (≤ 40), account }`. `account` is the login name Git uses for this repository, or null: none is set, an SSH key decides, or a key stands in the address. Commit `subject` / `author` have control, bidi and invisible characters removed; `hash` / `short` are hex and `date` is an ISO date (or empty) — a commit message cannot shift one field into another. When the repository's own config could not be checked, `changed` is empty (status was not run). |
 | `PUT /api/projects/{id}/facets/rust` | `{ deviceId, deviceName, data: { workspaceRoot, toolchain, edition, msrv, crates: [{ name, version, path, kinds, edition, features, uses, binaries }], dependencies: [{ name, version }], profiles } }` |
 | `PUT /api/projects/{id}/facets/frappe` | `{ deviceId, deviceName, data: { bench, apps: [{ name, version, branch, core, remoteUrl, modules }], sites } }` |
 

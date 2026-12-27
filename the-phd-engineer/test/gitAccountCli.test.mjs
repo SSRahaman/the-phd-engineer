@@ -155,7 +155,10 @@ test("phd git account --all: one line for each service, one for each own app of 
   repo(path.join(top, "node_modules", "x")); mkdirSync(path.join(top, "docs"));
   let r = await phd(top, "git", "account", "--all");
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /My product holds 3 folders\n\n +! backend +sam-private +github\.com\/demo-work\/backend\n +the project uses demo-work\. To use it there: cd backend && phd git account demo-work\n +– libs\/deep\/tools +no address *\n +✓ mobile app +demo-shop +github\.com\/demo-shop\/app\n/);
+  assert.match(r.stdout, /My product holds 3 folders with a Git repository\n\n +! backend +sam-private +github\.com\/demo-work\/backend\n +the project uses demo-work\. To use it there: cd backend && phd git account demo-work\n +– libs\/deep\/tools +no address *\n +✓ mobile app +demo-shop +github\.com\/demo-shop\/app\n/);
+
+  // a master folder can be a repository of its own, without an address
+  assert.match((await phd(repo(top), "git", "account")).stdout, /account +none yet[\s\S]*The services or apps in this folder have accounts of their own: phd git account --all/);
 
   link(bench, "p_bench");
   mkdirSync(path.join(bench, "sites"), { recursive: true });
