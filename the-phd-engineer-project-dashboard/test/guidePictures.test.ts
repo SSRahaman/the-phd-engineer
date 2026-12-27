@@ -17,22 +17,13 @@ const sections = GUIDE.map((s) => ({ name: s.id, text: shown(s.body) })), pages 
 const top = page("GUIDE.md", path.resolve(DASHBOARD, "../GUIDE.md"));
 pages.push({ ...top, text: top.text.replaceAll("](phd%20documentation/user%20documentation/", "](") });
 
-/** Sections and pages that are still to get their pictures. The list only gets shorter: one that has a picture has to leave it. */
-const WITHOUT = new Set([
-]);
-
-/** Pictures made by hand before the command was there. It cannot take them again, so each one is replaced. This list only gets shorter too. */
-const BY_HAND = new Set([
-]);
-
 const inGuide = sections.flatMap((s) => [...s.text.matchAll(/!\[([^\]]*)\]\(\/guide\/([^)]*)\.webp\)/g)].map(([, words, name]) => ({ at: s.name, words, name })));
 const inPages = pages.flatMap((p) => [...p.text.matchAll(/!\[([^\]]*)\]\(screen%20shots\/([^)]*)\)/g)].map(([, words, file]) => ({ at: p.name, words, file: decodeURIComponent(file) })));
 const taken = (await Promise.all(files(SHOTS, ".mjs").map(async (n) => (await import(path.join(SHOTS, n))).default as { shots: { name: string }[] }))).flatMap((g) => g.shots.map((s) => s.name));
 
 test("every section of the Guide and every user page shows a picture", () => {
   const having = new Set([...inGuide, ...inPages].map((p) => p.at)), all = [...sections, ...pages].map((p) => p.name);
-  assert.deepEqual(all.filter((at) => !having.has(at) && !WITHOUT.has(at)), [], "no picture");
-  assert.deepEqual([...WITHOUT].filter((at) => having.has(at) || !all.includes(at)), [], "has one now, so it leaves the list");
+  assert.deepEqual(all.filter((at) => !having.has(at)), [], "no picture");
 });
 
 test("each picture of the Guide is there in both looks, and none is left over", () => {
@@ -49,11 +40,9 @@ test("each picture of the user pages is there, and none is left over", () => {
 });
 
 test("the command can take each picture again, and takes none that nobody sees", () => {
-  const byHand = [...new Set(inPages.map((p) => p.file))].filter((f) => !f.endsWith(".webp"));
-  assert.deepEqual(byHand.filter((f) => !BY_HAND.has(f)), [], "describe it in scripts/guide-pictures/shots, and name the .webp");
-  assert.deepEqual([...BY_HAND].filter((f) => !byHand.includes(f)), [], "replaced, so it leaves the list");
+  assert.deepEqual([...new Set(inPages.map((p) => p.file))].filter((f) => !f.endsWith(".webp")), [], "made by hand: describe it in scripts/guide-pictures/shots, and name the .webp");
   assert.equal(new Set(taken).size, taken.length, "two pictures have one name");
-  const wanted = new Set([...inGuide.map((p) => p.name), ...inPages.filter((p) => p.file.endsWith(".webp")).map((p) => p.file.slice(0, -5))]);
+  const wanted = new Set([...inGuide.map((p) => p.name), ...inPages.map((p) => p.file.slice(0, -5))]);
   assert.deepEqual([...wanted].filter((n) => !taken.includes(n)), [], "not described in scripts/guide-pictures/shots");
   assert.deepEqual(taken.filter((n) => !wanted.has(n)), [], "described there, and named by no text");
 });
