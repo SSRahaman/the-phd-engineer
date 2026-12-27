@@ -84,7 +84,7 @@ If the page says **Where the files are used could not be looked up**, choose **T
 
 The Bin is part of the dashboard. For a copy outside of it, [download a backup](12-backup.md).
 
-**Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin, except for an item that is not completely deleted or restored yet. A message says so then. Avoid both while trying to recover work.
+**Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin, except for an item that is not completely deleted or restored yet. A message says so then. With many items it takes a few minutes, and the button says **Emptying** until it is done. Avoid both while trying to recover work.
 
 A project that is deleted forever takes everything that was kept for it along: its files, its prompt, requests nobody sent yet, the access you gave to guests, and what was deleted in it before and is still in the Bin. Two things stay. Conversations with Claude stay under [Sessions](07-sessions.md) until you remove them there. Pictures that were pasted into cards and notes are cleaned up separately, as **Unused attachments** below.
 

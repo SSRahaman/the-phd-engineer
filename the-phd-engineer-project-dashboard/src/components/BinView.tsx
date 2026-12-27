@@ -40,7 +40,10 @@ const KIND: Record<string, string> = {
 export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
   const { data, failed, reload, setData } = useFetched<Entry[]>("/api/trash", initial);
   const entries = (data ?? []).filter((e) => !e.gone), older = (data?.length ?? 0) >= most;
-  const [busy, setBusy] = useState<string | null>(null);
+  // >>> WHY a set: each row waits for its own answer. With one place, Restore on a second row freed the first, and another
+  // press there ended in "is no longer in the Bin", although all had gone well.
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [emptying, setEmptying] = useState(false);
   useLive({ areas: ["trash"] }, reload);
   usePageShown(initial, (kept) => { if (kept) reload(); });
 
@@ -51,10 +54,13 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
   const projectInBin = (e: Entry) => entries.some((x) => x.kind === "project" && x.entityId === e.projectId);
   const drop = (...those: Entry[]) => setData((list) => (list ?? []).map((e) => (those.some((x) => x.id === e.id) ? { ...e, gone: true } : e)));
 
+  const wait = (id: string) => setBusy((now) => new Set(now).add(id));
+  const free = (id: string) => setBusy((now) => new Set([...now].filter((x) => x !== id)));
+
   async function restore(e: Entry) {
-    setBusy(e.id);
+    wait(e.id);
     const reply = await send<{ restored?: Restored }>("POST", `/api/trash/${e.id}`, undefined, LONG_MS);
-    setBusy(null);
+    free(e.id);
     if (reply.ok) {
       const { as, atTop } = reply.data?.restored ?? {};
       drop(e);
@@ -66,9 +72,9 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
     toast(refusal("It was not restored.", reply), "error");
   }
   async function purge(e: Entry) {
-    setBusy(e.id);
+    wait(e.id);
     const reply = await send("DELETE", `/api/trash/${e.id}`, undefined, LONG_MS);
-    setBusy(null);
+    free(e.id);
     if (reply.ok) {
       const along = olderOf(e);
       drop(e, ...along);
@@ -77,7 +83,9 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
     else toast(refusal("It was not deleted.", reply), "error");
   }
   async function empty() {
+    setEmptying(true);
     const reply = await send<{ left?: number }>("DELETE", "/api/trash", undefined, LONG_MS), left = reply.data?.left ?? 0;
+    setEmptying(false);
     if (reply.ok && left) { reload(); toast(`The Bin was emptied, except for ${plural(left, "item")} that ${left === 1 ? "is" : "are"} not completely deleted or restored. Choose Delete forever ${left === 1 ? "beside it" : "beside one"} to see why.`, "warning"); }
     else if (reply.ok) { setData([]); toast("The Bin was emptied.", "success"); }
     else toast(refusal("The Bin was not emptied.", reply), "error");
@@ -89,8 +97,8 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
         title="Bin"
         meta={entries.length > 0 ? `${older ? "The newest " : ""}${plural(entries.length, "item")}. Restoring puts an item back where it was.${older ? " To see older ones, delete some of these for good and load the page again." : ""}` : undefined}
         actions={entries.length > 0 && (
-          <ConfirmButton className="btn btn-danger" question="Delete everything in the Bin for good?" confirmLabel="Empty bin" onConfirm={() => void empty()}>
-            Empty bin
+          <ConfirmButton className="btn btn-danger" question="Delete everything in the Bin for good?" confirmLabel="Empty bin" disabled={emptying} onConfirm={() => void empty()}>
+            {emptying ? "Emptying" : "Empty bin"}
           </ConfirmButton>
         )}
       />
@@ -112,8 +120,8 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
                 </span>
               </span>
               <span className="row-end">
-                <button type="button" className="btn btn-sm" disabled={busy === e.id} onClick={() => void restore(e)}>Restore</button>
-                <ConfirmButton className="btn btn-sm btn-ghost btn-danger" question="Delete for good?" confirmLabel="Delete forever" disabled={busy === e.id}
+                <button type="button" className="btn btn-sm" disabled={busy.has(e.id)} onClick={() => void restore(e)}>Restore</button>
+                <ConfirmButton className="btn btn-sm btn-ghost btn-danger" question="Delete for good?" confirmLabel="Delete forever" disabled={busy.has(e.id)}
                   onConfirm={() => void purge(e)} aria-label={`Delete ${e.label} forever`}>
                   Delete forever
                 </ConfirmButton>

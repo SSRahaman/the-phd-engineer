@@ -15,23 +15,26 @@ process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 const { getStore } = await import("../src/lib/store");
 const { binEntries } = await import("../src/lib/bin");
-const one = await import("../src/app/api/trash/[id]/route");
+const one = await import("../src/app/api/trash/[id]/route"), all = await import("../src/app/api/trash/route");
 
 // ── a stand-in for the page ──
 class Ports { port1: { onmessage?: () => void } = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage?.()) }; }
 const nothing = { addEventListener() {}, removeEventListener() {} }, told: string[] = [];
+/** A server that takes its time: no request goes on before this. */
+let slow = Promise.resolve();
 const page = { ...nothing, nodeType: 9, hidden: false, activeElement: null, defaultView: null, querySelector: () => null };
 const box = { ...nothing, nodeType: 1, nodeName: "DIV", tagName: "DIV", textContent: "", ownerDocument: page };
 Object.assign(globalThis, {
   ...nothing, document: page, location: new URL("http://localhost/"), window: globalThis, MessageChannel: Ports, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true,
   dispatchEvent: (e: CustomEvent<{ msg: string }>) => told.push(e.detail.msg),
-  fetch: (url: string, init: RequestInit) => {
-    const id = url.split("/").at(-1)!, method = init.method as "POST" | "DELETE";
-    return one[method](new Request(`http://localhost${url}`, { method, headers: { "sec-fetch-site": "same-origin" } }), { params: Promise.resolve({ id }) });
+  fetch: async (url: string, init: RequestInit) => {
+    await slow;
+    const id = url.split("/").at(-1)!, method = init.method as "POST" | "DELETE", req = new Request(`http://localhost${url}`, { method, headers: { "sec-fetch-site": "same-origin" } });
+    return url === "/api/trash" ? all.DELETE(req) : one[method](req, { params: Promise.resolve({ id }) });
   },
 });
 
-type Row = { label: string; about: string[]; press(button: "Restore" | "Delete forever"): Promise<void> };
+type Row = { label: string; about: string[]; /** Its buttons are off. */ waits: boolean; press(button: "Restore" | "Delete forever"): Promise<void>; /** Presses Restore and goes on before the answer. */ begin(): Promise<void> };
 type Tree = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
 const ui = await (async () => {
   const { build } = await import("esbuild");
@@ -64,14 +67,18 @@ function find(node: ReactNode, is: (e: Tree) => boolean): Tree[] {
   const e = node as Tree;
   return [...(is(e) ? [e] : []), ...find(e.props.children, is)];
 }
+let tree!: Tree;
+/** The button beside the title: it is off while the Bin is emptied, and says so. */
+const emptyButton = () => find(tree, (e) => "actions" in e.props)[0].props.actions as Tree;
 /** Opens the page as the server gives it. `rows()` is what it shows now. */
 async function open(): Promise<() => Row[]> {
-  let tree!: Tree;
   told.length = 0;
   await ui.show({ ...box }, { initial: await binEntries(), most: 500 }, (drawn) => { tree = drawn; });
   return () => find(tree, (e) => e.type === "li").map((li) => ({
     label: find(li, (e) => e.props.className === "row-title")[0].props.children as string,
     about: find(find(li, (e) => e.props.className === "row-meta")[0].props.children, (e) => e.type === "span").map((e) => [e.props.children].flat().filter((x) => typeof x === "string").join("")),
+    waits: find(li, (e) => e.props.children === "Restore")[0].props.disabled === true,
+    begin: () => ui.act(async () => (find(li, (e) => e.props.children === "Restore")[0].props.onClick as () => void)()),
     press: (name) => ui.act(async () => {
       const button = find(li, (e) => e.props.children === name)[0].props, before = told.length;
       (button.onConfirm as () => void ?? button.onClick as () => void)();
@@ -126,4 +133,27 @@ test("each line names the project, and the folder of the Drive, that the thing c
   assert.deepEqual(about("Plans"), [["top of the Drive · folder with 1 item"]]);
   await rows().find((r) => r.label === "Cedar")!.press("Restore");
   assert.deepEqual(about("Sign the contract"), [["Cedar", "Cedar board · To do"]], "its project is back");
+});
+
+test("while the server is slow, every row waits for its own answer, and the button says that the Bin is being emptied", async () => {
+  await deleted("Elm", "Water the elm");
+  await deleted("Fir", "Cut the fir");
+  const rows = await open(), row = (label: string) => rows().find((r) => r.label === label)!;
+  let answer!: () => void;
+  const hold = () => { slow = new Promise((go) => { answer = go; }); };
+  const answered = (most: number) => ui.act(async () => { answer(); for (let i = 0; i < 1000 && told.length < most; i++) await new Promise((r) => setTimeout(r, 5)); });
+  hold();
+  await row("Elm").begin();
+  await row("Fir").begin();
+  assert.deepEqual([row("Elm").waits, row("Fir").waits, row("Cut the fir").waits], [true, true, false], "a second press on Elm would end in an error");
+  await answered(2);
+  assert.deepEqual([...told].sort(), ["Elm was restored to where it was.", "Fir was restored to where it was."]);
+
+  hold();
+  assert.deepEqual([emptyButton().props.disabled, emptyButton().props.children], [false, "Empty bin"]);
+  await ui.act(async () => (emptyButton().props.onConfirm as () => void)());
+  assert.deepEqual([emptyButton().props.disabled, emptyButton().props.children], [true, "Emptying"]);
+  await answered(3);
+  assert.equal(told[2], "The Bin was emptied.");
+  assert.deepEqual([rows(), await inBin()], [[], []]);
 });
