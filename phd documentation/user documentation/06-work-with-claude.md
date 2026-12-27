@@ -23,7 +23,7 @@ Here is a request that you can adapt.
 1. Choose **Prompt** and read **1. Before work starts**. Below it you see which projects are connected. A connection can bring another project’s context into your request.
 2. Scroll down to **2. Request**. Write the result you want into the box.
 3. Below the box, read **3. When work is done**.
-4. Scroll up again and choose **Copy whole prompt**.
+4. Scroll up again and choose **Copy whole prompt** at the top. The button **Copy** above the box takes only your request, without parts 1 and 3.
 5. Start Claude Code in the [linked folder](05-connect-mac.md). Paste the prompt, review it and send it.
 
 ![The box 2. Request with a request in it, and the words Saved to dashboard above it](screen%20shots/prompt-request.webp)
@@ -93,15 +93,16 @@ No such line appears on a computer that has never synced this project. Claude th
 
 ## See what your computer reported
 
-1. Open Terminal in the linked project folder. Run `phd status` and check the project beside **this folder**.
-2. Run the two commands below. They send the dashboard a map of your project and its Git information.
+1. Open Terminal in the linked project folder. On a Mac, type `cd` and a space, drag the folder from Finder into Terminal and press Return.
+2. Run `phd status` and check the project beside **this folder**.
+3. Run the two commands below. They send the dashboard a map of your project and its Git information.
 
 ```sh
 phd index
 phd git
 ```
 
-3. In the dashboard, open the project and choose **Code**. Check the computer and the time before relying on the display.
+4. In the dashboard, open the project and choose **Code**. Check the computer and the time before relying on the display.
 
 | View | What you find there |
 | --- | --- |
