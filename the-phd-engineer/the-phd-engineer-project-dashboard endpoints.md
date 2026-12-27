@@ -31,7 +31,7 @@ another account → the agent mints a new one.
 | call | body → answer |
 |---|---|
 | `POST /api/agent/resolve` | `{ cwd, deviceId, remoteUrl? }` → `{ project: { id, ref, name, framework, frappeApp } \| null, via: "link" \| "remote" \| "path" \| null }`. `remoteUrl` is sent with credentials stripped. |
-| `POST /api/agent/link` | `{ deviceId, projectId, path }` → `{ ok, device }` (`path: null` unlinks). `404` unknown device / project. |
+| `POST /api/agent/link` | `{ deviceId, projectId, path }` → `{ ok, device }` (`path: null` unlinks. `phd link --unlink` in an app that was linked to the project of its bench sends the folder of the bench: it gets its place back). `404` unknown device / project. |
 | `GET /api/projects` | → `Project[]` (to choose from in `phd link`; `phd link --all` finds the project of each folder in it: by its Git address, the folder it was made for, or its name) |
 | `POST /api/projects` | `{ name, framework?, rootPath?, benchPath?, frappeApp?, repoUrl? }` → `201` project · `409` name taken (`phd link --create`, `--all`) |
 

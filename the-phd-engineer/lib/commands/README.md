@@ -5,7 +5,7 @@ Thin: parse flags, call the lib modules, print. No protocol logic lives here.
 | file | commands |
 |---|---|
 | `login.mjs` | `phd login`, `phd logout` |
-| `link.mjs` | `phd link`. The link is for a whole repository, so `keepLink` stops a folder inside one from moving it to another project. `tieFolder()` has the steps for one folder: the link, the state of Git, the pages and the rules. `phd link --all` uses it too |
+| `link.mjs` | `phd link`. The link is for a whole repository, so `keepLink` stops a folder inside one from moving it to another project. In an app of a linked bench it stops as well (`belongs`): the app would take the place of the bench. `tieFolder()` has the steps for one folder: the link, the state of Git, the pages and the rules. `phd link --all` uses it too |
 | `linkAll.mjs` | `phd link --all [--check] [--yes]`: looks (`look`), shows the plan (`show`), asks, carries it out folder by folder (`carryOut`) and says what comes next. **RULE:** nothing is written before the answer. **RULE:** each step leaves a sign by which the next run knows that it is done, so a run that is cut off is finished by the same command |
 | `push.mjs` | `phd index`, `phd git`, `phd sync` |
 | `pull.mjs` | `phd pull` (alias `phd resume`) |

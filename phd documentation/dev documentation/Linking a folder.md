@@ -6,7 +6,7 @@ A link ties a Git repository on a computer to one project of the dashboard. `phd
 | --- | --- |
 | A folder in a Git repository | The top folder of that repository, also when the command runs deeper inside |
 | The main folder of a Frappe bench | That folder. It needs a Git repository of its own, although its apps have theirs |
-| An app of a bench | The top folder of the app's repository. It is then a project of its own beside the bench |
+| An app of a bench | The top folder of the app's repository. It is then a project of its own beside the bench. If the bench is linked, only `--create` or `--project` does it (below) |
 | A repository inside another one | The inner repository. The outer one keeps its own link |
 
 A conversation belongs to the project of the folder in which Claude Code was started (`CLAUDE_PROJECT_DIR`), then to the folder it works in.
@@ -25,7 +25,17 @@ Nothing is written and no project is made. The message names the project that th
 
 The first link from a folder inside is still made for the whole repository, as before, and the answer now says so.
 
+In a bench the message is another one, because a new repository in `sites` would hold the passwords of its databases. It names the way for one app.
+
 The two folders are compared by their number on the disk, not by name. A Mac opens the same folder as `Desktop` and `desktop`.
+
+## An app never takes the place of its bench
+
+`phd link` in `apps/hr_tools` of a linked bench asked nothing until agent 0.3.6, and linked the app to the project of the bench (#card1657). The folder in **Devices**, the report of Git and the code index were then those of one app, and the files that `phd` wrote into the app stopped `bench update`.
+
+It stops now, writes nothing and names `phd link --create "Hr tools"` for a project of its own (`belongs` in `link.mjs`, `linkedBench` in `lib/services.mjs`). An app with a project of its own is linked as before.
+
+An app that was linked that way has a `.phd.json` that names the project of the bench. `phd link --all` in the bench says so and counts the app as a part of the bench. `phd link --unlink` in the app puts it right: the three files that `phd` wrote there go, the dashboard gets the folder of the bench again instead of none, and the next `phd link --all` sends the report of the whole bench.
 
 ## Several services of one product
 
@@ -85,15 +95,18 @@ What a person set stays. The group, the role and the project app are sent with `
 `git init` runs only when there is no repository, and nothing is committed.
 
 - **`.gitignore` is complete before `git init`.** The next thing somebody types may be `git add -A`.
-- **In a bench everything is left out**, and only the files of PhD Engineer are let in. `sites` holds the passwords of the databases, and `bench drop-site` moves a removed site with its password to `archived`. A list of folders to leave out forgets one sooner or later.
+- **In a bench everything is left out**, and only the files of PhD Engineer are let in (#card1656). `sites` holds the passwords of the databases, and `bench drop-site` moves a removed site, with its password and a copy of its database, to `archived`. A list of folders to leave out forgets one sooner or later: the first list of page 13 did.
+- **A bench that has a repository already** is asked with made-up names whether it would take such a file (`takesTooMuch`). If so, the same lines are added below its own, and the later ones win. Who opened something below our lines did it on purpose, so it stays.
+- Files with passwords that are in that repository already are named with the command that takes them out (`passwordsInGit`). `phd` does not run it.
 - In a master folder each service has a line, and so has a folder without a repository: it can hold an `.env`. Files with keys are left out by name, with the list that the code map never reads.
-- A file that is there is only added to, never through a link. In a bench that has a repository, `.gitignore` is not touched. If that repository would keep a password, the plan names the file and says what to do.
+- A file that is there is only added to, never through a link.
 - **`.ignore` beside it.** The search of Claude Code and of VS Code leaves out what `.gitignore` leaves out. Claude in the master folder would find not one line of the services. Ripgrep reads `.ignore` first, and Git does not know the file. The `.gitignore` inside each service still counts.
 
 ### What else follows from it
 
 - The code index of the master folder leaves out each folder that is linked to a project of its own (`pushIndex`). Else every service would be there twice.
 - A bench stays one project. If it has one app of its own, that becomes the project app. With several, the person is asked. An app that has a project of its own keeps it, and is not connected with the bench.
+- `bench update` writes an app without an address into `sites/excluded_apps.txt` and skips it from then on, also when it has an address. The plan names such an app, with `bench include-app`.
 - The name of a project keeps the letters of every script (`slugify` in `src/app/api/projects/route.ts`). Before, two names in Bengali letters both had an empty short form, and the second one was refused as taken.
 
 ## A Frappe project is a bench or one app
