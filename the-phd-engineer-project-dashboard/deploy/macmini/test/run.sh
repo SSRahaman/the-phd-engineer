@@ -73,6 +73,8 @@ mk() { mkdir -p "$1"; cat > "$1/$2"; chmod 755 "$1/$2"; }
 mk "$FX/n/node-v26.15.1-darwin-arm64/bin" node <<'EOF'
 #!/bin/sh
 case "$1" in --version) echo v26.15.1; exit 0;; esac
+# A program of the clone or of the release (a downloaded backup, section 15) is run by the real Node.
+case "$*" in *"--import ./test/resolve-ts.mjs "*) exec "@@REAL_NODE@@" "$@";; esac
 if [ "${PHD_OBJECTS_BACKEND:-}" = gcs ]; then
   [ "$PHD_GCS_BUCKET" = phd-google-files ] && [ -r "$GOOGLE_APPLICATION_CREDENTIALS" ] || exit 1
   echo "Google storage configuration reached the service"
@@ -80,6 +82,7 @@ if [ "${PHD_OBJECTS_BACKEND:-}" = gcs ]; then
 fi
 exec sleep 300
 EOF
+sed -i '' "s|@@REAL_NODE@@|$PHD_WIZARD_NODE|" "$FX/n/node-v26.15.1-darwin-arm64/bin/node"
 mk "$FX/n/node-v26.15.1-darwin-arm64/bin" npm <<'EOF'
 #!/bin/sh
 case "$1" in
@@ -127,8 +130,11 @@ sum() { /usr/bin/shasum -a 256 "$1" | awk '{print $1}'; }
 # ── a clone with an origin, so `update` can pull ──────────────────────────────────────────────────────
 git init -q --bare "$ORIGIN"; git clone -q "$ORIGIN" "$REPO" 2>/dev/null
 APPD="$REPO/the-phd-engineer-project-dashboard"        # the app sits in a sub-folder, as in the real repository
-mkdir -p "$APPD/deploy" "$APPD/server"
+mkdir -p "$APPD/deploy" "$APPD/server" "$APPD/src" "$APPD/scripts" "$APPD/test"
 cp -R "$SRC" "$APPD/deploy/macmini"; rm -rf "$APPD/deploy/macmini/test"
+# What loads a downloaded backup is the real thing (section 15).
+cp -R "$SRC/../../src/lib" "$APPD/src/lib"; cp "$SRC/../../scripts/"backup-{check,restore}.mjs "$APPD/scripts/"; cp "$SRC/../../test/resolve-ts.mjs" "$APPD/test/"
+cp "$SRC/../../test/fixtures/phd-backup-1.tar.gz" "$SRC/../../test/fixtures/phd-credentials-1.txt" "$FX/"
 sed -i '' -e "s/^NODE_SHA256=.*/NODE_SHA256=$(sum "$FX/node-v26.15.1-darwin-arm64.tar.xz")/" \
        -e "s/^CLOUDFLARED_SHA256=.*/CLOUDFLARED_SHA256=$(sum "$FX/cloudflared-darwin-arm64.tgz")/" \
        -e "s/^CADDY_SHA256=.*/CADDY_SHA256=$(sum "$FX/caddy_2.11.9_mac_arm64.tar.gz")/" \
@@ -900,6 +906,70 @@ a="$(grep -n "^pg_dump" "$ST/calls.log" | head -n 1 | cut -d: -f1)"; b="$(grep -
 [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] && pass "the final pg_dump came before the formula went" || fail "order pg_dump/uninstall ($a, $b)"
 check "Homebrew stays even then" test -x "$RP/opt/homebrew/bin/brew"
 rm -rf "$WORK/home/pg-backups"
+
+echo "== 15. a downloaded backup: setup.sh --restore-from (the real program, on SQLite)"
+RR="$WORK/root-rs"; PR="$RR/opt/phd"; BK="$FX/phd-backup-1.tar.gz"; CR="$FX/phd-credentials-1.txt"; WORDS='a passphrase for this made-up file'
+rm -rf "$ST/keychain" "$ST/launchd"; mkdir -p "$RR"; chmod 755 "$RR"; : > "$ST/calls.log"
+restore_run() { # label stdin args… : as run_setup, for a new or an installed dashboard in $RR
+  local label="$1" input="$2"; shift 2; RC=0
+  printf '%s\n' "$input" | PHD_MACMINI_ROOT="$RR" /bin/bash "$SETUP" --proxy tunnel --domain rs.example.test --db sqlite --yes "$@" > "$WORK/out-$label.txt" 2>&1 || RC=$?
+  sleep 0.3
+}
+rows() { sqlite3 "$PR/data/phd-store.sqlite" "SELECT (SELECT count(*) FROM r_projects) || ' ' || (SELECT count(*) FROM r_cards) || ' ' || (SELECT count(*) FROM docs WHERE coll='users')"; }
+restore_run rsnone "" --restore-from "$FX/not-there.tar.gz"
+[ "$RC" != 0 ] && grep -q "there is no file $FX/not-there.tar.gz" "$WORK/out-rsnone.txt" && [ ! -e "$PR" ] && pass "a file that is not there stops the setup before anything" || fail "missing backup (exit $RC)"
+restore_run rsflag "" --replace-data
+[ "$RC" != 0 ] && grep -q "go with --restore-from FILE" "$WORK/out-rsflag.txt" && pass "--replace-data alone is refused" || fail "--replace-data alone (exit $RC)"
+restore_run rsdry "" --restore-from "$BK" --dry-run
+[ "$RC" = 0 ] && grep -q "would check phd-backup-1.tar.gz" "$WORK/out-rsdry.txt" && grep -q "would stop the app, load phd-backup-1.tar.gz" "$WORK/out-rsdry.txt" && [ ! -e "$PR" ] \
+  && pass "a dry run names the check and the loading, and changes nothing" || { fail "restore dry run (exit $RC)"; tail -5 "$WORK/out-rsdry.txt"; }
+head -c 20000 "$BK" > "$FX/phd-backup-cut.tar.gz"
+restore_run rscut "" --restore-from "$FX/phd-backup-cut.tar.gz"
+[ "$RC" != 0 ] && grep -q "This backup is NOT complete" "$WORK/out-rscut.txt" && [ ! -e "$PR/current" ] && [ ! -e "$PR/data" ] \
+  && pass "a cut backup is found before the build, and no dashboard is made" || { fail "cut backup (exit $RC)"; tail -5 "$WORK/out-rscut.txt"; }
+restore_run rspass "not this one" --restore-from "$BK" --restore-credentials "$CR" --secrets-on-stdin
+[ "$RC" != 0 ] && grep -q "the passphrase is not right" "$WORK/out-rspass.txt" && [ ! -e "$PR/current" ] && pass "a wrong passphrase is found before the build too" || { fail "wrong passphrase (exit $RC)"; tail -5 "$WORK/out-rspass.txt"; }
+restore_run rs "$WORDS" --restore-from "$BK" --restore-credentials "$CR" --restore-settings google --secrets-on-stdin
+[ "$RC" = 0 ] && grep -q "Everything that is in the backup is here" "$WORK/out-rs.txt" && pass "a new dashboard is installed with the backup in it" || { fail "restore (exit $RC)"; tail -40 "$WORK/out-rs.txt"; }
+[ "$(rows)" = "1 1 2" ] && pass "its project, its card and its 2 people are in the database" || fail "rows: $(rows)"
+[ "$(find "$PR/data/objects" -type f | wc -l | tr -d ' ')" = 15 ] && pass "its 15 files are in the files folder" || fail "files: $(find "$PR/data/objects" -type f | wc -l)"
+check "the app runs again" test -f "$ST/launchd/com.phdengineer.app"
+check "no copy of the backup is left" sh -c "! ls -d '$PR'/restore.* 2>/dev/null"
+check "the release holds the program for it" test -f "$PR/current/restore/scripts/backup-restore.mjs"
+[ "$(meta "$PR/current/restore")" = "root:$ROOT_GROUP:755" ] && pass "and it is root's, 755" || fail "restore/ is $(meta "$PR/current/restore")"
+check "the Google client that was asked for is in phd.env" grep -qx "GOOGLE_OAUTH_CLIENT_ID=made-up-client.apps.example.com" "$PR/etc/phd.env"
+check "its secret is in the keychain" test -s "$ST/keychain/com.phdengineer.GOOGLE_OAUTH_CLIENT_SECRET"
+no_secret_in "$WORK/out-rs.txt" "$ST/calls.log" "$WORK/home/Library/Logs" "$PR/etc" "$PR/logs" && pass "no secret in the output, a log or an argument" || fail "a secret got out in the restore"
+grep -rqF "$WORDS" "$WORK/out-rs.txt" "$ST/calls.log" "$WORK/home/Library/Logs" "$PR" && fail "the passphrase was written somewhere" || pass "the passphrase is written nowhere"
+grep -q "  - Open https://rs.example.test and sign in the way you did before" "$WORK/out-rs.txt" && grep -q "  - On each computer that uses phd, run: phd login --url https://rs.example.test" "$WORK/out-rs.txt" && ! grep -q "claim the workspace" "$WORK/out-rs.txt" \
+  && pass "the end names the steps after a restore, and no claiming" || { fail "last steps"; tail -20 "$WORK/out-rs.txt"; }
+grep -q "RESTORE\|phd-backup" "$PR/etc/install.env" && fail "a later run would load the backup again" || pass "nothing about the backup is kept for later runs"
+restore_run rsagain "" --restore-from "$BK"
+[ "$RC" != 0 ] && grep -q "This dashboard has: 1 project, 1 card, 3 documentation pages, 1 Claude session, 2 people, 15 files" "$WORK/out-rsagain.txt" && grep -q "Nothing was changed. Add --replace-data" "$WORK/out-rsagain.txt" \
+  && pass "an installed dashboard is replaced only with --replace-data; what it has is named" || { fail "restore over data (exit $RC)"; tail -12 "$WORK/out-rsagain.txt"; }
+check "and the app runs again after the no" test -f "$ST/launchd/com.phdengineer.app"
+check "nothing was put aside" sh -c "! ls -d '$PR'/data/replaced-* 2>/dev/null"
+mkdir -p "$PR/data/objects/drive/mine"; echo mine > "$PR/data/objects/drive/mine/replaced-20260101Z"
+restore_run rsyes "" --restore-from "$BK" --replace-data
+[ "$RC" = 0 ] && [ "$(rows)" = "1 1 2" ] && [ -f "$(ls -d "$PR"/data/replaced-*)/phd-store.sqlite" ] && [ -f "$(ls -d "$PR"/data/objects/replaced-*)/drive/mine/replaced-20260101Z" ] \
+  && pass "with it the data is replaced, and what was there is kept" || { fail "replace (exit $RC)"; tail -30 "$WORK/out-rsyes.txt"; }
+grep -q "Your password is the setup code now (sudo /opt/phd/bin/phdctl setup-code shows it)" "$WORK/out-rsyes.txt" && grep -q "Add these git sign-ins again" "$WORK/out-rsyes.txt" \
+  && pass "without the credentials file it says how to sign in and what to add again" || fail "steps without credentials"
+mkdir -p "$PR/data/objects/drive/mine"; echo mine > "$PR/data/objects/drive/mine/replaced-20260101Z"
+PHD_MACMINI_ROOT="$RR" /bin/bash "$PR/bin/phdctl" backup-now > "$WORK/out-rsnight.txt" 2>&1 || fail "backup-now after a restore"
+tar -tzf "$(find "$PR/backups" -name objects.tar.gz | sort | tail -n 1)" > "$WORK/tmp/night.txt"
+grep -q "^objects/replaced-" "$WORK/tmp/night.txt" && fail "the nightly copy holds the files that were put aside" || pass "the nightly copy leaves out what was put aside"
+check "a person's own file with such a name is in it" grep -qx "objects/drive/mine/replaced-20260101Z" "$WORK/tmp/night.txt"
+if command -v script >/dev/null 2>&1; then
+  { sleep 1; printf '%s\n' "$WORDS"; sleep 4; printf 'replace\n'; sleep 12; } | PHD_MACMINI_ROOT="$RR" script -q /dev/null /bin/bash -c "/bin/bash '$SETUP' --restore-from '$BK' --restore-credentials '$CR'" > "$WORK/out-rstty.txt" 2>&1 || true
+  grep -q "Type the word replace to go on" "$WORK/out-rstty.txt" && [ "$(grep -c "The backup is loaded" "$WORK/out-rstty.txt")" = 1 ] && [ "$(ls -d "$PR"/data/replaced-* | wc -l | tr -d ' ')" = 2 ] \
+    && pass "at a terminal the passphrase and the word are typed" || { fail "restore at a terminal"; tail -30 "$WORK/out-rstty.txt"; }
+  # What is typed is shown by the terminal itself, except the passphrase.
+  grep -qF "$WORDS" "$WORK/home/Library/Logs/PhDEngineer/"* && fail "the typed passphrase is in a log" || pass "the typed passphrase is in no log"
+fi
+mv "$PR/current/restore" "$PR/current/away"
+restore_run rsold "" --restore-from "$BK" --replace-data
+[ "$RC" != 0 ] && grep -q "setup.sh update  first" "$WORK/out-rsold.txt" && pass "a dashboard from before this step says: update first" || fail "old release (exit $RC)"
 
 echo
 echo "macmini harness: $PASS passed, $FAIL failed  ($mode mode)"

@@ -76,7 +76,7 @@ test("stopped before any change of the disk, the dashboard has its old data or t
       assert.deepEqual([readFileSync(path.join(files, "drive/one.txt"), "utf8"), existsSync(path.join(files, "drive/only-in-Garden.txt"))], ["a file of Garden", true], where);
     } else ended.new++;
     const again = await run(env, RESTORE);
-    assert.match(again, /The backup is loaded|so the backup of .* is loaded/, where);
+    assert.match(again, /(The backup is loaded|so the backup of .* is loaded)[^]*What to do now:\n[^]*sign in as before@example\.com\. Your password is the setup code/, where);
     assert.deepEqual([whose(file), readFileSync(path.join(files, "drive/one.txt"), "utf8"), readdirSync(path.join(files, "drive")).sort()], ["New", "a file of New", ["one.txt", "only-in-New.txt"]], where);
     assert.deepEqual([...readdirSync(folder), ...readdirSync(files)].filter((f) => f.includes("restoring")), [], where);
     assert.ok(kept(folder, "phd-store.sqlite").some((f) => whose(f) === "Garden") && kept(files, "drive/only-in-Garden.txt").length, `${where}: the old data is kept`);

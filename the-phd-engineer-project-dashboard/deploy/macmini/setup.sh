@@ -119,6 +119,14 @@ Usage: bash deploy/macmini/setup.sh [install|update|rollback|status|uninstall|wi
   --tunnel-token-stdin    use a tunnel created in the Cloudflare dashboard: paste its token when asked
   --overwrite-dns         let cloudflared replace an existing DNS record for --domain
   --forget-cloudflare-login   delete the Cloudflare login certificate after the tunnel exists
+  --restore-from FILE     load a backup that you downloaded under Settings, Backup (phd-backup-….tar.gz) into this
+                          dashboard, new or already installed. The whole file is checked first. What the
+                          dashboard has is replaced, never merged, after you type a word, and it is kept
+  --restore-credentials FILE   the second file of that page (phd-credentials-….txt): git sign-ins and passwords.
+                          You type its passphrase, hidden
+  --restore-settings LIST take these from the credentials file: google, github (the sign-in with them) and
+                          emails (who may sign up). Without it you are asked for each
+  --replace-data          replace what the dashboard has without asking (needed with --yes)
   --remote-login on|off   macOS Remote Login (SSH), keys only. On needs a key in ~/.ssh/authorized_keys and
                           Tailscale; absent: left as it is
   --authorized-key "ssh-ed25519 AAAA… name"   add this PUBLIC key to ~/.ssh/authorized_keys
@@ -148,7 +156,7 @@ GCS_BUCKET="" GCS_CREDENTIALS=""
 ACME_EMAIL="" S3_ENDPOINT="" S3_BUCKET="" S3_REGION="" TAILSCALE_CLI="" DB_DISK="" FILES_DISK="" BACKUPS_DISK=""
 TUNNEL_TOKEN_STDIN="" OVERWRITE_DNS="" FORGET_CF_LOGIN="" NO_POWER="" NO_FIREWALL="" NO_UPDATES="" NO_SSH="" NO_PULL=""
 REBUILD="" YES="" PURGE="" UPDATE_RELEASE="" REMOTE_LOGIN="" SCREEN_SHARING="" AUTHORIZED_KEY="" SECRETS_ON_STDIN=""
-SAVE_BACKUP_TO="" NO_BACKUP=""
+SAVE_BACKUP_TO="" NO_BACKUP="" RESTORE_FROM="" RESTORE_CREDENTIALS="" RESTORE_SETTINGS="" REPLACE_DATA=""
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -190,17 +198,26 @@ while [ $# -gt 0 ]; do
     --purge-data) PURGE=1 ;;
     --save-backup-to) need "$@"; SAVE_BACKUP_TO="$2"; shift ;;
     --no-backup) NO_BACKUP=1 ;;
+    --restore-from) need "$@"; RESTORE_FROM="$2"; shift ;;
+    --restore-credentials) need "$@"; RESTORE_CREDENTIALS="$2"; shift ;;
+    --restore-settings) need "$@"; RESTORE_SETTINGS="$2"; shift ;;
+    --replace-data) REPLACE_DATA=1 ;;
     -h|--help) usage; exit 0 ;;
     *) usage >&2; die "unknown argument: $1" ;;
   esac
   shift
 done
 [ "$CMD" = uninstall ] || [ -z "$SAVE_BACKUP_TO$NO_BACKUP" ] || die "--save-backup-to and --no-backup are for uninstall --purge-data"
+if [ -z "$RESTORE_FROM" ]; then
+  [ -z "$RESTORE_CREDENTIALS$RESTORE_SETTINGS$REPLACE_DATA" ] || die "--restore-credentials, --restore-settings and --replace-data go with --restore-from FILE"
+elif [ "$CMD" != install ]; then die "--restore-from goes with an install, new or repeated: leave out the word $CMD"
+fi
 # >>> WHY a token flag but no secret flags: anything on a command line lands in shell history and in
 # `ps` for every user. Secrets are asked for with echo off, or generated here, or (--secrets-on-stdin)
 # read from the pipe of the program that started this one. --authorized-key is a PUBLIC key.
 # >>> WHY the remote-control flags are not kept in install.env: they describe the Mac, not the app. A
 # later `update` must not turn Screen Sharing or SSH back on after you turned it off in System Settings.
+# The --restore flags are not kept either: a backup is loaded once, when you say so.
 
 # Settings from the last run fill what this run does not say (so `update` needs no flags).
 load_previous() {
@@ -340,6 +357,9 @@ LOG_DIR="${PHD_MACMINI_LOG_DIR:-$ADMIN_HOME/Library/Logs/PhDEngineer}"
 LOCK=""
 SUDO_KEEPALIVE=""
 cleanup() {
+  # A restore that ended early, also with Ctrl-C: the dashboard runs again, and the copy of the backup goes.
+  [ -z "${APP_DOWN:-}" ] || launchd_bootstrap_retry "$LAUNCHD_DIR/$LABEL_PREFIX.app.plist" >/dev/null 2>&1 || true
+  [ -z "${RESTORE_DIR:-}" ] || as_root rm -rf "$RESTORE_DIR" 2>/dev/null || true
   [ -z "$SUDO_KEEPALIVE" ] || kill "$SUDO_KEEPALIVE" 2>/dev/null || true
   [ -z "$LOCK" ] || rmdir "$LOCK" 2>/dev/null || true
   [ -z "${SMOKE_PID:-}" ] || kill "$SMOKE_PID" 2>/dev/null || true
@@ -481,6 +501,124 @@ step_disks() {
     out_has 'Owners:[[:space:]]*Enabled' diskutil info "$d" || act "keep file owners on $(basename "$d") (diskutil enableOwnership)" as_root diskutil enableOwnership "$d"
     ok "$(disk_what "$role"): $(disk_label "$d")"
   done
+}
+
+# ── 2b and 9b. a downloaded backup (--restore-from, #card1353) ───────────────────────────────────────
+# The work is done by scripts/backup-restore.mjs of the release, started by bin/phd-start.sh as the service user. Here:
+# look at both files before the long part of the install, hand them over, and stop and start the app around it.
+# >>> RULE: the passphrase is in one variable of this shell, which is never exported, and leaves it only through a
+# pipe. It is not in the secret store: that holds what the app needs every day.
+RESTORE_PASS="" RESTORE_DIR="" RESTORE_NEXT="" RESTORE_TAKES="" APP_DOWN=""
+validate_restore() {
+  [ -n "$RESTORE_FROM" ] || return 0
+  local k f
+  for k in RESTORE_FROM RESTORE_CREDENTIALS; do
+    eval "f=\${$k}"; [ -n "$f" ] || continue
+    # shellcheck disable=SC2088  # the wizard's page sends the ~ as it was typed
+    case "$f" in "~/"*) f="$ADMIN_HOME/${f#"~/"}" ;; /*) ;; *) f="$PWD/$f" ;; esac
+    [ -f "$f" ] && [ -r "$f" ] || die "there is no file $f that you can read"
+    eval "$k=\$f"
+  done
+  [ "$(basename "$RESTORE_FROM")" != "$(basename "$RESTORE_CREDENTIALS")" ] || die "the backup and the credentials file must be two files"
+  [ -z "$RESTORE_SETTINGS" ] || [ -n "$RESTORE_CREDENTIALS" ] || die "--restore-settings needs --restore-credentials FILE"
+  for k in $(printf '%s' "$RESTORE_SETTINGS" | tr ',' ' '); do
+    case "$k" in google|github|emails) ;; *) die "--restore-settings takes google, github and emails (it was: $k)";; esac
+  done
+  [ -z "$RESTORE_CREDENTIALS" ] || [ -n "$DRY_RUN$SECRETS_ON_STDIN" ] || tty_ok || die "the passphrase of the credentials file has to be typed: run this in a Terminal window"
+}
+clone_node() { # script args…   a program of this clone, as you: your downloads are yours to read
+  ( cd "$APP" && env -i PATH=/usr/bin:/bin HOME="$ADMIN_HOME" "$PHD_HOME/runtime/node/bin/node" --no-warnings --import ./test/resolve-ts.mjs "$@" )
+}
+# Take this from the credentials file? Yes only when it was named, or when the person at the terminal says so:
+# --yes is an answer about the install, not about who may sign in.
+restore_wants() { # word question
+  case ",$RESTORE_SETTINGS," in *",$1,"*) return 0 ;; esac
+  [ -z "$RESTORE_SETTINGS$YES" ] && tty_ok && confirm "$2"
+}
+step_restore_check() {
+  [ -n "$RESTORE_FROM" ] || return 0
+  say "2b. The backup you downloaded"
+  local file="${RESTORE_FROM##*/}" lock="${RESTORE_CREDENTIALS##*/}"
+  [ -n "$REBUILD" ] || [ ! -e "$PHD_HOME/current" ] || [ -f "$PHD_HOME/current/restore/scripts/backup-restore.mjs" ] \
+    || die "the dashboard on this Mac is older than this step. Run  bash deploy/macmini/setup.sh update  first, then this command again"
+  if [ ! -x "$PHD_HOME/runtime/node/bin/node" ]; then note "[dry-run] would check $file from its first byte to its last"; return 0; fi
+  clone_node scripts/backup-check.mjs "$RESTORE_FROM" || die "$file cannot be loaded (the reason is above). The dashboard on this Mac was not touched"
+  [ -n "$RESTORE_CREDENTIALS" ] || { note "without the credentials file: you add your git sign-ins again, and sign in with the setup code"; return 0; }
+  if [ -n "$DRY_RUN" ]; then note "[dry-run] would ask for the passphrase of $lock (hidden input) and open it"; return 0; fi
+  local about="" tries=0
+  while :; do
+    tries=$((tries + 1))
+    if [ -n "$SECRETS_ON_STDIN" ]; then
+      printf 'secret wanted: PHD_RESTORE_PASSPHRASE (from the setup wizard)\n'   # the protocol of secret_from_tty
+      IFS= read -r -t 600 RESTORE_PASS || RESTORE_PASS=""
+    else
+      printf '  Passphrase of %s (input hidden): ' "$lock" > /dev/tty
+      IFS= read -r -s RESTORE_PASS < /dev/tty || RESTORE_PASS=""; printf '\n' > /dev/tty
+    fi
+    about="$(printf '%s\n' "$RESTORE_PASS" | clone_node deploy/macmini/lib/credentials.mjs "$RESTORE_CREDENTIALS")" && break
+    [ -z "$SECRETS_ON_STDIN" ] && [ "$tries" -lt 3 ] || die "$lock was not opened. The dashboard on this Mac was not touched"
+  done
+  local kind name value google="" github="" emails="" secrets=" " others=""
+  while IFS=$'\t' read -r kind name value; do
+    case "$kind:$name" in
+      holds:*) ok "$lock opens: $name" ;;
+      setting:GOOGLE_OAUTH_CLIENT_ID) google="$value" ;;
+      setting:GITHUB_OAUTH_CLIENT_ID) github="$value" ;;
+      setting:PHD_ALLOWED_EMAILS) emails="$value" ;;
+      setting:*_OAUTH_CLIENT_SECRET) secrets="$secrets$name " ;;
+      setting:*) others="$others $name" ;;
+    esac
+  done <<ABOUT
+$about
+ABOUT
+  for name in "$google" "$github" "$emails"; do
+    case "$name" in *[!A-Za-z0-9._@,:/+-]*) die "a setting in $lock holds a character it may not. Leave out --restore-credentials, or correct it in the old dashboard";; esac
+  done
+  # What a flag, or the last install on this Mac, already says is not asked for again.
+  if [ -n "$google" ] && [ -z "$GOOGLE_CLIENT_ID" ] && restore_wants google "Sign in with Google here too, with the client of the old dashboard ($google)?"; then
+    GOOGLE_CLIENT_ID="$google"; case "$secrets" in *" GOOGLE_OAUTH_CLIENT_SECRET "*) RESTORE_TAKES="$RESTORE_TAKES GOOGLE_OAUTH_CLIENT_SECRET" ;; esac
+    left "in the Google Cloud console, add the redirect address https://$DOMAIN/api/auth/google/callback to that client"
+  fi
+  if [ -n "$github" ] && [ -z "$GITHUB_CLIENT_ID" ] && restore_wants github "Sign in with GitHub here too, with the app of the old dashboard ($github)?"; then
+    GITHUB_CLIENT_ID="$github"; case "$secrets" in *" GITHUB_OAUTH_CLIENT_SECRET "*) RESTORE_TAKES="$RESTORE_TAKES GITHUB_OAUTH_CLIENT_SECRET" ;; esac
+    left "on GitHub, change the callback address of that app to https://$DOMAIN/api/auth/github/callback (GitHub keeps one address for each app)"
+  fi
+  if [ -n "$emails" ] && [ -z "$ALLOWED_EMAILS" ] && restore_wants emails "Let only these addresses sign up, as before: $emails?"; then ALLOWED_EMAILS="$emails"; fi
+  [ -z "$others" ] || note "also in that file, and not used on a Mac:$others"
+}
+restored_secret() { # NAME → 0 when it was taken from the credentials file, as the person wished
+  case " $RESTORE_TAKES " in *" $1 "*) ;; *) return 1 ;; esac
+  printf '%s\n' "$RESTORE_PASS" | clone_node deploy/macmini/lib/credentials.mjs "$RESTORE_CREDENTIALS" "$1" \
+    | as_root "$PHD_HOME/bin/phdctl" secret-set "$1" >/dev/null || die "could not store $1 from the credentials file"
+  CHANGES=$((CHANGES + 1)); ok "stored $1 in the $SECRETS store, from the credentials file"
+}
+# The service user cannot look into your folders. On one disk a copy takes no time and no room (cp -c).
+# >>> RULE: the folder is root's. In one that the service user may write, it could put a link in the copy's place.
+hand_over() { # file
+  local to="$RESTORE_DIR/${1##*/}"
+  as_root cp -c "$1" "$to" 2>/dev/null || as_root sh -c 'umask 077; cat > "$1"' _ "$to" < "$1" || die "could not copy ${1##*/} (is there enough free space?)"
+  as_root sh -c 'chown "$1" "$2" && chmod 640 "$2"' _ "root:$SERVICE_GROUP" "$to"
+}
+step_restore() {
+  [ -n "$RESTORE_FROM" ] || return 0
+  say "9b. Loading the backup"
+  if [ -n "$DRY_RUN" ]; then note "[dry-run] would stop the app, load ${RESTORE_FROM##*/} as $SERVICE_USER, and start the app"; return 0; fi
+  local rc=0 out; out="$(mktemp "${TMPDIR:-/tmp}/phd-restore.XXXXXX")"
+  RESTORE_DIR="$(as_root mktemp -d "$PHD_HOME/restore.XXXXXX")"
+  as_root sh -c 'chown "$1" "$2" && chmod 750 "$2"' _ "root:$SERVICE_GROUP" "$RESTORE_DIR"
+  hand_over "$RESTORE_FROM"; [ -z "$RESTORE_CREDENTIALS" ] || hand_over "$RESTORE_CREDENTIALS"
+  set -- "$RESTORE_DIR/${RESTORE_FROM##*/}"
+  [ -z "$RESTORE_CREDENTIALS" ] || set -- "$@" --credentials "$RESTORE_DIR/${RESTORE_CREDENTIALS##*/}" --passphrase-on-stdin
+  if [ -n "$REPLACE_DATA" ]; then set -- "$@" --replace; elif [ -z "$YES" ] && tty_ok; then set -- "$@" --ask-on-terminal; fi
+  APP_DOWN=1; act "stop the app while its data is replaced" launchd_bootout_wait "$LABEL_PREFIX.app"
+  # Its last part, "What to do now", is shown at the very end (summary).
+  printf '%s\n' "$RESTORE_PASS" | as_root /bin/bash "$PHD_HOME/bin/phd-start.sh" restore "$@" 2>&1 | tee "$out" | sed -l -e '/^What to do now:/,$d' -e 's/^/  /' || rc=$?
+  RESTORE_PASS=""
+  act "start the app" launchd_bootstrap_retry "$LAUNCHD_DIR/$LABEL_PREFIX.app.plist"; APP_DOWN=""
+  as_root rm -rf "$RESTORE_DIR"; RESTORE_DIR=""
+  RESTORE_NEXT="$(sed -n '/^What to do now:/,$p' "$out" | sed -n -e 's/^  [0-9][0-9]*\. /  - /p' -e 's/^     /    /p')"; rm -f "$out"
+  [ "$rc" = 0 ] || die "the backup was not loaded (the reason is above). The dashboard runs with what it had. Run the same command again when that is put right"
+  CHANGES=$((CHANGES + 1)); ok "the backup is loaded"
 }
 
 # ── 2. runtimes: Node, cloudflared or Caddy — pinned and checksummed, root-owned ─────────────────────
@@ -819,7 +957,12 @@ step_build() {
     cp -R "$S/.next/standalone/." "$R.partial/"
     cp -R "$S/.next/static" "$R.partial/.next/static"
     [ ! -d "$S/public" ] || cp -R "$S/public" "$R.partial/public"
-    cp "$S/server/bodyGuard.cjs" "$R.partial/server/bodyGuard.cjs"' _ "$S" "$R" || die "could not assemble the release"
+    cp "$S/server/bodyGuard.cjs" "$R.partial/server/bodyGuard.cjs"
+    # What loads a downloaded backup (bin/phd-start.sh restore). It runs from the sources, with the packages of this release.
+    mkdir -p "$R.partial/restore/src" "$R.partial/restore/scripts" "$R.partial/restore/test"
+    cp -R "$S/src/lib" "$R.partial/restore/src/lib"
+    cp "$S/scripts/backup-check.mjs" "$S/scripts/backup-restore.mjs" "$R.partial/restore/scripts/"
+    cp "$S/test/resolve-ts.mjs" "$R.partial/restore/test/"' _ "$S" "$R" || die "could not assemble the release"
   printf 'commit=%s\nbuilt=%s\nnode=%s\n' "$sha" "$STAMP" "$("$NODEBIN/node" --version)" | as_root sh -c 'cat > "$1/RELEASE"' _ "$R.partial"
   as_root chown -R "root:$ROOT_GROUP" "$R.partial"; as_root chmod -R go-w,a+rX "$R.partial"
   as_root mv "$R.partial" "$R"
@@ -941,9 +1084,9 @@ PHD_DISK_BACKUPS=$([ "$BACKUPS_DISK" = mac ] || printf '%s' "$BACKUPS_DISK")"
   for s in PHD_SECRET PHD_SETUP_CODE PHD_CRON_SECRET; do has_secret "$s" || missing="$missing $s"; done
   if [ -n "$missing" ]; then act "generate the missing secrets ($missing ) on this Mac — never rotated once made" as_root "$PHD_HOME/bin/phdctl" secret-init
   else note "PHD_SECRET, PHD_SETUP_CODE and PHD_CRON_SECRET exist (never rotated: rotating PHD_SECRET signs everyone out)"; fi
-  [ -z "$GOOGLE_CLIENT_ID" ] || has_secret GOOGLE_OAUTH_CLIENT_SECRET \
+  [ -z "$GOOGLE_CLIENT_ID" ] || has_secret GOOGLE_OAUTH_CLIENT_SECRET || restored_secret GOOGLE_OAUTH_CLIENT_SECRET \
     || secret_from_tty GOOGLE_OAUTH_CLIENT_SECRET "Google OAuth client secret for $GOOGLE_CLIENT_ID"
-  [ -z "$GITHUB_CLIENT_ID" ] || has_secret GITHUB_OAUTH_CLIENT_SECRET \
+  [ -z "$GITHUB_CLIENT_ID" ] || has_secret GITHUB_OAUTH_CLIENT_SECRET || restored_secret GITHUB_OAUTH_CLIENT_SECRET \
     || secret_from_tty GITHUB_OAUTH_CLIENT_SECRET "GitHub OAuth client secret for $GITHUB_CLIENT_ID"
   if [ "$DB" = postgres ] && ! has_secret PHD_DATABASE_URL; then
     # >>> No password in it: the socket, and the service user's own name (peer authentication). It is
@@ -1407,12 +1550,18 @@ summary() {
   fi
   printf '  Commands   sudo /opt/phd/bin/phdctl status | check | logs | restart | backup-now\n'
   printf '             bash deploy/macmini/setup.sh update | rollback | uninstall\n'
-  if [ -z "$DRY_RUN" ] && has_secret PHD_SETUP_CODE; then
+  # A loaded backup brings its owner along, so there is nothing to claim: its own steps come first.
+  local show_code=1
+  if [ -n "$RESTORE_NEXT" ]; then
+    LEFT="
+$RESTORE_NEXT$LEFT"
+    case "$RESTORE_NEXT" in *"phdctl setup-code"*) ;; *) show_code="" ;; esac
+  elif [ -z "$DRY_RUN" ] && has_secret PHD_SETUP_CODE; then
     left "claim the workspace: open https://$DOMAIN/setup and type the one-time setup code (sudo /opt/phd/bin/phdctl setup-code shows it)"
   fi
   left "Google Drive backup: follow deploy/README.md \"Backups\" — this Mac already calls it hourly"
   [ -z "$LEFT" ] || { printf '\n%sWhat is left for you:%s%s\n' "$B" "$Z" "$LEFT"; }
-  if [ -z "$DRY_RUN" ] && [ -z "$YES" ] && tty_ok && has_secret PHD_SETUP_CODE; then
+  if [ -z "$DRY_RUN" ] && [ -z "$YES" ] && [ -n "$show_code" ] && tty_ok && has_secret PHD_SETUP_CODE; then
     printf '\n  Press Enter to show the one-time setup code on this screen (it is not written to the log), or Ctrl-C. ' > /dev/tty
     read -r _ < /dev/tty && as_root "$PHD_HOME/bin/phdctl" setup-code || true
   fi
@@ -1477,10 +1626,10 @@ DISKLIST
 
 # ── commands ─────────────────────────────────────────────────────────────────────────────────────────
 cmd_install() {
-  validate_settings
+  validate_settings; validate_restore
   start_logging; preflight; sudo_begin; step_disks
-  step_runtimes; step_users; step_folders; step_database; step_build; step_config; step_public
-  step_switch; step_launchd; step_power; step_firewall; step_ssh; step_screen_sharing; step_updates; step_filevault; step_timemachine
+  step_runtimes; step_restore_check; step_users; step_folders; step_database; step_build; step_config; step_public
+  step_switch; step_launchd; step_restore; step_power; step_firewall; step_ssh; step_screen_sharing; step_updates; step_filevault; step_timemachine
   step_selfcheck; summary
 }
 cmd_update() {

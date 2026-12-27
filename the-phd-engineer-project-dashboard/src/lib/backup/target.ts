@@ -36,7 +36,21 @@ export interface DataCounts { rows: Record<string, number>; docs: Record<string,
 
 /** The document in `settings` in which a restored database says where it came from. */
 export const RESTORED = "restored";
-export interface Restored { mark: string; at: string; backup: { began: string; dashboard: string } }
+export interface Restored {
+  mark: string;
+  at: string;
+  backup: { began: string; dashboard: string };
+  /** Kept, so that the run which finishes a stopped restore can say what comes next. */
+  signIn: SignIn;
+}
+export interface SignIn {
+  /** The owner whose password becomes the setup code, because no owner has a way in that works here. */
+  setupCodeFor: { id: string; email: string; name: string } | null;
+  /** Everybody else who cannot sign in yet, by e-mail. */
+  noWayIn: string[];
+  /** Git sign-ins without a token, by their name. */
+  noToken: string[];
+}
 
 export interface NewDatabase {
   rows: RowDriver;

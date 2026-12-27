@@ -15,7 +15,7 @@ import { checkBackup, type BackupContents } from "./check";
 import type { Credentials } from "./locked";
 import { COLLECTION_PLAN, FOLDER_PLAN, TABLE_PLAN } from "./plan";
 import { BackupError } from "./tar";
-import { RESTORED, type DataCounts, type DatabasePlace, type FileCounts, type FilesPlace, type Restored } from "./target";
+import { RESTORED, type DataCounts, type DatabasePlace, type FileCounts, type FilesPlace, type Restored, type SignIn } from "./target";
 
 /*
   Puts a downloaded backup in the place of what a dashboard has (#card1353): `inspect` reads the whole file
@@ -133,14 +133,6 @@ function finder(credentials: Credentials | null) {
   };
 }
 
-export interface SignIn {
-  /** The owner whose password becomes the setup code, because no owner has a way in that works here. */
-  setupCodeFor: Pick<Person, "id" | "email" | "name"> | null;
-  /** Everybody else who cannot sign in yet, by e-mail. */
-  noWayIn: string[];
-  /** Git sign-ins without a token, by their name. */
-  noToken: string[];
-}
 /**
  * Who can sign in after the restore, by the rules that the dashboard itself uses.
  * >>> WHY the setup code becomes a password: a restored workspace has an owner, so /setup stays closed. A password
@@ -192,7 +184,7 @@ export class FilesWaiting extends Error {}
 
 /** Everything in the file replaces everything that is there. Until the new data is whole, the old stays as it is. */
 export async function restore(open: Open, to: Places, inspected: Inspected, credentials: Credentials | null): Promise<Done> {
-  const { contents } = inspected, find = finder(credentials), { setupCodeFor } = signInAfter(inspected, credentials);
+  const { contents } = inspected, find = finder(credentials), signIn = signInAfter(inspected, credentials), { setupCodeFor } = signIn;
   const codeProblem = setupCodeFor && setupCodeProblem();
   if (codeProblem) throw new Error(codeProblem);
   const codeHash = setupCodeFor && (await hashPassword((process.env.PHD_SETUP_CODE || "").trim()));
@@ -229,7 +221,7 @@ export async function restore(open: Open, to: Places, inspected: Inspected, cred
     });
     assertSame(compare(contents, await db.counts(), null));
     await files.ready();
-    await db.docs.set(SETTINGS, RESTORED, { mark, at: new Date().toISOString(), backup: { began: contents.began, dashboard: contents.dashboard } } satisfies Restored);
+    await db.docs.set(SETTINGS, RESTORED, { mark, at: new Date().toISOString(), backup: { began: contents.began, dashboard: contents.dashboard }, signIn } satisfies Restored);
     keptData = await db.replace(mark);
   } catch (e) {
     await db.discard().catch(() => {});

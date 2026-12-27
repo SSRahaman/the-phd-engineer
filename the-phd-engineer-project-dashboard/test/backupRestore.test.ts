@@ -181,6 +181,11 @@ test("in a terminal the person types the passphrase, which is not shown, and the
   assert.equal(yes.status, 0, yes.stdout);
   assert.match(yes.stdout, /The backup is loaded\./);
   for (const { stdout } of [no, yes]) saysNothingSecret(stdout);
+  // As the Mac's setup calls it: the passphrase comes through a pipe, what is said goes to a log, the word is typed.
+  const piped = spawnSync("/usr/bin/expect", ["-c", `set timeout 60; spawn -noecho /bin/sh -c {printf '%s\\n' "$TYPED" | ${process.execPath} --no-warnings --import ./test/resolve-ts.mjs ${RESTORE} ${old.backup} --credentials ${old.credentials} --passphrase-on-stdin --ask-on-terminal > ${dir}/log.txt 2>&1}; expect "Type the word"; send "replace\r"; expect eof; exit [lindex [wait] 3]`],
+    { cwd: root, encoding: "utf8", env: only({ LC_ALL: "en_US.UTF-8", TERM: "dumb", TYPED: PASSPHRASE, ...env }) });
+  assert.equal(piped.status, 0, piped.stdout + readFileSync(path.join(dir, "log.txt"), "utf8"));
+  assert.match(readFileSync(path.join(dir, "log.txt"), "utf8"), /This dashboard has: [^]*The backup is loaded\./);
 });
 
 test("a dashboard that still runs is noticed, and nothing is changed", async () => {

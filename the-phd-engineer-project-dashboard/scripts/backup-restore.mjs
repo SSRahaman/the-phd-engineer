@@ -14,10 +14,11 @@
   in the history of the shell. What the credentials file holds is counted and never shown.
   The work is in src/lib/backup/restore.ts, the places it writes to in target.ts.
 */
-import { createReadStream } from "node:fs";
+import { createReadStream, openSync, writeSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { ReadStream } from "node:tty";
 import { pathToFileURL } from "node:url";
 import { looksLocked, unlock } from "../src/lib/backup/locked.ts";
 import { FilesWaiting, finishStopped, inspect, restore, setupCodeProblem, signInAfter } from "../src/lib/backup/restore.ts";
@@ -31,15 +32,24 @@ const USAGE = `Usage: npm run backup:restore -- THE-BACKUP-FILE [--credentials T
   --credentials FILE       the second file from Settings, Backup: passwords and git sign-ins. You type its passphrase
   --replace                replace what the dashboard has without asking. Needed where nobody can type
   --passphrase-on-stdin    read the passphrase from the standard input, one line
+  --ask-on-terminal        ask in the terminal, also when the standard input is not one
 
 Put a name with spaces in quotes.`;
 const WORD = "replace";
 
 /** One line from the terminal, or null: Ctrl+C. */
 function askWord(question) {
-  const input = createInterface({ input: process.stdin, output: process.stderr });
+  let from = process.stdin;
+  // The Mac's setup hands over the passphrase on the standard input and writes what is said to its log.
+  if (!from.isTTY) {
+    const terminal = openSync("/dev/tty", "r+");
+    writeSync(terminal, question);
+    question = "";
+    from = new ReadStream(terminal);
+  }
+  const input = createInterface({ input: from, output: from === process.stdin ? process.stderr : undefined });
   return new Promise((resolve) => {
-    input.once("close", () => resolve(null));
+    input.once("close", () => { resolve(null); if (from !== process.stdin) from.destroy(); });
     input.question(question, (line) => { resolve(line); input.close(); });
   });
 }
@@ -49,10 +59,11 @@ async function lineFromStdin() {
 }
 
 function parse(args) {
-  const given = { file: null, credentials: null, replace: false, onStdin: false };
+  const given = { file: null, credentials: null, replace: false, onStdin: false, ask: false };
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--replace") given.replace = true;
     else if (args[i] === "--passphrase-on-stdin") given.onStdin = true;
+    else if (args[i] === "--ask-on-terminal") given.ask = true;
     else if (args[i] === "--credentials" && args[i + 1] && !given.credentials) given.credentials = args[++i];
     else if (args[i].startsWith("-") || given.file) return null;
     else given.file = args[i];
@@ -77,8 +88,11 @@ function table(counts) {
   return [`  ${" ".repeat(wide)}${"in the backup".padStart(15)}${"here now".padStart(15)}`, ...counts.map((c) => `  ${c.what.padEnd(wide)}${cell(c.file)}${cell(c.here)}`)].join("\n");
 }
 
+/** Did deploy/macmini start this? Its commands have other names. */
+const onKit = process.env.PHD_PLATFORM?.trim() === "macmini";
+
 function next({ setupCodeFor, noWayIn, noToken }, settings) {
-  const onKit = process.env.PHD_PLATFORM?.trim() === "macmini", at = process.env.PHD_PUBLIC_URL?.trim() || "THE-ADDRESS-OF-THIS-DASHBOARD";
+  const at = process.env.PHD_PUBLIC_URL?.trim() || "THE-ADDRESS-OF-THIS-DASHBOARD";
   const some = (list) => `${list.slice(0, 10).join(", ")}${list.length > 10 ? ` and ${list.length - 10} more` : ""}`;
   const steps = [
     ...(onKit ? [] : ["Start the dashboard."]),
@@ -118,7 +132,7 @@ export async function main(args, { say = console.log, ask = askWord, askPassphra
     const to = places();
     const last = await finishStopped(to);
     if (last) {
-      say(`The last restore was stopped before its files were in their place. They are there now, so the backup of ${fmtDateTime(last.from.backup.began)} is loaded.${last.keptFiles ? `\nThe files from before are in ${last.keptFiles}.` : ""}\nTo load a backup again, run the command once more.`);
+      say(`The last restore was stopped before its files were in their place. They are there now, so the backup of ${fmtDateTime(last.from.backup.began)} is loaded.${last.keptFiles ? `\nThe files from before are in ${last.keptFiles}.` : ""}\nTo load a backup again, run the command once more.\n\n${next(last.from.signIn)}`);
       return 0;
     }
 
@@ -143,7 +157,7 @@ export async function main(args, { say = console.log, ask = askWord, askPassphra
     if (has) {
       say(`\nThis dashboard has: ${has}.\nAll of it is replaced by the backup. Nothing is merged. What was there is kept in another place.`);
       if (!given.replace) {
-        if (!typed || given.onStdin) { say("\nNothing was changed. Add --replace to say yes without typing."); return 2; }
+        if (!given.ask && (!typed || given.onStdin)) { say(`\nNothing was changed. Add --replace${onKit ? "-data" : ""} to say yes without typing.`); return 2; }
         const answer = await ask(`\nType the word ${WORD} to go on: `);
         if (answer?.trim().toLowerCase() !== WORD) { say("Stopped. Nothing was changed."); return 2; }
       }
@@ -155,7 +169,8 @@ export async function main(args, { say = console.log, ask = askWord, askPassphra
     say(`\nThe backup is loaded.\n\n${table(counts)}\n`);
     say(wrong.length ? `NOT the same: ${wrong.map((c) => c.what).join(", ")}. Do not use this dashboard yet. Run the command again.\n` : "Everything that is in the backup is here.\n");
     if (kept.length) say(`What was here before is in\n${kept.map((k) => `  ${k}`).join("\n")}\nDelete it when you are sure that you do not need it.\n`);
-    if (!wrong.length) say(next(signIn, credentials?.settings));
+    // On the Mac's kit setup.sh has already asked about the settings it has a place for.
+    if (!wrong.length) say(next(signIn, onKit ? null : credentials?.settings));
     return wrong.length ? 1 : 0;
   } catch (e) {
     if (e instanceof FilesWaiting) say(`The data is loaded, but not all files are in their place yet: ${e.message}\nRun the same command again. It goes on from here.`);
