@@ -84,6 +84,21 @@ test("one list for each app comes back as it was sent, with who sent it, and the
   assert.deepEqual([(await get(bench, "?app=nothing")).api, (await get(phone)).api], [null, null]);
 });
 
+test("an app that offers nothing is not the first one shown, and Claude hears which other apps there are", async () => {
+  await put(bench, list([fn("a")], [], { app: "big_shop" }));
+  await put(bench, list());
+  assert.equal((await get(bench)).api.app, "big_shop", "the project app has nothing");
+  const ref = (await store.getProjectInfo(bench))!.ref, said = await claude({ projectId: "#" + ref });
+  assert.match(said, /^big_shop offers 1 function and 0 DocTypes/);
+  assert.match(said, /\nOther apps of this project: shop_api\. Give one as `app`\.\n/);
+  assert.doesNotMatch(await claude({ projectId: "#" + ref, app: "big_shop" }), /Other apps/, "it knew which one it wants");
+  await put(bench, list([fn("b")]));
+  assert.equal((await get(bench)).api.app, "shop_api", "the project app comes first when it has something");
+  await put(bench, list([], [], { app: "big_shop" }));
+  await put(bench, list());
+  assert.equal((await get(bench)).api.app, "shop_api", "and when nobody has");
+});
+
 test("a choice list that phd cut still says that it goes on, and a DocType keeps a long name", async () => {
   const name = "Shop Order Item Extra Fee For Each Delivery Day", choices = [...Array.from({ length: 40 }, (_, i) => `Choice ${i}`), "…"];
   await put(bench, list([], [dt(name, [{ name: "kind", type: "Select", choices }])]));
@@ -205,9 +220,17 @@ test("two people on two branches do not send each other messages", async () => {
   assert.deepEqual([(await get(bench)).api.branch, (await get(bench, "?branch=main")).api.functions.length], ["next", 1]);
   await put(bench, list([fn("a"), fn("draft")]));      // merged
   assert.match((await log(phone)).join(), /on branch `main`:\n\n- New function `shop_api\.api\.draft`/);
-  for (const branch of ["b1", "b2", "b3", "b4", "b5"]) await put(bench, list([fn(branch)], [], { branch }));
-  assert.deepEqual((await get(bench)).lists.map((l: { branch: string }) => l.branch), ["b5", "b4", "b3", "b2"], "the last four of an app");
-  assert.equal((await (await getDocStore()).query(projectFacets(bench))).length, 5, "and nothing of the others is left");
+});
+
+test("a few feature branches do not make the list of the main branch a first one again", async () => {
+  await put(bench, list([fn("a")]));
+  for (let i = 1; i <= 8; i++) await put(bench, list([fn("a"), fn("b")], [], { branch: `feature-${i}` }));
+  await put(bench, list([fn("a"), fn("b")]));
+  assert.match((await log(phone))[0], /New function `shop_api\.api\.b`/);
+  for (let i = 9; i <= 30; i++) await put(bench, list([fn("a")], [], { branch: `feature-${i}` }));
+  const { lists } = await get(bench), docs = await getDocStore();
+  assert.deepEqual([lists.length, lists[0].branch, lists[9].branch], [10, "feature-30", "feature-21"], "the last ten");
+  assert.equal((await docs.query(projectFacets(bench))).length, 11, "and nothing of the others is left");
 });
 
 test("a computer that has not pulled does not tell everybody that new functions are gone", async () => {

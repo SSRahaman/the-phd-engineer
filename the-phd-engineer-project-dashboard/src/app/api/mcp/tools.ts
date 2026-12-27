@@ -451,7 +451,7 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_app_api",
       title: "What a Frappe app offers",
       description: "The functions and DocTypes of a Frappe app, as its code had them when phd last read it: each whitelisted function with its address, arguments, HTTP methods and who may call it, and each DocType with its fields. Call it before you write code that calls such an app, for example in a phone app connected to it. It works when the bench is on another computer. It does not show records, custom fields or server scripts of a site.",
-      inputSchema: schema({ projectId: PROJECT, app: s.str("which app, when the project has several; leave out for the project's own app"), branch: s.str("a git branch, when several were sent; leave out for the newest"), find: s.str("only what holds all of these words: part of an address, an argument, a DocType, a field") }, ["projectId"]),
+      inputSchema: schema({ projectId: PROJECT, app: s.str("which app, when the project has several; the answer names the others when you leave it out"), branch: s.str("a git branch, when several were sent; leave out for the newest"), find: s.str("only what holds all of these words: part of an address, an argument, a DocType, a field") }, ["projectId"]),
       run: async (a) => {
         const id = await pid(a), ask = { app: opt(a, "app"), branch: opt(a, "branch") };
         const answer = await call(appApi, "GET", `/api/projects/${id}/app-api`, { params: { id }, query: ask }) as { lists: ApiEntry[]; api: AppApi | null; connected: ConnectedApp[] };

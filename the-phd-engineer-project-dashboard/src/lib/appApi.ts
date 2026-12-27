@@ -31,8 +31,12 @@ import type { Project } from "./store/types";
 
 /** The same numbers as in the agent (`API_LIMITS` in its lib/index/frappeApi.mjs). One choice more: the last one is "…" when phd cut them. */
 const MAX = { functions: 300, docTypes: 200, fields: 80, args: 40, choices: 41, commits: 50 };
-/** Lists that are kept: for the branches of one app, and for a whole project. The oldest go first. */
-const MAX_BRANCHES = 4, MAX_LISTS = 40;
+/**
+ * Lists that are kept: for the branches of one app, and for a whole project. The oldest go first.
+ * >>> WHY ten: with four, a week of feature branches took the place of the main branch. Its next list was a first one then, and
+ * nobody heard what the merges had changed.
+ */
+const MAX_BRANCHES = 10, MAX_LISTS = 60;
 /** The store takes 900,000 bytes. A letter can take three, and most of a list is names. */
 const MAX_LIST_CHARS = 450_000;
 const LISTS = "appApis", NEWS = "apiNews";
@@ -222,14 +226,17 @@ const told = (l: Listed): ApiEntry => ({ app: l.app, branch: l.branch, commitAt:
 export interface AppApiAnswer {
   /** Every list there is, the newest first. */
   lists: ApiEntry[];
-  /** The one that was asked for: of this app and branch, or else the newest of the app, or of the project's own app. */
+  /** The one that was asked for: of this app and branch, or else the newest of the app. Without an app, the one shown first. */
   api: AppApi | null;
 }
 
 export async function readAppApi(project: Project, ask: { app?: string | null; branch?: string | null } = {}): Promise<AppApiAnswer> {
   const docs = await getDocStore(), coll = projectFacets(project.id);
   const listed = (await docs.get<Lists>(coll, LISTS))?.lists ?? [], app = ask.app?.trim().toLowerCase();
-  const own = listed.find((l) => l.app === project.frappeApp) ?? listed[0], name = app || own?.app.toLowerCase();
+  // >>> WHY the numbers count: the project app of a bench can be one that offers nothing yet, and its page and its Claude would
+  // then hear "no function" while the app beside it has fifty.
+  const own = (of: Listed[]) => of.find((l) => l.app === project.frappeApp) ?? of[0];
+  const first = own(listed.filter((l) => l.functions + l.docTypes > 0)) ?? own(listed), name = app || first?.app.toLowerCase();
   const one = listed.find((l) => l.app.toLowerCase() === name && (!ask.branch || l.branch === ask.branch));
   const list = one && await docs.get<List>(coll, one.id);
   return { lists: listed.map(told), api: one && list ? { ...told(one), functions: list.functions, docTypes: list.docTypes } : null };
