@@ -77,6 +77,7 @@ export function ForgeVault() {
     health.reload();
   }
 
+  if (!data && failed?.status === 403) return <p className="muted">Only an admin can manage Git credentials.</p>;
   if (!data) return failed ? <LoadFailed what="The accounts" {...failed} /> : <Spinner label="Loading credentials" />;
   const creds = data.credentials;
   const current = form?.current;

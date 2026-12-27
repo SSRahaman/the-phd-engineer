@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -28,9 +28,12 @@ class Ports { port1: { onmessage?: () => void } = {}; port2 = { postMessage: () 
 const listeners: Record<string, () => void> = {};
 const nothing = { addEventListener() {}, removeEventListener() {} };
 let writing = false;
-const page = { ...nothing, nodeType: 9, hidden: false, activeElement: null, defaultView: null, querySelector: () => (writing ? {} : null) };
+// Something on the page came, went or changed: a window that closes says it in no other way.
+const watching = new Set<() => void>();
+class Watch { fn: () => void; constructor(fn: () => void) { this.fn = fn; } observe() { watching.add(this.fn); } disconnect() { watching.delete(this.fn); } }
+const page = { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, nodeType: 9, hidden: false, activeElement: null, defaultView: null, querySelector: () => (writing ? {} : null) };
 const box = { ...nothing, nodeType: 1, nodeName: "DIV", tagName: "DIV", textContent: "", ownerDocument: page };
-Object.assign(globalThis, { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, document: page, window: globalThis, EventSource: FakeSource, MessageChannel: Ports, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, document: page, window: globalThis, EventSource: FakeSource, MessageChannel: Ports, MutationObserver: Watch, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true });
 
 interface Failed { stale: boolean; status: number; busy: boolean; onRetry(): void }
 interface Result { data: unknown; failed: Failed | null; reload(): void }
@@ -47,6 +50,7 @@ const ui = await (async () => {
         import { useFetched } from "@/components/ui/useFetched";
         export { WAITS_S } from "@/lib/liveConnection";
         export const html = (props) => renderToStaticMarkup(createElement(LoadFailed, props));
+        export const press = (props) => LoadFailed({ ...props, line: true }).props.children[1].props.onClick?.();
         export { act };
         export function show(box, onResult) {
           const root = createRoot(box);
@@ -63,20 +67,22 @@ const ui = await (async () => {
     const file = path.join(dir, "ui.cjs");
     writeFileSync(file, out.outputFiles[0].text);
     return createRequire(import.meta.url)(file) as {
-      WAITS_S: number[]; act(fn: () => Promise<void> | void): Promise<void>; html(props: object): string;
+      WAITS_S: number[]; act(fn: () => Promise<void> | void): Promise<void>; html(props: object): string; press(props: object): void;
       show(box: object, onResult: (r: Result) => void): { draw(url: string | null): Promise<void>; leave(): Promise<void> };
     };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
 
 /** One component on the screen, and a server that answers with what `next` holds: a value, a status, or nobody. */
-type Answer = { data: unknown } | { status: number } | "nobody" | "never";
+type Answer = { data: unknown } | { status: number } | { slow: Promise<unknown> } | "nobody" | "never";
 let next: Answer = { data: [] };
 const asked: { url: string; signal?: AbortSignal | null }[] = [];
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   asked.push({ url, signal: init?.signal });
   if (next === "never") return new Promise(() => {});
   if (next === "nobody") throw new TypeError("Failed to fetch");
+  // The answer has begun and its text takes long. Giving up ends it, as in the browser.
+  if ("slow" in next) { const text = next.slow; return { ok: true, status: 200, json: () => Promise.race([text, new Promise((_, no) => init?.signal?.addEventListener("abort", () => no(new Error("aborted"))))]) }; }
   return "data" in next ? Response.json(next.data) : new Response("", { status: next.status });
 }) as typeof fetch;
 
@@ -148,11 +154,57 @@ test("the connection was gone: a list on the screen is read again once, and neve
   online();
   assert.equal(await sinceThen(() => reached({ data: ["three"] })), 0, "it waits");
   assert.equal(await sinceThen(() => notes.draw("/notes")), 0);
+  const changes = () => ui.act(async () => { for (const fn of [...watching]) fn(); });
+  assert.equal(await sinceThen(changes), 0, "still open");
   writing = false;
-  assert.equal(await sinceThen(() => notes.draw("/notes")), 1, "the editor is closed: what was held back is made");
+  assert.equal(await sinceThen(changes), 1, "the window is closed, in whichever part of the page it stood: what was held back is made");
   assert.deepEqual(notes.data, ["three"]);
-  assert.equal(await sinceThen(() => notes.draw("/notes")), 0);
+  assert.equal(await sinceThen(changes), 0);
+
+  t.mock.timers.tick(20_000);
+  writing = true;
+  online();
+  assert.equal(await sinceThen(() => reached({ data: ["four"] })), 0);
+  listeners.focusout();
+  assert.equal(await sinceThen(() => ui.act(async () => t.mock.timers.tick(1))), 0, "from one field to the next");
+  listeners.focusout(); listeners.focusout();
+  writing = false;
+  assert.equal(await sinceThen(() => ui.act(async () => t.mock.timers.tick(1))), 1, "the field is left");
+  assert.equal(watching.size, 0, "nothing is watched while nothing is owed");
   await notes.leave();
+});
+
+test("a long list on a slow line arrives, and a line that says nothing is given up", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 2 * 86_400_000 });
+  t.mock.method(AbortSignal, "timeout", (ms: number) => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; });
+  let arrive: (list: unknown) => void = () => {};
+  const notes = await open("/notes", { slow: new Promise((yes) => { arrive = yes; }) });
+  await ui.act(async () => t.mock.timers.tick(35_000));
+  await ui.act(async () => arrive(["one"]));
+  assert.deepEqual([notes.data, notes.failed], [["one"], null], "1.8 MB at 40 KB a second takes 35 seconds");
+  await notes.leave();
+
+  const memory = await open("/memory", "never");
+  await ui.act(async () => t.mock.timers.tick(30_000));
+  assert.equal(asked[0].signal?.aborted, true);
+  await memory.leave();
+});
+
+test("the button does nothing while the list is being asked for: a second request would throw the first away", () => {
+  let asks = 0;
+  const failed = { what: "The memory", stale: false, status: 0, onRetry: () => { asks += 1; } };
+  ui.press({ ...failed, busy: true });
+  assert.equal(asks, 0);
+  ui.press({ ...failed, busy: false });
+  assert.equal(asks, 1);
+});
+
+test("a page of the server does not draw a read that failed as an empty list, and offers to try again", () => {
+  const pages = readdirSync(path.join(root, "src/app"), { recursive: true, encoding: "utf8" }).filter((f) => /page\.tsx$/.test(f));
+  assert.ok(pages.length > 10);
+  const source = (f: string) => readFileSync(path.join(root, "src/app", f), "utf8");
+  assert.deepEqual(pages.filter((f) => /\.catch\(\(\) => \[\]\)/.test(source(f))), [], "catch with null, and show PartFailed");
+  for (const f of ["page.tsx", "connect/page.tsx"]) assert.match(source(f), /<PartFailed what="The /, f);
 });
 
 test("the sentence says what could not be loaded and why, with the button", () => {

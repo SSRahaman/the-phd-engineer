@@ -26,13 +26,15 @@ The browser's `online` event says only that there is a network. So does a reques
 
 The browser reports a network that returns, so the page asks at once. Nothing reports a server that returns: it is found at the next look, up to 15 seconds later, and not by itself when it was away for longer than half a minute.
 
+With live updates on (`PHD_LIVE_UPDATES=1`) the page holds a line, and the browser opens it again every few seconds while the server is away. That finds a server at any time. A request that reached nobody while the line seems to stand has it opened anew.
+
 `/api/live` reads nothing from the database. The lists read once each, and only those on the screen.
 
 ## Rules
 
 - `data ?? []` on its own makes a failed request look like an empty list. Show `failed`.
 - No editor opens before the stored text is known. Until 27 December 2026 the notes of a product opened empty after a request that failed, and saving them replaced what was there.
-- Nothing is read again under words that somebody may be typing (`mayBeWriting`). The read is owed, and made when the editor is closed.
+- Nothing is read again under words that somebody may be typing (`mayBeWriting`). The read is owed, and made as soon as the editor or the window is closed and the field is left (`onceFree`). A page of the server follows the same rule.
 - Memory and the SOP always have an empty text field on the page. Their form sets `data-empty` while nothing is typed in it. Without that they would never be read again by themselves.
 - A page of the server is never asked for before the server has answered: when that request fails, Next loads the whole page and typed words are gone (`src/lib/useRefresh.ts`).
 

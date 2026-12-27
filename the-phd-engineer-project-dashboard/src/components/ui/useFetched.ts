@@ -1,8 +1,8 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { LIMIT_MS } from "@/components/board/api";
 import { noAnswer } from "@/lib/liveConnection";
-import { mayBeWriting, useLive } from "@/lib/useLive";
+import { onceFree, useLive } from "@/lib/useLive";
 
 /** The last request did not work. Goes as it is into `LoadFailed`. */
 export interface Failed {
@@ -23,8 +23,11 @@ export function anyFailed(...lists: { failed: Failed | null }[]): Failed | null 
 
 /** `status` says why there is no answer, as in `Failed`. When nobody answered, the server is looked for (lib/liveConnection.ts). */
 export async function getJson<T>(url: string, cache?: RequestCache): Promise<{ data: T; status: null } | { data: null; status: number }> {
+  const line = new AbortController();
+  // Only until the answer begins: a long list on a slow line takes its time to arrive.
+  const limit = setTimeout(() => line.abort(), LIMIT_MS);
   try {
-    const r = await fetch(url, { cache, signal: AbortSignal.timeout(LIMIT_MS) });
+    const r = await fetch(url, { cache, signal: line.signal }).finally(() => clearTimeout(limit));
     return r.ok ? { data: (await r.json()) as T, status: null } : { data: null, status: r.status };
   } catch {
     noAnswer();
@@ -47,7 +50,7 @@ interface Answer<T> { url: string; turn: number; data: T | null; status: number 
  * that did not work (#card1370). What was loaded before stays, and `failed.stale` says that it may be old.
  * >>> RULE: it reads again by itself only when the connection was gone, once. An ordinary return to the page
  * reads nothing: that is `useLive` in the component, because each read is billed. A list is not changed under
- * an open editor. That read is owed, and made when the editor is closed.
+ * an open editor. That read is owed, and made as soon as nobody may be writing.
  */
 export function useFetched<T>(url: string | null, first?: T): {
   data: T | null | undefined;
@@ -58,7 +61,7 @@ export function useFetched<T>(url: string | null, first?: T): {
   const given = first !== undefined;
   const [state, setState] = useState<Answer<T> | null>(url && given ? { url, turn: 0, data: first, status: null } : null);
   const [turn, setTurn] = useState(0);
-  const owed = useRef(false);
+  const [owed, setOwed] = useState<string | null>(null);      // the url whose read was held back
   const now = state && state.url === url ? state : null;
 
   useEffect(() => {
@@ -70,13 +73,13 @@ export function useFetched<T>(url: string | null, first?: T): {
     return () => { alive = false; };
   }, [url, turn, given]);
 
-  const reload = useCallback(() => { owed.current = false; setTurn((n) => n + 1); }, []);
+  const reload = useCallback(() => { setOwed(null); setTurn((n) => n + 1); }, []);
   useLive({}, (ev) => {
-    if (ev.action !== "resync" || !(ev.lost || owed.current)) return;
+    if (ev.action !== "resync" || !ev.lost) return;
     // Nothing is on the screen yet: no editor can stand in it.
-    if (now?.data != null && mayBeWriting()) owed.current = true; else reload();
+    if (now?.data != null) setOwed(url); else reload();
   });
-  useEffect(() => { if (owed.current && !mayBeWriting()) reload(); });
+  useEffect(() => (owed && owed === url ? onceFree(reload) : undefined), [owed, url, reload]);
 
   const setData = useCallback((next: T | ((prev: T | null) => T)) => {
     if (!url) return;

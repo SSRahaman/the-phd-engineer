@@ -5,3 +5,5 @@
 `ServerAway` is one line at the top of every page while the server cannot be reached, with a button to look again. It stands there from about three seconds after the first look that found nobody, and goes by itself when the server is back. A list that could not be loaded says so itself (`ui/LoadFailed`).
 
 `PageWait` shows that the next page is on its way: a line along the top of the window, and the old page fades. Both start after 0.2 seconds, so a quick page shows neither. Next calls `src/instrumentation-client.ts` at the start of every navigation, and that file tells `PageWait` with the event `phd-page-start`. A page that only reads itself again shows no line. `src/lib/pageRefresh.ts` looks for the line: it never asks for the page on the screen while another one is on its way.
+
+The same file hears of a link to a heading, such as **Skip to content**. The browser follows it alone, and Next has to be told of the new address. Without that, Back to such a place showed another page, and no tab opened there (#card1434).

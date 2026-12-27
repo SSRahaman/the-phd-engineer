@@ -294,6 +294,48 @@ test("on: the server hangs up now and then, and that is no lost connection. Two 
   leave();
 });
 
+test("a request that finds nobody while the server is being looked for is read again when it is found", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 50_000_000 });
+  const { listen, noAnswer, WAITS_S } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  let heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), false);
+  focus(); noAnswer(); answers(FakeSource.made[0]);
+  assert.deepEqual(heard, [true], "off");
+  leave();
+
+  heard = []; leave = listen((ev) => heard.push(ev.lost), true);
+  const [, es] = FakeSource.made;
+  es.onopen!();
+  es.onerror!(); noAnswer(); es.onopen!();
+  assert.deepEqual(heard, [false, true], "on: the browser opened the line again within seconds, and a list had failed in between");
+  noAnswer();
+  t.mock.timers.tick(WAITS_S[0] * 1000);
+  assert.equal(asked(), 3, "on: the line seems to stand, and the request says otherwise");
+  assert.equal(es.readyState, FakeSource.CLOSED);
+  FakeSource.made[2].onopen!();
+  assert.deepEqual(heard, [false, true, true]);
+  leave();
+});
+
+test("on: the page says that the server is away, and the button looks at once", async (t) => {
+  const { listen, lookAgain, serverAway } = await import("../src/lib/liveConnection");
+  t.mock.method(globalThis, "fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+  const fails = async () => { FakeSource.made.at(-1)!.onerror!(); for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  FakeSource.made.length = 0;
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), true);
+  FakeSource.made[0].onopen!();
+  await fails(); await fails();
+  assert.equal(serverAway(), false, "not in the first seconds");
+  await fails();
+  assert.equal(serverAway(), true);
+  lookAgain();
+  assert.equal(asked(), 2, "the browser would wait for its next try");
+  FakeSource.made[1].onopen!();
+  assert.equal(serverAway(), false);
+  assert.deepEqual(heard, [false, true]);
+  leave();
+});
+
 test("on: a line the browser has given up is opened again", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 40_000_000 });
   const { listen, WAITS_S } = await import("../src/lib/liveConnection");

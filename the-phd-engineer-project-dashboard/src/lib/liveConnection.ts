@@ -88,18 +88,18 @@ function open() {
   setStatus("connecting");
   const es = new EventSource("/api/live");
   source = es;
-  let answered = false;
-  es.onopen = () => { answered = true; away = false; lastAnswer = Date.now(); setStatus("live"); resync(); };
+  let errors = 1;                                  // in a row. Nobody has answered yet
+  es.onopen = () => { errors = 0; away = false; lastAnswer = Date.now(); setStatus("live"); resync(); };
   es.onerror = () => {
     if (es !== source) return;
     const over = !standing || es.readyState === EventSource.CLOSED;
+    errors += 1;
     // On: the server hangs up now and then and the browser opens the line again. Two errors in a row mean nobody is there.
-    if (!answered || (standing && over)) lost = true;
-    answered = false;
-    if (!over) { setStatus("connecting"); return; }
+    if (errors > 1 || (standing && over)) lost = true;
+    if (!over) { setStatus("connecting"); if (errors > 2) void sayAway(); return; }
     // Off: the server has answered and hung up. Closing here is what stops the browser's own retry.
     close();
-    if (lost) { tryLater(); void sayAway(); }
+    if (lost) { tryLater(); if (tries > 1) void sayAway(); }
   };
   es.addEventListener("release", (event) => {
     const id = (event as MessageEvent<string>).data;
@@ -127,7 +127,9 @@ function tryLater() {
   nextTry = setTimeout(() => {
     nextTry = undefined; tries += 1; triedAt = Date.now();
     lost = true;
-    if (!document.hidden) open();                  // nobody looks: comeBack() asks when somebody does
+    if (document.hidden) return;                   // nobody looks: comeBack() asks when somebody does
+    if (standing) close();                         // on: the line seems to stand, and a request found nobody
+    open();
   }, WAITS_S[tries] * 1000);
 }
 
@@ -138,7 +140,7 @@ const ask = () => fetch("/api/live", { method: "HEAD", cache: "no-store", signal
  * on the page, and not in the first seconds, because a laptop that wakes up has no network for a moment.
  */
 async function sayAway() {
-  if (away || tries < 2) return;
+  if (away) return;
   const there = await ask().then(() => true, () => false);
   if (there || !lost) return;                      // not `lost` any more: it was found meanwhile
   away = true;
@@ -146,13 +148,16 @@ async function sayAway() {
 }
 
 /** A request of the page reached nobody. Look for the server, so that the page reads again when it is there. */
-export function noAnswer(): void { if (!source) tryLater(); }
+export function noAnswer(): void {
+  if (status === "connecting") lost = true;        // it is looked for already
+  else tryLater();
+}
 
 /** Ask now: there is a reason not to wait for the next return. */
 function askNow() { tries = 0; lastRead = Date.now(); open(); }
 
-/** The person asks whether the server is back. */
-export function lookAgain(): void { lost = true; askNow(); }
+/** The person asks whether the server is back. On: the browser would wait for its own next try. */
+export function lookAgain(): void { lost = true; close(); askNow(); }
 
 /** Off: the person is back at this page. Ask once, unless it was read a moment ago. */
 function comeBack() {

@@ -5,6 +5,7 @@ import { agentUpdateAvailable, desktopInstall, keepOnPath, repositoryInstall } f
 import { currentUser } from "@/lib/auth/current";
 import { canManageDevice } from "@/components/devices/canManage";
 import { LiveRefresh } from "@/components/ui/LiveRefresh";
+import { PartFailed } from "@/components/ui/PartFailed";
 import { downloadCommands, packagedVersion } from "@/lib/agentDownload";
 import { listDevices } from "@/lib/devices";
 import { plural } from "@/lib/fmt";
@@ -63,10 +64,10 @@ function Command({ text }: { text: string }) {
 
 export default async function ConnectPage() {
   const [base, devices, available, user] = await Promise.all([
-    origin(), listDevices().catch(() => []), packagedVersion(), currentUser(),
+    origin(), listDevices().catch(() => null), packagedVersion(), currentUser(),   // the commands are still worth showing
   ]);
   const viewer = { authRequired: authRequired(), user };
-  const older = devices.filter(d => canManageDevice(viewer, d.userId) && agentUpdateAvailable(d.agentVersion, available));
+  const older = (devices ?? []).filter(d => canManageDevice(viewer, d.userId) && agentUpdateAvailable(d.agentVersion, available));
   const download = downloadCommands(base);
   const via = { origin: base, headers: {} };
   const tools = summarizeTools(buildTools(via));
@@ -210,9 +211,9 @@ export default async function ConnectPage() {
           </div>
         </section>
         </div>
-        <p className="muted">
+        {!devices ? <PartFailed what="The devices" /> : <p className="muted">
           {devices.length === 0 ? "No device has connected yet." : <>{plural(devices.length, "device")} connected. <Link className="link" href="/devices">Devices</Link></>}
-        </p>
+        </p>}
       </div>
     </div>
   );

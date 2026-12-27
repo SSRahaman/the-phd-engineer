@@ -10,6 +10,7 @@ import { NewProject } from "@/components/NewProject";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LiveRefresh } from "@/components/ui/LiveRefresh";
+import { PartFailed } from "@/components/ui/PartFailed";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { StatusDot, type DotTone } from "@/components/ui/StatusDot";
@@ -132,7 +133,7 @@ export default async function Home() {
             <h2 id="home-sessions" className="section-title">Sessions</h2>
             <Link href="/sessions">All sessions</Link>
           </header>
-          {!sessions ? <p className="error-text">The sessions could not be read. Reload the page to try again.</p>
+          {!sessions ? <PartFailed what="The sessions" />
             : sessions.length === 0 ? <p className="muted">No Claude Code sessions in the last 24 hours.</p> : (
             <ul className="list">
               {sessions.slice(0, SESSION_ROWS).map((s) => {
