@@ -39,6 +39,8 @@ what it takes and what it answers.
 | `uploads/` · `uploads/[key]` | rich-text inline images: POST image bytes → `{ url }` · GET the bytes (SVG sandboxed). Embedded as `<img src>` in any rich-text body; refs survive AI fetch. |
 | `host/` | GET — the machine this dashboard runs on: load, memory, disks, the busiest programs, listening ports, running Claude programs and the latest synced session in each one's folder. **A signed-in person with the admin permission only, never a token** (`person(req, "admin")`), and only where sign-in is required; elsewhere it answers `{ available: false, reason, message }` and reads nothing. `cache-control: no-store`. See `src/lib/host/README.md`. |
 | `settings/forge/` · `settings/forge/[id]` | Git-account vault: list (masked) + env status · add (validated then AES-256-GCM encrypted) · delete. Token never returned. |
+| `settings/backup/` | GET: may a download start? · **POST: the whole dashboard as one file**, streamed. POST, because a link on any website can start a GET with the owner's cookie. **An owner signed in in the browser only, never a token** (`person(req, "admin")`), from our own page, two at once. Rules: `src/lib/backup/README.md` |
+| `settings/backup/credentials/` | POST `{ passphrase }` → `{ name, file, holds, unreadable }`: the credentials, locked. For the same person. 400 `weak_passphrase` says why. The passphrase is in no address, log or error, and no answer is cached |
 
 ## Auth model (`>>> RESTRICTION`)
 

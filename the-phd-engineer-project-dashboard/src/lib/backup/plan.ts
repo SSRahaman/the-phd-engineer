@@ -100,8 +100,8 @@ export const FOLDER_PLAN: Record<string, Choice> = {
 export const isCheckResult = (settingId: string): boolean => settingId === "selfcheck" || settingId.startsWith("github-status-");
 
 /**
- * Credentials that sit inside something the backup holds. The main file has `withheld()` in their place, the
- * credentials file has the values (credentials.ts).
+ * Credentials that sit inside something the backup holds. The main file has `WITHHELD_MARK` in their
+ * place (format.ts), the credentials file has the values (credentials.ts).
  * >>> RULE: a new column or field that holds a token, a password or a hash of one is added here or its table is
  * left out. test/backupSecrets.test.ts looks for one of each kind in a whole backup.
  */
