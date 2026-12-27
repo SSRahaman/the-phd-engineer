@@ -127,6 +127,42 @@ const files = {
       crop: { of: [{ text: "All projects" }, "Clean up unused", { field: "Select Old banner.png" }], by: 34 },
     },
     {
+      name: "upload-question", open: "/drive", size: [740, 700], rewrite: NOW,
+      act: async (s) => {
+        await s.click("Open Website handover");
+        await s.run(`const t = new DataTransfer();
+          t.items.add(new File(["# Opening hours"], "Opening hours.md", { type: "text/markdown" }));
+          document.querySelector(".drive-workspace").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: t }));`);
+        await s.until("Keep both");
+      },
+      marks: [{ target: { css: "[role=dialog] .overlay-footer" }, number: 4, gap: -6 }],
+      crop: { of: { window: true }, by: 16 },
+    },
+    {
+      name: "files-retention", open: "/settings?tab=files", size: [740, 560], rewrite: NOW,
+      act: async (s) => {
+        await s.until({ field: "Bin, days" });
+        // As a person who replaces the number: typed words would stand behind the ones that are there.
+        await s.run(`const i = document.querySelectorAll("main input")[1];
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, "90");
+          i.dispatchEvent(new Event("input", { bubbles: true }));`);
+      },
+      marks: [{ target: { css: ".field:nth-of-type(1) input" }, number: 2, side: "after" }, { target: { css: ".field:nth-of-type(2) input" }, number: 3, side: "after" }, { target: "Save", number: 4 }],
+      crop: { of: ["Files", { css: ".tab-panel > *" }], by: 12 },
+    },
+    {
+      name: "share-folder", open: "/drive", size: [740, 700], rewrite: NOW,
+      act: async (s) => {
+        await s.click("Open Website handover");
+        await s.click("Share folder");
+        await s.type({ field: "Google account email" }, "reader@example.com");
+        await s.click("Grant view access");
+        await s.until("Copy link");
+      },
+      marks: [{ target: "Grant view access", number: 4, side: "after" }, { target: "Copy link", number: 5 }],
+      crop: { of: ["Grant view access", "Copy link", "Revoke", { text: "People with access" }], by: 13 },
+    },
+    {
       name: "docs-read", open: docs, size: [740, 800], rewrite: NOW,
       act: async (s) => { await openRefund(s); await s.scroll("For users"); },
       marks: [{ target: "For users", number: 2 }, { target: { css: "button[aria-expanded=true]" }, number: 3 }, { target: { css: "input[aria-label='Search pages']" }, number: 4 }],
