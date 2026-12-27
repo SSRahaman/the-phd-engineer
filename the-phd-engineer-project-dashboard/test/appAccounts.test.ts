@@ -419,6 +419,17 @@ test("a new project app gets no pull requests of the one before it, and an owner
   assert.deepEqual([used("ghp_NEXT_2"), used("ghp_NEXT_1")].map((all) => all.map((u) => u.split("?")[0])), [["GET https://api.github.com/repos/demo-school/school_app/pulls"], ["GET https://api.github.com/repos/demo-work/sales_app/pulls"]]);
 });
 
+test("Check GitHub says what to do for a new project app, and asks nothing about a repository that nobody saved", async () => {
+  const id = await bench("sales_app"), store = await getStore();
+  await store.updateProject(id, { repoUrl: SALES, forgeCredentialId: (await account("demo-work", "ghp_CHECK")).id });
+  await projectRoute.PATCH(req(`/api/projects/${id}`, MEMBER, "PATCH", { frappeApp: "school_app" }), ctx(id));
+  const at = (await listGitSnapshots(id))[0].at, check = (app: string) => reportRoute.GET(req(`/api/projects/${id}/git/report?app=${app}&device=dev-owner-laptop&at=${at}`, MEMBER), ctx(id));
+  answerWith(() => okJson({}));
+  assert.match(await why(await check("school_app")), /No repository is saved for this app yet\. An owner saves it by choosing an account under Pull requests/);
+  assert.match(await why(await check("sales_app")), /tracking branch/, "the app with the address gets as far as before");
+  assert.deepEqual(sent, []);
+});
+
 test("a bench that is a repository itself lends its account to no app, not even to the project app", async () => {
   const id = await bench("sales_app"), whole = "https://github.com/demo-work/whole-bench";
   await (await getStore()).updateProject(id, { repoUrl: whole, forgeCredentialId: (await account("demo-work", "ghp_WHOLE")).id });
