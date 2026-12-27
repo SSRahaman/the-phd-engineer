@@ -61,10 +61,10 @@ const ui = await (async () => {
         export const html = (props) => renderToStaticMarkup(createElement(LoadFailed, props));
         export const press = (props) => LoadFailed({ ...props, line: true }).props.children[1].props.onClick?.();
         export { act };
-        export function show(box, onResult, read = useFetched) {
+        export function show(box, onResult, read = useFetched, server = { authRequired: true, live: false, user: null }) {
           const root = createRoot(box);
           const Probe = ({ url }) => { onResult(read(url)); return null; };
-          return { draw: (url) => act(async () => root.render(createElement(Probe, { url }))), leave: () => act(async () => root.unmount()) };
+          return { draw: (url) => act(async () => root.render(createElement(RuntimeProvider, { value: server }, createElement(Probe, { url })))), leave: () => act(async () => root.unmount()) };
         }
         /** \`PartFailed\` as it stands on Home: what it gives to \`LoadFailed\`. */
         export const part = (box, onFailed) => show(box, onFailed, () => PartFailed({ what: "The sessions" }).props);
@@ -73,7 +73,7 @@ const ui = await (async () => {
         /** The button in the line at the top of the page, or null while there is no line. */
         export const away = (box, onButton) => show(box, onButton, () => ServerAway()?.props.children.props.children[1].props ?? null);
         /** The line for a sign-in that has ended, as a person reads it, or "" while there is none. */
-        export const signedOut = (box, onText) => show(box, onText, () => { const line = SignedOut(); return line ? renderToStaticMarkup(line).replace(/<[^>]+>/g, "|") : ""; });
+        export const signedOut = (box, onText, authRequired) => show(box, onText, () => { const line = SignedOut(); return line ? renderToStaticMarkup(line).replace(/<[^>]+>/g, "|") : ""; }, { authRequired, live: false, user: null });
         export { send };
         /** The frame around every page. It stays, and the pages in it come and go. */
         export function frame(box, value, onUser) {
@@ -101,7 +101,7 @@ const ui = await (async () => {
       part(box: object, onFailed: (f: Failed) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
       whole(box: object, onFailed: (f: Failed) => void, given: { error: { digest?: string }; reset(): void }): { draw(url: null): Promise<void>; leave(): Promise<void> };
       away(box: object, onButton: (b: Button | null) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
-      signedOut(box: object, onText: (text: string) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
+      signedOut(box: object, onText: (text: string) => void, authRequired: boolean): { draw(url: null): Promise<void>; leave(): Promise<void> };
       send(method: string, url: string, body?: unknown): Promise<{ status: number }>;
       frame(box: object, value: { user: User; live: boolean }, onUser: (user: User) => void): { shows(page: { name: string; areas: string[]; user: User }): Promise<void>; leave(): Promise<void> };
     };
@@ -315,7 +315,7 @@ test("the button at the top of the page says that it is looking", async (t) => {
 test("a list or a save that is refused says at the top that the sign-in has ended, with the way to it (#card1582)", async (t) => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 6 * 86_400_000 });
   let text = "";
-  const line = ui.signedOut(box, (now) => { text = now; });
+  const line = ui.signedOut(box, (now) => { text = now; }, true);
   await line.draw(null);
   assert.equal(text, "");
   const back = async () => { t.mock.timers.tick(60_000); listeners.focus(); await reached({ data: [] }); };
@@ -332,6 +332,14 @@ test("a list or a save that is refused says at the top that the sign-in has ende
   await ui.act(async () => { await ui.send("PATCH", "/api/cards/1", {}); });
   assert.equal(text, "", "this person is signed in and may not do this");
   await list.leave(); await line.leave();
+
+  // Without sign-in, a page opened from another computer over http is refused too: its browser does not say where a request comes from (lib/api.ts).
+  const without = ui.signedOut(box, (now) => { text = now; }, false);
+  await without.draw(null);
+  next = { status: 401 };
+  await ui.act(async () => { await ui.send("PATCH", "/api/cards/1", {}); });
+  assert.equal(text, "", "there is no sign-in here that could have ended");
+  await without.leave();
 });
 
 test("abbreviations that could not be read are not kept as an empty list", () => {

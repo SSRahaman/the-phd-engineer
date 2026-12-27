@@ -1,5 +1,6 @@
 "use client";
 import { useSignInEnded } from "@/lib/useLive";
+import { useRuntime } from "../RuntimeProvider";
 
 /**
  * One line at the top of every page when the sign-in has ended: after its days are over, or by hand in another browser.
@@ -8,7 +9,9 @@ import { useSignInEnded } from "@/lib/useLive";
  * click (#card1582). When the page finds out: lib/liveConnection.ts.
  */
 export function SignedOut() {
-  if (!useSignInEnded()) return null;
+  // A dashboard without sign-in refuses a page that came over http from another computer (lib/api.ts). Nothing has ended there.
+  const { authRequired } = useRuntime(), ended = useSignInEnded();
+  if (!ended || !authRequired) return null;
   return (
     <div className="page">
       <div className="notice notice-action">
