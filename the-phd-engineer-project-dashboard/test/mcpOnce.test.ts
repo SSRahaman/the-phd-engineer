@@ -1,5 +1,6 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import type { RowDriver } from "../src/lib/store/rows";
 import type { AddedKind } from "../src/lib/store/types";
 import { BACKENDS, dashboard, held, signIn } from "./claudeCalls";
 
@@ -233,7 +234,13 @@ test("every tool that adds counts once: sent three times at once and once more l
     phd_connect_app: { args: { projectId, app: "sales", connectedId: other.id }, adds: "app_connections" },
   };
   assert.deepEqual(writers().filter((t) => t.adds).map((t) => t.name).sort(), Object.keys(ARGS).sort());
+  const { d: driver } = store as unknown as { d: RowDriver }, write = driver.write.bind(driver);
   for (const [name, { args, adds }] of Object.entries(ARGS)) {
+    // The database breaks on this write. No tool may call that something it is not, and the next call is a real attempt.
+    driver.write = async (ops) => { if (ops.some((o) => o.table === adds)) throw new Error("the connection was cut"); return write(ops); };
+    const broken = await outside(() => claude(name, args)) as Awaited<ReturnType<typeof claude>>;
+    driver.write = write;
+    assert.match(broken.text, new RegExp(`^${name} broke off on the server\\. It may have been carried out or not\\. Look with phd_\\w+ before you send it again\\.$`));
     const before = await rows(adds);
     const answers = [...await Promise.all([1, 2, 3].map(() => claude(name, args))), await claude(name, args)];
     for (const a of answers) assert.deepEqual([a.failed, a.text], [false, answers[0].text], `${name}: ${a.text}`);

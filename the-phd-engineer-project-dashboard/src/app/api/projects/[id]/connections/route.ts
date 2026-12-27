@@ -77,7 +77,9 @@ export async function POST(req: Request, ctx: Ctx) {
       note: b.note ? sanitizeHtml(b.note).slice(0, 4000) : null,
     });
     return json(c, 201);
-  } catch {
-    return fail("that connection already exists", 409);
+  } catch (e) {
+    // Only this fault. When the database broke, nobody knows whether the connection is there (#card1408).
+    if (/UNIQUE|constraint/i.test((e as Error).message || "")) return fail("that connection already exists", 409);
+    throw e;
   }
 }
