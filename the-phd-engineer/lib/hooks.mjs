@@ -54,7 +54,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { ApiError, explain, isPaused } from "./api.mjs";
+import { ApiError, explain, GONE, isGone, isPaused } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
 import { clientFor } from "./client.mjs";
 import { ensureDeviceIdentity, loadConfig } from "./config.mjs";
@@ -281,7 +281,7 @@ export async function runWorker(env = process.env) {
   const hardStop = setTimeout(() => process.exit(0), forSkills ? SKILLS_CAP_MS : WORKER_CAP_MS);
   hardStop.unref();
   const done = { kind: job.kind, projectId: job.projectId, at: new Date().toISOString(), ok: true, did: [] };
-  const failed = (e) => { done.ok = false; done.error = String(e?.message ?? e).slice(0, 300); log("failed:", done.error); };
+  const failed = (e) => { done.ok = false; done.error = (isGone(e) ? GONE.what : String(e?.message ?? e)).slice(0, 300); log("failed:", done.error); };
   try {
     if (!await repoRoot(job.root)) return;
     let cfg = loadConfig({ env, cwd: job.root });

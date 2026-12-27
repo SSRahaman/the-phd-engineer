@@ -11,6 +11,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, re
 import path from "node:path";
 import { explain } from "../lib/api.mjs";
 import { isNeverRead } from "../lib/codemap/engine/secrets.mjs";
+import { runWorker } from "../lib/hooks.mjs";
 import { tryLock } from "../lib/lock.mjs";
 import { lockDir } from "../lib/paths.mjs";
 import { planFolders, planGroup } from "../lib/services.mjs";
@@ -881,7 +882,7 @@ test("what a person has set stays: a link, a role, a group", async () => {
 });
 
 test("the project of a service is in the Bin: it is left out, with what to do, and a new one is connected by the same command", async () => {
-  const pc = await computer(), { fake, service, run, at, named } = pc;
+  const pc = await computer(), { fake, service, run, at, named, linkOf } = pc;
   const web = service("Shop/web"); service("Shop/api");
   assert.equal((await run(["--all", "--yes"], at("Shop"))).code, 0);
   fake.projects = fake.projects.filter((p) => p.name !== "Shop web"); fake.reset();
@@ -893,6 +894,7 @@ test("the project of a service is in the Bin: it is left out, with what to do, a
   // in the folder itself each command says the same, and none of them calls the link a good one (#card1665)
   fake.accounts = {};      // status and doctor ask for the few words of the accounts, not for the project with its file tree
   const phd = (...args) => runCli(args, { env: pc.env, cwd: web }), way = /[Tt]ake it back from the Bin there\. For another one: phd link --project <ref>, or phd link --create "<name>"/;
+  await runWorker({ ...pc.env, PHD_HOOK_PAYLOAD: JSON.stringify({ kind: "stop", root: web, projectId: linkOf("Shop/web"), cwd: web }) });      // Claude worked there: phd status ends with what its hook met
   for (const args of [["git"], ["index"], ["docs", "sync"], ["link"], ["status"], ["doctor"]]) {
     r = await phd(...args);
     assert.match(r.stdout + r.stderr, way, args.join(" "));
