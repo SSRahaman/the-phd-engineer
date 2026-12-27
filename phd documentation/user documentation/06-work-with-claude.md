@@ -57,7 +57,8 @@ PhD Engineer: the dashboard did not answer. Claude starts with the copy on this 
 ```
 
 - **Claude knows** the open cards, the notes on them, the memory and the last log entries, as they were at that time. It also knows that they may have changed, and is told to ask the dashboard once more before it begins.
-- **Until the dashboard answers**, Claude cannot move a card or write in the log. Ask it to catch up when you are online again.
+- **Until the dashboard answers**, Claude cannot move a card or write in the log. When you are online again, ask it to read the project again and to write down what it did.
+- **If Claude then says that it does not have the dashboard’s tools**, type `/mcp` in Claude Code and reconnect **phd**. A conversation that began without a connection does not get them by itself.
 - **The conversation is not lost.** It is sent later. [See Sessions](07-sessions.md#if-you-worked-without-a-connection).
 - **To read the copy yourself**, run `phd context show` in the project folder. It says how old the copy is. The copy is deleted when you sign out.
 

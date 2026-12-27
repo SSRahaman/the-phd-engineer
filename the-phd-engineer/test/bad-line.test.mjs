@@ -191,6 +191,7 @@ test("a session that starts while the dashboard is asleep or gone gets the copy 
     const { systemMessage: line, hookSpecificOutput: { additionalContext: text } } = says(r);
     assert.match(text.split("\n")[0], /copy on this computer, from 3 h ago/, why);
     assert.match(text, /# Shop \(#proj1\)/);
+    assert.match(text, /Call phd_briefing once.*If you do not have that tool.*type \/mcp and reconnect phd/, "a session that begins with no connection has only the local tools");
     assert.match(text, /- #card12 \[bug, high\] \(Working on it\) Checkout rounding\n- #card13 \[task\] \(To do\) Print a receipt/);
     assert.match(text, /Round & show two digits/);
     assert.match(text, /Prices are kept in paise/);

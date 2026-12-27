@@ -202,7 +202,7 @@ Above the steps, open **Always included in Claude's instructions** to see the ru
 
 Claude Code starts all the same, and one line tells you how old the copy on this computer is. Claude then works with that copy: your open cards, what you wrote on them, the memory and the last log entries. Your rules hold as always.
 
-Until the dashboard answers, Claude cannot move a card or write in the log. When you are online again, ask Claude to read the project again and to write down what it did.
+Until the dashboard answers, Claude cannot move a card or write in the log. When you are online again, ask Claude to read the project again and to write down what it did. If it says that it does not have the dashboard's tools, type \`/mcp\` in Claude Code and reconnect **phd**.
 
 ### What the rules ask of Claude
 

@@ -195,7 +195,7 @@ Follow every step, every time; the digest is a reminder, not the full text. **Wh
 
 **When the dashboard does not answer** (no connection, or a server that was asleep):
 
-- **At the start** you get the copy on this computer, with its age first: the open cards, what the person wrote on them, memory, the last log entries. They may have changed since. `.phd/SOP.md` holds as always. Call `phd_briefing` once before you begin.
+- **At the start** you get the copy on this computer, with its age first: the open cards, what the person wrote on them, memory, the last log entries. They may have changed since. `.phd/SOP.md` holds as always. Call `phd_briefing` once before you begin. If you do not have that tool, the session began without a connection: when the person is online again, ask them to type `/mcp` and reconnect **phd**.
 - **While nothing answers, nothing is recorded.** Never say that a card was moved or something was logged before a `phd_*` tool confirms it. Write it down when the tools answer again.
 - **A call without an answer may have been carried out all the same.** If it adds something, send exactly the same call again within 10 minutes: it counts once. If it moves or edits, read the card or the SOP first.
 
