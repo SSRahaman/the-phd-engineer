@@ -800,7 +800,8 @@ export class RowStore implements DataStore {
     } catch (e) {
       if (isRestoreBlocked(e)) throw e;
       // Somebody else restores the same entry at this moment. What they did not bring back by the next look comes back then.
-      if (isTaken(e) && triesLeft && was && (begun || (!there && (await this.d.get(root, String(t.entity_id)))))) {
+      // An entry without a `root` holds a task from before tasks were cards, and `itemCardOps` leaves out the card that is there.
+      if (isTaken(e) && triesLeft && (!root || (was && (begun || (!there && (await this.d.get(root, String(t.entity_id)))))))) {
         await new Promise((resolve) => setTimeout(resolve, Math.random() * 300));
         return this.restoreTrash(tid, triesLeft - 1);
       }

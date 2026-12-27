@@ -592,7 +592,11 @@ test("two people press Restore at the same moment: everything is back, and nobod
   const things: Array<[string, () => Promise<unknown>, () => Promise<number>]> = [
     ["a note", () => store.deleteNote(note.id), async () => (await store.listNotes(id)).length],
     ["a folder", () => store.deleteDriveNode(folder.id), async () => (await store.listDrive(folder.id)).length],
-    ["a project", () => store.deleteProject(id), async () => (await store.getBoard(board.id))!.cards.length - 699],
+    // From before a task was a card. It comes back as one, so there is no row with the id that the entry names.
+    ["a task of an older release", () => store.rawWrite("trash", [{ id: `bin-item-${id}`, kind: "task", entity_id: `item-${id}`, project_id: id, label: "An old task", origin: null, deleted_by: "you", deleted_at: at,
+      snapshot: JSON.stringify({ project_items: [{ id: `item-${id}`, project_id: id, kind: "task", title: "An old task", status: "open", created_at: at }] }) }]),
+      async () => (await store.getBoard(board.id))!.cards.filter((c) => c.title === "An old task").length],
+    ["a project", () => store.deleteProject(id), async () => (await store.getBoard(board.id))!.cards.length - 700],
   ];
   for (const [what, remove, there] of things) {
     await remove();
