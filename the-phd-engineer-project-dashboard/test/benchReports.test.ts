@@ -103,6 +103,47 @@ test("the Git report of a bench stays whole when one of its apps reports alone",
   assert.deepEqual(await branches(), APPS.map((a) => `${a} develop`), "the bench itself reports as before");
 });
 
+test("a clone or a worktree of an app beside its bench takes nothing from the bench", async () => {
+  // An older `phd link` in `apps/hr_tools` asked to commit `.phd.json`. Every clone of that app then names the project of its
+  // bench, and the hooks send the folder and the Git report of the clone as soon as somebody opens Claude there.
+  await link(BENCH);
+  await facet(["blog", "hr_tools", "sales_app"]);
+  await git(wholeBench());
+  const ref = (await (await getStore()).getProjectInfo(id))!.ref;
+  for (const clone of ["/home/alex/code/hr_tools", `${BENCH}/apps/hr_tools/.claude/worktrees/fix`, "/home/alex/review"]) {
+    const said = await link(clone, { remoteUrl: address("hr_tools") });
+    assert.equal(said.status, 200);
+    assert.equal(said.repository, `hr_tools is a part of the bench in ${BENCH}, which is linked already. That folder stays the one of this project. If the bench is gone, run phd link --unlink here, then phd link --project ${ref}.`);
+    assert.equal(await folder(), BENCH, clone);
+    const kept = await git([{ ...repo(null, clone, "fix"), remoteUrl: address("hr_tools") }]);
+    assert.deepEqual([kept.status, kept.kept], [200, true], clone);
+    assert.deepEqual(await branches(), APPS.map((a) => `${a} main`), clone);
+  }
+  await link("/home/alex/code/sales_app");
+  assert.equal(await folder(), BENCH, "without an address the name of the folder says which app it is");
+  assert.equal((await (await getStore()).getProjectInfo(id))!.repoUrl, null, "and the bench does not get the address of one app");
+  assert.match((await index("/home/alex/code/hr_tools")).error, /Run phd link and then phd index in \/home\/alex\/frappe-bench/);
+
+  await link(null);
+  await link("/home/alex/code/hr_tools", { remoteUrl: address("hr_tools") });
+  assert.equal(await folder(), "/home/alex/code/hr_tools", "the way out that the sentence names");
+});
+
+test("the last folder counts where it is no clone of an app, and where the computer has no bench", async () => {
+  await link(BENCH);
+  await git(wholeBench());
+  await link("/home/alex/benches/main");
+  assert.equal(await folder(), "/home/alex/benches/main", "somebody moved the bench");
+  await link("/home/alex/code/hr_tools", { remoteUrl: address("hr_tools") });
+  assert.equal(await folder(), "/home/alex/code/hr_tools", "the report is about a bench that is not the folder of this project any more");
+
+  for (const clone of ["/home/sam/code/hr_tools", "/home/sam/work/hr_tools"]) {
+    await link(clone, { remoteUrl: address("hr_tools") }, OFFICE);
+    assert.equal(await folder(OFFICE), clone);
+    assert.ok(!(await git([repo(null, clone)], OFFICE)).kept);
+  }
+});
+
 test("an app that reports alone from another computer is never shown as the project app", async () => {
   await git(wholeBench());
   await git([repo(null, "/work/bench/apps/hr_tools")], OFFICE);

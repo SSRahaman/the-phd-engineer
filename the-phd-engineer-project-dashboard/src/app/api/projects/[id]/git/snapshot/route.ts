@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { appInBench } from "@/lib/benchReports";
+import { appOfBench } from "@/lib/benchReports";
 import { reportingDevice, saveGitSnapshot } from "@/lib/deviceData";
 import { cleanPath } from "@/lib/devices";
 import { publish } from "@/lib/live";
@@ -32,8 +32,8 @@ export async function PUT(req: Request, ctx: Ctx) {
     const device = await reportingDevice(who, b.deviceId, true);
     if ("error" in device) return fail(device.error, device.status);
     // >>> RULE (#card1657): no error here. The hooks of an older `phd` would then leave out what they do next, the documentation.
-    const [only] = b.repos as ({ app?: unknown; root?: unknown } | null)[];
-    if (b.repos.length === 1 && !only?.app && appInBench(project, device.paths[id], cleanPath(only?.root))) {
+    const [only] = b.repos as ({ app?: unknown; root?: unknown; remoteUrl?: unknown } | null)[];
+    if (b.repos.length === 1 && !only?.app && await appOfBench(project, device.deviceId!, device.paths[id], cleanPath(only?.root), only?.remoteUrl)) {
       return json({ ok: true, at: new Date().toISOString(), repos: 0, kept: true, frappeApp: project.frappeApp });
     }
     const snap = await saveGitSnapshot(id, { deviceId: device.deviceId!, deviceName: device.deviceName, at: b.at, repos: b.repos });

@@ -1,9 +1,11 @@
 import "server-only";
-import { getFrappeFacet } from "./deviceData";
+import { getFrappeFacet, getGitSnapshot, type GitRepoState } from "./deviceData";
 import { samePath } from "./devices";
 import { hasFramework } from "./frameworks";
 import { isCoreApp } from "./frappeApps";
+import { withoutEndSlashes } from "./longText";
 import { appFolder } from "./projectPaths";
+import { repoSlug } from "./repoUrl";
 import type { DirNode, Project } from "./store/types";
 
 /**
@@ -23,6 +25,28 @@ export function appInBench(project: Project, folder: string | undefined, path: s
 }
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The apps that this computer reported from the bench in `folder`. None when that folder is no bench, as far as anybody knows. */
+export async function benchApps(project: Project, deviceId: string, folder: string | undefined): Promise<GitRepoState[]> {
+  if (!folder || !hasFramework(project.framework, "frappe")) return [];
+  return ((await getGitSnapshot(project.id, deviceId))?.repos ?? []).filter((r) => r.app && appInBench(project, folder, r.root));
+}
+
+/**
+ * The same as `appInBench` for a clone or a worktree of an app in any other place of that computer. `.phd.json` can be in the
+ * repository of the app, and the hooks then send the folder and the Git report of every clone by themselves.
+ * It is known by its address, or else by the name of its folder, among the apps of the bench.
+ * >>> RULE: without a report of that bench the last folder counts, as for every project. A person can have moved the bench, or
+ * have nothing but clones there.
+ */
+export async function appOfBench(project: Project, deviceId: string, folder: string | undefined, path: string | null, address: unknown): Promise<string | null> {
+  const inside = appInBench(project, folder, path);
+  if (inside || !folder || !path || samePath(folder, path)) return inside;
+  const apps = await benchApps(project, deviceId, folder);
+  const from = repoSlug(typeof address === "string" ? address : null), same = apps.filter((r) => from && repoSlug(r.webUrl) === from);
+  const name = withoutEndSlashes(path).split(/[/\\]/).pop()!;
+  return (same.length === 1 ? same[0] : apps.find((r) => sameName(r.app!, name)))?.app ?? null;
+}
 
 /**
  * The app whose code this index holds, when another one or the whole bench is what the project shows. `folder`: where the

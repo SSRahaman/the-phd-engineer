@@ -71,7 +71,9 @@ test("a bench with stock apps only has an empty index, and phd index says what t
   makeRepo(path.join(bench, "apps", "frappe"), box.env, { "frappe/hooks.py": "x = 1\n" });
   const run = async (...args) => { const r = await runCli(args, { env, cwd: bench }); assert.equal(r.code, 0, r.stdout + r.stderr); return r.stdout; };
   await run("link", "--create", "New bench");
-  assert.match(await run("index"), /This bench has no app of your own yet, so the index is empty\. Make your first app with bench new-app, then run phd index again/);
+  const first = await run("index");
+  assert.match(first, /Frappe bench: 1 app \(1 core/);
+  assert.match(first, /This bench has no app of your own yet, so the index is empty\. Make your first app with bench new-app, then run phd index again/);
   makeRepo(path.join(bench, "apps", "hr_tools"), box.env, { "hr_tools/hooks.py": "x = 1\n" });
   assert.doesNotMatch(await run("index"), /no app of your own/i);
   const kept = path.join(env.HOME, "hr_tools");
@@ -79,7 +81,7 @@ test("a bench with stock apps only has an empty index, and phd index says what t
   symlinkSync(kept, path.join(bench, "apps", "hr_tools"));
   const linked = await run("index");
   assert.doesNotMatch(linked, /no app of your own/i, "it has one, and phd follows no link");
-  assert.match(linked, /hr_tools: a link to a folder somewhere else, so it is not in the index\. Run phd link and then phd index in that folder/);
+  assert.match(linked, /hr_tools: a link to a folder somewhere else, so it is not in the index\. Move the folder itself into apps, then run phd index again/);
 });
 
 test("a project that is no bench but has a folder apps keeps its whole index", async () => {

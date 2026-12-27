@@ -197,6 +197,11 @@ export async function saveGitSnapshot(projectId: string, input: { deviceId: stri
   return snap;
 }
 
+/** The last report of one computer, as it was stored. */
+export async function getGitSnapshot(projectId: string, deviceId: string): Promise<GitSnapshot | null> {
+  return (await getDocStore()).get<GitSnapshot>(gitSnapshots(projectId), deviceId);
+}
+
 /**
  * Every device's last report for a project, newest first.
  * >>> A report stored before `notAfterNow` with a time in the future goes LAST, not first: it
