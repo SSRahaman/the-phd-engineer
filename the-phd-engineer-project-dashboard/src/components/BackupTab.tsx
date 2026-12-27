@@ -34,10 +34,11 @@ function Workspace() {
     if (busy) return;
     setBusy(true); setState(null);
     const may = await request("GET", "/api/settings/backup");
-    setBusy(false);
-    if (!may.ok) { setState({ problem: explain(may, "The download did not start.") }); return; }
+    if (!may.ok) { setBusy(false); setState({ problem: explain(may, "The download did not start.") }); return; }
     form.current?.submit();   // it does not call this function again
     setState({ started: true });
+    // The second click of a double-click would read everything once more, and that is billed.
+    setTimeout(() => setBusy(false), 3000);
   }
 
   return (

@@ -75,6 +75,8 @@ A production build with sign-in, SQLite and a folder for the files, made-up data
 | Double-click on a Mac (Archive Utility) | All 65 files, also one with a name of 171 letters, among them ü and 東京 |
 | A cut file, a changed file, the unpacked folder | Each is told apart and refused |
 | Sign-in ended meanwhile, a member | A message on the page, no download. A member has no tab and gets 403 |
+| Another page opened before the first byte or in the middle | The whole file arrives |
+| A double-click on the button | One download. Before, everything was read and sent twice |
 | A passphrase of 300 letters | Refused. Before, the page cut it to 256 and the file did not open with what was typed |
 
 **Not tested:** Cloud Run, a real Firestore, a real bucket, PostgreSQL (none was at hand), Safari, and Windows.
