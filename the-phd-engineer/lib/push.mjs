@@ -33,6 +33,7 @@ function told(env, projectId, root, what) {
   updateState((s) => {
     const known = projectState(s, projectId);
     known.told = { ...(known.told?.root === root && known.told), root, ...what };
+    delete known.refusedAt;
   }, env);
 }
 /** Everything the report of a bench says, as one short word. */

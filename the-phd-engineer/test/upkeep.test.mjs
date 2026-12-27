@@ -194,13 +194,25 @@ test("an index that did not get through waits a day, and phd index does not", as
   assert.equal((await look(bench, "p_bench", { byHand: true })).sent, "index", "a person who waits for it does not wait a day");
 });
 
-test("a list that did not get through goes with the next look", async () => {
+test("a list that got lost goes with the next look, and one that the dashboard refuses waits a day", async () => {
   await look(); sent();
-  writeTree(bench, { "sites/second.localhost/site_config.json": "{}" });
-  fake.failNext.push({ match: /PUT .*\/facets\/frappe$/, status: 400, times: 1 });
+  const site = (name) => writeTree(bench, { [`sites/${name}/site_config.json`]: "{}" });
+  site("second.localhost");
+  fake.failNext.push({ match: /PUT .*\/facets\/frappe$/, status: 500, times: 1 });
   await assert.rejects(look());
-  sent();
   assert.equal((await look()).sent, "list");
+  // such as the bench of a product whose project is in the Bin: every answer in the folder of the product would ask again
+  site("third.localhost"); sent();
+  fake.failNext.push({ match: /PUT .*\/facets\/frappe$/, status: 404, times: 3 });
+  await assert.rejects(look());
+  assert.equal((await look()).sent, null, "not at every answer");
+  assert.deepEqual(sent(), ["facets/frappe"]);
+  await assert.rejects(look(bench, "p_bench", { byHand: true }), "a person who waits for it does not wait a day");
+  change("p_bench", (p) => { p.refusedAt = new Date(Date.now() - 25 * 3600_000).toISOString(); });
+  await assert.rejects(look(), "a day later");
+  assert.equal((await look(bench, "p_bench", { byHand: true })).sent, "list");
+  site("fourth.localhost");
+  assert.equal((await look()).sent, "list", "it got through, so the next one waits for nothing");
 });
 
 test("a .phd.json left over in an app: the bench is looked after, and never that app", async () => {

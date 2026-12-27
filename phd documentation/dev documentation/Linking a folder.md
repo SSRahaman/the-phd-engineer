@@ -171,7 +171,7 @@ The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every co
 
 - **One folder speaks for a project.** With two on a computer, such as a second clone, by turns each would send its own report. The one that sent last goes on, until somebody runs `phd index` in the other (`speaker`). Up to 0.3.7 the marks named no folder. There the newest import cache tells where `phd index` ran last.
 - **Only a newer `phd` sends the index again,** never an older one. The hooks can run from an older copy than the command, and by turns both would send.
-- **An index that does not get through** is tried again after a day, or by hand (`indexTriedAt`). Else every answer would walk the code again.
+- **An index that does not get through** is tried again after a day, or by hand (`indexTriedAt`). Else every answer would walk the code again. So is a list that the dashboard refuses, as for a project in the Bin (`refusedAt`). A list that only got lost goes with the next look.
 - **A folder that never sent a code index** gets none by itself.
 - **On two computers** the last report wins, as with `phd index` by hand.
 
