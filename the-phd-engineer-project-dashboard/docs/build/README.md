@@ -47,6 +47,7 @@ it. Then it comes to `main` and this table moves up:
 |---|---|---|
 | `part-i-backup` | #card1353 | loading a backup into a new dashboard, on a Mac mini too |
 | `part-m-found` | #card1566 to #card1568, #card1570, #card1571 | what the second readers of the first release found beside their cards |
+| `part-p-gone` (on top of `part-m-found`) | #card1576 | nothing is stored any more for a project that was deleted for good |
 
 To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
 `review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs` makes the documentation's pictures.
