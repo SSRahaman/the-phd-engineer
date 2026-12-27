@@ -1362,9 +1362,19 @@ Open **Access** and choose the tab. On a phone, swipe the tabs sideways to see t
 | **Guest Portal** | A link you shared |
 | **Audit** | Nothing. It lists who signed in, what was refused and what was changed |
 
-**Lost a computer?** Open [Devices](/devices), choose **Remove** beside it and then **Remove device**. If a window says that it **is not signed out yet**, choose **Open Tokens** there and revoke the key that the window names.
+A token is a secret like a password. Paste it only into the program that needs it, never into a chat or a card.
 
-A token is a secret like a password. Paste it only into the program that needs it, never into a chat or a card.`,
+### If you lose a computer
+
+1. Open [Devices](/devices) and choose **Remove** beside the computer.
+2. Choose **Remove device**. That signs out \`phd\` there, but not the browser.
+3. Open **Access → Browser sessions** and choose **Sign out** beside the browser of that computer. If you cannot tell which one it is, choose **Sign out everywhere else** and confirm.
+4. Open the tab **Password** and choose a new password, because the browser there can have saved the old one. If you sign in with Google or GitHub, sign the computer out there instead.
+5. Look through **Connected apps** and **Tokens**, and stop what you do not know.
+
+![Devices with Remove below Office Mac, and the question with Remove device below Home Mac](/guide/device-remove.webp)
+
+**You should see** after step 2 that the computer was removed and signed out. If a window says that it **is not signed out yet**, choose **Open Tokens** there and revoke the key that the window names.`,
   },
   {
     id: "deploy",

@@ -49,7 +49,7 @@ A parent folder also covers its subfolders. Existing workspace membership gives 
 
 ![Access with the tab Browser sessions, two browsers and Sign out everywhere else](screen%20shots/browser-sessions.webp)
 
-Signing out browsers, disconnecting an app and revoking a device are separate actions. If you lose a computer, check all three. Review **Audit** for unfamiliar activity if that tab is available.
+Signing out browsers, disconnecting an app and revoking a device are separate actions. If you lose a computer, follow [Remove a lost computer](#remove-a-lost-computer). Review **Audit** for unfamiliar activity if that tab is available.
 
 ## Pause just one computer
 
@@ -67,11 +67,14 @@ Did the computer sign in with an access key? Then it needs `phd` 0.3.6 or newer:
 **Mark offline** does not protect a lost computer, because a pause can be taken back.
 
 1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and choose **Remove** beside the computer.
-2. Choose **Remove device**.
+2. Choose **Remove device**. That signs out `phd` there, but not the browser.
+3. Open [Access → Browser sessions](https://phd-engineer-322707862847.asia-south1.run.app/access?tab=sessions) and choose **Sign out** beside the browser of that computer. If you cannot tell which one it is, choose **Sign out everywhere else** and confirm.
+4. Open the tab **Password** and choose a new password, because the browser there can have saved the old one. If you sign in with Google or GitHub, sign the computer out there instead.
+5. Look through **Connected apps** and **Tokens**, and stop what you do not know.
 
 ![Devices with Remove below Office Mac, and the question with Remove device below Home Mac](screen%20shots/device-remove.webp)
 
-**You should see** the message that the computer was removed and signed out. If a window says that it **is not signed out yet**, it uses an access key that another computer may use too. Choose **Open Tokens** there, then **Revoke** beside the key that the window names. If it is not in your list, somebody else made it: ask them to revoke it. Every computer with this key then has to sign in again.
+**You should see** after step 2 the message that the computer was removed and signed out. If a window says that it **is not signed out yet**, it uses an access key that another computer may use too. Choose **Open Tokens** there, then **Revoke** beside the key that the window names. If it is not in your list, somebody else made it: ask them to revoke it. Every computer with this key then has to sign in again.
 
 ## Switch off background sync or remove the integration
 

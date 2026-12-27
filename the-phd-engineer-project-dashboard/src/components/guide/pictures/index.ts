@@ -44,6 +44,8 @@ import connectCommands from "./connect-commands.webp";
 import connectCommandsDark from "./connect-commands.dark.webp";
 import deviceOffline from "./device-offline.webp";
 import deviceOfflineDark from "./device-offline.dark.webp";
+import deviceRemove from "./device-remove.webp";
+import deviceRemoveDark from "./device-remove.dark.webp";
 import devicesUpdate from "./devices-update.webp";
 import devicesUpdateDark from "./devices-update.dark.webp";
 import docsRead from "./docs-read.webp";
@@ -128,6 +130,7 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/code-git.webp": { light: codeGit, dark: codeGitDark },
   "/guide/connect-commands.webp": { light: connectCommands, dark: connectCommandsDark },
   "/guide/device-offline.webp": { light: deviceOffline, dark: deviceOfflineDark },
+  "/guide/device-remove.webp": { light: deviceRemove, dark: deviceRemoveDark },
   "/guide/devices-update.webp": { light: devicesUpdate, dark: devicesUpdateDark },
   "/guide/docs-read.webp": { light: docsRead, dark: docsReadDark },
   "/guide/doctor-fix.webp": { light: doctorFix, dark: doctorFixDark },
