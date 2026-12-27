@@ -257,6 +257,30 @@ test("removing one entry reads a few rows, however full the Bin is", async () =>
   assert.ok(cost.note <= 5 && cost.drive <= 6 && cost.project <= 40, JSON.stringify(cost));
 });
 
+test("a documentation picture deleted for good takes its file along, unless another page or entry has the same one", async () => {
+  await empty();
+  const p = await makeProject(), other = await makeProject();
+  const picture = async (project: string, name: string, sha: string) => {
+    await objects.put(imageKey(project, sha), "bytes", "image/png");
+    return store.createDoc({ projectId: project, kind: "user", title: name, content: "", syncPath: `user documentation/screen shots/${name}`, imageHash: sha });
+  };
+  const bin = async (id: string) => { await store.deleteDoc(id); return (await store.listTrash(1))[0].id; };
+  const one = "1".repeat(64), two = "2".repeat(64), there = async (sha: string, project = p.id) => !!(await objects.get(imageKey(project, sha)));
+  await picture(other.id, "board.png", one);
+  const board = await picture(p.id, "board.png", one), again = await picture(p.id, "again.png", one), files = await picture(p.id, "files.png", two);
+
+  await purge(await bin(files.id));
+  assert.equal(await there(two), false);
+  await purge(await bin(board.id));
+  assert.equal(await there(one), true, "another page shows the same picture");
+  const second = await bin(again.id), third = await bin((await picture(p.id, "third.png", one)).id);
+  await purge(second);
+  assert.equal(await there(one), true, "an entry in the Bin can still bring it back");
+  const cost = await reads(() => purge(third));
+  assert.ok(cost <= 8, `${cost} reads`);
+  assert.deepEqual([await there(one), await there(one, other.id)], [false, true], "the other project has a file of its own");
+});
+
 test("the nightly run starts at the oldest entry, and a night with nothing to do reads a handful of rows", async () => {
   await empty();
   const old = await makeProject(), busy = await makeProject();

@@ -168,7 +168,7 @@ function Step({ step, n, projectId, busy, send, onDelete }: {
     <li className="row is-top">
       <span className="step-n" aria-hidden>{n}</span>
       {open || edit.now ? (                     // unsaved words open the editor by themselves
-        <div className="row-main stack-sm">
+        <div className="row-main"><div className="stack-sm">
           {edit.changed && <OtherText what="the step" onKeep={edit.keep} onUse={() => { edit.discard(); setOpen(false); }}><StepText step={step} /></OtherText>}
           <StepFields draft={edit.value} onChange={(d) => { setOpen(true); edit.type(d); }} projectId={projectId} />
           <div className="cluster">
@@ -176,7 +176,7 @@ function Step({ step, n, projectId, busy, send, onDelete }: {
             <button type="button" className="btn" onClick={() => { edit.discard(); setOpen(false); }}>{edit.waiting ? "Discard" : "Cancel"}</button>
             {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} />}
           </div>
-        </div>
+        </div></div>
       ) : (
         <>
           <StepText step={step} />

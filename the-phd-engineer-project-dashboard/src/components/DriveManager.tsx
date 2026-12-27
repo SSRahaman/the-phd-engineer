@@ -161,9 +161,9 @@ export function DriveManager() {
     if (n.kind === "folder") { go(n.id); return; }
     if (!isText(n)) { setPreview({ node: n }); return; }
     const r = await fetch(`/api/drive/${n.id}`).catch(() => null);
-    const d = r?.ok ? ((await r.json()) as { content?: string }) : null;
+    const d = r?.ok ? ((await r.json()) as { node: Node; content?: string }) : null;
     if (!d) { toast("The file could not be opened. Try again.", "error"); return; }
-    setPreview({ node: n, content: d.content ?? "" });
+    setPreview({ node: d.node, content: d.content ?? "" });
   }
   async function rename() {
     const r = renaming;
@@ -277,7 +277,7 @@ export function DriveManager() {
 
       {preview && (
         <FileDialog key={preview.node.id} file={preview} onClose={() => setPreview(null)} onStale={() => void open(preview.node)}
-          onSaved={(content) => { setPreview((now) => (now?.node.id === preview.node.id ? { ...now, content } : now)); reload(); }} />
+          onSaved={(node, content) => { setPreview((now) => (now?.node.id === preview.node.id ? { node, content } : now)); reload(); }} />
       )}
     </div>
   );
@@ -288,7 +288,8 @@ interface OpenFile { node: Node; content?: string }
 /** An open file. A markdown file can be edited, and what is typed stays in this browser until the server has it (docs/drafts.md). */
 function FileDialog({ file: { node, content }, onClose, onSaved, onStale }: {
   file: OpenFile; onClose: () => void;
-  onSaved: (content: string) => void;
+  /** The file as the server has it now: somebody may have renamed or moved it meanwhile. */
+  onSaved: (node: Node, content: string) => void;
   /** The server has another text than the one these words began from. */
   onStale: () => void;
 }) {
@@ -301,9 +302,9 @@ function FileDialog({ file: { node, content }, onClose, onSaved, onStale }: {
     const sent = edit.read();
     if (!sent) { setOpened(false); return; }
     setBusy(true);
-    const reply = await request("POST", "/api/drive/doc", { id: node.id, parentId: node.parentId, name: node.name, content: sent.value, was: sent.was });
+    const reply = await request<Node>("POST", "/api/drive/doc", { id: node.id, parentId: node.parentId, name: node.name, content: sent.value, was: sent.was });
     setBusy(false);
-    if (reply.ok) { onSaved(sent.value); if (edit.saved(sent, sent.value)) setOpened(false); else edit.wait(); return; }
+    if (reply.data) { onSaved(reply.data, sent.value); if (edit.saved(sent, sent.value)) setOpened(false); else edit.wait(); return; }
     edit.wait();
     if (reply.status === 409) onStale();
     toast(failure("The file was not saved.", reply), "error");

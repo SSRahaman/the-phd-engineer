@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
 import { stripTags, withoutEndSlashes } from "../longText";
+import { imageKey } from "./bucketLayout";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
   DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, CardWas, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
@@ -641,10 +642,10 @@ export class RowStore implements DataStore {
     const r = await this.d.get("project_notes", nid);
     return r ? toNote(r) : null;
   }
-  async createNote(input: { projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }) {
+  async createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }) {
     const ts = now();
     const row: Row = {
-      id: id(), project_id: input.projectId, app_ref: trimOrNull(input.appRef), title: input.title, content: input.content,
+      id: input.id ?? id(), project_id: input.projectId, app_ref: trimOrNull(input.appRef), title: input.title, content: input.content,
       format: input.format === "doc" ? "doc" : "md", doc_json: input.doc ? JSON.stringify(input.doc) : null,
       header: input.header ?? null, footer: input.footer ?? null, tags: JSON.stringify(input.tags ?? []), page_numbers: input.pageNumbers ? 1 : 0, pinned: 0, created_at: ts, updated_at: ts,
     };
@@ -775,11 +776,11 @@ export class RowStore implements DataStore {
       }
     }
   }
-  /** Object-store keys held by a snapshot (asset rows + drive files) — deleted only on purge. */
+  /** Object-store keys held by a snapshot (asset rows, drive files, documentation pictures) — deleted only on purge. */
   private static keysIn(snapshotJson: unknown): string[] {
     try {
       const snap = JSON.parse(String(snapshotJson)) as Record<string, Row[]>;
-      return Object.values(snap).flat().map((r) => (r?.object_key as string) || "").filter(Boolean);
+      return Object.values(snap).flat().map((r) => (r?.object_key as string) || (r?.image_hash ? imageKey(String(r.project_id), String(r.image_hash)) : "")).filter(Boolean);
     } catch { return []; }
   }
   /*
@@ -787,7 +788,8 @@ export class RowStore implements DataStore {
     folder + name, so re-uploading a file under the same name reuses the very key a binned entry
     still remembers. Purging that entry would then delete the LIVE file's bytes. Anything another
     row — or another bin entry — still points at is therefore never handed back for deletion.
-    >>> WHY only the entries of the asset's own project are read: `assets/<project>/…` can be named
+    The picture of a documentation page is named by its hash, so two pages can share one file.
+    >>> WHY only the entries of the file's own project are read: `assets/<project>/…` can be named
     nowhere else, and a Drive file's key holds the id of its one node. Reading the whole bin made
     the removal of one file cost a read for every entry in it (#card1563).
   */
@@ -795,13 +797,18 @@ export class RowStore implements DataStore {
     const binned = new Map<string, string[]>();
     const out: string[] = [];
     for (const k of new Set(keys)) {
-      const pid = /^assets\/([^/]+)\//.exec(k)?.[1];
-      if (pid && !binned.has(pid)) {
-        const entries = [...(await this.d.find("trash", { project_id: pid, kind: "asset" })), ...(await this.d.find("trash", { entity_id: pid }))];
-        binned.set(pid, entries.map((t) => String(t.snapshot ?? "")));
+      const [, folder, pid, name] = /^(assets|documentation)\/([^/]+)\/(.+)$/.exec(k) ?? [], picture = folder === "documentation";
+      const shown = picture ? this.d.find("project_docs", { project_id: pid, image_hash: name }, { limit: 1, only: ["id"] })
+        : this.d.find(folder ? "project_assets" : "drive_nodes", { object_key: k }, { limit: 1 });
+      if ((await shown).length) continue;
+      if (folder) {
+        const at = `${folder}/${pid}`;
+        if (!binned.has(at)) {
+          const entries = [...(await this.d.find("trash", { project_id: pid, kind: picture ? "doc" : "asset" })), ...(await this.d.find("trash", { entity_id: pid }))];
+          binned.set(at, entries.map((t) => String(t.snapshot ?? "")));
+        }
+        if (binned.get(at)!.some((s) => s.includes(JSON.stringify(picture ? name : k)))) continue;
       }
-      if (pid && binned.get(pid)!.some((s) => s.includes(JSON.stringify(k)))) continue;
-      if ((await this.d.find(pid ? "project_assets" : "drive_nodes", { object_key: k }, { limit: 1 })).length) continue;
       out.push(k);
     }
     return out;
@@ -812,7 +819,7 @@ export class RowStore implements DataStore {
     // Delete FIRST, then ask what is still referenced. Projects go last: a run cut short leaves them in the bin,
     // so the next one still learns whose data to remove.
     await this.d.write(this.del("trash", [...others, ...projects]));
-    const own = projects.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`)));
+    const own = projects.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
     return { keys: await this.unreferenced([...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...own]), projects: projects.map((t) => String(t.entity_id)) };
   }
   async purgeTrash(tid: string) {
@@ -1153,9 +1160,10 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "drive_nodes", row }]);
     return toDrive(row);
   }
-  async upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode> {
+  async upsertDriveFile(input: { id?: string; parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode> {
     const ts = now();
-    const existing = (await this.d.find("drive_nodes", { parent_id: input.parentId, name: input.name, kind: "file" }, { limit: 1 }))[0];
+    const existing = (input.id && await this.d.get("drive_nodes", input.id))
+      || (await this.d.find("drive_nodes", { parent_id: input.parentId, name: input.name, kind: "file" }, { limit: 1 }))[0];
     if (existing) {
       // >>> WHY the key stays: the object key is drive/{id} (keyed by NODE id, not name), so a
       // re-upload / rename can never collide with another file's bytes.

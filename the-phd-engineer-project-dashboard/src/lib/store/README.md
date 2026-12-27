@@ -18,7 +18,7 @@ For [the request of the prompt](../../../docs/drafts.md), `DocStore.patch` can r
 | `rowStore.ts` · `rowMap.ts` | the domain logic and the row ↔ entity mapping, written once for every driver |
 | `rows.ts` | the row contract, the table list (`TABLES`) and each table's key |
 | `collections.ts` | every DocStore collection name, and which ones expire (`TTL_COLLECTIONS`) |
-| `bucketLayout.ts` | every key prefix used in the bucket (the "folders") |
+| `bucketLayout.ts` | every key prefix used in the bucket (the "folders"), and the key of a documentation picture |
 | `objectKey.ts` | the path guard every object key passes through; the only two prefixes a signed URL may be made for (`assertSignable`); byte-range and expiry checks |
 | `byteCounter.ts` | a pass-through stream that counts bytes — shared by both adapters' `putStream` |
 | `sigv4.ts` | request signing for the S3 protocol (AWS Signature Version 4): header signing and signed URLs, pure functions on `node:crypto`, no package. Checked in `test/sigv4.test.ts` against the five signatures Amazon publishes |

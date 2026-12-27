@@ -143,6 +143,7 @@ live in the address — the Skills list),
 
 Overlays: `.menu` / `.menu-item` (the existing `.phd-menu*` restyled), `.dialog` (+ `.dialog-backdrop`),
 `.drawer` (right side, 45% of the window, 480 to 900px; the whole screen ≤ 640px), `.toast`, `.tip`.
+A toast stands beside an open drawer, or under its head where there is no room: never over its Close button.
 
 Rich text (`.phd-rich`, `.phd-doc`) keeps its typography; align its sizes to the tokens. A word in a table is
 never broken: a table with no room scrolls inside itself.

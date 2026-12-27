@@ -161,9 +161,25 @@ function Board({ state, isBench = false }: BoardProps) {
     return reply.ok;
   }, [move]);
 
-  /** Move a card to the end of a lane — "Move to…", the drawer's Lane field, Accept, Reopen. */
+  /** Move a card to the end of a lane — the drawer's Lane field, Accept, Reopen, and "Move to…" (`sendTo`). */
   const moveTo = useCallback((card: CardInfo, toLaneId: string, note?: string): Promise<boolean> =>
     card.columnId === toLaneId ? Promise.resolve(true) : make({ cardId: card.id, laneId: toLaneId, at: "end" }, note), [make]);
+
+  /**
+   * "Move to…" on a card. The button that was pressed goes away with it: the person goes on at the card that takes its
+   * place, and a screen reader is told where the card is.
+   */
+  const [moved, setMoved] = useState("");
+  function sendTo(card: CardInfo, toLaneId: string) {
+    const from = track.current?.querySelector<HTMLElement>(`[data-lane="${CSS.escape(card.columnId)}"]`);
+    const at = (visible.get(card.columnId) ?? []).indexOf(card), there = visible.get(toLaneId) ?? [];
+    setMoved(`Moved ${card.title}. ${placeText(there, card.id, there.length, lanes.find((l) => l.id === toLaneId)?.title ?? "the board")}`);
+    void moveTo(card, toLaneId);
+    requestAnimationFrame(() => {
+      const left = from?.querySelectorAll<HTMLElement>(".card-open") ?? [];
+      (left[at] ?? left[at - 1] ?? from?.querySelector<HTMLElement>(".lane-head button"))?.focus();
+    });
+  }
 
   const sensors = useSensors(
     useSensor(MousePenSensor, { activationConstraint: { distance: 6 } }),
@@ -283,6 +299,7 @@ function Board({ state, isBench = false }: BoardProps) {
 
   return (
     <>
+      <p className="sr-only" role="status">{moved}</p>
       <div className="board-toolbar">
         <SubTabs tabs={tabs} value={kind} onChange={(id) => setKind(id as KindFilter)} label="Show" />
         {isBench && apps.length > 0 && (
@@ -322,7 +339,7 @@ function Board({ state, isBench = false }: BoardProps) {
               total={board.cards.filter((c) => c.columnId === lane.id).length}
               filtered={filtered} dropTarget={inHand?.laneId === lane.id}
               selectedId={selected?.id ?? null} defaultKind={addKind} app={addApp}
-              onOpen={open} onMove={(card, to) => void moveTo(card, to)} onChanged={() => void reload()}
+              onOpen={open} onMove={sendTo} onChanged={() => void reload()}
             />
           ))}
         </div>

@@ -14,7 +14,7 @@ process.env.PHD_OBJECTS_BACKEND = "fs";
 process.env.PHD_DATA_DIR = dir;
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
-const { getStore, resetStores } = await import("../src/lib/store");
+const { getObjectStore, getStore, resetStores } = await import("../src/lib/store");
 const note = await import("../src/app/api/notes/[id]/route");
 const page = await import("../src/app/api/docs/[id]/route");
 const template = await import("../src/app/api/projects/[id]/template/route");
@@ -53,6 +53,27 @@ for (const [what, make] of [
   });
 }
 
+for (const [what, load, present] of [
+  ["page", async () => (await import("../src/app/api/projects/[id]/docs/route")).POST, async (id: string) => (await (await getStore()).listDocs(id)).map((d) => [d.id, d.content])],
+  ["note", async () => (await import("../src/app/api/projects/[id]/notes/route")).POST, async (id: string) => (await (await getStore()).listNotes(id)).map((d) => [d.id, d.content])],
+] as const) {
+  test(`a new ${what} that is saved twice is made once, and other words are not written over it`, async () => {
+    const store = await getStore(), { id } = await store.createProject({ name: `Twice ${what}`, slug: `twice-${what}` }), other = await store.createProject({ name: `Other ${what}`, slug: `other-${what}` });
+    const post = await load(), save = saver(post, id, "POST"), mine = { title: "Plan", content: "mine", id: `new-${"a1".repeat(12)}` };
+    const both = await Promise.all([save(mine), save(mine)]);
+    assert.deepEqual(both.map((r) => [r.status, r.body.id]).sort(), [[200, mine.id], [201, mine.id]]);
+    const late = await save({ ...mine, content: "typed since" });
+    assert.equal(late.status, 409);
+    assert.match(late.body.error, /saved before.* Keep your text/);
+    assert.equal((await saver(post, other.id, "POST")(mine)).status, 409, "an id of another project");
+    assert.deepEqual(await present(id), [[mine.id, "mine"]]);
+    assert.deepEqual(await present(other.id), []);
+    const made = await save({ ...mine, id: "file-of-somebody" });
+    assert.equal(made.status, 201);
+    assert.notEqual(made.body.id, "file-of-somebody", "only a name of this shape is taken");
+  });
+}
+
 test("a part of the prompt is not replaced by a save that began from an older one", async () => {
   const { id } = await (await getStore()).createProject({ name: "Nova", slug: "nova" });
   const save = saver(template.PUT, id, "PUT");
@@ -72,6 +93,41 @@ test("a part of the prompt is not replaced by a save that began from an older on
   assert.equal((await save({ before: "from a tab that names no text" })).status, 200);
   const back = await save({ before: "", beforeWas: "from a tab that names no text" });
   assert.deepEqual([back.body.before, back.body.beforeSaved], [generated.before, ""], "saved empty, it is the generated text again");
+});
+
+test("a save of one part of the prompt keeps the text that was added to the other part long ago", async () => {
+  const { id } = await (await getStore()).createProject({ name: "Vega", slug: "vega" });
+  const save = saver(template.PUT, id, "PUT");
+  await getObjectStore().put(`prompt-templates/${id}.json`, JSON.stringify({ beforeExtra: "Read the brief.", afterExtra: "Call the shop." }), "application/json");
+  const { body } = await save({ before: "mine", beforeWas: "Read the brief." });
+  assert.deepEqual([body.before, body.afterSaved], ["mine", "Call the shop."]);
+  assert.match(body.after, /\n\nCall the shop\.$/);
+  const both = (await save({ after: "ours", afterWas: "Call the shop." })).body;
+  assert.deepEqual([both.before, both.after], ["mine", "ours"]);
+  assert.equal((await save({ before: "" })).body.beforeSaved, "", "a part that is emptied does not go back to the old text");
+});
+
+test("a Drive file that was renamed or moved while somebody edited it is saved where it is now", async () => {
+  const drive = await import("../src/app/api/drive/doc/route"), one = await import("../src/app/api/drive/[id]/route");
+  const store = await getStore(), save = saver((req) => drive.POST(req), "", "POST");
+  const words = async (id: string) => ((await (await one.GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id }) })).json()) as { content: string }).content;
+  const { id } = (await save({ name: "plan.md", content: "# Plan" })).body, folder = await store.createDriveFolder({ parentId: null, name: "Archive" });
+  await store.updateDriveNode(id, { name: "Plan (final).md", parentId: folder.id });
+  const { body } = await save({ id, parentId: null, name: "plan.md", content: "# Plan\n\nMine", was: "# Plan" });
+  assert.deepEqual([body.id, body.name, body.parentId], [id, "Plan (final).md", folder.id]);
+  assert.equal(await words(id), "# Plan\n\nMine");
+  assert.deepEqual((await store.listDrive(null)).filter((n) => n.kind === "file"), [], "no second file");
+
+  // Another file with the same name in the same folder is not the one that is saved.
+  const twin = (await save({ name: "twin.md", content: "the other one", parentId: folder.id })).body;
+  await store.updateDriveNode(twin.id, { name: "Plan (final).md" });
+  await save({ id, parentId: folder.id, name: "Plan (final).md", content: "again" });
+  assert.deepEqual([await words(id), await words(twin.id)], ["again", "the other one"]);
+
+  // Deleted meanwhile, with its folder: the words are saved as a file that can be seen.
+  await store.deleteDriveNode(folder.id);
+  const anew = (await save({ id, parentId: folder.id, name: "Plan (final).md", content: "last", was: "again" })).body;
+  assert.deepEqual([anew.parentId, await words(anew.id)], [null, "last"]);
 });
 
 /*

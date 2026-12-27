@@ -23,7 +23,7 @@ import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
-import { useFetched } from "./ui/useFetched";
+import { getJson, useFetched } from "./ui/useFetched";
 import { useLive } from "@/lib/useLive";
 import { useDraft, useDraftOwner, useEdit, type Edit } from "./useDraft";
 
@@ -219,13 +219,15 @@ function PageEditor({ projectId, app, id, there, version, preview, busy, setBusy
     const words = { title: sent.value.title.trim(), content: sent.value.content };
     setBusy(true);
     const reply = id ? await send<Doc & PageCopy>("PATCH", `/api/docs/${id}`, { ...words, base: version })
-      : await send<Doc & PageCopy>("POST", `/api/projects/${projectId}/docs`, { ...words, kind: sent.value.kind, app: app || undefined });
+      : await send<Doc & PageCopy>("POST", `/api/projects/${projectId}/docs`, { ...words, id: sent.id, kind: sent.value.kind, app: app || undefined });
     setBusy(false);
     if (reply.data) {
       onSaved(reply.data, from, !edit.saved(sent, wordsOf(reply.data.kind, reply.data), `doc/${reply.data.id}`));
       return;
     }
-    edit.wait();
+    // An earlier save of this new page did arrive, only its answer did not. The page is there, with other words.
+    const made = !id && reply.status === 409 ? (await getJson<Doc & PageCopy>(`/api/docs/${sent.id}`, "no-store")).data : null;
+    if (made) { edit.saved(null, there, `doc/${made.id}`); onSaved(made, from, true); } else edit.wait();
     if (reply.status === 409) onStale();
     toast(reply.status === 404 ? "The page was deleted, so it was not saved. Your text is still here. Copy it into a new page."
       : reply.status === 413 && reply.error ? `The page was not saved. ${reply.error}` : failure("The page was not saved.", reply), "error");

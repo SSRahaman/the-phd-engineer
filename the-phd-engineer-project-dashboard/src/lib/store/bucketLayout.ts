@@ -29,6 +29,9 @@ export const BUCKET_LAYOUT: readonly { prefix: string; holds: string }[] = [
   { prefix: "skills/staging/", holds: "skills library: uploads in progress; emptied when an upload is committed, cancelled or expires" },
 ];
 
+/** Where the picture of a documentation page is. Its name is its hash, so two pages of a project can share one file. */
+export const imageKey = (projectId: string, sha256: string) => `documentation/${projectId}/${sha256}`;
+
 /** The marker object that makes an otherwise empty prefix visible. Adapters never return it from `list`. */
 const MARKER = ".keep";
 

@@ -676,7 +676,8 @@ export interface DataStore {
   updateAppConnection(id: string, patch: { role?: string | null; note?: string | null }): Promise<AppConnection | null>;
   deleteAppConnection(id: string): Promise<void>;
 
-  createNote(input: { projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }): Promise<Note>;
+  /** `id`: chosen by the caller. One that is taken is refused (`isTaken`). */
+  createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }): Promise<Note>;
   /** With `base`, the `updatedAt` the edit started from, it throws `StaleDoc` when the note is another one by now. */
   updateNote(id: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }, base?: string): Promise<Note | null>;
   deleteNote(id: string): Promise<void>;
@@ -750,8 +751,11 @@ export interface DataStore {
   drivePath(id: string): Promise<DriveNode[]>;               // breadcrumb: root → node
   driveSubtree(id: string): Promise<DriveNode[]>;            // node + all descendants (recursive delete)
   createDriveFolder(input: { parentId: string | null; name: string; color?: string | null; addedBy?: string }): Promise<DriveNode>;
-  /** Upsert a file on (parentId, name) so re-uploading keeps the id + object key. Key = drive/{id}. */
-  upsertDriveFile(input: { parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode>;
+  /**
+   * Upsert a file on (parentId, name) so re-uploading keeps the id + object key. Key = drive/{id}.
+   * With `id`, that file, whatever its name and folder are now: they stay. When it is gone, as without `id`.
+   */
+  upsertDriveFile(input: { id?: string; parentId: string | null; name: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode>;
   updateDriveNode(id: string, patch: { name?: string; color?: string | null; parentId?: string | null }): Promise<DriveNode | null>;
   deleteDriveNode(id: string): Promise<void>;
 

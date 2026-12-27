@@ -1,5 +1,6 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { isTaken } from "@/lib/store/rows";
+import { chosenId, json, fail, guard, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -14,14 +15,21 @@ export async function GET(req: Request, ctx: Ctx) {
   return json(query.has("list") ? await store.listDocInfo(id, k, app) : await store.listDocs(id, k, app));
 }
 
-/** Create an authored doc. Body: { kind, title, content(markdown) }. */
+/** Create an authored doc. Body: { kind, title, content(markdown), app?, id? }. `id`: see `chosenId`. */
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ kind?: string; title?: string; content?: string; app?: string }>(req);
+  const b = await readJson<{ kind?: string; title?: string; content?: string; app?: string; id?: string }>(req);
   if (!b.title) return fail("title is required");
   if (b.content && b.content.length > 100000) return fail("Split the page into shorter sections.",413);
   const kind = b.kind === "user" ? "user" : "dev";
-  const doc = await (await getStore()).createDoc({ projectId: id, kind, title: b.title.slice(0, 200), content: (b.content || "").slice(0, 100000), appRef: b.app ?? null });
-  return json(doc, 201);
+  const store = await getStore(), chosen = chosenId(b.id), title = b.title.slice(0, 200), content = (b.content || "").slice(0, 100000);
+  try {
+    return json(await store.createDoc({ syncId: chosen, projectId: id, kind, title, content, appRef: b.app ?? null }), 201);
+  } catch (e) {
+    if (!chosen || !isTaken(e)) throw e;
+    const made = await store.getDoc(chosen);
+    return made?.projectId === id && made.title === title && made.content === content ? json(made)
+      : fail("This page was saved before, with other words. Keep your text and open the page.", 409);
+  }
 }

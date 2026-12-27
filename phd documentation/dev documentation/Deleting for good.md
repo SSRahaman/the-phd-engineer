@@ -12,6 +12,12 @@ A deleted thing goes to the Bin first and can be restored. This page says what h
 | Collections | Requests nobody sent yet, access given to guests, the project's folder on each computer, Git states, what computers found in the code, the list of used skills, the state of the documentation sync |
 | File store | `assets/<project>/`, `documentation/<project>/`, the prompt templates and the feature notes of the project and of each app |
 
+## What goes with one page or file
+
+A deleted file, a picture of the documentation and an uploaded asset take their stored file along. It stays while anything of the project still shows it: another page or asset, or another entry of the Bin. Two pages with the same picture share one file, and the same name uploaded again has the same key.
+
+Until 27 Dec 2026 a picture of the documentation left its file behind until the project itself was deleted for good (#card1574).
+
 ## What stays
 
 - **Claude sessions**, with their messages and pictures. They are a person's own history, as when a computer is removed. The person deletes them under **Sessions**.
@@ -48,7 +54,7 @@ Projects that were deleted for good before this release left their files and dra
 | Delete one project | the whole Bin | 23 to 26 |
 | A night with nothing to remove | up to 500 | 21 |
 
-A file reads one row more for each deleted file of the same project, because the same name uploaded again has the same key.
+A file or picture reads one row more for each deleted file or page of the same project, because one of them can have the same stored file.
 
 ## Verify
 
