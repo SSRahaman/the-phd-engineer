@@ -25,6 +25,7 @@ import { Fail, printable } from "./log.mjs";
 import { home } from "./paths.mjs";
 import { activeLink } from "./project.mjs";
 import { pushesIn } from "./pushCommand.mjs";
+import { KEY } from "./remoteUrl.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
 const DAY = 24 * 60 * 60_000;
@@ -38,26 +39,27 @@ export async function fewAtATime(list, work) {
 
 /* ── names and addresses ──────────────────────────────────────────────────────────────── */
 
-const KEY = /^(?:gh[opsur]_|github_pat_|gl(?:pat|oas|dt|rt|cbt|ptt|ft|imt|agent|wt|soat|ffct)-|ATBB|ATATT|(?:x-access-token|x-token-auth|x-oauth-basic|oauth2|private-token)$|[0-9a-f]{40}$)/i;
 /** A login name as GitHub, GitLab and Bitbucket have them. >>> Whatever looks like a key is none: it would be shown and sent. */
 export const isLogin = (s) => typeof s === "string" && /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,37}[A-Za-z0-9_-])?$/.test(s) && !KEY.test(s);
 
 /**
  * The parts of a remote's address. → `{ kind, login, protocol, host, path }`, where `kind` is
  * "https" (or http: Git asks for a login name and a key), "key" (one stands in the address), "ssh" or "other" (a folder).
+ * >>> RULE: an `@` behind the host means that the address was put together wrongly. A key can stand anywhere in it, so nothing of it is told.
  */
 export function addressParts(url) {
-  const s = String(url ?? "").trim();
+  const s = String(url ?? "").trim(), nowhere = { kind: "other", login: null, protocol: null, host: null, path: null };
   const web = /^(https?):\/\/((?:[^/?#\s]*@)?[\p{L}\p{N}._:[\]-]+)(\/[^?#\s]*)?$/iu.exec(s);
   if (web) {
+    if (web[3]?.includes("@")) return nowhere;
     const at = web[2].lastIndexOf("@"), before = web[2].slice(0, Math.max(at, 0));
     let name = before;
     try { name = decodeURIComponent(before); } catch { /* then it is no login name */ }
     return { kind: at > 0 && !isLogin(name) ? "key" : "https", login: isLogin(name) ? name : null, protocol: web[1].toLowerCase(), host: web[2].slice(at + 1).toLowerCase(), path: web[3] ?? "" };
   }
   const ssh = /^(?:ssh|git\+ssh|ssh\+git):\/\/(?:[^@/\s]*@)?([^/:\s]+)(?::\d+)?\/(\S+)$/i.exec(s) ?? /^(?:[^@/:\s]+@)?([A-Za-z0-9._-]{2,}):(?!\/\/)(\S+)$/.exec(s);
-  if (ssh) return { kind: "ssh", login: null, protocol: "ssh", host: ssh[1].toLowerCase(), path: `/${ssh[2].replace(/^\/+/, "")}` };
-  return { kind: "other", login: null, protocol: null, host: null, path: null };
+  if (ssh && !ssh[2].includes("@")) return { kind: "ssh", login: null, protocol: "ssh", host: ssh[1].toLowerCase(), path: `/${ssh[2].replace(/^\/+/, "")}` };
+  return nowhere;
 }
 
 /** `github.com/demo-work/backend`: how the dashboard names a repository, and all that is shown of an address. */

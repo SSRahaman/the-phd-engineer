@@ -20,6 +20,11 @@ test("remote URLs are stripped of credentials before they can leave the machine"
   assert.equal(sanitizeRemote("ssh://git:secret@host.example:2222/org/repo.git"), "ssh://git@host.example:2222/org/repo.git");
   assert.equal(sanitizeRemote("git@github.com:org/repo.git"), "git@github.com:org/repo.git");
   for (const local of ["/srv/git/x.git", "file:///srv/x.git", "../x", "C:/repos/x", "", null]) assert.equal(sanitizeRemote(local), null);
+  // an address that was typed or pasted wrongly: the password goes, or nothing is sent at all
+  assert.equal(sanitizeRemote("https://sam@example.com:pa55word@github.com/org/app.git"), "https://github.com/org/app.git");
+  assert.equal(sanitizeRemote("ssh://git:se@cret@host.example/org/repo.git"), "ssh://git@host.example/org/repo.git");
+  for (const [url, safe] of [["ghp_SECRET123456@github.com:org/app.git", "github.com:org/app.git"], ["ssh://ghp_SECRET123456@github.com/org/app.git", "ssh://github.com/org/app.git"], ["git://ghp_SECRET123456@github.com/org/app.git", "git://github.com/org/app.git"]]) assert.equal(sanitizeRemote(url), safe);
+  for (const url of ["https://sam:pa/55word@github.com/org/app.git", "https://sam:pa?55word@github.com/org/app.git", "https://github.com/ghp_SECRET123456@github.com/org/app.git", "https:ghp_SECRET123456@github.com/org/app.git", "https:/ghp_SECRET123456@github.com/org/app.git", "x-access-token:ghp_SECRET123456@github.com:org/app.git", "ssh://git:pa/55word@host.example/org/repo.git"]) assert.equal(sanitizeRemote(url), null, url);
   assert.deepEqual(describeRemote("git@github.com:org/repo.git"), { host: "github", webUrl: "https://github.com/org/repo" });
   assert.deepEqual(describeRemote("https://x:y@gitlab.example.com/a/b/c.git"), { host: "gitlab", webUrl: "https://gitlab.example.com/a/b/c" });
 });

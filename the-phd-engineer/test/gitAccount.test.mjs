@@ -172,6 +172,14 @@ test("an address is taken apart, and what may be a key is not repeated", () => {
   }
 });
 
+test("an address that was put together wrongly, with a key in the middle of it, is not read out at all", async () => {
+  for (const key of ["ghp_MADEUPmadeup0123456789", "made/up?password"]) for (const url of [`x-access-token:${key}@github.com:a/b.git`, `https:${key}@github.com/a/b.git`, `https:/${key}@github.com/a/b.git`, `https://github.com/${key}@github.com/a/b.git`, `https://sam:x/${key}@github.com/a/b.git`]) {
+    assert.deepEqual(addressParts(url), { kind: "other", login: null, protocol: null, host: null, path: null }, url);
+    const read = await readAccount(repo("wrong", [origin(url)]).dir);
+    assert.ok(!JSON.stringify(read).includes(key), url);
+  }
+});
+
 test("an address with a key: nothing of it is read out, and it is not changed", async () => {
   for (const before of [...KEYS, "x-access-token:ghp_MADEUPmadeup0123456789", "sam:made-up-password"]) {
     const url = `https://${before}@github.com/demo-work/backend.git`, { dir } = repo("with a key", [origin(url), ["url.https://github.com/.insteadOf", "gh:"]]);

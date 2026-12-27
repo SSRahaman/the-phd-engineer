@@ -11,21 +11,31 @@
  * nothing outside this machine and would only leak another folder name.
  */
 
-/** → a credential-free URL, or null when there is nothing safe / meaningful to report. */
+/** What stands where a login name belongs and is a key of GitHub, GitLab or Bitbucket. */
+export const KEY = /^(?:gh[opsur]_|github_pat_|gl(?:pat|oas|dt|rt|cbt|ptt|ft|imt|agent|wt|soat|ffct)-|ATBB|ATATT|(?:x-access-token|x-token-auth|x-oauth-basic|oauth2|private-token)$|[0-9a-f]{40}$)/i;
+const login = (name) => (name && !KEY.test(name) ? `${name}@` : "");
+
+/**
+ * → a credential-free URL, or null when there is nothing safe / meaningful to report.
+ * >>> RULE: the credential ends at the LAST `@` before the path, as Git's own transport reads it: in
+ * `https://sam@example.com:password@github.com/…` the name is an e-mail address. An `@` further on means that the address
+ * was put together wrongly, and nobody can say which part of it is a password. Then nothing is reported.
+ */
 export function sanitizeRemote(url) {
   const raw = String(url ?? "").trim();
   if (!raw) return null;
+  const pathOf = (rest) => /^(?:\/[^?#\s]*)?/.exec(rest)[0];
 
-  const http = /^(https?):\/\/(?:[^@/\s]*@)?([^/\s?#]+)(\/[^?#\s]*)?/i.exec(raw);
-  if (http) return `${http[1].toLowerCase()}://${http[2]}${http[3] ?? ""}`;
+  const http = /^(https?):\/\/(?:[^/\s?#]*@)?([^/\s?#@]+)(.*)$/i.exec(raw);
+  if (http) return http[3].includes("@") ? null : `${http[1].toLowerCase()}://${http[2]}${pathOf(http[3])}`;
 
   // ssh://[user[:password]@]host[:port]/path  ·  git://host/path
-  const ssh = /^(ssh|git|git\+ssh):\/\/(?:([^@/\s:]+)(?::[^@/\s]*)?@)?([^/\s?#]+)(\/[^?#\s]*)?/i.exec(raw);
-  if (ssh) return `${ssh[1].toLowerCase()}://${ssh[2] ? `${ssh[2]}@` : ""}${ssh[3]}${ssh[4] ?? ""}`;
+  const ssh = /^(ssh|git|git\+ssh):\/\/(?:([^@/\s?#:]*)[^/\s?#]*@)?([^/\s?#@]+)(.*)$/i.exec(raw);
+  if (ssh) return ssh[4].includes("@") ? null : `${ssh[1].toLowerCase()}://${login(ssh[2])}${ssh[3]}${pathOf(ssh[4])}`;
 
   // scp-like: [user@]host:org/repo(.git) — the user here is a login name (almost always `git`), not a secret
-  const scp = /^(?:([A-Za-z0-9._-]+)@)?([A-Za-z0-9.-]+\.[A-Za-z]{2,}|[A-Za-z0-9-]+):(?!\/\/)([^\s?#]+)$/.exec(raw);
-  if (scp && !/^[A-Za-z]$/.test(scp[2])) return `${scp[1] ? `${scp[1]}@` : ""}${scp[2]}:${scp[3]}`;   // (a single letter is a Windows drive)
+  const scp = /^(?:([A-Za-z0-9._-]+)@)?([A-Za-z0-9.-]+\.[A-Za-z]{2,}|[A-Za-z0-9-]+):(?!\/\/)([^\s?#@]+)$/.exec(raw);
+  if (scp && !/^[A-Za-z]$/.test(scp[2])) return `${login(scp[1])}${scp[2]}:${scp[3]}`;   // (a single letter is a Windows drive)
 
   return null;
 }
