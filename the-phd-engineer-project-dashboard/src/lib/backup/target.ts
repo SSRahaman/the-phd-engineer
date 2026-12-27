@@ -178,7 +178,8 @@ function postgresPlace({ url, schema }: { url: string; schema: string }): Databa
   const connect = (to: string) => connectPg(url, to, "phd-restore");
   const isThere = async (q: Sql) => (await q.get("SELECT 1 AS n FROM pg_namespace WHERE nspname = $1", schema)) !== undefined;
   const alone = async (db: PgDb) => {
-    const other = await db.get<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", dashboardName(schema));
+    // An older version calls itself only "phd-engineer", without its schema. It could be this one, so it counts.
+    const other = await db.get<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name IN ($1, 'phd-engineer')", dashboardName(schema));
     if (other?.n) throw new Error(IN_USE);
   };
   return {

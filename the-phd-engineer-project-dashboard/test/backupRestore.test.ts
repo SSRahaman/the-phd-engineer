@@ -254,10 +254,14 @@ test("PostgreSQL takes the same backup, empty and filled", { skip: !PG_URL && PG
       assert.equal(/What was here before/.test(out), filled, out);
       assert.equal((await schemas()).length, filled ? 2 : 1, "what was there is kept, and nothing else is left");
     }
-    // One that runs is noticed. One in another schema of the same database is another dashboard.
-    const { openPg } = await import("../src/lib/store/postgres/pool");
-    for (const [running, ends, says] of [[schema, 1, /is using this database now/], [`${schema}_b`, 0, /The backup is loaded/]] as const) {
-      const open = await openPg(PG_URL, running);
+    // One that runs is noticed. One in another schema of the same database is another dashboard. An older version
+    // does not say its schema, so it counts as this one.
+    const { connectPg, openPg } = await import("../src/lib/store/postgres/pool");
+    const older = async () => { const c = await connectPg(PG_URL, schema, "phd-engineer"); await c.get("SELECT 1 AS n"); return c; };
+    for (const [running, ends, says] of [
+      [() => openPg(PG_URL, schema), 1, /is using this database now/], [older, 1, /is using this database now/], [() => openPg(PG_URL, `${schema}_b`), 0, /The backup is loaded/],
+    ] as const) {
+      const open = await running();
       try {
         const { code, out } = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
         assert.equal(code, ends, out);
