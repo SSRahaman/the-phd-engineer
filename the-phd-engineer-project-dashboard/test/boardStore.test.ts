@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boardStore } from "../src/components/board/boardStore";
+import { boardOf, boardStore } from "../src/components/board/boardStore";
 import { laneCards, withMoves, type BoardData, type Move } from "../src/components/board/model";
 import type { CardInfo } from "../src/lib/store/types";
 
@@ -163,4 +163,10 @@ test("after the browser's Back the board shows the moves made on the first visit
   assert.equal(now(), "a3 | a2 | a1");
   await wait();
   assert.equal(sent.length, 2, "once");
+});
+
+test("the browser's Back brings the answer of the first visit once more, and by it the board of that visit is found", () => {
+  const first = boardOf(start);
+  assert.equal(boardOf(start), first);
+  assert.notEqual(boardOf({ ...start }), first, "a page opened by a link comes with a new answer");
 });
