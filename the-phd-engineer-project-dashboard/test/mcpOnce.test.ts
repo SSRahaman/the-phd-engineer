@@ -326,6 +326,23 @@ test("firestore: a card that was stored by a call that broke is found by the sea
   for (const at of [search, () => there(search)]) assert.match(await at(), /^1 result .*\n\n- #card\d+ card: Round the totals/);
 });
 
+test("firestore: after a server that stopped, a slow search says that it could not read the cards, and does not answer from before", async (t) => {
+  const { db, store, project, cards, claude } = await dashboard("firestore"), args = { projectId: project.id, title: "Round the totals" };
+  const time = clock(t), search = async () => (await time.until(claude("phd_search", { query: args.title }))).value.text;
+  assert.match(await search(), /^No results/); // held for two minutes, and used after that when reading takes too long
+  // The server that has the call stores the card and stops: no answer, and no word to anybody.
+  const { createCard } = Object.getPrototypeOf(store) as typeof store;
+  store.createCard = async function (this: typeof store, input) { await createCard.call(this, input); return new Promise(() => {}); };
+  void claude("phd_add_card", args);
+  while (!(await cards()).length) await new Promise((r) => setImmediate(r));
+  time.pass(LOST_MS);
+  assert.match((await claude("phd_add_card", args)).text, /was never finished.* Look with phd_search\./);
+  db!.pause = (what) => (what === "query" ? new Promise((r) => setTimeout(r, 3000)) : Promise.resolve());
+  assert.match(await search(), /could not be read just now and were not searched: .*card/);
+  db!.pause = async () => {};
+  assert.match(await search(), /^1 result /);
+});
+
 test("what is kept for a call says nothing about it in its name, goes away by itself, and costs two writes and a read", async () => {
   const { db, project, claude } = await dashboard("firestore"), args = { projectId: project.id, action: "Moved the rounding" };
   await claude("phd_log", { ...args, action: "something else" }); // the sign-in is known from here on

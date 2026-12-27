@@ -81,6 +81,10 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
       return { revision: me, state: "running", at: new Date(now).toISOString(), text: null, made: null, expireAt: new Date(now + COUNTS_ONCE_MS).toISOString() };
     };
 
+    // A call that broke may have stored its thing all the same, and only a write that worked says so. Claude is
+    // sent to look, and every server answers a search from what it holds until it hears of a change.
+    const mayBeThere = () => publish({ area: AREA_OF[kind], action: "create", projectId: null, entityId: null, by: null });
+
     const carryOut = async (): Promise<ToolAnswer> => {
       try {
         const result = await tool.run(args), text = toolText(result), made = madeId(result);
@@ -90,9 +94,7 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
         return { text };
       } catch (e) {
         await docs.patch(MCP_CALLS, id, { state: "free" }, me).catch(() => {});
-        // It can be stored all the same, and only a write that worked says so. Claude is sent to look, and every
-        // server answers a search from what it holds until it hears of a change.
-        if (!(e instanceof ToolError)) publish({ area: AREA_OF[kind], action: "create", projectId: null, entityId: null, by: null });
+        if (!(e instanceof ToolError)) mayBeThere();
         throw e;
       }
     };
@@ -118,6 +120,7 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
       if (age >= LOST_MS) {
         // Under the same revision: if that run is alive after all, it can still write its result.
         await docs.patch(MCP_CALLS, id, { state: "free" }, first.revision);
+        mayBeThere();
         throw new ToolError(`The first ${tool.name} call, ${ago(age)}, was never finished: the server that had it has probably stopped. It may have been carried out or not. Look with ${look}. If it is not there, send the same call again, and it will be carried out.`);
       }
       if (Date.now() - arrived >= WAIT_MS) {
