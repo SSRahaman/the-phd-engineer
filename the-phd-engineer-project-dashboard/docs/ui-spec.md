@@ -203,6 +203,7 @@ Three layouts, driven by width only (no user-agent sniffing). Breakpoints live i
 | tab bars | one row, horizontal scroll with edge fade, active tab scrolled into view | same | same |
 | `.split`, `.grid-cards` | one column | two columns | as designed |
 | `.table` | each row becomes a stacked block: first cell is the title, the rest are `label: value` lines | table | table |
+| `.table.services` | the same block | a block too: it goes by its own room, a table from 860px. An account is chosen in it, and a box that scrolls inside itself cuts off the menu | table, or blocks where the sidebar leaves less than 860px |
 | board | lanes scroll horizontally with scroll-snap, one lane ≈ 86vw; lane picker in the header to jump | lanes ≈ 44vw | lanes share the width |
 | drawer / dialog | full-screen sheet | 480px drawer / centred dialog | drawer 45% of the window, at most 900px / centred dialog |
 | editors (notes, docs, SOP, prompt) | toolbar scrolls horizontally; editor is full-width; side lists collapse above it | two-pane | two-pane |

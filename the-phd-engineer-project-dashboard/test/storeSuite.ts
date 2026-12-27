@@ -196,7 +196,8 @@ export function storeSuite(h: StoreHarness): void {
 
   t("a project from before this column, and one whose column holds anything else, has no accounts of apps", async (store, driver) => {
     const { id } = await store.createProject({ name: "Atlas", slug: "atlas" });
-    const { app_accounts: _new, ...before } = (await driver.get("projects", id))!;
+    const before = { ...(await driver.get("projects", id))! };
+    delete before.app_accounts;
     const junk = ["", "no json", "7", "[]", "null", JSON.stringify([SALES]), JSON.stringify({ sales_app: null, "../x": SALES, "": SALES, school_app: { repoUrl: SCHOOL.repoUrl }, one: { repoUrl: 1, forgeCredentialId: 2 } }), `{"__proto__": ${JSON.stringify(SALES)}}`];
     await driver.writeAll("projects", [{ ...before, id: "old" }, ...junk.map((text, i) => ({ ...before, id: `junk${i}`, app_accounts: text }))]);
     for (const p of await store.listProjects()) assert.deepEqual(p.appAccounts, {}, p.id);

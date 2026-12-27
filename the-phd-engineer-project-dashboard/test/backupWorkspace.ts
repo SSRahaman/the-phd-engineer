@@ -89,7 +89,8 @@ export async function fillWorkspace(): Promise<Filled> {
   const inAddress = random(), inBin = random(), inQuery = random();
   for (const [id, url] of [[project.id, `https://olive:${inAddress}@github.com/acme/bench.git`], [other.id, `https://x-token:${inBin}@gitlab.example.com/acme/old`]] as const) {
     // Without the column of #card1611, as a release before it wrote a project. The backup has to load that too.
-    const [{ app_accounts: _new, ...row }] = (await store.rawReadAfter("projects", null, 100)).filter((r) => r.id === id);
+    const row = { ...(await store.rawReadAfter("projects", null, 100)).find((r) => r.id === id)! };
+    delete row.app_accounts;
     await store.rawWrite("projects", [{ ...row, repo_url: url, github_url: `https://github.com/acme/x?access_token=${inQuery}` }]);
   }
   const [signIn] = await store.listForgeCredentials();
