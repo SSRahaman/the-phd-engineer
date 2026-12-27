@@ -1,5 +1,6 @@
 import "server-only";
 import { withStandingRules } from "./standingRules";
+import { textScope } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { getTemplate, PROMPT_UNREAD } from "@/lib/promptTemplate";
 import { connectedRefs, connectedBlock, type ConnectedRef } from "@/lib/connections";
@@ -45,10 +46,10 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
   const project = await store.getProjectInfo(projectId);
   if (!project) return null;
 
-  const scoped = app?.trim() || null;
+  const scoped = app?.trim() || null, place = textScope(project, scoped);
   const [sopSteps, template, refs] = await Promise.all([
-    sopInForce(store, projectId, scoped).then((s) => s.all).catch(() => []),
-    getTemplate(projectId, scoped).catch(() => null),
+    place.then((p) => sopInForce(store, p)).then((s) => s.all).catch(() => []),
+    getTemplate(projectId, scoped, { project, place }).catch(() => null),
     connectedRefs(project, scoped).catch(() => [] as ConnectedRef[]),
   ]);
 

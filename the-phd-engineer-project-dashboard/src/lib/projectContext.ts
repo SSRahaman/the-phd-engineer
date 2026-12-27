@@ -13,6 +13,7 @@ import { getFrappeFacet, getIndexStamp, getRustFacet, listGitSnapshots, repoIn }
 
 import { listSessions, type ClaudeSession } from "./claude/sessions";
 import { sopFile, sopHashOf } from "./agentBriefing";
+import { entriesOf, heldIn, newestFirst, textScope } from "./appScope";
 import { memoryInForce } from "./projectMemory";
 import { joinSop, sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
@@ -44,23 +45,24 @@ export async function projectContext(id:string, app:string|null = null, { list =
   // and again by every linked computer, so they are kept between two checks (#card1369).
   const wholeBoards = async () => openWork((await Promise.all((await store.listBoards(id)).map((b) => getBoardView(store, b.id, { keep: true })))).filter((b) => b !== null));
   const allWork: Promise<OpenWork> = list ? projectWork(store, id) : wholeBoards();
-  // The prompt needs these three as well. Each is asked for once and handed on.
-  const steps = sopInForce(store, id, app).then((s) => s.all);
-  const remembered = memoryInForce(store, id, app).then((m) => [...m.own, ...m.shared]);
+  // The prompt needs these as well. Each is asked for once and handed on.
+  const bench = getFrappeFacet(id), place = textScope(project, app, bench);
+  const steps = place.then((p) => sopInForce(store, p)).then((s) => s.all);
+  const remembered = place.then((p) => memoryInForce(store, p)).then((m) => [...m.own, ...m.shared]);
   // >>> Connected projects/apps — the same resolver the prompt and the briefing use, so all three agree.
   const links = connectedRefs(project, app).catch((): ConnectedRef[] => []);
   const [sop, workPrompt, recentLog, memory, connected, groupFull, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     steps,
-    getTemplate(id, app, { project, sop: steps, memory: remembered, connected: links }).then((t) => promptFor(t, project, app)).catch(() => null),
+    getTemplate(id, app, { project, place, sop: steps, memory: remembered, connected: links }).then((t) => promptFor(t, project, app)).catch(() => null),
     store.listLog(id, 25),
     remembered,
     links,
     project.groupId ? store.getGroup(project.groupId) : null,
-    store.listRoadmap(id),
+    place.then((p) => heldIn(p, (of) => store.listRoadmap(id, of))),
     allWork,
     allWork.then((w) => store.listHumanFeedback(id, 20, w.boards)),
     listGitSnapshots(id).catch(() => []),
-    getFrappeFacet(id).catch(() => null),
+    bench.catch(() => null),
     getRustFacet(id).catch(() => null),
     getIndexStamp(id).catch(() => null),
   ]);
@@ -148,10 +150,12 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
   const store = await getStore();
   const project = await store.getProject(id);
   if (!project) return null;
+  const reported = getFrappeFacet(id), place = textScope(project, null, reported);
   const [ctx, pages, notes, assets, folders, cheatsheets, sessions, git, facet, icons, connections] = await Promise.all([
-    projectContext(id,null,{project}), known ?? store.listDocInfo(id), store.listNotes(id), store.listAssets(id),
+    projectContext(id,null,{project}), known ?? store.listDocInfo(id),
+    place.then((p) => entriesOf(p, (app) => store.listNotes(id, app))), place.then((p) => entriesOf(p, (app) => store.listAssets(id, undefined, app), newestFirst)),
     store.listFolders(id), store.listCheatsheets(id), listSessions({projectId:id,limit:500}),
-    listGitSnapshots(id), getFrappeFacet(id), store.listIconConfig(id),store.listAppConnections(id),
+    listGitSnapshots(id), reported, store.listIconConfig(id),store.listAppConnections(id),
   ]);
   if (!ctx) return null;
   // An error, as for an app of a bench below: the computer keeps the copy it has, and Claude goes on with the project's own rules there.
@@ -165,7 +169,7 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
     // Its prompt needs the first three as well, together with what holds for the whole bench.
     const steps = store.listSop(id,name).then((s) => joinSop(ctx.sop,s)), remembered = store.listMemory(id,name), refs = connectedRefs(bench,name,peers);
     const [sop, memory, links, prompt, notes, docs, assets] = await Promise.all([
-      steps, remembered, refs, getTemplate(id,name,{project,skills,sop:steps,memory:remembered.then((m) => [...m,...ctx.memory]),connected:refs}),
+      steps, remembered, refs, getTemplate(id,name,{project,place:Promise.resolve({id,app:name,joined:false}),skills,sop:steps,memory:remembered.then((m) => [...m,...ctx.memory]),connected:refs}),
       store.listNotes(id,name),store.listDocs(id,undefined,name),store.listAssets(id,undefined,name),
     ]);
     return {name,sop,prompt:promptFor(prompt, ctx.project, name),memory,notes,docs,assets,links};

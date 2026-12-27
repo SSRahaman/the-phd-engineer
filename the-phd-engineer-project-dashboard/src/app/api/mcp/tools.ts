@@ -425,8 +425,8 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_list_assets",
       title: "List assets",
       description: "The project's uploaded assets (logo, icons, images, files), optionally one folder of them. Each has an id and a URL.",
-      inputSchema: schema({ projectId: PROJECT, folder: s.str("only this folder") }, ["projectId"]),
-      run: async (a) => { const id = await pid(a); return call(listAssets, "GET", `/api/projects/${id}/assets`, { params: { id }, query: { folder: opt(a, "folder") } }); },
+      inputSchema: schema({ projectId: PROJECT, folder: s.str("only this folder"), app: APP }, ["projectId"]),
+      run: async (a) => { const id = await pid(a); return call(listAssets, "GET", `/api/projects/${id}/assets`, { params: { id }, query: { folder: opt(a, "folder"), app: opt(a, "app"), all: "1" } }); },
     },
     {
       name: "phd_list_folders",

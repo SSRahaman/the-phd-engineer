@@ -423,7 +423,7 @@ One board is right for one team. If another team works on an app, or not everybo
    git push
    ```
 
-**You should see** **Sales app** in **Projects**. Claude uses it when you start it in this folder. Cards and notes that the bench has for the app stay with the bench. To connect the app with a website or a mobile app, read [Several services in one folder](13-several-services.md).
+**You should see** **Sales app** in **Projects**. Claude uses it when you start it in this folder. Its pages have no menu **App**, because every rule and note you write there is for this one app. Cards and notes that the bench has for the app stay with the bench. To connect the app with a website or a mobile app, read [Several services in one folder](13-several-services.md).
 
 ## If something goes wrong
 

@@ -1,3 +1,4 @@
+import { entriesOf, scopeOf } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { json, fail, guard, projectGone, readJson } from "@/lib/api";
 import { sopInForce } from "@/lib/projectSop";
@@ -11,7 +12,8 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const q = new URL(req.url).searchParams, app = q.get("app"), store = await getStore();
-  return json(q.get("all") === "1" ? (await sopInForce(store, id, app)).all : await store.listSop(id, app));
+  const scope = await scopeOf(store, id, app);
+  return json(q.get("all") === "1" ? (await sopInForce(store, scope)).all : await entriesOf(scope, (of) => store.listSop(id, of)));
 }
 
 /** Add a numbered SOP step. Body: { text, dirRef?, skillRef? }. */

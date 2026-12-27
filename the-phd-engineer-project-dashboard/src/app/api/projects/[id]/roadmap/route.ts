@@ -1,3 +1,4 @@
+import { entriesOf, scopeOf } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { json, fail, guard, projectGone, readJson } from "@/lib/api";
 
@@ -5,9 +6,10 @@ type Ctx = { params: Promise<{ id: string }> };
 const STATUS = ["planned", "in_progress", "done"] as const;
 
 /** List a project's roadmap / planning / upcoming items. */
-export async function GET(_req: Request, ctx: Ctx) {
+export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  return json(await (await getStore()).listRoadmap(id, new URL(_req.url).searchParams.get("app")));
+  const store = await getStore();
+  return json(await entriesOf(await scopeOf(store, id, new URL(req.url).searchParams.get("app")), (app) => store.listRoadmap(id, app)));
 }
 
 /** Add a roadmap item. Body: { title, detail?, status? }. */

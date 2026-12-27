@@ -53,6 +53,17 @@ A note in **Knowledge → Memory** belongs to the bench or to one app. `memoryIn
 - **The Memory tab edits one scope at a time.** It reads `/api/projects/ID/memory?app=APP`. Add `&all=1` to get both.
 - **The snapshot that `phd context show` reads keeps them apart.** The bench's notes are at its top level and each app lists only its own, so nothing is stored twice.
 
+## A project that is one app
+
+A project can be one Frappe app: somebody chose `phd link --create` in the folder of that app, and no computer has reported a bench for it. There the name of the app and the project itself are one place. `textScope` (`src/lib/appScope.ts`) decides that, and every reader of steps, notes, plans, assets and saved prompts asks there. `scopeOf` is the same for a route, which has the project's id only.
+
+- **Both names are read as one.** The pages store what a person writes under the app. A session in that folder names no app, and Claude's own notes carry none. Until #card1666 Claude never heard of the person's rules, and the pages hid what Claude had noted.
+- **`.phd/SOP.md` holds every step.** No other app reads that file.
+- **Of two saved prompts the later one counts,** and that is the one an edit changes. **Reset to generated** removes both.
+- **A report that cannot be read is an error.** A bench taken for one app would write that app's steps into the file that all its apps read.
+- **Cards and Docs stay as they are.** A card says its app itself. A share of the docs covers one scope, so joining two would show a guest more than the person shared.
+- **When a computer reports a bench later,** each text belongs to its app or to the bench again, by the name it carries.
+
 ## Limits
 
 - The digest holds 900 characters. The reminder is left out when it would shorten the SOP steps below 40 characters each or push out new feedback. `.phd/SOP.md` still holds the whole rule.
@@ -64,6 +75,6 @@ A note in **Knowledge → Memory** belongs to the bench or to one app. `memoryIn
 ## Check a change
 
 ```sh
-cd the-phd-engineer-project-dashboard && node --no-warnings --import ./test/resolve-ts.mjs --test test/standingRules.test.ts
+cd the-phd-engineer-project-dashboard && node --no-warnings --import ./test/resolve-ts.mjs --test test/standingRules.test.ts test/oneApp.test.ts
 cd ../the-phd-engineer && node --test test/bench-memory.test.mjs
 ```

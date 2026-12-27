@@ -41,6 +41,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `benchReports.ts` | what a computer sends from the folder of one app, or from a clone of it, never takes the place of the whole bench: its folder in Devices, its Git report, its index |
 | `claude/` | session sync (`sync.ts`), transcript parsing (`transcript.ts`), the session list (`sessions.ts`) |
 | `projectIndex.ts` | accepting a code index pushed by the agent |
+| `appScope.ts` | where the texts for one place lie: under one app, or under the project. A project that is one Frappe app and no bench has both names, and both are read as one |
 | `projectSop.ts` | the SOP steps in force in one place: the bench's, then what one app adds. Everything that instructs Claude reads them here; `.phd/SOP.md` holds the bench's part only |
 | `projectContext.ts` · `contextForModel.ts` | everything about a project in one answer, for the API and a computer's copy · the part of it Claude gets from `phd_project_context`, sized for one answer. When the saved prompt cannot be read, Claude is told to ask for it, and a computer keeps the copy it has |
 | `projectMemory.ts` | the memory notes in force in one place: one app's, then the bench's. Everything that tells Claude about memory reads them here |

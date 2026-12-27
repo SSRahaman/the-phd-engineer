@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { DOC_RULE } from "./docs/rules";
 import { withStandingRules } from "./standingRules";
+import { textScope, type TextScope } from "@/lib/appScope";
 import { changeJsonObject, readJsonObject } from "@/lib/jsonObject";
 import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills, STACK_SKILLS } from "@/lib/stackSkills";
@@ -78,6 +79,8 @@ export interface PromptTemplate {
  */
 export interface PromptFacts {
   project?: Project;
+  /** Where this app's texts lie: `textScope`. */
+  place?: Promise<TextScope>;
   skills?: Promise<PromptSkills>;
   /** The steps and the notes in force for this app: `sopInForce`, `memoryInForce`. */
   sop?: Promise<SopStep[]>;
@@ -115,6 +118,17 @@ const KEY = (projectId: string, app?: string | null) =>
 interface Stored { before?: string; after?: string; beforeExtra?: string; afterExtra?: string; updatedAt?: string }
 const savedText = (text?: string, extra?: string) => (text?.trim() ? text : extra?.trim() ? extra : "");
 
+/** The names under which a place's prompt can be saved: one, and in a project that is one app both of its names (`appScope.ts`). */
+const keysOf = ({ id, app, joined }: TextScope) => (joined ? [KEY(id, app), KEY(id)] : [KEY(id, app)]);
+
+/** What is saved for a place, and where. Of two texts the later one counts, and that is the one an edit changes. */
+async function savedFor(place: TextScope): Promise<{ key: string; saved: Stored | null }> {
+  // >>> RULE: a text that cannot be read is an error (lib/jsonObject.ts). Claude would work by the standard one, and nobody
+  // would know that the project's own rules were missing.
+  const all = await Promise.all(keysOf(place).map(async (key) => ({ key, saved: await readJsonObject<Stored | null>(key, null) })));
+  return all.reduce((a, b) => (b.saved && (!a.saved || (b.saved.updatedAt ?? "") > (a.saved.updatedAt ?? "")) ? b : a));
+}
+
 /** Where one person's unsent request for a project (and app) is kept. `owner` is a user id, or "local" on a computer without sign-in. */
 export const draftKey = (kind: string, owner: string, projectId: string, app: string): string =>
   createHash("sha256").update(JSON.stringify([kind, owner, projectId, app])).digest("hex");
@@ -128,12 +142,11 @@ export const draftKey = (kind: string, owner: string, projectId: string, app: st
  * the bench-wide connections, and switching apps changed nothing visible. When `app` is in
  * scope, §1 must point at THAT app's code (`<bench>/apps/<app>`) and only ITS connections.
  */
-export async function generateTemplate(project: Project, app?: string | null, known: PromptFacts = {}): Promise<{ before: string; after: string }> {
+async function generateTemplate(project: Project, scopeApp: string | null, place: TextScope, known: PromptFacts): Promise<{ before: string; after: string }> {
   const store = await getStore();
-  const scopeApp = app?.trim() || null;
   const [sop, memory] = await Promise.all([
-    (known.sop ?? sopInForce(store, project.id, scopeApp).then((s) => s.all)).catch(() => []),
-    (known.memory ?? memoryInForce(store, project.id, scopeApp).then((m) => [...m.own, ...m.shared])).catch(() => []),
+    (known.sop ?? sopInForce(store, place).then((s) => s.all)).catch(() => []),
+    (known.memory ?? memoryInForce(store, place).then((m) => [...m.own, ...m.shared])).catch(() => []),
   ]);
   /*
     >>> RULE (user directive): the CONNECTED-PROJECTS list is NOT embedded in §1. Connections
@@ -328,15 +341,16 @@ export async function promptSkills(project: Pick<Project, "id" | "name" | "descr
 }
 
 /** Read a project's template: each section is the user's saved edit, or the generated standard. */
-export async function getTemplate(projectId: string, app?: string | null, known: PromptFacts = {}): Promise<PromptTemplate & { project: Project; app: string | null; path: string | null }> {
+export async function getTemplate(projectId: string, asked?: string | null, known: PromptFacts = {}): Promise<PromptTemplate & { project: Project; app: string | null; path: string | null }> {
   const project = known.project ?? await (await getStore()).getProjectInfo(projectId);
   if (!project) throw new Error("project not found");
+  const place = await (known.place ?? textScope(project, asked));
+  // A project that is one app has no bench around it: its prompt speaks of the project.
+  const app = place.joined ? null : place.app;
 
-  const gen = await generateTemplate(project, app, known);
+  const [gen, { saved }] = await Promise.all([generateTemplate(project, app, place, known), savedFor(place)]);
   let before = gen.before, after = gen.after, beforeSaved = "", afterSaved = "", updatedAt: string | null = null;
-  // Nothing stored: the generated standard is the template. >>> RULE: a text that cannot be read is an error (lib/jsonObject.ts).
-  // Claude would work by the standard one, and nobody would know that the project's own rules were missing.
-  const saved = await readJsonObject<Stored | null>(KEY(projectId, app), null);
+  // Nothing stored: the generated standard is the template.
   if (saved) {
     updatedAt = saved.updatedAt ?? null;
     beforeSaved = savedText(saved.before, saved.beforeExtra);
@@ -374,7 +388,7 @@ export async function getTemplate(projectId: string, app?: string | null, known:
     // The resolved code path for the scoped app — the ONE authority for the prompt's `# Path:`
     // header, so the client's whole-prompt copy uses it too instead of the raw rootPath.
     path: appCodeRoot(project, app),
-    updatedAt, project, app: app?.trim() || null,
+    updatedAt, project, app,
   };
 }
 
@@ -413,9 +427,11 @@ function refreshCodebasePath(before: string, livePath: string | null): string {
  * another text since (#card1372).
  */
 export async function saveTemplate(projectId: string, patch: { before?: string; after?: string }, app?: string | null, was: { before?: string; after?: string } = {}): Promise<PromptTemplate> {
+  const project = await (await getStore()).getProjectInfo(projectId);
   // An open page can still save after the project was deleted. Nothing would ever remove that file (#card1563).
-  if (!(await (await getStore()).getProjectInfo(projectId))) throw new Error("project not found");
-  await changeJsonObject<Stored>(KEY(projectId, app), {}, (stored) => {
+  if (!project) throw new Error("project not found");
+  const place = await textScope(project, app), { key } = await savedFor(place);
+  await changeJsonObject<Stored>(key, {}, (stored) => {
     for (const [began, mine, now] of [[was.before, patch.before, savedText(stored.before, stored.beforeExtra)], [was.after, patch.after, savedText(stored.after, stored.afterExtra)]])
       if (began !== undefined && now !== began && now !== mine) throw new StaleDoc();
     return {
@@ -424,13 +440,16 @@ export async function saveTemplate(projectId: string, patch: { before?: string; 
       updatedAt: new Date().toISOString(),
     };
   });
-  return { ...(await getTemplate(projectId, app)) };
+  return getTemplate(projectId, app, { project, place: Promise.resolve(place) });
 }
 
 /** Drop the saved overrides, returning both sections to the current generated standard. */
 export async function resetTemplate(projectId: string, app?: string | null): Promise<PromptTemplate> {
-  await getObjectStore().delete(KEY(projectId, app)).catch(() => {});
-  return { ...(await getTemplate(projectId, app)) };
+  const project = await (await getStore()).getProjectInfo(projectId);
+  if (!project) throw new Error("project not found");
+  const place = await textScope(project, app);
+  await Promise.all(keysOf(place).map((key) => getObjectStore().delete(key).catch(() => {})));
+  return getTemplate(projectId, app, { project, place: Promise.resolve(place) });
 }
 
 /**

@@ -1,3 +1,4 @@
+import { entriesOf, heldIn, newestFirst, scopeOf } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { assetFolder } from "@/lib/assetKey";
 import { assetFileName } from "@/lib/fileName";
@@ -10,13 +11,15 @@ import { json, fail, guard, projectGone, actorOf } from "@/lib/api";
 type Ctx = { params: Promise<{ id: string }> };
 const MAX = 10 * 1024 * 1024; // 10 MB
 
-/** List a project's assets (optionally ?folder=). */
+/** List a project's assets (optionally ?folder=). `?app=` lists those of one app of a bench; with `&all=1` the bench's follow them, as Claude may use both. */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const url = new URL(req.url);
-  // The folder that an upload with this name goes into: the page asks here which names are taken there.
-  const asked = url.searchParams.get("folder"), folder = asked ? assetFolder(asked) || "assets" : undefined;
-  return json(await (await getStore()).listAssets(id, folder, url.searchParams.get("app")));
+  const q = new URL(req.url).searchParams, app = q.get("app"), store = await getStore();
+  const asked = q.get("folder"), folder = asked ? assetFolder(asked) || "assets" : undefined;
+  const list = (of: string | null) => store.listAssets(id, folder, of);
+  if (q.get("all") === "1") return json(await heldIn(await scopeOf(store, id, app), list));
+  // The folder that an upload with this name goes into: the page asks here which names are taken there, under this name alone.
+  return json(await (folder ? list(app) : entriesOf(await scopeOf(store, id, app), list, newestFirst)));
 }
 
 /**

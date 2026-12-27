@@ -1,3 +1,4 @@
+import { entriesOf, scopeOf } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { newPageId } from "@/lib/noteDoc";
 import { noteFields, type NoteBody } from "@/lib/noteFields";
@@ -9,8 +10,10 @@ type Ctx = { params: Promise<{ id: string }> };
 /** A project's notes. `?app=` scopes them to one app of a Frappe bench (like docs/memory). */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const app = new URL(req.url).searchParams.get("app");
-  return json(await (await getStore()).listNotes(id, app));
+  const store = await getStore();
+  // In the order of `listNotes`: pinned ones first, then the one changed last.
+  return json(await entriesOf(await scopeOf(store, id, new URL(req.url).searchParams.get("app")), (app) => store.listNotes(id, app),
+    (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)));
 }
 
 /**

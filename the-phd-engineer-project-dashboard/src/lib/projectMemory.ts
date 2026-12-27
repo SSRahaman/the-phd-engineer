@@ -1,4 +1,5 @@
 import "server-only";
+import { newestFirst, type TextScope } from "./appScope";
 import type { DataStore, MemoryEntry } from "./store/types";
 
 /**
@@ -11,11 +12,12 @@ import type { DataStore, MemoryEntry } from "./store/types";
  * >>> RULE: anything that tells Claude what earlier sessions recorded reads the notes here.
  * `store.listMemory` returns one scope only, which is right for the Memory tab, where a person edits
  * that scope. `projectSop.ts` does the same for SOP steps.
+ *
+ * A project that is one app has no notes for that app "only": all of them are the project's.
  */
-export async function memoryInForce(store: DataStore, projectId: string, app?: string | null): Promise<{ own: MemoryEntry[]; shared: MemoryEntry[] }> {
-  const scope = app?.trim() || null;
-  const [shared, own] = await Promise.all([store.listMemory(projectId), scope ? store.listMemory(projectId, scope) : []]);
-  return { own, shared };
+export async function memoryInForce(store: DataStore, { id, app, joined }: TextScope): Promise<{ own: MemoryEntry[]; shared: MemoryEntry[] }> {
+  const [shared, own] = await Promise.all([store.listMemory(id), app ? store.listMemory(id, app) : []]);
+  return joined ? { own: [], shared: [...shared, ...own].sort(newestFirst) } : { own, shared };
 }
 
 /** This many places are kept for the bench, or an app with many notes of its own would hide them all. */
@@ -26,8 +28,7 @@ const KEPT_FOR_BENCH = 4;
  * leads, or nothing would say it has any. The bench's kept ones follow, then the app's others.
  */
 export function notesInOrder({ own, shared }: { own: MemoryEntry[]; shared: MemoryEntry[] }): MemoryEntry[] {
-  const newest = (notes: MemoryEntry[]) => [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const o = newest(own), s = newest(shared);
+  const o = [...own].sort(newestFirst), s = [...shared].sort(newestFirst);
   return [...o.slice(0, 1), ...s.slice(0, KEPT_FOR_BENCH), ...o.slice(1), ...s.slice(KEPT_FOR_BENCH)];
 }
 

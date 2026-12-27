@@ -22,9 +22,11 @@ const sopRoute = await import("../src/app/api/projects/[id]/sop/route");
 const template = await import("../src/app/api/projects/[id]/template/route");
 
 const bench = { framework: "frappe", frappeApp: "sales_app" };
+/** A project. A Frappe one is a whole bench: a computer has reported its apps. (One app without a bench: oneApp.test.ts.) */
 const project = async (name: string, on: { framework: string | null; frappeApp: string | null }) => {
   const store = await getStore();
   const p = await store.createProject({ name, slug: name.toLowerCase().replace(/\W+/g, "-") });
+  if (on.framework === "frappe") await saveFacet(p.id, "frappe", { data: { bench: "/home/alex/frappe-bench", apps: [{ name: "frappe", core: true }, { name: "sales_app", core: false }], sites: [] } });
   return (await store.updateProject(p.id, on))!;
 };
 

@@ -1144,7 +1144,7 @@ Is the account not in the list? Save it once in [Settings](/settings?tab=git), u
 
 3. Let Claude commit and push the new files there. \`bench update\` stops until that is done.
 
-**You should see** **Sales app** in [Projects](/projects). Claude uses it when you start it in this folder.`,
+**You should see** **Sales app** in [Projects](/projects). Claude uses it when you start it in this folder. Every rule and note you write there is for this one app.`,
   },
   {
     id: "sync",

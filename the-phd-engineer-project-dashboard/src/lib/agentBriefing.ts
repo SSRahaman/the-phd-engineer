@@ -2,6 +2,7 @@ import "server-only";
 import { DOC_RULE } from "./docs/rules";
 import { benchReminder, standingRules, type RuledProject } from "./standingRules";
 import { createHash } from "node:crypto";
+import { textScope } from "./appScope";
 import { stripTags } from "./longText";
 import { SKILL_LIMITS } from "./skills/contract";
 import { skillsBriefBlock } from "./skills/forModel";
@@ -310,7 +311,7 @@ export async function promptDigest(projectId: string, opts: Briefed & { app?: st
   if (!project) return null;
   const app = opts.app?.trim() || null;
   const [sop, news] = await Promise.all([
-    sopInForce(store, projectId, app),
+    textScope(project, app).then((place) => sopInForce(store, place)),
     newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, ALL_NOTES)),
   ]);
   await news.told(DIGEST_NOTES);
@@ -331,7 +332,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   const store = await getStore();
   const project = await store.getProjectInfo(projectId);
   if (!project) return null;
-  const app = opts.app?.trim() || null;
+  const app = opts.app?.trim() || null, place = textScope(project, app);
   const event = opts.event ?? "start";
 
   const reading = projectWork(store, projectId, app).catch(() => null);
@@ -340,8 +341,8 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   const [sop, memory, work, news, refs, sessions, skills, usedHere, git] = await Promise.all([
     // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
     // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.
-    sopInForce(store, projectId, app),
-    memoryInForce(store, projectId, app).catch(() => ({ own: [], shared: [] })),
+    place.then((p) => sopInForce(store, p)),
+    place.then((p) => memoryInForce(store, p)).catch(() => ({ own: [], shared: [] })),
     reading,
     newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, readFeedback),
     connectedRefs(project, app).catch(() => []),

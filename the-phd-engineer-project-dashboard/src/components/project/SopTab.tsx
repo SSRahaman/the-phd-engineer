@@ -28,7 +28,8 @@ import { useFetched } from "../ui/useFetched";
 
   >>> On a bench (Frappe) project an app can add steps of its own; the picker scopes every read and
   write. Claude follows the bench's steps in every app (lib/projectSop.ts), so they are shown with
-  the app's, without buttons: a change there would reach every app.
+  the app's, without buttons: a change there would reach every app. In a project that is one app the
+  list has all steps already, and each can be changed (lib/appScope.ts).
 
   >>> RULE: a new step and an edit stay in this browser until the server has them (docs/drafts.md, #card1372).
 */
@@ -71,6 +72,7 @@ export function SopTab({ projectId, project }: { projectId: string; project: Rul
   const { data: steps, failed, reload, setData } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
   const { data: shared, failed: sharedFailed, reload: reloadShared } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
   const words = useDraft<StepDraft>(`project/${projectId}/sop${q}`);
+  const others = steps === undefined ? [] : (shared ?? []).filter((s) => !steps?.some((own) => own.id === s.id));
   const form = useRef<HTMLElement>(null);
   const owner = useDraftOwner();
   const [busy, setBusy] = useState(false);
@@ -113,11 +115,11 @@ export function SopTab({ projectId, project }: { projectId: string; project: Rul
       <StandingRules rules={standingRules(project, app)} />
 
       {sharedFailed && !failed && <LoadFailed what="The steps of the bench" line {...sharedFailed} />}
-      {app && shared && shared.length > 0 && (
+      {app && others.length > 0 && (
         <details>
-          <summary className="link">Steps of the bench, followed in every app ({shared.length})</summary>
+          <summary className="link">Steps of the bench, followed in every app ({others.length})</summary>
           <ol className="list card">
-            {shared.map((s, i) => (
+            {others.map((s, i) => (
               <li key={s.id} className="row is-top">
                 <span className="step-n" aria-hidden>{i + 1}</span>
                 <StepText step={s} />

@@ -1,6 +1,7 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
 import { json, fail, guard, projectGone, readJson, actorOf } from "@/lib/api";
+import { entriesOf, newestFirst, scopeOf } from "@/lib/appScope";
 import { memoryInForce } from "@/lib/projectMemory";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -14,8 +15,9 @@ export async function GET(req: Request, ctx: Ctx) {
   const store = await getStore();
   const q = new URL(req.url).searchParams, app = q.get("app");
   if (q.get("trash") === "1") return json(await store.listDeletedMemory(id));
-  if (q.get("all") !== "1") return json(await store.listMemory(id, app));
-  const { own, shared } = await memoryInForce(store, id, app);
+  const scope = await scopeOf(store, id, app);
+  if (q.get("all") !== "1") return json(await entriesOf(scope, (of) => store.listMemory(id, of), newestFirst));
+  const { own, shared } = await memoryInForce(store, scope);
   return json([...own, ...shared]);
 }
 
