@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Plus } from "lucide-react";
+import { LONG_MS, refusal, send } from "./board/api";
 import { BuiltOn } from "./project/BuiltOn";
 import { Dialog } from "./ui/Dialog";
 import { RepositoryAccount } from "./RepositoryAccount";
@@ -37,19 +38,10 @@ export function NewProject({ admin = false }: { admin?: boolean }) {
   async function create() {
     if (!name.trim() || busy) return;
     setBusy(true); setError("");
-    const res = await fetch("/api/projects", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: name.trim(), framework: framework || undefined, repoUrl: repoUrl.trim() || undefined, forgeCredentialId: account || undefined }),
-    }).catch(() => null);
-    if (!res?.ok) {
-      setBusy(false);
-      const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-      setError(why || (res ? "The project was not created. Try again." : "The server could not be reached. Check the connection and try again."));
-      return;
-    }
-    const project = (await res.json()) as { id: string };
+    const reply = await send<{ id: string }>("POST", "/api/projects", { name: name.trim(), framework: framework || undefined, repoUrl: repoUrl.trim() || undefined, forgeCredentialId: account || undefined }, LONG_MS);
+    if (!reply.data) { setBusy(false); setError(refusal("The project was not created.", reply)); return; }
     // Stays "busy" until the project page replaces this one, so a second press cannot create a twin.
-    router.push(`/projects/${project.id}?new=1`);
+    router.push(`/projects/${reply.data.id}?new=1`);
   }
 
   return (

@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { byteCounter } from "./byteCounter";
 import { compareStrings } from "./docs";
+import { Turns } from "./inTurn";
 import { assertSignable, assertSweepable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix } from "./objectKey";
 import type { ByteRange, ObjectListing, ObjectStat, ObjectStore, SignedPut } from "./types";
 
@@ -36,6 +37,17 @@ export class ObjectKeyClash extends Error {
   }
 }
 
+/**
+ * What a disk answers when a key names no object: nothing there, a folder, a name it does not take. >>> RULE: only then do
+ * `get` and `getHead` answer null, as on a bucket. A disk that is away or a file this app may not read is an error: read as
+ * "nothing stored", a list on a page was empty, and the next save made it so (#card1655).
+ */
+const NO_OBJECT = new Set(["ENOENT", "ENOTDIR", "EISDIR", "ENAMETOOLONG", "ERR_INVALID_ARG_VALUE"]);
+function noObject(err: unknown): null {
+  if (NO_OBJECT.has(errCode(err) ?? "")) return null;
+  throw err;
+}
+
 /** The names this store gives to files that are not finished: `tempFor` and `deleteIfOlder`. */
 const UNFINISHED = /\.[0-9a-f]{12}\.(part|gone)$/;
 
@@ -58,6 +70,7 @@ export class FsObjectStore implements ObjectStore {
   /** The object root as the disk spells it, once it exists (see `spelledOnDisk`). */
   private rootReal: string | null = null;
   private dir: string;
+  private readonly turns = new Turns();
   constructor(dir: string) { this.dir = dir; }
 
   private resolve(key: string): string {
@@ -108,14 +121,25 @@ export class FsObjectStore implements ObjectStore {
       throw err;
     }
   }
+  async change(key: string, next: (now: Buffer | null) => string, contentType?: string): Promise<void> {
+    const file = this.resolve(key);
+    await this.turns.take(file, async () => {
+      await this.put(key, next(await readFile(file).catch(noObject)), contentType);
+      return true;
+    });
+  }
   async get(key: string): Promise<Buffer | null> {
-    try { return await readFile(this.resolve(key)); }
-    catch { return null; }
+    let file: string;
+    try { file = this.resolve(key); } catch { return null; }   // an empty key names nothing
+    return readFile(file).catch(noObject);
   }
   async getHead(key: string, maxBytes: number): Promise<Buffer | null> {
-    let fh;
-    try { fh = await open(this.resolve(key), "r"); } catch { return null; }
+    let file: string;
+    try { file = this.resolve(key); } catch { return null; }
+    const fh = await open(file, "r").catch(noObject);
+    if (!fh) return null;
     try {
+      if ((await fh.stat()).isDirectory()) return null;
       const want = Math.max(0, Math.min(Math.floor(maxBytes), (await fh.stat()).size));
       const buf = Buffer.alloc(want);
       let got = 0;

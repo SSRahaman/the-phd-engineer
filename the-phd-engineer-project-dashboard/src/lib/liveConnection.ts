@@ -205,6 +205,17 @@ function wire() {
   });
 }
 
+/**
+ * This tab saved something after the page it was done on had been left: a card is moved, and a moment later the person
+ * is on Home. The page that is open now hears of it as of any other change, or it shows the old count until they come
+ * back to it (#card1655). On: the server says it itself, to every tab.
+ */
+export function savedHere(area: string, projectId: string | null): void {
+  if (standing) return;
+  const ev: LiveEvent = { id: `here-${Date.now()}`, ts: new Date().toISOString(), area, projectId, entityId: null, action: "update", by: null };
+  for (const fn of [...listeners]) fn(ev);
+}
+
 /** Hear what the feed says. `live` is the server's setting (`useRuntime().live`). Returns the way out. */
 export function listen(fn: LiveListener, live: boolean): () => void {
   standing = live;

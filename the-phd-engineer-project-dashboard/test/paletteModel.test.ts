@@ -207,7 +207,7 @@ test("what a screen reader is told: the count, that more exist, that something m
   assert.equal(announce({ ...base, total: 57, shown: 20 }), "57 results, the best 20 shown.");
   assert.equal(announce({ ...base, partial: true }), "3 results. Some results may be missing.");
   assert.equal(announce({ ...base, total: 0, shown: 0 }), "No results.");
-  assert.equal(announce({ ...base, failed: true }), "Search is not available right now.");
+  assert.equal(announce({ ...base, failed: true, shown: 0 }), "", "\"No results\" would be wrong, and the message says it itself");
   // a count read out on every keystroke would talk over the person typing
   assert.equal(announce({ ...base, loading: true }), "");
   assert.equal(announce({ ...base, query: "  " }), "");

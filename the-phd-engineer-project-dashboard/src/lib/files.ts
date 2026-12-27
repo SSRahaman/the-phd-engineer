@@ -456,7 +456,8 @@ async function listed(project: string | null | undefined, kind?: FileKind | null
   const files: ListedFile[] = [
     ...[...attachments.values()].map((a): ListedFile => ({
       id: a.id, kind: "attachment", name: a.name, contentType: a.contentType, size: a.size, projectId: a.projectId, noProject: a.noProject || undefined,
-      url: attachmentUrl(a.id), source: a.source, uploadedBy: a.uploadedBy, createdAt: a.createdAt, sessionId: a.sessionId,
+      // A record can lack its time (lib/attachments.ts). It stands last then: the sorting below broke the page for everybody.
+      url: attachmentUrl(a.id), source: a.source, uploadedBy: a.uploadedBy, createdAt: typeof a.createdAt === "string" ? a.createdAt : "", sessionId: a.sessionId,
     })),
     // The time is in the address: the browser keeps a file for some minutes, and opened the older one after a new version (#card1581).
     ...assets.filter((a) => known.has(a.projectId)).map((a): ListedFile => ({

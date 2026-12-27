@@ -5,6 +5,7 @@ import { Ellipsis, File as FileIcon, FileText, FolderInput, Search, Trash2, X } 
 import type { DeleteResult } from "@/lib/files";
 import { filterFiles, isUnused, sumOf, type FileInfoList, type FileKind, type ShownFile, type UsedIn } from "@/lib/fileList";
 import { humanBytes, plural } from "@/lib/fmt";
+import { refused } from "@/lib/liveConnection";
 import { useLive } from "@/lib/useLive";
 import { failure, send } from "@/components/board/api";
 import { Dropdown } from "@/components/Dropdown";
@@ -93,6 +94,7 @@ function origin(f: ShownFile): string {
 async function answer<T>(url: string, limit: number): Promise<T | null> {
   try {
     const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(limit) });
+    if (res.status === 401) refused();
     return res.ok ? ((await res.json()) as T) : null;
   } catch { return null; }
 }

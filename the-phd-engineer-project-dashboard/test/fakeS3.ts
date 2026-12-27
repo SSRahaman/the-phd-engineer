@@ -280,6 +280,9 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
         const obj = store(key, src.body, replace ? String(req.headers["content-type"] ?? "binary/octet-stream") : src.contentType, replace ? metaOf() : src.meta, src.etag);
         return xml(200, `<CopyObjectResult><LastModified>${new Date(obj.modified).toISOString()}</LastModified><ETag>${escapeXml(obj.etag)}</ETag></CopyObjectResult>`);
       }
+      const over = req.headers["if-match"], there = objects.get(key);
+      if (over !== undefined && !there) return error(404, "NoSuchKey", "The specified key does not exist.");
+      if ((over !== undefined && over !== there!.etag) || (req.headers["if-none-match"] === "*" && there)) return error(412, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold");
       const obj = store(key, body, String(req.headers["content-type"] ?? "binary/octet-stream"), metaOf());
       return answer(200, { etag: obj.etag });
     }

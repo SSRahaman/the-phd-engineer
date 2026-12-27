@@ -5,6 +5,7 @@ import { PassThrough, Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { loadConfig } from "../config";
 import { byteCounter } from "./byteCounter";
+import { Turns } from "./inTurn";
 import { assertSignable, assertSweepable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix } from "./objectKey";
 import type { ByteRange, ObjectListing, ObjectStat, ObjectStore, SignedPut } from "./types";
 
@@ -72,6 +73,7 @@ export class GcsObjectStore implements ObjectStore {
   /** True when STORAGE_EMULATOR_HOST is set: there is no key to sign with, so nothing is signed. */
   private readonly emulator: boolean;
   private signOffUntil = 0;
+  private readonly turns = new Turns();
 
   constructor(opts: GcsObjectStoreOptions) {
     if (!opts.bucket) throw new Error("PHD_GCS_BUCKET is not set");
@@ -152,6 +154,32 @@ export class GcsObjectStore implements ObjectStore {
       throw this.explain(`write ${JSON.stringify(key)}`, err);
     }
     this.bucketSeenAt = Date.now();
+  }
+
+  /** Each version of an object has a number, its generation, and Cloud Storage stores the new bytes only over the one they were made from. */
+  async change(key: string, next: (now: Buffer | null) => string, contentType?: string): Promise<void> {
+    const name = this.name(key), action = `change ${JSON.stringify(key)}`;
+    await this.turns.take(name, async () => {
+      let generation: string | number = 0, now: Buffer | null = null;       // 0: only while there is no such object
+      try {
+        const [meta] = await this.bucket.file(name).getMetadata();
+        generation = meta.generation ?? 0;
+        [now] = await this.bucket.file(name, { generation }).download();
+      } catch (err) {
+        if (httpStatus(err) !== 404) throw this.explain(action, err);
+        if (generation) return false;                                       // another version since the first of the two requests
+        await this.assertBucketExists(action);
+      }
+      const body = Buffer.from(next(now));
+      try {
+        await this.bucket.file(name).save(body, { resumable: false, contentType: contentType || "application/octet-stream", preconditionOpts: { ifGenerationMatch: generation } });
+      } catch (err) {
+        if (httpStatus(err) === 412) return false;
+        throw this.explain(action, err);
+      }
+      this.bucketSeenAt = Date.now();
+      return true;
+    });
   }
 
   async get(key: string): Promise<Buffer | null> {

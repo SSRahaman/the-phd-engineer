@@ -10,7 +10,7 @@ import { MarkdownViewer } from "./MarkdownViewer";
 import { PromptButton } from "./PromptButton";
 import { toast } from "./Toaster";
 import { OtherText, Unsaved } from "./Unsaved";
-import { failure, send } from "./board/api";
+import { failure, refusal, send, sendFile } from "./board/api";
 import { useDraftOwner, useEdit } from "./useDraft";
 import { Badge } from "./ui/Badge";
 import { LoadFailed } from "./ui/LoadFailed";
@@ -107,20 +107,17 @@ function IconArtwork({ code, name }: { code: string; name: string }) {
     if (busy) return;
     if (!/svg/i.test(file.type) && !file.name.toLowerCase().endsWith(".svg")) return toast("The artwork has to be an SVG file.", "error");
     setBusy(true);
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "image/svg+xml" }, body: file }).catch(() => null);
+    const reply = await sendFile(url, file, "image/svg+xml");
     setBusy(false);
-    if (!res?.ok) {
-      const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-      return toast(why ?? "The artwork was not replaced. Try again.", "error");
-    }
+    if (!reply.ok) return toast(refusal("The artwork was not replaced.", reply), "error");
     invalidateGcpIconOverrides();
     toast("Icon replaced.", "success");
   }
   async function restore() {
     setBusy(true);
-    const res = await fetch(url, { method: "DELETE" }).catch(() => null);
+    const reply = await send("DELETE", url);
     setBusy(false);
-    if (!res?.ok) return toast("The artwork was not restored. Try again.", "error");
+    if (!reply.ok) return toast(failure("The artwork was not restored.", reply), "error");
     invalidateGcpIconOverrides();
   }
 
@@ -164,8 +161,8 @@ function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
     toast(failure("The notes were not saved.", reply), "error");
   }
   async function removeProduct() {
-    const res = await fetch(url, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) return toast("The product was not removed. Try again.", "error");
+    const reply = await send("DELETE", url);
+    if (!reply.ok) return toast(failure("The product was not removed.", reply), "error");
     clearDrafts(owner, `resource/${entry.code}`);
     onBack();
   }

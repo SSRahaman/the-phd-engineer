@@ -13,14 +13,14 @@ import { MultiSelect } from "./MultiSelect";
 import { PromptButton } from "./PromptButton";
 import { toast } from "./Toaster";
 import { OtherText, Unsaved } from "./Unsaved";
-import { failure, send as request } from "./board/api";
+import { failure, LONG_MS, refusal, send as request, type Reply } from "./board/api";
 import { Dialog } from "./ui/Dialog";
 import { EmptyState } from "./ui/EmptyState";
 import { LoadFailed } from "./ui/LoadFailed";
 import { PageHeader } from "./ui/PageHeader";
 import { RelativeTime } from "./ui/RelativeTime";
 import { useFileDrop } from "./ui/useFileDrop";
-import { useFetched } from "./ui/useFetched";
+import { getJson, useFetched } from "./ui/useFetched";
 import { useHydrated } from "./ui/useHydrated";
 import { useDraftOwner, useEdit } from "./useDraft";
 import { useUpload } from "./useUpload";
@@ -132,12 +132,10 @@ export function DriveManager() {
   function reload() { folder.reload(); if (searching) search.reload(); }
   function go(id: string | null) { setQuery(""); setAsked(""); setRenaming(null); setReceipt(""); setParentId(id); }
 
-  async function send(url: string, body: unknown, method = "POST"): Promise<Response | null> {
-    const res = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-    if (res?.ok) return res;
-    const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-    toast(why || "That was not saved. Check the connection and try again.", "error");
-    return null;
+  async function send<T = unknown>(url: string, body: unknown, method: "POST" | "PATCH" = "POST"): Promise<Reply<T>> {
+    const reply = await request<T>(method, url, body);
+    if (!reply.ok) toast(refusal("That was not saved.", reply), "error");
+    return reply;
   }
   async function upload(files: File[], into?: Node) {
     const parent = into?.id ?? parentId;
@@ -150,31 +148,30 @@ export function DriveManager() {
     if (done) setReceipt(done);
     reload();
   }
-  async function addFolder(name: string) { if (await send("/api/drive/folder", { parentId, name })) reload(); }
+  async function addFolder(name: string) { if ((await send("/api/drive/folder", { parentId, name })).ok) reload(); }
   async function addDoc(name: string) {
     const file = /\.md$/i.test(name) ? name : `${name}.md`;
-    const res = await send("/api/drive/doc", { parentId, name: file, content: `# ${file.replace(/\.md$/i, "")}\n`, was: "" });
-    if (!res) return;
+    const { data } = await send<Node>("/api/drive/doc", { parentId, name: file, content: `# ${file.replace(/\.md$/i, "")}\n`, was: "" });
+    if (!data) return;
     reload();
-    void open((await res.json()) as Node);
+    void open(data);
   }
   async function open(n: Node) {
     if (n.kind === "folder") { go(n.id); return; }
     if (!isText(n)) { setPreview({ node: n }); return; }
-    const r = await fetch(`/api/drive/${n.id}`).catch(() => null);
-    const d = r?.ok ? ((await r.json()) as OpenFile) : null;
-    if (!d) { toast("The file could not be opened. Try again.", "error"); return; }
+    const { data: d, status } = await getJson<OpenFile>(`/api/drive/${n.id}`);
+    if (!d) { toast(failure("The file could not be opened.", { ok: false, status: status ?? 0, data: null, error: null }), "error"); return; }
     setPreview({ ...d, content: d.content ?? "" });
   }
   async function rename() {
     const r = renaming;
     setRenaming(null);
     if (!r || !r.name.trim()) return;
-    if (await send(`/api/drive/${r.id}`, { name: r.name.trim() }, "PATCH")) reload();
+    if ((await send(`/api/drive/${r.id}`, { name: r.name.trim() }, "PATCH")).ok) reload();
   }
   async function remove(n: Node) {
-    const res = await fetch(`/api/drive/${n.id}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) { toast(`${n.name} was not deleted. Try again.`, "error"); return; }
+    const reply = await request("DELETE", `/api/drive/${n.id}`, undefined, LONG_MS);
+    if (!reply.ok) { toast(failure(`${n.name} was not deleted.`, reply), "error"); return; }
     if (preview?.node.id === n.id) setPreview(null);
     clearDrafts(owner, `drive/${n.id}`);
     reload();

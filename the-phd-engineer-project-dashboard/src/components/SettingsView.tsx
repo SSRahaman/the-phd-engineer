@@ -4,6 +4,7 @@ import type { CloudStatus } from "@/lib/cloudStatus";
 import { humanBytes, plural } from "@/lib/fmt";
 import { AbbrManager } from "./AbbrManager";
 import { BackupTab } from "./BackupTab";
+import { failure, LONG_MS, refusal, send } from "./board/api";
 import { ForgeVault } from "./ForgeVault";
 import { ResourcesTab } from "./ResourcesTab";
 import { useRuntime } from "./RuntimeProvider";
@@ -100,14 +101,11 @@ function Retention() {
   async function save() {
     const was = data!.settings, attachments = Number(shown.attachments) || 0, bin = Number(shown.bin) || 0;
     setBusy(true);
-    const res = await fetch("/api/files/settings", {
-      method: "PUT", headers: { "content-type": "application/json" },
-      // Only what was changed here. Somebody else can have changed the other number since this page was opened (#card1566).
-      body: JSON.stringify({ ...(attachments !== was.attachmentRetentionDays && { attachmentRetentionDays: attachments }), ...(bin !== was.binRetentionDays && { binRetentionDays: bin }) }),
-    }).catch(() => null);
+    // Only what was changed here. Somebody else can have changed the other number since this page was opened (#card1566).
+    const reply = await send("PUT", "/api/files/settings", { ...(attachments !== was.attachmentRetentionDays && { attachmentRetentionDays: attachments }), ...(bin !== was.binRetentionDays && { binRetentionDays: bin }) });
     setBusy(false);
-    if (res?.status === 403) { toast("Only an admin can change how long files are kept.", "error"); return; }
-    if (!res?.ok) { toast("The settings were not saved. Check the connection and try again.", "error"); return; }
+    if (reply.status === 403) { toast("Only an admin can change how long files are kept.", "error"); return; }
+    if (!reply.ok) { toast(failure("The settings were not saved.", reply), "error"); return; }
     setDraft(null);
     reload();
   }
@@ -152,10 +150,10 @@ function CloudPanel({ status, failed, onStatus }: { status: CloudStatus | null |
 
   async function setup() {
     setBusy(true);
-    const res = await fetch("/api/cloud/setup", { method: "POST" }).catch(() => null);
+    const reply = await send<CloudStatus>("POST", "/api/cloud/setup", undefined, LONG_MS);
     setBusy(false);
-    if (!res?.ok) { toast("The folders were not created. Check the connection and try again.", "error"); return; }
-    onStatus((await res.json()) as CloudStatus);
+    if (!reply.data) { toast(refusal("The folders were not created.", reply), "error"); return; }
+    onStatus(reply.data);
   }
 
   if (!status) return failed ? <LoadFailed what="The cloud setup" {...failed} /> : <Spinner label="Checking the cloud setup" />;

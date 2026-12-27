@@ -121,9 +121,9 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   }
   async function remove(id: string) {
     const from = window.location.href;
-    const res = await fetch(`/api/docs/${id}?base=${encodeURIComponent(open?.updatedAt || "")}`, { method: "DELETE" }).catch(() => null);
-    if (res?.status === 409) { reload(); toast("The page has changed. Review it before deleting.", "error"); return; }
-    if (!res?.ok) { toast("The page was not deleted. Try again.", "error"); return; }
+    const reply = await send("DELETE", `/api/docs/${id}?base=${encodeURIComponent(open?.updatedAt || "")}`);
+    if (reply.status === 409) { reload(); toast("The page has changed. Review it before deleting.", "error"); return; }
+    if (!reply.ok) { toast(failure("The page was not deleted.", reply), "error"); return; }
     clearDrafts(owner, `doc/${id}`);
     if (window.location.href === from) close();
     reload();

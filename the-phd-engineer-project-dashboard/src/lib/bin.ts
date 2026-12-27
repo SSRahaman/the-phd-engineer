@@ -8,7 +8,7 @@ import { getDocStore, getObjectStore, getStore } from "./store";
 import { PROMPT_DRAFTS, SETTINGS, SHARES, documentationRemoved, documentationReports, gitSnapshots, projectFacets } from "./store/collections";
 import { setMany } from "./store/docs";
 import type { TABLES } from "./store/rows";
-import type { Purged } from "./store/types";
+import type { Purged, TrashEntry } from "./store/types";
 
 /**
  * Deleting for good: one entry of the Bin, all of it, or what has been in it longer than the retention.
@@ -43,6 +43,18 @@ export const TABLE_FATE: Record<(typeof TABLES)[number], true | string> = {
  * is one (#card1581). With 200, a card that a person deleted was off the page after a few busy days.
  */
 export const BIN_SHOWN = 500;
+
+/** `project`: the name of its project, which can be in the Bin as well. Null: it belongs to none. */
+export type BinEntry = TrashEntry & { project: string | null };
+
+/** What the page of the Bin shows. It reads one row for each project that something was deleted in. */
+export async function binEntries(): Promise<BinEntry[]> {
+  const store = await getStore(), entries = await store.listTrash(BIN_SHOWN);
+  const names = new Map(entries.filter((e) => e.kind === "project").map((e) => [e.entityId, e.label]));
+  const others = new Set(entries.map((e) => e.projectId).filter((id) => id !== null && !names.has(id)) as string[]);
+  await Promise.all([...others].map(async (id) => { const p = await store.getProjectInfo(id); if (p) names.set(id, p.name); }));
+  return entries.map((e) => ({ ...e, project: (e.projectId && names.get(e.projectId)) || null }));
+}
 
 /** Removes what a place holds of one project. */
 type Forget = (projectId: string) => Promise<unknown>;

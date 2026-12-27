@@ -176,6 +176,7 @@ export function getObjectStore(): ObjectStore {
   return {
     backend: loadConfig().objects.backend,
     put: async (key, data, contentType) => (await real()).put(key, data, contentType),
+    change: async (key, next, contentType) => (await real()).change(key, next, contentType),
     get: async (key) => (await real()).get(key),
     getHead: async (key, maxBytes) => (await real()).getHead(key, maxBytes),
     delete: async (key) => (await real()).delete(key),

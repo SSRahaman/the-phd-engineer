@@ -20,7 +20,7 @@ export interface FakeGcs {
   store: GcsObjectStore;
   /** For a dashboard in another process: STORAGE_EMULATOR_HOST. Its bucket is "phd-test". */
   address: string;
-  objects: Map<string, { body: Buffer; updated: string }>;
+  objects: Map<string, { body: Buffer; updated: string; /** Which version it is. A write counts it up. */ generation?: number }>;
   /** Every request, as `METHOD path?query`, decoded. */
   log: string[];
   /** Asked before a request is carried out; a number is answered as that HTTP error instead. */
@@ -35,6 +35,9 @@ const crc32c = (b: Buffer): string => { const sum = new CRC32C(); sum.update(b);
 export async function startFakeGcs(prefix?: string): Promise<FakeGcs> {
   const objects: FakeGcs["objects"] = new Map();
   const state: { log: string[]; before: FakeGcs["before"] } = { log: [], before: null };
+  let versions = 1;
+  const save = (name: string, body: Buffer) => objects.set(name, { body, updated: new Date().toISOString(), generation: ++versions });
+  const versionOf = (name: string) => String(objects.has(name) ? objects.get(name)!.generation ?? 1 : 0);
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -46,13 +49,13 @@ export async function startFakeGcs(prefix?: string): Promise<FakeGcs> {
     if (forced) return json(forced, { error: { code: forced, message: "made to fail" } });
     const meta = (name: string) => {
       const o = objects.get(name)!;
-      return { name, size: String(o.body.length), updated: o.updated, crc32c: crc32c(o.body), generation: "1", metageneration: "1" };
+      return { name, size: String(o.body.length), updated: o.updated, crc32c: crc32c(o.body), generation: versionOf(name), metageneration: "1" };
     };
     if (url.pathname.startsWith("/upload/") && url.searchParams.get("uploadType") === "resumable") {
       // From a stream: the client asks for an address first, then sends the bytes there in one request.
       if (req.method === "POST") { res.writeHead(200, { location: `http://${req.headers.host}${req.url}&upload_id=1` }); res.end(); return; }
       const name = url.searchParams.get("name")!;
-      objects.set(name, { body: Buffer.concat(chunks), updated: new Date().toISOString() });
+      save(name, Buffer.concat(chunks));
       return json(200, meta(name));
     }
     if (url.pathname.startsWith("/upload/")) {
@@ -61,15 +64,16 @@ export async function startFakeGcs(prefix?: string): Promise<FakeGcs> {
       const boundary = `--${/boundary="?([^"]+)"?/.exec(String(req.headers["content-type"]))![1]}`;
       const second = body.indexOf(boundary, boundary.length);
       const from = body.indexOf("\r\n\r\n", second) + 4;
-      const name = url.searchParams.get("name")!;
-      objects.set(name, { body: Buffer.from(body.subarray(from, body.lastIndexOf(`\r\n${boundary}--`))), updated: new Date().toISOString() });
+      const name = url.searchParams.get("name")!, only = url.searchParams.get("ifGenerationMatch");
+      if (only !== null && only !== versionOf(name)) return json(412, { error: { code: 412, message: "At least one of the pre-conditions you specified did not hold." } });
+      save(name, Buffer.from(body.subarray(from, body.lastIndexOf(`\r\n${boundary}--`))));
       return json(200, meta(name));
     }
     const copy = /^\/storage\/v1\/b\/[^/]+\/o\/([^/]+)\/rewriteTo\/b\/[^/]+\/o\/([^/]+)$/.exec(url.pathname);
     if (copy) {
       const [from, to] = copy.slice(1).map(decodeURIComponent), source = objects.get(from);
       if (!source) return json(404, { error: { code: 404, message: `No such object: ${from}` } });
-      objects.set(to, { body: source.body, updated: new Date().toISOString() });
+      save(to, source.body);
       return json(200, { done: true, resource: meta(to) });
     }
     const name = decodeURIComponent(/^\/storage\/v1\/b\/[^/]+\/o\/?(.*)$/.exec(url.pathname)?.[1] ?? "");
@@ -80,8 +84,8 @@ export async function startFakeGcs(prefix?: string): Promise<FakeGcs> {
       const page = names.slice(0, Math.min(1000, Number(q("maxResults") || 1000)));
       return json(200, { items: page.map(meta), ...(page.length < names.length ? { nextPageToken: Buffer.from(page[page.length - 1]).toString("base64url") } : {}) });
     }
-    const found = objects.get(name);
-    if (!found) return json(404, { error: { code: 404, message: `No such object: ${name}` } });
+    const found = objects.get(name), wanted = url.searchParams.get("generation");
+    if (!found || (wanted !== null && wanted !== versionOf(name))) return json(404, { error: { code: 404, message: `No such object: ${name}` } });
     if (req.method === "DELETE") { objects.delete(name); res.writeHead(204); res.end(); return; }
     if (url.searchParams.get("alt") !== "media") return json(200, meta(name));
     const range = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range ?? ""));

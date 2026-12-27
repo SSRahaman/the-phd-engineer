@@ -5,7 +5,7 @@ import { assetFolder } from "@/lib/assetKey";
 import { assetFileName, lookedFor } from "@/lib/fileName";
 import { humanBytes } from "@/lib/fmt";
 import { AppScopePicker, useBenchApps } from "./AppScope";
-import { failure, send as request } from "./board/api";
+import { failure, refusal, send as request } from "./board/api";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { PromptButton } from "./PromptButton";
@@ -35,7 +35,6 @@ interface IconRow { id: string; scope: string; key: string; assetId: string }
 interface PaletteColor { name: string; color: string }
 
 const OPTION_KEYS = ["back", "post", "like", "save", "edit", "delete", "add", "close", "menu", "search"];
-const JSON_HEADERS = { "content-type": "application/json" };
 const ACCEPT = "image/svg+xml,image/png,image/jpeg,image/gif,image/webp,.ico,.pdf";
 const isImage = (a: Asset) => a.contentType.startsWith("image/");
 
@@ -57,12 +56,10 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
   const picker = useRef<HTMLInputElement>(null);
   const { upload: sendFiles, question, busy } = useUpload();
 
-  async function send(url: string, method: string, body?: unknown): Promise<boolean> {
-    const res = await fetch(url, { method, headers: body ? JSON_HEADERS : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
-    if (res?.ok) return true;
-    const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-    toast(why || "That was not saved. Check the connection and try again.", "error");
-    return false;
+  async function send(url: string, method: Parameters<typeof request>[0], body?: unknown): Promise<boolean> {
+    const reply = await request(method, url, body);
+    if (!reply.ok) toast(refusal("That was not saved.", reply), "error");
+    return reply.ok;
   }
   async function upload(files: File[]) {
     const place = `${base}/assets?folder=${encodeURIComponent(folder)}${app ? `&app=${encodeURIComponent(app)}` : ""}`;

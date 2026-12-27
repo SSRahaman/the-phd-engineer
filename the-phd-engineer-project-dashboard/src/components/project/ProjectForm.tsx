@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { changedFields } from "@/lib/changedFields";
+import { refused } from "@/lib/liveConnection";
 import type { Project } from "@/lib/store/types";
 import { failure, LIMIT_MS } from "../board/api";
 import { MarkdownEditor } from "../MarkdownEditor";
@@ -70,6 +71,7 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
     if (!Object.keys(body).length) { draft.set(null); onClose(); return; }
     setBusy(true); setError("");
     const res = await fetch(`/api/projects/${project.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, was: sent!.was }), signal: AbortSignal.timeout(LIMIT_MS) }).catch(() => null);
+    if (res?.status === 401) refused();
     const answer = (await res?.json().catch(() => null)) as (Project & { error?: string; code?: string }) | null;
     setBusy(false);
     if (!res?.ok) {

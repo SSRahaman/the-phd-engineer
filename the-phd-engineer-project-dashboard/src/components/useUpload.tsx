@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { asSeen, type WhenTaken } from "@/lib/fileName";
 import { plural } from "@/lib/fmt";
 import { toast } from "./Toaster";
-import { failure, type Reply } from "./board/api";
+import { failure, sendFile } from "./board/api";
 import { Dialog } from "./ui/Dialog";
 import { getJson } from "./ui/useFetched";
 
@@ -34,15 +34,6 @@ interface Question { taken: { given: string; name: string }[]; label: string; an
 
 /** "a.png, b.png, c.png and 27 more were": fifty names do not fit into a message. */
 const these = (names: string[]) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "was" : "were"}`;
-
-/** Sends one file. No time limit: a large one takes minutes on a slow line. */
-async function sendFile(url: string, file: File): Promise<Reply<{ replaced?: boolean }>> {
-  try {
-    const res = await fetch(url, { method: "POST", headers: { "content-type": file.type || "application/octet-stream" }, body: file });
-    const data = (await res.json().catch(() => null)) as { replaced?: boolean; error?: string } | null;
-    return { ok: res.ok, status: res.status, data: res.ok ? data : null, error: res.ok ? null : data?.error ?? null };
-  } catch { return { ok: false, status: 0, data: null, error: null }; }
-}
 
 /**
  * `upload` sends the files one after the other and answers with what to tell the person, or null when nothing arrived.
@@ -79,7 +70,7 @@ export function useUpload(): { upload: (files: File[], place: UploadPlace) => Pr
     let uploaded = 0, replaced = 0;
     for (const [i, file] of files.entries()) {
       // "both" for a name that is free: somebody can have taken it since the question.
-      const sent = await sendFile(`${to(file.name)}&taken=${chosen === "replace" && asked.includes(i) ? "replace" : "both"}`, file);
+      const sent = await sendFile<{ replaced?: boolean }>(`${to(file.name)}&taken=${chosen === "replace" && asked.includes(i) ? "replace" : "both"}`, file);
       if (!sent.ok) {
         const why = sent.error ? `: ${sent.error}` : ". Check the connection and try again.";
         failed.set(why, [...(failed.get(why) ?? []), file.name]);

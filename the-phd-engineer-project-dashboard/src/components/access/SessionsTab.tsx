@@ -17,7 +17,7 @@ import { useAccessList } from "./useAccessList";
  * full navigation to /login — the shell around the page still believes someone is signed in.
  */
 export function SessionsTab() {
-  const { data, error, loaded, reload } = useAccessList<{ sessions: BrowserSession[]; more?: boolean }>("/api/access/sessions");
+  const { data, failed, loaded, reload } = useAccessList<{ sessions: BrowserSession[]; more?: boolean }>("/api/access/sessions");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
   // This browser first, then the most recently seen.
@@ -44,7 +44,7 @@ export function SessionsTab() {
   }
 
   return (
-    <Section title="Browser sessions" loaded={loaded} error={error} onRetry={reload} failure={failure} isEmpty={sessions.length === 0}
+    <Section title="Browser sessions" what="The browser sessions" loaded={loaded} failed={failed} failure={failure} isEmpty={sessions.length === 0}
       action={<ConfirmButton className="btn" disabled={others === 0} question="Sign out every other browser?" confirmLabel="Sign out" onConfirm={() => void signOutOthers()}>Sign out everywhere else</ConfirmButton>}
       empty={<p className="muted">No browser is signed in.</p>}>
       <ul className="list">

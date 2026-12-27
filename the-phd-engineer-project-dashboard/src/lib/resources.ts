@@ -1,5 +1,6 @@
 import "server-only";
 import { BodyError } from "@/lib/api";
+import { changeJsonObject, readJsonObject } from "@/lib/jsonObject";
 import { getObjectStore } from "@/lib/store";
 import { GCP_ICONS, GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
 
@@ -44,15 +45,9 @@ export interface ResourceEntry {
   updatedAt?: string;
 }
 
-async function readJson<T>(key: string, fallback: T): Promise<T> {
-  try { const buf = await getObjectStore().get(key); return buf ? JSON.parse(buf.toString("utf8")) as T : fallback; }
-  catch { return fallback; }
-}
-const writeJson = (key: string, v: unknown) => getObjectStore().put(key, JSON.stringify(v), "application/json");
-
-export const listCustom = () => readJson<CustomProduct[]>(CUSTOM_KEY, []);
+export const listCustom = () => readJsonObject<CustomProduct[]>(CUSTOM_KEY, []);
 type DocIndex = Record<string, { updatedAt: string }>;
-const readIndex = () => readJson<DocIndex>(INDEX_KEY, {});
+const readIndex = () => readJsonObject<DocIndex>(INDEX_KEY, {});
 
 /** Every product the app knows — Google's catalog plus the user's own. */
 export async function listResources(): Promise<ResourceEntry[]> {
@@ -75,23 +70,21 @@ export async function resolveName(code: string): Promise<string | null> {
   return (await listCustom()).find((x) => x.code === c)?.name ?? null;
 }
 
+/** Null: nobody wrote notes on it. Notes that cannot be read are an error, or the page would offer an empty form in their place. */
 export async function getDoc(code: string): Promise<string | null> {
-  try { const buf = await getObjectStore().get(DOC_KEY(code)); return buf ? buf.toString("utf8") : null; }
-  catch { return null; }
+  return (await getObjectStore().get(DOC_KEY(code)))?.toString("utf8") ?? null;
 }
 
 /** Save (or clear) a product's doc and keep the index current. */
 export async function saveDoc(code: string, markdown: string): Promise<void> {
-  const c = safeCode(code);
-  const index = await readIndex();
-  if (markdown.trim()) {
-    await getObjectStore().put(DOC_KEY(c), markdown.slice(0, 200_000), "text/markdown");
-    index[c] = { updatedAt: new Date().toISOString() };
-  } else {
-    await getObjectStore().delete(DOC_KEY(c)).catch(() => {});
-    delete index[c];
-  }
-  await writeJson(INDEX_KEY, index);
+  const c = safeCode(code), kept = markdown.trim() !== "";
+  if (kept) await getObjectStore().put(DOC_KEY(c), markdown.slice(0, 200_000), "text/markdown");
+  else await getObjectStore().delete(DOC_KEY(c)).catch(() => {});
+  await changeJsonObject<DocIndex>(INDEX_KEY, {}, (index) => {
+    const others = { ...index };
+    delete others[c];
+    return kept ? { ...others, [c]: { updatedAt: new Date().toISOString() } } : others;
+  });
 }
 
 /** Add a product the catalog doesn't have (a new Google service, or another vendor). A name that cannot be taken is a `BodyError` with the reason. */
@@ -103,17 +96,21 @@ export async function addCustom(name: string, vendor?: string): Promise<CustomPr
   const code = safeCode(`${prefix}:${slug}`);
   if (!isValidCode(code)) throw new BodyError(400, "could not derive a valid code from that name");
   if (GCP_ICON_BY_CODE.has(code)) throw new BodyError(400, `"${clean}" already exists in the built-in catalog`);
-  const custom = await listCustom();
-  if (custom.some((c) => c.code === code)) throw new BodyError(400, `"${clean}" has already been added`);
   const rec: CustomProduct = { code, name: clean, vendor: prefix, addedAt: new Date().toISOString() };
-  await writeJson(CUSTOM_KEY, [...custom, rec]);
+  let again = false;
+  await changeJsonObject<CustomProduct[]>(CUSTOM_KEY, [], (custom) => {
+    const there = custom.find((c) => c.code === code);
+    // Asked a second time, it can be this very one: it was stored, and only the answer got lost.
+    if (there && !(again && there.addedAt === rec.addedAt)) throw new BodyError(400, `"${clean}" has already been added`);
+    again = true;
+    return there ? custom : [...custom, rec];
+  });
   return rec;
 }
 
 export async function removeCustom(code: string): Promise<void> {
   const c = safeCode(code);
-  const custom = await listCustom();
-  await writeJson(CUSTOM_KEY, custom.filter((x) => x.code !== c));
+  await changeJsonObject<CustomProduct[]>(CUSTOM_KEY, [], (custom) => custom.filter((x) => x.code !== c));
   await saveDoc(c, ""); // drops the doc + index entry, then re-syncs the skill
 }
 

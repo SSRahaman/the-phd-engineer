@@ -54,6 +54,7 @@ const ui = await (async () => {
         import { PartFailed } from "@/components/ui/PartFailed";
         import PageError from "@/app/error";
         import { useFetched } from "@/components/ui/useFetched";
+        import { useAccessList } from "@/components/access/useAccessList";
         import { ServerAway } from "@/components/shell/ServerAway";
         import { SignedOut } from "@/components/shell/SignedOut";
         import { send } from "@/components/board/api";
@@ -66,6 +67,8 @@ const ui = await (async () => {
           const Probe = ({ url }) => { onResult(read(url)); return null; };
           return { draw: (url) => act(async () => root.render(createElement(RuntimeProvider, { value: server }, createElement(Probe, { url })))), leave: () => act(async () => root.unmount()) };
         }
+        /** One list of the Access page. */
+        export const access = (box, onResult) => show(box, onResult, useAccessList);
         /** \`PartFailed\` as it stands on Home: what it gives to \`LoadFailed\`. */
         export const part = (box, onFailed) => show(box, onFailed, () => PartFailed({ what: "The sessions" }).props);
         /** The same for a page that could not be drawn at all. */
@@ -99,6 +102,7 @@ const ui = await (async () => {
     return createRequire(import.meta.url)(file) as {
       WAITS_S: number[]; act(fn: () => Promise<void> | void): Promise<void>; html(props: object): string; press(props: object): void;
       show(box: object, onResult: (r: Result) => void): { draw(url: string | null): Promise<void>; leave(): Promise<void> };
+      access(box: object, onResult: (r: Result & { loaded: boolean }) => void): { draw(url: string): Promise<void>; leave(): Promise<void> };
       part(box: object, onFailed: (f: Failed) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
       whole(box: object, onFailed: (f: Failed) => void, given: { error: { digest?: string }; reset(): void }): { draw(url: null): Promise<void>; leave(): Promise<void> };
       away(box: object, onButton: (b: Button | null) => void): { draw(url: null): Promise<void>; leave(): Promise<void> };
@@ -366,7 +370,7 @@ test("a list or a save that is refused says at the top that the sign-in has ende
 
 test("abbreviations that could not be read are not kept as an empty list", () => {
   const editor = readFileSync(path.join(root, "src/components/RichEditor.tsx"), "utf8");
-  assert.match(editor, /\} catch \{ return \[\]; \}/, "one request that failed, and none worked in this tab until it was loaded again");
+  assert.match(editor, /if \(!data\) return \[\];.*\n\s*return \(abbrCache = /, "one request that failed, and none worked in this tab until it was loaded again");
 });
 
 test("the sentence says what could not be loaded and why, with the button", () => {
@@ -401,4 +405,22 @@ test("reading a page again also renews who is signed in, which stands in the fra
   await frame.shows(renamed);
   assert.equal(seen.at(-1)?.name, "Lin", "Back shows the page as it was kept: it is older than what is known");
   await frame.leave();
+});
+
+test("a list of the Access page says why it could not be read, and that it is being asked again", async () => {
+  next = { status: 500 }; asked.length = 0;
+  let now: Result & { loaded: boolean } = null!;
+  const people = ui.access(box, (r) => { now = r; });
+  await people.draw("/api/access/users");
+  assert.deepEqual([now.loaded, now.data, now.failed?.status, now.failed?.stale], [true, null, 500, false]);
+  let answer!: (r: { users: unknown[] }) => void;
+  next = { slow: new Promise((yes) => { answer = yes; }) };
+  await ui.act(async () => now.failed!.onRetry());
+  assert.equal(now.failed?.busy, true, "a button that says nothing is pressed again and again");
+  await ui.act(async () => answer({ users: [] }));
+  assert.deepEqual([now.data, now.failed], [{ users: [] }, null]);
+  next = { status: 401 };
+  await ui.act(async () => now.reload());
+  assert.deepEqual([now.data, now.failed?.stale, now.failed?.status], [{ users: [] }, true, 401], "what was read stays, and the message says that the sign-in has ended");
+  await people.leave();
 });

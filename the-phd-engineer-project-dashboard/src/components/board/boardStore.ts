@@ -1,4 +1,4 @@
-import { noAnswer, refused } from "@/lib/liveConnection";
+import { noAnswer, refused, savedHere } from "@/lib/liveConnection";
 import { LIMIT_MS, send, type Reply } from "./api";
 import { withMoves, type BoardData, type Move } from "./model";
 
@@ -19,11 +19,19 @@ export type BoardStore = ReturnType<typeof boardStore>;
 /** The last move of each board on its way to the server. By the board, because a page that was left goes on sending. */
 const onTheWay = new Map<string, Promise<Reply>>();
 
+/**
+ * How long a move waits for its answer when the one before it reached nobody. >>> WHY shorter: a line that hangs gives no
+ * error, and of three moves the last went back after a minute and a half. A server that was asleep is awake by then.
+ */
+const NEXT_MS = 10_000;
+
 export function boardStore(initial: BoardData) {
   let state: BoardState = { board: initial, loading: false, failed: false };
   let answer = initial;
   let moves: (Move & { saved: boolean })[] = [];
   let asked = 0, held = false, wanted = false, left = false;
+  /** When the last move was saved, and when the next page began to open while this board is on the screen. 0: neither. */
+  let savedAt = 0, nextPageAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const readers = new Set<() => void>();
 
@@ -65,6 +73,7 @@ export function boardStore(initial: BoardData) {
    * >>> RULE: a move is sent after the answer to the one before it. The server counts the place in the lane as it finds
    * it: sent side by side, a card put under another one came to lie one place too low, and of two moves of one card the
    * first could win. A page that is closed sends what still waits at once, because a move that is lost is worse.
+   * >>> RULE: the page that is open when the last one is saved is told (`savedHere`). Its counts were read before.
    */
   async function move(m: Move, note?: string): Promise<Reply> {
     clearTimeout(timer);
@@ -72,22 +81,27 @@ export function boardStore(initial: BoardData) {
     moves = [...moves, mine];
     draw();
     let going: Promise<Reply> | undefined;
-    const go = () => (going ??= send("PATCH", `/api/cards/${m.cardId}`, { toColumnId: m.laneId, toPosition: m.at, note }));
+    const go = (last?: Reply | Event) => (going ??= send("PATCH", `/api/cards/${m.cardId}`, { toColumnId: m.laneId, toPosition: m.at, note },
+      last && "status" in last && last.status === 0 ? NEXT_MS : LIMIT_MS));
     const before = onTheWay.get(initial.id), sent = before ? before.then(go) : go();
     onTheWay.set(initial.id, sent);
     window.addEventListener("pagehide", go);
     const reply = await sent;
     window.removeEventListener("pagehide", go);
     if (onTheWay.get(initial.id) === sent) onTheWay.delete(initial.id);
-    if (reply.ok) mine.saved = true;
+    if (reply.ok) { mine.saved = true; savedAt = performance.now(); }
     else { moves = moves.filter((x) => x !== mine); draw(); }
     if (readers.size && moves.every((x) => x.saved)) void reload();
+    else if (!readers.size && savedAt && !onTheWay.has(initial.id)) tellNextPage();
     return reply;
   }
+  const tellNextPage = () => { savedAt = 0; savedHere("cards", initial.projectId); };
+  const nextPage = () => { nextPageAt = performance.now(); };
 
   return {
     state: () => state,
     subscribe(read: () => void) {
+      if (!readers.size) { nextPageAt = 0; window.addEventListener("phd-page-start", nextPage); } // src/instrumentation-client.ts
       readers.add(read);
       const others = moves.every((m) => m.saved) && onTheWay.get(initial.id); // moves of another page, which this one does not know
       if (others) void others.then(() => { if (readers.size) schedule(); });
@@ -95,7 +109,12 @@ export function boardStore(initial: BoardData) {
       left = false;
       return () => {
         readers.delete(read);
-        if (!readers.size) { left = true; clearTimeout(timer); }
+        if (readers.size) return;
+        left = true;
+        clearTimeout(timer);
+        window.removeEventListener("phd-page-start", nextPage);
+        // Saved while the next page was on its way, and that one was read before. It listens a moment later.
+        if (nextPageAt && savedAt > nextPageAt && !onTheWay.has(initial.id)) setTimeout(tellNextPage);
       };
     },
     reload, schedule, move,

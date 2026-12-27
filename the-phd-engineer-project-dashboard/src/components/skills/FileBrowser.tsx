@@ -7,7 +7,7 @@ import type { SkillTextRead } from "@/lib/skills/contract";
 import { LoadFailed } from "@/components/ui/LoadFailed";
 import { Spinner } from "@/components/ui/Spinner";
 import { SubTabs } from "@/components/ui/Tabs";
-import { anyFailed, useFetched, type Failed } from "@/components/ui/useFetched";
+import { anyFailed, type Failed, getJson, useFetched } from "@/components/ui/useFetched";
 import {
   buildTree, CHANGE_WORD, diffCount, firstFile, gutter, joinText, lineDiff, openAtStart, readsAsText, revealHidden,
   textHref, treeKey, treeRows, type DiffLine, type FileChange, type FileChanges, type TreeFile, type TreeNode,
@@ -172,15 +172,9 @@ function TextBody({ name, path, seq }: { name: string; path: string; seq: number
 
   async function readOn(next: { offset: number; startLine: number }): Promise<void> {
     setState("busy");
-    try {
-      const r = await fetch(textHref(name, path, seq, next));
-      if (!r.ok) throw new Error("not read");
-      const part = (await r.json()) as SkillTextRead;
-      setMore((prev) => [...prev, part]);
-      setState("idle");
-    } catch {
-      setState("failed");
-    }
+    const { data: part } = await getJson<SkillTextRead>(textHref(name, path, seq, next));
+    if (part) setMore((prev) => [...prev, part]);
+    setState(part ? "idle" : "failed");
   }
 
   return (

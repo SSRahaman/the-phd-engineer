@@ -904,6 +904,15 @@ export interface ObjectStore {
   readonly backend: string;
   /** >>> RULE: who reads meanwhile gets the bytes from before or the new ones, never a part. The backup rests on it. */
   put(key: string, data: Buffer | Uint8Array | string, contentType?: string): Promise<void>;
+  /**
+   * Changes an object that has more than one writer. `next` gets what is stored (null: nothing yet) and gives what is
+   * stored instead. When somebody else was faster it is called again, with what that one stored.
+   * >>> RULE: a list that is kept as ONE object is changed with this, never with `get` and `put`. Claude saves several
+   * notes at the same moment, and each save took the ones before it off the list (#card1655).
+   * >>> RULE: what cannot be read is an error, and nothing is written. Taken for an empty list, it would become one.
+   * >>> RESTRICTION: not for a key under a swept folder (objectKey.ts), and `next` must be fit to be called twice.
+   */
+  change(key: string, next: (now: Buffer | null) => string, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;
   /**
    * The first `maxBytes` bytes of an object — all of it when it is smaller; null when it does not

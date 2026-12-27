@@ -35,7 +35,7 @@ const EXPIRY = [
  * dialog's state while the dialog is open and nowhere else; closing the dialog drops it.
  */
 export function TokensTab({ canAdmin }: { canAdmin: boolean }) {
-  const { data, error, loaded, reload } = useAccessList<{ tokens: AccessToken[]; complete?: boolean }>("/api/access/tokens");
+  const { data, failed, loaded, reload } = useAccessList<{ tokens: AccessToken[]; complete?: boolean }>("/api/access/tokens");
   const [creating, setCreating] = useState(false);
   const [failure, setFailure] = useState("");
   const tokens = (data?.tokens ?? []).filter((t) => t.kind === "api" || t.kind === "legacy");
@@ -51,7 +51,7 @@ export function TokensTab({ canAdmin }: { canAdmin: boolean }) {
   const newButton = <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={14} aria-hidden /> New token</button>;
   return (
     <>
-      <Section title="API tokens" action={newButton} loaded={loaded} error={error} onRetry={reload} failure={failure} isEmpty={tokens.length === 0}
+      <Section title="API tokens" action={newButton} what="The API tokens" loaded={loaded} failed={failed} failure={failure} isEmpty={tokens.length === 0}
         empty={<EmptyState title="No tokens yet." body="A token lets a script or a CI job use this workspace without signing in." action={newButton} />}>
         <ul className="list">
           {tokens.map((t) => (

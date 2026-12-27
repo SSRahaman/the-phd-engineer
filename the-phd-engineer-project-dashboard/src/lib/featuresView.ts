@@ -1,5 +1,6 @@
 import "server-only";
-import { getStore, getObjectStore } from "./store";
+import { changeJsonObject, readJsonObject } from "./jsonObject";
+import { getStore } from "./store";
 import { currentWork } from "./boardWork";
 import { getFrappeFacet } from "./deviceData";
 import type { Project } from "./store/types";
@@ -42,19 +43,11 @@ const safe = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "");
 const KEY = (projectId: string, app?: string | null) =>
   `feature-docs/${safe(projectId)}${app ? `__${safe(app)}` : ""}.json`;
 
-export async function getFeatureDocs(projectId: string, app?: string | null): Promise<Record<string, FeatureDoc>> {
-  try {
-    const buf = await getObjectStore().get(KEY(projectId, app));
-    return buf ? (JSON.parse(buf.toString("utf8")) as Record<string, FeatureDoc>) : {};
-  } catch { return {}; }
-}
+export const getFeatureDocs = (projectId: string, app?: string | null) => readJsonObject<Record<string, FeatureDoc>>(KEY(projectId, app), {});
 
-export async function saveFeatureDocs(projectId: string, docs: Record<string, FeatureDoc>, app?: string | null): Promise<Record<string, FeatureDoc>> {
-  const cur = await getFeatureDocs(projectId, app);
-  const next = { ...cur, ...docs };
-  await getObjectStore().put(KEY(projectId, app), JSON.stringify(next), "application/json");
-  return next;
-}
+/** Answers the descriptions of all features, with the new ones. */
+export const saveFeatureDocs = (projectId: string, docs: Record<string, FeatureDoc>, app?: string | null) =>
+  changeJsonObject<Record<string, FeatureDoc>>(KEY(projectId, app), {}, (now) => ({ ...now, ...docs }));
 
 /*
   The features of ANOTHER app in the bench: its top-level source folders (`api`, `doctype`,

@@ -3,9 +3,10 @@
 
   >>> WHY this exists: docs/ui-spec.md says "never a one-off inline style", "never a native
   <select>", "never a native alert, confirm or prompt", "colour only from tokens", "keys in words",
-  "a form with a password says method post" and "its button waits for the page's script". Rules kept
-  only in a document drift: one hurried screen adds a hex colour and nobody notices. This file turns
-  those seven rules into a function, and test/uiRules.test.ts runs it over every screen.
+  "a form with a password says method post", "its button waits for the page's script" and "a screen
+  asks the server through the house helpers". Rules kept only in a document drift: one hurried
+  screen adds a hex colour and nobody notices. This file turns those eight rules into a function,
+  and test/uiRules.test.ts runs it over every screen.
 
   >>> RULE: the lists below are the whole set of exceptions. Each entry says why it is allowed.
   To add one, the reason has to be of the same kind: a value that is only known while the page
@@ -17,7 +18,7 @@
 */
 
 export type RuleBreak = { file: string; line: number; rule: UiRule; text: string };
-export type UiRule = "inline-style" | "native-select" | "native-dialog" | "hex-colour" | "key-glyph" | "form-in-address" | "early-words";
+export type UiRule = "inline-style" | "native-select" | "native-dialog" | "hex-colour" | "key-glyph" | "form-in-address" | "early-words" | "own-fetch";
 
 /* How many inline styles a file may hold, and why each is one. */
 export const INLINE_STYLE_ALLOWED: Readonly<Record<string, { count: number; why: string }>> = {
@@ -45,6 +46,21 @@ export const NEVER_EARLY: Readonly<Record<string, string>> = {
   "src/components/auth/ResetForm.tsx": "a click opens it",
 };
 
+/* Files that ask the server with a fetch of their own, and why the helpers do not do for them. */
+export const OWN_FETCH: Readonly<Record<string, string>> = {
+  "src/components/SharedReader.tsx": "a guest has a sign-in of their own, and the line about an ended one is not on that page",
+  "src/components/host/MachineView.tsx": "asks again every few seconds, stops with the page and shows a refusal in its own place",
+  "src/components/shell/UserMenu.tsx": "signs out: that nobody is signed in is the answer it wants",
+  "src/components/files/FilesList.tsx": "the search for where a file is used takes longer than getJson waits",
+  "src/components/project/SopTab.tsx": "reads a text and no JSON",
+  "src/lib/icons/GcpGlyph.tsx": "an icon whose replacement cannot be read is drawn as it came, and that needs no word",
+  "src/components/project/ProjectForm.tsx": "the code in the answer tells two kinds of 409 apart",
+  "src/components/ConnectionsPanel.tsx": "to be changed with the table of services (#card1611)",
+  "src/components/ForgeVault.tsx": "to be changed with the table of services (#card1611)",
+  "src/components/FrappeTab.tsx": "to be changed with the table of services (#card1611)",
+  "src/components/GitTab.tsx": "to be changed with the table of services (#card1611)",
+};
+
 /*
   The key glyphs the spec bans (keys are written in words: "Ctrl K", "Enter"). Built from code
   points so this file holds none of them itself.
@@ -65,6 +81,9 @@ const PRIVATE_FIELD = /<input\b(?=[^<]*\bname=)(?=[^<]*(?:type="(?:password|emai
 /* A button that is off until the script runs: `useEarlyWords` in src/components/ui. */
 const WAITS = /<button\b[^>]*type="submit"[^>]*disabled=\{[^}]*!ready/;
 
+/* A request made by hand. `refetch(` and `store.fetch(` are not it. */
+const FETCH = /(?<![\w.$])fetch\(/g;
+
 /*
   Comments are skipped so a rule can be discussed next to the code it governs.
   >>> RESTRICTION: this removes block comments and whole-line `//` comments only, and keeps every
@@ -81,7 +100,7 @@ function each(re: RegExp, code: string, hit: (index: number, text: string) => vo
   for (let m = re.exec(code); m; m = re.exec(code)) hit(m.index, m[0]);
 }
 
-/* Every break of the seven rules in one file. `file` is the path from the dashboard's root, with forward slashes. */
+/* Every break of the eight rules in one file. `file` is the path from the dashboard's root, with forward slashes. */
 export function findBreaks(file: string, source: string): RuleBreak[] {
   const code = stripComments(source);
   const lineOf = (index: number) => code.slice(0, index).split("\n").length;
@@ -99,6 +118,7 @@ export function findBreaks(file: string, source: string): RuleBreak[] {
   if (!(file in HEX_ALLOWED)) each(HEX_COLOUR, code, add("hex-colour"));
   each(FORM, code, (index, text) => { if (PRIVATE_FIELD.test(text) && !text.includes('method="post"')) add("form-in-address")(index, "<form"); });
   if (!(file in NEVER_EARLY)) each(FORM, code, (index, text) => { if (PRIVATE_FIELD.test(text) && !WAITS.test(text)) add("early-words")(index, "<form"); });
+  if (!(file in OWN_FETCH)) each(FETCH, code, add("own-fetch"));
   for (const g of KEY_GLYPHS) {
     let at = code.indexOf(g);
     while (at !== -1) { add("key-glyph")(at, g); at = code.indexOf(g, at + 1); }
@@ -107,7 +127,7 @@ export function findBreaks(file: string, source: string): RuleBreak[] {
 }
 
 /* An allow-list entry for a file that no longer needs it is itself a fault: the list must not rot. */
-export function staleAllowances(counts: ReadonlyMap<string, { styles: number; hex: number }>): string[] {
+export function staleAllowances(counts: ReadonlyMap<string, { styles: number; hex: number; fetches: number }>): string[] {
   const out: string[] = [];
   for (const [file, { count }] of Object.entries(INLINE_STYLE_ALLOWED)) {
     const have = counts.get(file)?.styles ?? 0;
@@ -116,17 +136,22 @@ export function staleAllowances(counts: ReadonlyMap<string, { styles: number; he
   for (const file of Object.keys(HEX_ALLOWED)) {
     if ((counts.get(file)?.hex ?? 0) === 0) out.push(`${file}: allowed a hex colour, has none`);
   }
+  for (const file of Object.keys(OWN_FETCH)) {
+    if ((counts.get(file)?.fetches ?? 0) === 0) out.push(`${file}: allowed a fetch of its own, has none`);
+  }
   return out;
 }
 
-/* The two counts `staleAllowances` needs, for one file. */
-export function countsOf(source: string): { styles: number; hex: number } {
+/* The counts `staleAllowances` needs, for one file. */
+export function countsOf(source: string): { styles: number; hex: number; fetches: number } {
   const code = stripComments(source);
   let styles = 0;
   let hex = 0;
+  let fetches = 0;
   each(INLINE_STYLE, code, () => { styles += 1; });
   each(HEX_COLOUR, code, () => { hex += 1; });
-  return { styles, hex };
+  each(FETCH, code, () => { fetches += 1; });
+  return { styles, hex, fetches };
 }
 
 export const RULE_HELP: Readonly<Record<UiRule, string>> = {
@@ -136,5 +161,6 @@ export const RULE_HELP: Readonly<Record<UiRule, string>> = {
   "hex-colour": "Use a token from globals.css (var(--...)).",
   "key-glyph": "Write the key in words inside <Kbd>: Ctrl K, Enter, Esc.",
   "form-in-address": 'Add method="post". Sent before the page\'s script runs, the browser puts what was typed into the web address, and that is kept in the history and in the server\'s log.',
+  "own-fetch": "Use send or sendFile (src/components/board/api.ts) or getJson (src/components/ui/useFetched.ts); on a page about access, request (src/components/auth/api.ts). They notice that the sign-in has ended, and `failure` and `refusal` say why something did not work. A file that needs its own goes into OWN_FETCH in src/lib/ui/rules.ts with the reason.",
   "early-words": "Use useEarlyWords (src/components/ui/useEarlyWords.ts): ref={form} on the form and disabled={busy || !ready} on its button. On a slow line the words are typed before the page's script runs, and would be lost. A form that only a click or an answer brings goes into NEVER_EARLY in src/lib/ui/rules.ts with the reason.",
 };

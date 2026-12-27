@@ -894,6 +894,8 @@ button.row-title { text-align: left; }
   .drawer:not(:has(.overlay-footer)) .overlay-body, .dialog:not(:has(.overlay-footer)) .overlay-body { padding-bottom: calc(var(--s-4) + env(safe-area-inset-bottom)); }
 
   .toaster { top: auto; right: var(--s-3); left: var(--s-3); bottom: calc(var(--s-3) + env(safe-area-inset-bottom)); width: auto; }
+  /* An open window has its buttons down there. A message stands under its header, as it does beside a panel on a wider screen. */
+  body:has(:is(.dialog, .drawer:not(.drawer-left))) .toaster { top: calc(52px + var(--s-3) + env(safe-area-inset-top)); bottom: auto; }
 }
 
 /* ───────────────────────────── 18. motion ───────────────────────────── */
@@ -1347,6 +1349,7 @@ fieldset.stack-sm { margin: 0; padding: 0; border: 0; min-width: 0; }
 .palette-empty { padding: var(--s-5) var(--s-3); text-align: center; color: var(--muted); font-size: var(--text-md); overflow-wrap: anywhere; }
 .palette-empty > strong { color: var(--ink); font-weight: 500; }
 .palette-note { padding: var(--s-2); font-size: var(--text-sm); color: var(--muted); }
+.palette-failed { flex: none; padding: 0 var(--s-2) var(--s-2); }
 .palette-foot {
   display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-4); flex: none;
   min-height: 36px; padding: var(--s-2) var(--s-4); border-top: 1px solid var(--line);

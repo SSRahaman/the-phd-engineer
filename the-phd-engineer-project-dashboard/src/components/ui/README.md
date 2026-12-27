@@ -63,7 +63,7 @@ for the trap), `useHydrated()`, `scrollWithin()` (brings an item into view in it
 Put `data-autofocus` on the element a `Dialog` or `Drawer` should focus first.
 
 House components one level up, same system: `Dropdown`, `MultiSelect`, `ConfirmButton`,
-`Tooltip` / `HelpTip`, `Toaster` (`toast(message, type)`), `ThemeToggle`, `ProjectPicker`.
+`Tooltip` / `HelpTip`, `Toaster` (`toast(message, type)`), `ThemeToggle`.
 
 ## Row pattern
 

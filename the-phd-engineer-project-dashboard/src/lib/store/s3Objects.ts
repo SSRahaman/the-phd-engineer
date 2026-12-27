@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { PassThrough, Readable } from "node:stream";
 import { loadConfig } from "../config";
 import { compareStrings } from "./docs";
+import { Turns } from "./inTurn";
 import {
   assertSignable, assertSweepable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix, isSweptKey, SWEEP_MARKER_PREFIX,
 } from "./objectKey";
@@ -216,6 +217,9 @@ export class S3ObjectStore implements ObjectStore {
   private readonly pollMs: number;
   private readonly retries: number;
   private bucketSeenAt = 0;
+  private readonly turns = new Turns();
+  /** The service refuses a write with a condition. Not every one knows them. */
+  private noConditions = false;
 
   constructor(opts: S3ObjectStoreOptions) {
     this.target = s3Target(opts);
@@ -434,6 +438,25 @@ export class S3ObjectStore implements ObjectStore {
     }
     const action = `write ${JSON.stringify(key)}`;
     await this.keptThroughSweep(action, cleaned, () => this.putRaw(action, this.root + cleaned, body, contentType || "application/octet-stream"));
+  }
+
+  /** The ETag names the bytes that were read, and the service stores the new ones only over those. */
+  async change(key: string, next: (now: Buffer | null) => string, contentType?: string): Promise<void> {
+    const name = this.name(key), action = `change ${JSON.stringify(key)}`;
+    await this.turns.take(name, async () => {
+      const was = await this.send(action, { method: "GET", name, timeoutMs: BODY_TIMEOUT_MS });
+      const now = was.status === 200 ? await this.bytes(action, was) : await this.missing(action, was), etag = was.headers.get("etag");
+      const condition: Record<string, string> = now === null ? { "if-none-match": "*" } : etag ? { "if-match": etag } : {};
+      const headers = { "content-type": contentType || "application/octet-stream" }, body = Buffer.from(next(now));
+      const put = (more: Record<string, string>) => this.send(action, { method: "PUT", name, body, headers: { ...headers, ...more }, timeoutMs: BODY_TIMEOUT_MS });
+      let res = await put(this.noConditions ? {} : condition);
+      if (res.status === 501 && !this.noConditions) { this.noConditions = true; res = await put({}); }
+      if (res.status === 412 || res.status === 409) return false;           // 409: two such writes at the very same moment
+      if (res.status !== 200) throw await this.fail(action, res);
+      await res.arrayBuffer().catch(() => {});
+      this.bucketSeenAt = Date.now();
+      return true;
+    });
   }
 
   async get(key: string): Promise<Buffer | null> {

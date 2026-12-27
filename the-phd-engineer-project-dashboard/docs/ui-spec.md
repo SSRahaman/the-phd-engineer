@@ -5,14 +5,17 @@ definition of how the dashboard looks and reads. Every screen — existing and n
 If a screen needs something this file does not provide, ADD IT TO THE SYSTEM (globals.css +
 `src/components/ui/`), never as a one-off inline style.
 
-**Held by a test.** Seven of this file's rules can be checked by reading the source, and
+**Held by a test.** Eight of this file's rules can be checked by reading the source, and
 `test/uiRules.test.ts` checks them over every `.tsx` under `src/` on each `npm test`: no inline
 `style={{ }}`, no native `<select>`, no native `alert` / `confirm` / `prompt`, no hex colour, no
 key drawn as a glyph, `method="post"` on a form that takes a password, an address or a code (sent
 before the page's script runs, it would put them into the web address), and a button on such a form
 that waits for the script (`ui/useEarlyWords.ts`: on a slow line the words are typed before it is
-there, and were lost). The check and its three short lists of exceptions live in
-`src/lib/ui/rules.ts`. An exception is allowed for one of two reasons only:
+there, and were lost), and no `fetch` written by hand (`send`, `sendFile` and `refusal` in
+`board/api.ts`, `getJson` in `ui/useFetched.ts`: they notice that the sign-in has ended, where a
+button of its own said "try again"). The check and its short lists of exceptions live in
+`src/lib/ui/rules.ts`. Apart from the last rule, whose list says why the helpers do not do, an
+exception is allowed for one of two reasons only:
 
 - **A value known only while the page runs:** where a menu opens (the pointer or the caret), the
   offset of a card being dragged, a width or size the caller passes in, a tree row's depth handed
@@ -147,6 +150,7 @@ live in the address — the Skills list),
 Overlays: `.menu` / `.menu-item` (the existing `.phd-menu*` restyled), `.dialog` (+ `.dialog-backdrop`),
 `.drawer` (right side, 45% of the window, 480 to 900px; the whole screen ≤ 640px), `.toast`, `.tip`.
 A toast stands beside an open drawer, or under its head where there is no room: never over its Close button.
+On a phone it stands at the bottom, and under the head of an open window: never over the window's buttons.
 
 Rich text (`.phd-rich`, `.phd-doc`) keeps its typography; align its sizes to the tokens. A word in a table is
 never broken: a table with no room scrolls inside itself.
@@ -169,7 +173,7 @@ never broken: a table with no room scrolls inside itself.
   than a word. The words stay until they are saved, **Cancel** becomes **Discard**, and nobody's text is replaced
   without a question ([Drafts](drafts.md)).
 - Existing house components stay and are restyled: `Dropdown`, `MultiSelect`, `ConfirmButton`
-  (two-step destructive), `Tooltip`, `Toaster` (`toast()`), `ProjectPicker`, `AppScope`.
+  (two-step destructive), `Tooltip`, `Toaster` (`toast()`), `AppScope`.
 
 ## 4. Shell (`src/app/layout.tsx` + `src/components/AppShell.tsx`)
 
@@ -240,14 +244,15 @@ One box that finds anything in the workspace and jumps to any page. Design: `doc
   selection; it never shows a second "hovered" row beside the selected one.
 - **Keys.** Up and Down move and wrap; Page Up and Page Down move by eight; Home and End go to the
   first and last row only while the field is empty (with words in it they are the caret's). Enter opens;
-  Ctrl or Cmd with Enter opens in a new tab; Esc closes. Focus never leaves the field.
+  Ctrl or Cmd with Enter opens in a new tab; Esc closes. Focus never leaves the field,
+  except with Tab to **Try again**, which gives it back when it is pressed.
 - **A row is a link** (`<a role="option">`): middle click and "open in a new tab" work as on any link.
 - **Matches** are marked with `<mark>`: weight plus `--accent-soft`, never colour alone. Titles and
   excerpts are drawn as text; nothing stored in the workspace is ever turned into markup.
 - **Honesty.** While the answer for the typed words is on its way, the old hits stay (no flicker), a
   `Spinner` shows in the head, and Enter does not open an old hit. An answer that is not whole says so
-  under the list ("Not searched just now: …", "Only the newest part was searched: …"). A failure says
-  "Search is not available right now." and the page rows still work.
+  under the list ("Not searched just now: …", "Only the newest part was searched: …"). A failure
+  says why under the list, with **Try again** beside it (`LoadFailed`), and the page rows still work.
 - **Screen readers.** The field is a `combobox` that controls a `listbox` of `option`s in labelled
   `group`s; the selected option is announced through `aria-activedescendant`; the count is spoken from
   a polite live region once the answer is in, and never while typing. The button names its key with

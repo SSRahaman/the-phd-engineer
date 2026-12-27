@@ -10,7 +10,7 @@ import { LoadFailed } from "@/components/ui/LoadFailed";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Spinner } from "@/components/ui/Spinner";
 import { StatusDot } from "@/components/ui/StatusDot";
-import { useFetched } from "@/components/ui/useFetched";
+import { getJson, useFetched } from "@/components/ui/useFetched";
 
 /*
   Claude Code sessions from every device, most recently active first. With `projectId` it is that
@@ -57,9 +57,7 @@ export function SessionList({ projectId }: { projectId?: string }) {
 
   useEffect(() => {
     if (projectId) return;
-    fetch("/api/projects").then((r) => (r.ok ? r.json() : []))
-      .then((list: { id: string; name: string }[]) => setProjects(new Map((Array.isArray(list) ? list : []).map((p) => [p.id, p.name]))))
-      .catch(() => {});
+    void getJson<{ id: string; name: string }[]>("/api/projects").then(({ data }) => { if (data) setProjects(new Map(data.map((p) => [p.id, p.name]))); });
   }, [projectId]);
 
   return (

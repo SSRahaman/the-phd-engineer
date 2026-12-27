@@ -481,6 +481,57 @@ test("a restore that broke off leaves its entry, and the bytes that the entry na
   assert.equal(await objects.get("drive/deep"), null, "nothing names them any more");
 });
 
+test("a restore that broke off is finished by the next one: what is missing comes back, and what is there stays as it is (#card1655)", async () => {
+  await empty();
+  const { id } = await makeProject(), board = (await store.listBoards(id))[0], lane = (await store.getBoard(board.id))!.columns[0];
+  const cards = [];
+  for (const title of ["first", "second", "third"]) cards.push(await store.createCard({ columnId: lane.id, title }));
+  const name = (await store.getProjectInfo(id))!.name;
+  await store.deleteProject(id);
+  const left = (await store.rawRead("trash", 0, 10_000)).find((r) => r.entity_id === id)!;
+  await store.restoreTrash(String(left.id));
+  // On Firestore a large project comes back piece by piece. The server stopped after some of them.
+  const rows = (store as unknown as { d: { write(ops: { op: "delete"; table: string; id: string }[]): Promise<void> } }).d;
+  await rows.write([{ op: "delete", table: "cards", id: cards[1].id }]);
+  await store.rawWrite("trash", [left]);
+  await store.updateCard(cards[0].id, { title: "changed since" });
+  const { POST } = oneRoute, again = () => POST(new Request(`http://localhost/api/trash/${left.id}`, { method: "POST", headers: PAGE }), { params: Promise.resolve({ id: String(left.id) }) });
+  const answer = await again();
+  assert.equal(answer.status, 200, JSON.stringify(await answer.clone().json()));
+  assert.deepEqual((await store.getBoard(board.id))!.cards.filter((c) => c.columnId === lane.id).map((c) => c.title).sort(), ["changed since", "second", "third"]);
+  assert.equal((await store.getProjectInfo(id))!.name, name);
+  assert.equal((await store.listTrash(500)).some((e) => e.id === left.id), false, "and it leaves the Bin");
+  assert.equal((await again()).status, 404);
+  // A file keeps its name: the one in its place is the file itself.
+  const file = await store.upsertDriveFile({ key: "drive/kept", parentId: null, name: "kept.txt", contentType: "text/plain", size: 5 });
+  await store.deleteDriveNode(file.id);
+  const entry = (await store.rawRead("trash", 0, 10_000)).find((r) => r.entity_id === file.id)!;
+  await store.restoreTrash(String(entry.id));
+  await store.rawWrite("trash", [entry]);
+  const restored = await store.restoreTrash(String(entry.id));
+  assert.deepEqual([restored?.as, (await store.getDriveNode(file.id))?.name], [undefined, "kept.txt"]);
+  await store.deleteDriveNode(file.id);
+  await empty();
+});
+
+test("a page that was sent again under its old id is no restored one: the older words stay in the Bin (#card1655)", async () => {
+  await empty();
+  const { id } = await makeProject(), page = (content: string) => store.createDoc({ syncId: `page-${id}`, projectId: id, kind: "dev", title: "Setup", content, syncPath: "Setup.md" });
+  await page("the older words");
+  await store.deleteDoc(`page-${id}`);
+  const older = (await store.listTrash(1))[0].id;
+  await new Promise((r) => { setTimeout(r, 5); }); // the two saves lie a moment apart, as they do for a person
+  await page("the newer words");
+  await assert.rejects(store.restoreTrash(older), /newer/);
+  assert.equal((await store.listTrash(5)).some((e) => e.id === older), true);
+  assert.equal((await store.getDoc(`page-${id}`))?.content, "the newer words");
+  await store.deleteDoc(`page-${id}`);
+  await store.restoreTrash(older);
+  assert.equal((await store.getDoc(`page-${id}`))?.content, "the older words", "with the newer one out of the way it comes back");
+  await store.deleteProject(id);
+  await empty();
+});
+
 test("a documentation picture deleted for good takes its file along, unless another page or entry has the same one", async () => {
   await empty();
   const p = await makeProject(), other = await makeProject();

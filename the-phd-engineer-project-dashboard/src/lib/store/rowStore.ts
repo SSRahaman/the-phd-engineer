@@ -700,9 +700,14 @@ export class RowStore implements DataStore {
    * itself keeps its id, because links, shared folders, the logo and the icons name it.
    * >>> RULE: written together with the new version, which has a storage name of its own. Nothing is stored over a file's bytes.
    */
-  private replacedOp(kind: "asset" | "drive", was: Row, by?: string): RowOp {
+  private async replacedOp(kind: "asset" | "drive", was: Row, by?: string): Promise<RowOp> {
     const table = kind === "asset" ? "project_assets" : "drive_nodes", older = { ...was, id: id() };
-    return this.trashOp(kind, older.id, String(was.name), str(was.project_id), `${was.folder ? `${was.folder} · ` : ""}replaced by a newer file`, { [table]: [older] }, by);
+    return this.trashOp(kind, older.id, String(was.name), str(was.project_id), `${kind === "asset" ? was.folder : await this.placeOf(was)} · replaced by a newer file`, { [table]: [older] }, by);
+  }
+  /** The folders an item of the Drive is in, for the page of the Bin. Every project has a CLAUDE.md there, and the name alone says nothing. */
+  private async placeOf(node: Row): Promise<string> {
+    if (!node.parent_id) return "top of the Drive";
+    return (await this.drivePath(String(node.parent_id))).map((f) => f.name).join(" / ") || "a deleted folder";
   }
   async listTrash(limit = 200, from: "newest" | "oldest" = "newest") {
     return (await this.d.find("trash", undefined, { orderBy: ["deleted_at", from === "oldest" ? "asc" : "desc"], limit: Math.min(limit, 500), omit: ["snapshot"] })).map(toTrash);
@@ -725,12 +730,20 @@ export class RowStore implements DataStore {
     const tables = restorableTables(snap).filter((table) => table !== "project_items");
     const ops: RowOp[] = [], inDrive = t.kind === "drive" ? snap.drive_nodes?.[0] : undefined, file = RowStore.fileIn(t, snap);
     let atTop: true | undefined, connectedTo: string | undefined;
+    // >>> RULE: a restore that was cut off goes on here (#card1655). What it is about is there then, and its entry too. What is
+    // missing still comes back, and what is there stays as it is, because somebody may have changed it since. It was called
+    // "something newer occupies its place. Remove that first", and that was the restored thing itself.
+    // A page of the documentation gets its old id when it is sent again (`syncId`). So it is the restored one only while
+    // nobody has changed it. Any other one is refused as before, or its older words would leave the Bin and be gone.
+    const root = tables[0], was = snap[root]?.find((r) => r[pkOf(root)] === t.entity_id), there = was ? await this.d.get(root, String(t.entity_id)) : null;
+    const begun = there != null && (root !== "project_docs" || there.updated_at === was?.updated_at);
+    const idsOf = (rows: Row[], pk: string) => rows.map((r) => String(r[pk]));
     // Before #card1581 a file uploaded again under its name had the storage name of the deleted one. This would come back with its bytes.
     if (file?.project_id && (await this.d.find("project_assets", { object_key: str(file.object_key) })).some((r) => r.id !== file.id)) throw new RestoreBlocked(explainOverwritten(t));
     try {
       // The folder was deleted for good, so nothing can bring it back, and this could never leave the Bin.
-      if (inDrive?.parent_id && (await this.folderGone(String(inDrive.parent_id)))) { inDrive.parent_id = null; atTop = true; }
-      if (file) file.name = await this.freeFileName(file);
+      if (!begun && inDrive?.parent_id && (await this.folderGone(String(inDrive.parent_id)))) { inDrive.parent_id = null; atTop = true; }
+      if (!begun && file) file.name = await this.freeFileName(file);
       // >>> WHY: no page shows or changes a slug. A newer project keeps it also after it was renamed, as the refusal asks, and this one could never come back.
       for (const p of snap.projects ?? []) p.slug = await freeName(String(p.slug), async (slugs) => (await this.d.find("projects", { slug: slugs }, { only: ["slug"] })).map((r) => String(r.slug)), "-");
       const inSnap = (table: string, key: unknown) => (snap[table] ?? []).some((r) => r[pkOf(table)] === key);
@@ -741,10 +754,12 @@ export class RowStore implements DataStore {
         return exists.get(k)!;
       };
       for (const [n, table] of tables.entries()) {
+        const pk = pkOf(table), back = new Set(begun ? idsOf(await this.d.find(table, { [pk]: idsOf(snap[table], pk) }, { only: [pk] }), pk) : []);
         rows: for (const row of snap[table] ?? []) {
+          if (back.has(String(row[pk]))) continue;
           // The entity itself (first table) must not already be back; its children carry ids
           // that can only exist if it is.
-          if (n === 0 && (await present(table, String(row[pkOf(table)])))) throw uniqueErr(table, [pkOf(table)]);
+          if (n === 0 && !begun && (await present(table, String(row[pk])))) throw uniqueErr(table, [pk]);
           for (const [col, parent] of PARENTS[table] ?? []) {
             const key = row[col];
             if (key == null || inSnap(parent, key)) continue;
@@ -782,7 +797,7 @@ export class RowStore implements DataStore {
     }
     // Everything is back. An entry that stayed could not take any of it along (`forgetProject`, `unreferenced`).
     await this.d.write([{ op: "delete", table: "trash", id: tid }]);
-    await this.rejoinGroups(snap.projects ?? []);
+    await this.rejoinGroups(begun && root === "projects" ? [there] : snap.projects ?? []);
     // Last, and never an error: everything is back, and a second try would find no bin entry.
     if ((snap.card_moves ?? []).some(RowStore.isHumanNote)) await this.d.bump(HUMAN_NOTES).catch(() => {});
     return { ...toTrash(t), atTop, as: file && file.name !== t.label ? String(file.name) : undefined };
@@ -1044,7 +1059,7 @@ export class RowStore implements DataStore {
     const { object_key, content_type, size } = row;
     try {
       await this.d.write([...place, ...(there
-        ? [this.replacedOp(kind, there, by), { op: "update" as const, table, id: String(there.id), patch: { object_key, content_type, size, updated_at: ts }, expectedUpdatedAt: str(there.updated_at) }]
+        ? [await this.replacedOp(kind, there, by), { op: "update" as const, table, id: String(there.id), patch: { object_key, content_type, size, updated_at: ts }, expectedUpdatedAt: str(there.updated_at) }]
         : [{ op: "insert" as const, table, row: next }])]);
     } catch (e) {
       const taken = /UNIQUE constraint failed/.test(String(e));
@@ -1331,7 +1346,7 @@ export class RowStore implements DataStore {
     const left = await this.subtreeRows(nid);
     if (!left.length) return;
     const root = left[0], gone = cut ? await this.goneWith(cut, left) : [], rows = [...left, ...gone];
-    const entry = this.trashOp("drive", nid, String(root.name || "Drive item"), null, root.kind === "folder" ? `folder · ${rows.length - 1} inside` : "file", { drive_nodes: rows });
+    const entry = this.trashOp("drive", nid, String(root.name || "Drive item"), null, `${await this.placeOf(root)}${root.kind === "folder" ? ` · folder with ${plural(rows.length - 1, "item")}` : ""}`, { drive_nodes: rows });
     try {
       await this.d.write([
         ...(gone.length ? this.del("trash", [cut!]) : []), entry,

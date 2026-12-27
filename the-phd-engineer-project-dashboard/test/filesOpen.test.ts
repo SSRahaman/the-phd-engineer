@@ -310,3 +310,13 @@ test("tables are read side by side, a few at a time", async () => {
   assert.ok(most > 1, "one after another, as it was");
   assert.ok(most <= 6, `${most} at once: a small server has to hold every page that is being searched`);
 });
+
+test("a picture whose record has no time stands last, and the page opens for everybody (#card1655)", async () => {
+  const [shop] = await (await getStore()).listProjects(), pic = await image("no time", shop.id), docs = await getDocStore();
+  const { createdAt, ...rest } = (await docs.get<{ createdAt?: string }>(ATTACHMENTS, pic.id))!;
+  assert.ok(createdAt);
+  await docs.set(ATTACHMENTS, pic.id, rest);
+  const { files } = await list();
+  assert.deepEqual([files.at(-1)?.id, files.at(-1)?.createdAt], [pic.id, ""]);
+  assert.equal((await open("/api/files")).files.at(-1)?.id, pic.id);
+});
