@@ -83,6 +83,8 @@ export async function startFakeDashboard(opts = {}) {
      * Versions that are neither the published nor the newest waiting one: name → [{ seq, label, files,
      * state, wasPublished }]. `publish(name)` and `reject(name)` are the owner's click on the newest
      * waiting version, with what the real library does to the others (src/lib/skills/service.ts).
+     * `publish(name, seq)`: an older waiting one, and the newer ones go on waiting. `goBack(name, seq)`: one that was
+     * published before.
      */
     history: new Map(),
     /** A version arrives and waits; one that waited before it stays in the list. */
@@ -90,17 +92,23 @@ export async function startFakeDashboard(opts = {}) {
       if (fake.pending.has(name)) fake.history.set(name, [...(fake.history.get(name) ?? []), { ...fake.pending.get(name), state: "pending" }]);
       fake.pending.set(name, v);
     },
-    publish(name) {
-      const v = fake.pending.get(name), now = fake.skills.get(name);
-      const old = (fake.history.get(name) ?? []).map((x) => (x.state === "pending" ? { ...x, state: "superseded" } : x));
+    publish(name, seq = fake.pending.get(name).seq) {
+      const newest = fake.pending.get(name), now = fake.skills.get(name), list = fake.history.get(name) ?? [];
+      const v = newest.seq === seq ? newest : list.find((x) => x.seq === seq);
+      const old = list.filter((x) => x !== v).map((x) => (x.state === "pending" && x.seq < seq ? { ...x, state: "superseded" } : x));
       if (now) old.push({ ...now, state: "superseded", wasPublished: true });
       fake.history.set(name, old);
       fake.skills.set(name, { ...now, ...v });
-      fake.pending.delete(name);
+      if (v === newest) fake.pending.delete(name);
     },
     reject(name) {
       fake.history.set(name, [...(fake.history.get(name) ?? []), { ...fake.pending.get(name), state: "rejected" }]);
       fake.pending.delete(name);
+    },
+    goBack(name, seq) {
+      const list = fake.history.get(name) ?? [], v = list.find((x) => x.seq === seq), now = fake.skills.get(name);
+      fake.history.set(name, [...list.filter((x) => x !== v), { ...now, state: "superseded", wasPublished: true }]);
+      fake.skills.set(name, { ...now, seq: v.seq, label: v.label, files: v.files });
     },
     partBytes: 8_000_000, directUpload: false, signedUrl: null, bucketFails: 0, dropOnce: new Set(), extraMissing: [],
     pushPublishes: false, pushFlags: [],

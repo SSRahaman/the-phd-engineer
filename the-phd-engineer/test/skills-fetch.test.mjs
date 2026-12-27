@@ -173,3 +173,18 @@ test("the edges: not installed, the person's own folder, a bad name, no name, --
   assert.deepEqual(marker(projectDir).kept, ["data/other.bin"]);
   assert.equal(existsSync(userDir("data", "other.bin")), false, "the copy for you was not touched");
 });
+
+test("a file written by hand while its download runs is not replaced: the person's stays, and the answer says so (#card1560)", async () => {
+  fake.slowPaths.set("/api/skills/big-skill/file", 700);
+  const run = skills(["fetch", "big-skill", "data/table.bin"]);
+  try {
+    while (!fileCalls().length) await new Promise((r) => setTimeout(r, 10));       // the disk was looked at, and the bytes are on their way
+    mkdirSync(userDir("data"), { recursive: true });
+    writeFileSync(userDir("data", "table.bin"), "written by hand\n");
+  } finally { await run; fake.slowPaths.clear(); }
+  const r = await run;
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /data\/table\.bin.*it was written here while the download ran, and yours stays/);
+  assert.equal(readFileSync(userDir("data", "table.bin"), "utf8"), "written by hand\n");
+  assert.ok(!("data/table.bin" in marker().files), "and it is not recorded as the library's");
+});

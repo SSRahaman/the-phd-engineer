@@ -12,11 +12,13 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { canonicalManifest, checkManifest, checkSkillName, checkSkillPath, compareCodePoints, liteSkips, manifestDigest, SKILL_MARKER_FILE } from "../lib/skillPaths.mjs";
-import { cleanup, makeRepo, PACKAGE_ROOT, runCli, sandbox } from "./helpers/fixtures.mjs";
+import { namesPlan } from "../lib/skillsLibrary.mjs";
+import { rememberSent } from "../lib/skillsNote.mjs";
+import { cleanup, makeRepo, PACKAGE_ROOT, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 
 const VECTORS = path.resolve(PACKAGE_ROOT, "..", "the-phd-engineer-project-dashboard", "test", "fixtures", "skill-contract.json");
@@ -393,4 +395,84 @@ test("list and the edges: the library with what is installed; a skill deleted fr
   assert.match((await skills(["install", "demo-skill", "--everything"])).stderr, /unknown option --everything/);
   assert.match((await skills(["frobnicate"])).stderr, /unknown: phd skills frobnicate/);
   assert.match((await runCli(["help"], { env: box.env, cwd: repo })).stdout, /phd skills install <name>/);
+});
+
+/** The files of an installed skill as the disk spells them, without phd's note. */
+const spelled = (name) => readdirSync(userDir(name), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && e.name !== SKILL_MARKER_FILE).map((e) => path.relative(userDir(name), path.join(e.parentPath, e.name)).split(path.sep).join("/")).sort();
+
+test("two names that differ only in capital letters are one file: the plan of an update renames it, on every disk (#card1560)", () => {
+  assert.deepEqual(namesPlan(["SKILL.md", "docs/Readme.md", "old.md"], ["SKILL.md", "docs/README.md", "new.md"]), { rename: [{ from: "docs/Readme.md", to: "docs/README.md" }], remove: ["old.md"] });
+  assert.deepEqual(namesPlan(["Docs/a.md"], ["docs/a.md"]), { rename: [{ from: "Docs/a.md", to: "docs/a.md" }], remove: [] }, "a folder too");
+  assert.deepEqual(namesPlan(["caf\u00e9.md"], ["CAFE\u0301.md"]), { rename: [{ from: "caf\u00e9.md", to: "CAFE\u0301.md" }], remove: [] }, "an accent written in two ways is the same letter");
+  assert.deepEqual(namesPlan(["a.md"], ["a.md"]), { rename: [], remove: [] });
+  assert.deepEqual(namesPlan([], ["a.md"]), { rename: [], remove: [] }, "a first install renames nothing");
+});
+
+test("a file the new version spells in other capital letters is renamed, with the same bytes or new ones; a file of the person's beside it stays (#card1560)", async () => {
+  fake.skills.set("demo-skill", { seq: 1, label: "v1", files: { "SKILL.md": "# demo\n", "docs/Readme.md": "read me\n", "Topics/a.md": "a\n" } });
+  await skills(["install", "demo-skill"]);
+  writeTree(userDir("demo-skill"), { "docs/mine.md": "mine\n" });
+  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { "SKILL.md": "# demo\n", "docs/README.md": "read me\n", "topics/a.md": "a\n" } });
+  fake.reset();
+  let r = await skills(["update"]);
+  assert.equal(r.code, 0, r.stdout);
+  assert.match(r.stdout, /demo-skill\s+v1 → v2\s+.*2 files renamed/);
+  assert.deepEqual(spelled("demo-skill"), ["SKILL.md", "docs/README.md", "docs/mine.md", "topics/a.md"]);
+  assert.deepEqual(fileCalls(), [], "the bytes are here already");
+  assert.deepEqual(Object.keys(marker("demo-skill").files).sort(), ["SKILL.md", "docs/README.md", "topics/a.md"]);
+  assert.match((await skills(["update"])).stdout, /up to date v2/);
+
+  fake.skills.set("demo-skill", { seq: 3, label: "v3", files: { "SKILL.md": "# demo\n", "docs/readme.md": "read me again\n", "topics/a.md": "a\n" } });
+  r = await skills(["update"]);
+  assert.equal(r.code, 0, r.stdout);
+  assert.deepEqual(spelled("demo-skill"), ["SKILL.md", "docs/mine.md", "docs/readme.md", "topics/a.md"]);
+  assert.equal(readFileSync(userDir("demo-skill", "docs", "readme.md"), "utf8"), "read me again\n");
+
+  // the person changed that file: it is their edit under either name, so nothing is touched
+  writeTree(userDir("demo-skill"), { "docs/readme.md": "my words\n" });
+  fake.skills.set("demo-skill", { seq: 4, label: "v4", files: { "SKILL.md": "# demo\n", "docs/README.md": "theirs\n", "topics/a.md": "a\n" } });
+  r = await skills(["update"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /you changed files in it/);
+  assert.equal(readFileSync(userDir("demo-skill", "docs", "readme.md"), "utf8"), "my words\n");
+});
+
+test("a new library file meets the person's own file whose name differs only in capital letters: theirs stays, and the answer says what to do (#card1560)", async () => {
+  await skills(["install", "demo-skill"]);
+  writeTree(userDir("demo-skill"), { "Notes.md": "my notes\n" });
+  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V1, "notes.md": "the library's\n" } });
+  let r = await skills(["update"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /it holds files of your own where library files would go/);
+  assert.match(r.stdout, /Notes\.md/, "the name the person gave it");
+  assert.match(r.stdout, /Rename them or move them out of the folder, then run this again/);
+  assert.equal(readFileSync(userDir("demo-skill", "Notes.md"), "utf8"), "my notes\n");
+  assert.equal(marker("demo-skill").seq, 1);
+
+  writeTree(userDir("demo-skill"), { "Notes.md": "the library's\n" });
+  r = await skills(["update"]);
+  assert.equal(r.code, 0, r.stdout);
+  assert.ok(spelled("demo-skill").includes("notes.md") && !spelled("demo-skill").includes("Notes.md"), "the very same bytes: one file, under the library's name");
+});
+
+test("a file that a version sent from here leaves out is not put back by an update, and is called neither missing nor damaged, until the owner has decided (#card1560)", async () => {
+  await skills(["install", "demo-skill"]);
+  const out = "references/guide.md";
+  unlinkSync(userDir("demo-skill", ...out.split("/")));
+  rememberSent(box.env, userDir("demo-skill"), { library: fake.url, name: "demo-skill", digest: "a".repeat(64), label: "v3", seq: 3, brought: [], dropped: [out] });
+  let r = await skills(["update"]);
+  assert.match(r.stdout, /up to date v1/);
+  assert.ok(!existsSync(userDir("demo-skill", ...out.split("/"))));
+  r = await skills(["status"]);
+  assert.match(r.stdout, /taken out of the skill here, and not decided yet: references\/guide\.md/);
+  assert.doesNotMatch(r.stdout, /the next update puts/);
+
+  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V1, "SKILL.md": "# second\n" } });       // somebody else's version comes first
+  r = await skills(["update"]);
+  assert.equal(marker("demo-skill").seq, 2);
+  assert.ok(!existsSync(userDir("demo-skill", ...out.split("/"))), "the removal still waits");
+
+  fake.skills.set("demo-skill", { seq: 4, label: "v4", files: { ...V1, "SKILL.md": "# fourth\n" } });       // the owner chose another one, after it
+  await skills(["update"]);
+  assert.equal(readFileSync(userDir("demo-skill", ...out.split("/")), "utf8"), V1[out]);
 });

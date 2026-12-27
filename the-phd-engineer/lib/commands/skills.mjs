@@ -29,8 +29,9 @@ import { claudeDir, installedSkillDir, PACKAGE_ROOT } from "../paths.mjs";
 import { detectProjectStacks, detectRoot, knownLinks } from "../project.mjs";
 import { skillPaths } from "../stacks.mjs";
 import { loadRegistry } from "../stacksRegistry.mjs";
-import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, removeSkill, reportInstalls, skillsRoot, SkillsBusy, sweepStaging, withSkillsLock } from "../skillsLibrary.mjs";
-import { checkSkillName } from "../skillPaths.mjs";
+import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, leftOut, localState, removeSkill, reportInstalls, skillsRoot, SkillsBusy, sweepStaging, withSkillsLock } from "../skillsLibrary.mjs";
+import { checkSkillName, skillPathKey } from "../skillPaths.mjs";
+import { lastSent } from "../skillsNote.mjs";
 import { PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
 import { rememberSent, syncSkill } from "../skillsSync.mjs";
 import { liveLine, plural, skillProgress } from "../progress.mjs";
@@ -80,7 +81,7 @@ function printResults(results, { check = false } = {}) {
     const name = b(printable(r.name));
     const where = r.scope ? dim(`  (${SCOPE_WORD[r.scope]})`) : "";
     const size = r.written ? `${plural(r.written, "file")}, ${bytes(r.bytes ?? 0)}` : "";
-    const extra = [size, r.removed ? `${plural(r.removed, "file")} removed` : "", r.cloud ? `${plural(r.cloud, "large file")} left in the cloud` : ""].filter(Boolean).join(" · ");
+    const extra = [size, r.renamed ? `${plural(r.renamed, "file")} renamed` : "", r.removed ? `${plural(r.removed, "file")} removed` : "", r.cloud ? `${plural(r.cloud, "large file")} left in the cloud` : ""].filter(Boolean).join(" · ");
     if (r.outcome === "installed") say(`  ${check ? warn("○") : ok("✓")} ${name}  ${check ? "would be installed" : "installed"} ${dim(printable(r.to ?? ""))}${where}${extra ? dim(`  ${extra}`) : ""}`);
     else if (r.outcome === "updated") say(`  ${check ? warn("○") : ok("✓")} ${name}  ${dim(printable(r.from ?? ""))} → ${printable(r.to ?? "")}${check ? dim("  (not applied: --check)") : ""}${where}${extra ? dim(`  ${extra}`) : ""}`);
     else if (r.outcome === "current") say(`  ${ok("✓")} ${name}  up to date ${dim(printable(r.to ?? ""))}${where}`);
@@ -101,7 +102,9 @@ function printResults(results, { check = false } = {}) {
     else {
       skipped++;
       say(`  ${bad("✗")} ${name}  skipped${where}: ${printable(r.why ?? "")}`);
-      if (r.paths?.length) say(`      ${some(r.paths)}\n      ${dim("to replace them with the library's files: add --force")}`);
+      if (r.paths?.length) say(`      ${some(r.paths)}`);
+      if (r.way) say(dim(`      ${r.way}.`));
+      if (r.paths?.length) say(`      ${dim("to replace them with the library's files: add --force")}`);
     }
   }
   return skipped;
@@ -183,7 +186,7 @@ async function update(argv, ctx) {
   if (!todo.length && !unknown.length) return say(`\n  No skill from the library is installed here yet.  ${dim("phd skills list")}\n`);
   const run = async (lock) => {
     const out = [];
-    for (const t of todo) { out.push({ ...(await applySkill({ api, root: roots[t.scope], name: t.name, mode, force: !!args.force, check: !!args.check, install: false })), scope: t.scope }); lock?.touch(); }
+    for (const t of todo) { out.push({ ...(await applySkill({ api, root: roots[t.scope], name: t.name, mode, force: !!args.force, check: !!args.check, install: false, leave: lastSent(ctx.env, path.join(roots[t.scope], t.name), { library: api.url, name: t.name }) })), scope: t.scope }); lock?.touch(); }
     return out;
   };
   const results = args.check ? await run(null) : await locked(ctx, (lock) => { for (const scope of scopes) sweepStaging(roots[scope]); return run(lock); });
@@ -406,7 +409,9 @@ async function status(ctx) {
     if (now && now.published.digest !== s.marker.digest) behind++;
     say(`  ${b(printable(s.name))}  ${state}  ${dim(`${SCOPE_WORD[s.scope]}${s.marker.lite ? " · lite" : ""} · ${plural(Object.keys(s.marker.files).length, "file")}`)}`);
     if (changed.length) say(`      ${warn("changed by you:")} ${some(changed)}`);
-    if (missing.length) say(dim(`      missing here (the next update puts ${missing.length === 1 ? "it" : "them"} back): ${some(missing)}`));
+    const left = missing.length ? leftOut(ctx.env, s.dir, s.marker) : null, lost = missing.filter((p) => !left.has(skillPathKey(p))), out = missing.filter((p) => left.has(skillPathKey(p)));
+    if (lost.length) say(dim(`      missing here (the next update puts ${lost.length === 1 ? "it" : "them"} back): ${some(lost)}`));
+    if (out.length) say(dim(`      taken out of the skill here, and not decided yet: ${some(out)}`));
   }
   say(behind ? `\n  ${plural(behind, "skill")} behind.  ${dim("update:")} phd skills update\n` : "");
   tail();

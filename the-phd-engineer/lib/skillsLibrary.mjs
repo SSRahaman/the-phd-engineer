@@ -32,6 +32,10 @@
  *     is not an edit, it is skipped by the next update, which then finishes the job and writes
  *     the marker. Without this, one interrupted background update would block that skill forever.
  *
+ * >>> RULE (names): two names that differ only in capital letters are ONE file (`skillPathKey`), on every computer.
+ *   A version that turns Readme.md into README.md renames a file. Read as "one dropped, one added", a Mac wrote
+ *   nothing and then deleted the one file it has for both names, and the next sync took it out of the skill (#card1560).
+ *
  * >>> RULE (published only): every read from the library sends `published=1`. A person who may
  * write can also see a version that is waiting for review; a computer must never install one.
  */
@@ -44,20 +48,21 @@ import { waitLock } from "./lock.mjs";
 import { printable } from "./log.mjs";
 import { claudeDir, lockDir } from "./paths.mjs";
 import { readRegular } from "./safeFiles.mjs";
-import { checkManifest, checkSkillName, checkSkillPath, EMPTY_SHA256, isSha256, liteSkips, SKILL_LIMITS, SKILL_MARKER_FILE } from "./skillPaths.mjs";
+import { checkManifest, checkSkillName, checkSkillPath, EMPTY_SHA256, isSha256, liteSkips, SKILL_LIMITS, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
+import { asKeys, lastSent } from "./skillsNote.mjs";
 
 /** One file may be this large (the dashboard's own limit); a body that runs past its stated size is cut off. */
 const SEQ_MAX = 999_999;
 const STAGING_PREFIX = ".phd-staging-";
 
-/** A skill that cannot be touched, with the reason in words for the person. Never a crash. */
+/** A skill that cannot be touched, with the reason in words for the person, and what to do about it (`way`). Never a crash. */
 export class Refused extends Error {
-  constructor(why, paths = []) { super(why); this.name = "Refused"; this.paths = paths; }
+  constructor(why, paths = [], way = null) { super(why); this.name = "Refused"; this.paths = paths; this.way = way; }
 }
 
 /** Another phd is changing skill folders on this machine. */
 export class SkillsBusy extends Refused {
-  constructor() { super("another phd is installing or updating skills right now"); this.name = "SkillsBusy"; }
+  constructor() { super("another phd is installing or updating skills right now", [], "Try again in a moment"); this.name = "SkillsBusy"; }
 }
 
 /**
@@ -208,6 +213,15 @@ export function localState(dir, marker) {
   return { changed, missing, now };
 }
 
+/**
+ * The files missing from a folder that a version sent from it leaves out (`skillPathKey`), while that version is newer
+ * than the one the marker names. The next update does not put them back.
+ */
+export function leftOut(env, dir, marker) {
+  const sent = lastSent(env, dir, { library: marker.library, name: marker.name });
+  return sent?.seq > marker.seq ? asKeys(sent.dropped) : new Set();
+}
+
 /** What a device reports to `POST /api/skills/sync`: one entry per installed skill and scope. */
 export function installedReport(roots) {
   const out = [];
@@ -323,6 +337,32 @@ function removeFile(dir, rel) {
 }
 
 /**
+ * What an update does to the files phd wrote before, by their names alone: `rename` those the new version spells
+ * in other capital letters, `remove` those it does not have. The rule about names at the top.
+ * @param {string[]} had      the paths the marker lists
+ * @param {string[]} wanted   the paths of the new version
+ */
+export function namesPlan(had, wanted) {
+  const was = new Map(had.map((p) => [skillPathKey(p), p])), stays = asKeys(wanted);
+  return {
+    rename: wanted.map((to) => ({ from: was.get(skillPathKey(to)), to })).filter(({ from, to }) => from !== undefined && from !== to),
+    remove: had.filter((p) => !stays.has(skillPathKey(p))),
+  };
+}
+
+const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
+
+/** Give the folders on the way to `rel` the names the library uses. Only a disk that ignores capital letters needs it: elsewhere they are there already. */
+function respell(dir, rel) {
+  let at = dir;
+  for (const part of rel.split("/").slice(0, -1)) {
+    const names = readdirSync(at), other = names.includes(part) ? undefined : names.find((n) => skillPathKey(n) === skillPathKey(part));
+    if (other !== undefined) renameSync(path.join(at, other), path.join(at, part));
+    at = path.join(at, part);
+  }
+}
+
+/**
  * Bring one skill in `root` to the library's published version (install it when it is not there).
  *
  * @param {object} o
@@ -336,10 +376,11 @@ function removeFile(dir, rel) {
  * @param {boolean} [o.install]  false: only update a skill that is already installed
  * @param {ReturnType<typeof readMarker>} [o.as]  the marker to go by instead of the one on disk (`skillsSync.mjs` works one out)
  * @param {object | null} [o.manifest]  the published file list, when the caller fetched it a moment ago
+ * @param {{ seq: number, dropped?: string[] } | null} [o.leave]  the version last sent from this folder (`lastSent`). While it is newer than the published one, the files it leaves out are not put back
  * @param {(e: { step: "download", done: number, of: number, bytes: number, ofBytes: number }) => void} [o.onProgress]
- * @returns {Promise<{ name: string, outcome: "installed" | "updated" | "current" | "skipped" | "gone" | "absent", from?: string, to?: string, why?: string, paths?: string[], written?: number, removed?: number, cloud?: number, bytes?: number, lite?: boolean, pending?: boolean }>}
+ * @returns {Promise<{ name: string, outcome: "installed" | "updated" | "current" | "skipped" | "gone" | "absent", from?: string, to?: string, why?: string, paths?: string[], way?: string | null, written?: number, renamed?: number, removed?: number, cloud?: number, bytes?: number, lite?: boolean, pending?: boolean }>}
  */
-export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true, matchExisting = false, as = null, manifest = null, onProgress }) {
+export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true, matchExisting = false, as = null, manifest = null, leave = null, onProgress }) {
   const n = checkSkillName(name);
   if (!n.ok) return { name: printable(String(name)).slice(0, 64), outcome: "skipped", why: n.message };
   try {
@@ -371,26 +412,41 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     checkFolder();
     const lite = wantLite ?? m.bytes > SKILL_LIMITS.liteAboveBytes;
     // a large file the person fetched by name stays wanted on a lite install: it is kept current, not removed
-    const keep = new Set(marker?.kept ?? []);
-    const wanted = m.files.filter((f) => !(lite && liteSkips(f)) || (lite && keep.has(f.path)));
+    const keep = asKeys(marker?.kept);
+    const wanted = m.files.filter((f) => !(lite && liteSkips(f)) || (lite && keep.has(skillPathKey(f.path))));
     const cloud = m.files.length - wanted.length;
-    const wantedPaths = new Set(wanted.map((f) => f.path));
-    const target = new Map(m.files.map((f) => [f.path, f.sha256]));
+    const target = new Map(m.files.map((f) => [skillPathKey(f.path), f.sha256]));
 
     // The person's edits — NOT a file that already holds this version's bytes (an update cut short).
-    const edits = local.changed.filter((p) => !local.now[p] || local.now[p] !== target.get(p));
+    const edits = local.changed.filter((p) => !local.now[p] || local.now[p] !== target.get(skillPathKey(p)));
     if (edits.length && !force) throw new Refused("you changed files in it", edits);
 
-    // what must be fetched: anything that is not already here with these bytes
+    // what must be fetched: anything that is not already here with these bytes, under its old name or the new one
     const missing = new Set(local.missing), changed = new Set(local.changed);
-    const here = (f) => (changed.has(f.path) ? local.now[f.path] === f.sha256 : !missing.has(f.path) && marker?.files[f.path] === f.sha256);
-    let toWrite = wanted.filter((f) => !here(f));
-    const toRemove = marker ? Object.keys(marker.files).filter((p) => !wantedPaths.has(p)) : [];
+    const names = namesPlan(marker ? Object.keys(marker.files) : [], wanted.map((f) => f.path)), toRemove = names.remove;
+    const renames = names.rename.filter(({ from }) => !missing.has(from)), oldName = new Map(renames.map(({ from, to }) => [to, from]));
+    const nameHere = (f) => oldName.get(f.path) ?? f.path;
+    const here = (f) => { const p = nameHere(f); return changed.has(p) ? local.now[p] === f.sha256 : !missing.has(p) && marker?.files[p] === f.sha256; };
+    const left = leave?.seq > m.seq ? asKeys(leave.dropped) : new Set(), gone = asKeys(local.missing);
+    let toWrite = wanted.filter((f) => !here(f) && !(left.has(skillPathKey(f.path)) && gone.has(skillPathKey(f.path))));
 
     // >>> PREFLIGHT — every target is looked at before one byte moves: a folder on the way that is
     // a link, or a file of the person's own where a library file would land, refuses the skill whole.
     const own = [], inPlace = new Set();
+    // the person's own files as the disk spells them: asked for notes.md, a Mac finds their Notes.md, and Linux does not
+    const listed = asKeys(marker && Object.keys(marker.files)), theirs = new Map((st ? readdirSync(dir, { recursive: true }) : []).map((p) => p.split(path.sep).join("/")).map((p) => [skillPathKey(p), p]).filter(([key]) => !listed.has(key)));
+    /** Is a file of the person's own at the new name? Only a disk that knows capital letters can hold both. */
+    const taken = ({ from, to }) => {
+      const parent = walkDown(dir, to.split("/").slice(0, -1)), there = parent && lstatOrNull(path.join(parent, to.split("/").at(-1)));
+      return !!there && !sameFile(there, lstatSync(path.join(dir, ...from.split("/"))));
+    };
+    for (const r of renames) if (taken(r)) own.push(r.to);
     for (const f of toWrite) {
+      const mine = theirs.get(skillPathKey(f.path));
+      if (mine !== undefined && mine !== f.path) {
+        if (hashFile(path.join(dir, ...mine.split("/"))) === f.sha256) { inPlace.add(f.path); renames.push({ from: mine, to: f.path }); } else own.push(mine);
+        continue;
+      }
       const parts = f.path.split("/");
       const parent = st ? walkDown(dir, parts.slice(0, -1)) : null;
       if (!parent) continue;
@@ -399,20 +455,20 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
       if (!t) continue;
       if (t.isSymbolicLink()) throw new Refused("it holds a file that is a symbolic link (phd never writes through a link)", [f.path]);
       if (!t.isFile()) throw new Refused("it holds a folder where a file is needed", [f.path]);
-      if (marker && f.path in marker.files) continue;
+      if (marker && nameHere(f) in marker.files) continue;
       // a file there that the marker does not list: this version's own bytes (moved in by an update
       // that was cut short) need nothing; anything else is the person's file
       if (hashFile(file) === f.sha256) inPlace.add(f.path); else own.push(f.path);
     }
-    if (own.length && !force) throw new Refused("it holds files of your own where library files would go", own);
+    if (own.length && !force) throw new Refused("it holds files of your own where library files would go", own, "Rename them or move them out of the folder, then run this again");
     toWrite = toWrite.filter((f) => !inPlace.has(f.path));
 
     if (st && !marker && toWrite.length) throw new Refused("your existing folder does not match the published files");
-    const upToDate = marker && marker.digest === m.digest && !toWrite.length && !toRemove.length && marker.lite === lite;
+    const upToDate = marker && marker.digest === m.digest && !toWrite.length && !toRemove.length && !renames.length && marker.lite === lite;
     if (upToDate) return { name, outcome: "current", to: marker.label, lite };
     const outcome = marker ? "updated" : "installed";
     const bytes = toWrite.reduce((sum, f) => sum + f.size, 0);
-    if (check) return { name, outcome, pending: true, from: marker?.label, to: m.label, written: toWrite.length, removed: toRemove.length, cloud, bytes, lite };
+    if (check) return { name, outcome, pending: true, from: marker?.label, to: m.label, written: toWrite.length, renamed: renames.length, removed: toRemove.length, cloud, bytes, lite };
 
     const record = markerFor({ library: api.url, name, version: m, files: wanted, lite });
 
@@ -446,21 +502,26 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
       checkFolder();
       if (!force) {
         for (const f of toWrite) {
-          const parts = f.path.split("/");
+          const p = nameHere(f), parts = p.split("/");
           const parent = walkDown(dir, parts.slice(0, -1));
           const file = parent && path.join(parent, parts.at(-1));
-          const expected = !missing.has(f.path) && marker?.files[f.path];
+          const expected = !missing.has(p) && marker?.files[p];
           const present = file && lstatOrNull(file);
           if (present ? !expected || hashFile(file) !== expected : expected)
-            throw new Refused("a local file changed during download", [f.path]);
+            throw new Refused("a local file changed during download", [f.path], "Run this again");
         }
+        for (const r of renames) if (taken(r)) throw new Refused("a local file changed during download", [r.to], "Run this again");
       }
-      // 2b · an UPDATE: files the new version dropped, then the new files, then the marker
+      // 2b · an UPDATE: files the new version dropped, then the new names, then the new files, then the marker
       let removed = 0;
       for (const p of toRemove) {
         const file = path.join(dir, ...p.split("/"));
         // a dropped file the person edited stays where it is — it is theirs now, and the marker forgets it
         if (force || hashFile(file) === marker.files[p]) removed += removeFile(dir, p) ? 1 : 0;
+      }
+      for (const { from, to } of renames) {
+        renameSync(path.join(dir, ...from.split("/")), path.join(walkDown(dir, to.split("/").slice(0, -1), { create: true }), to.split("/").at(-1)));
+        respell(dir, to);
       }
       for (let i = 0; i < toWrite.length; i++) {
         const parts = toWrite[i].path.split("/");
@@ -470,14 +531,14 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
         if (t && !t.isFile()) throw new Refused("it holds something that is not a regular file where a file is needed", [toWrite[i].path]);
         renameSync(path.join(staging, String(i)), file);
       }
-      pruneEmpty(dir, toRemove);
+      pruneEmpty(dir, [...toRemove, ...renames.map((r) => r.from)]);
       writeMarker(dir, record);
-      return { name, outcome, from: marker?.label, to: m.label, written: toWrite.length, removed, cloud, bytes, lite };
+      return { name, outcome, from: marker?.label, to: m.label, written: toWrite.length, renamed: renames.length, removed, cloud, bytes, lite };
     } finally {
       rmSync(staging, { recursive: true, force: true });
     }
   } catch (e) {
-    if (e instanceof Refused) return { name, outcome: "skipped", why: e.message, paths: e.paths };
+    if (e instanceof Refused) return { name, outcome: "skipped", why: e.message, paths: e.paths, way: e.way };
     if (e instanceof ApiError && (e.code === "network" || e.code === "timeout" || e.status === 401 || e.status === 403)) throw e;   // the same for every skill: say it once
     if (e instanceof ApiError) return { name, outcome: "skipped", why: said(e) ?? e.message };
     throw e;
@@ -515,7 +576,7 @@ export async function fetchFiles({ api, root, name, paths = [], force = false, o
     if (!paths.length) return { name, outcome: "listed", label: marker.label, cloud };
 
     const byPath = new Map(m.files.map((f) => [f.path, f]));
-    const files = [], todo = [], here = [];
+    const files = [], todo = [], here = [], seen = new Map();
     const skip = (p, why) => files.push({ path: p, outcome: "skipped", why });
     /** The place a file goes, looked at without creating anything. Throws Refused for a link on the way. */
     const place = (f, create = false) => {
@@ -532,7 +593,8 @@ export async function fetchFiles({ api, root, name, paths = [], force = false, o
       const t = file ? lstatOrNull(file) : null;
       if (t?.isSymbolicLink()) { skip(f.path, "a symbolic link is in its place (phd never writes through a link)"); continue; }
       if (t && !t.isFile()) { skip(f.path, "a folder is in its place"); continue; }
-      if (t && hashFile(file) === f.sha256) { here.push(f); files.push({ path: f.path, outcome: "here", size: f.size }); continue; }
+      seen.set(f, t ? hashFile(file) : null);
+      if (seen.get(f) === f.sha256) { here.push(f); files.push({ path: f.path, outcome: "here", size: f.size }); continue; }
       if (t && !force) { skip(f.path, f.path in marker.files ? "you changed it (--force takes the library's file)" : "a file of your own is in its place (--force replaces it)"); continue; }
       todo.push(f);
     }
@@ -561,6 +623,9 @@ export async function fetchFiles({ api, root, name, paths = [], force = false, o
             const file = place(f, true);
             const t = lstatOrNull(file);
             if (t && !t.isFile()) throw new Refused("something that is not a regular file is in its place");
+            // >>> RULE: looked at again right before: a person may have written the file by hand while the download ran (#card1560)
+            const now = t ? hashFile(file) : null;
+            if (now !== seen.get(f) && now !== f.sha256) throw new Refused("it was written here while the download ran, and yours stays");
             renameSync(path.join(staging, String(i)), file);
             got.push(f);
             files.push({ path: f.path, outcome: "fetched", size: f.size });
@@ -637,8 +702,12 @@ export function everyInstall({ env = process.env, projectRoots = [] } = {}) {
   const out = new Map();
   const add = (scope, root) => {
     for (const s of installedIn(root)) {
-      // A damaged global installation needs a repair even when its saved version matches.
-      if (scope === "user" && Object.keys(s.marker.files).some(p => !lstatOrNull(path.join(s.dir, ...p.split("/"))))) continue;
+      // A damaged global installation needs a repair even when its saved version matches. A file that a version sent from here leaves out is no damage.
+      if (scope === "user") {
+        const lost = Object.keys(s.marker.files).filter((p) => !lstatOrNull(path.join(s.dir, ...p.split("/"))));
+        const left = lost.length ? leftOut(env, s.dir, s.marker) : null;
+        if (lost.some((p) => !left.has(skillPathKey(p)))) continue;
+      }
       const key = `${s.name}.${scope}`, prev = out.get(key);
       if (!prev || s.marker.seq < prev.seq) out.set(key, { name: s.name, digest: s.marker.digest, seq: s.marker.seq, scope, lite: s.marker.lite });
     }
@@ -702,7 +771,7 @@ export async function autoUpdate({ api, env = process.env, deviceId, projectRoot
     sweepStaging(root);
     const existing = new Set(installedIn(root).map(s => s.name));
     for (const name of selected) {
-      take(await applySkill({ api, root, name, mode: existing.has(name) ? null : "full", matchExisting: true }));
+      take(await applySkill({ api, root, name, mode: existing.has(name) ? null : "full", matchExisting: true, leave: lastSent(env, path.join(root, name), { library: api.url, name }) }));
     }
   } catch (e) {
     out.error = String(e?.message ?? e).slice(0, 200);
