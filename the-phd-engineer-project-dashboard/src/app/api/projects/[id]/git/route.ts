@@ -4,7 +4,7 @@ import { forgeInfo, createPR, mergePR, repoApiOrigin } from "@/lib/forge";
 import { ENV_TOKEN_NEEDS_ADMIN, forgeRepo, mayChangePrs, tokenForProject } from "@/lib/forgeAuth";
 import { appAccount } from "@/lib/appAccounts";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
-import { needsApp } from "@/lib/services";
+import { needsApp, reportedRepo } from "@/lib/services";
 import { tell } from "@/lib/live";
 import { json, fail, guard, readJson, actorOf } from "@/lib/api";
 
@@ -61,7 +61,7 @@ export async function POST(req: Request, ctx: Ctx) {
     return fail("unknown action — this endpoint opens and merges pull requests. fetch / pull / push / commit / checkout run in your terminal, on the machine that has the code.");
   }
   const app = typeof body.app === "string" ? body.app : null;   // a JSON body may carry any type here
-  const latest = repoIn((await listGitSnapshots(id))[0], app, p.frappeApp);
+  const latest = await reportedRepo(p, app);
   // The account and its repository come together, for this app or else for the project (see `forgeRepo`).
   const repo = forgeRepo(p, latest, app);
   if (repo.refused) return json({ ok: false, error: repo.refused }, 400);

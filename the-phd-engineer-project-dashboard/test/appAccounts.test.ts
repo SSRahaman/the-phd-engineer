@@ -20,7 +20,7 @@ const { signPrincipal, readPrincipal, PRINCIPAL_HEADER } = await import("../src/
 const { getStore, resetStores } = await import("../src/lib/store");
 const { tokenTail } = await import("../src/lib/secret");
 const { registerDevice } = await import("../src/lib/devices");
-const { listGitSnapshots } = await import("../src/lib/deviceData");
+const { listGitSnapshots, saveFacet } = await import("../src/lib/deviceData");
 const { sealForgeToken } = await import("../src/lib/forgeAuth");
 const { listAudit } = await import("../src/lib/auth/audit");
 const accountRoute = await import("../src/app/api/projects/[id]/git/account/route");
@@ -340,6 +340,30 @@ test("when another app is the project app now, the first one still changes its a
   assert.equal((await choose(id, { app: "sales_app", forgeCredentialId: null })).status, 200);
   p = await project(id);
   assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, null, entry]);
+});
+
+test("a computer that has the bench without an app does not bring another app's pull requests", async () => {
+  const id = await bench("sales_app"), store = await getStore();
+  const own = await account("demo-work", "ghp_ABSENT");
+  await store.updateProject(id, { repoUrl: SALES, forgeCredentialId: own.id });
+  // The newest report comes from a computer that has no school_app.
+  await report(id, MEMBER_LAPTOP, "dev-member-laptop", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: SALES }]);
+  assert.equal((await listGitSnapshots(id))[0].deviceId, "dev-member-laptop");
+  const refused = async () => {
+    answerWith();
+    const { forge } = await pulls(id, "school_app", MEMBER);
+    assert.equal(forge.configured, false);
+    assert.match(forge.hint ?? "", /another repository, github\.com\/demo-school\/school_app/);
+    assert.match(await why(await act(id, { app: "school_app", action: "pr-merge", number: 12 })), /another repository/);
+    assert.deepEqual(sent, [], "number 12 of sales_app is not merged for school_app");
+  };
+  await refused();
+  // An agent before 0.3.7 sends no address that is called `upstream`. The list of the bench has it.
+  await report(id, OWNER_LAPTOP, "dev-owner-laptop", [{ app: "sales_app", root: "/bench/apps/sales_app", branch: "main", remoteUrl: SALES }, { app: "school_app", root: "/bench/apps/school_app", branch: "develop" }]);
+  await saveFacet(id, "frappe", { data: { bench: "/bench", apps: [{ name: "sales_app", remoteUrl: SALES }, { name: "school_app", remoteUrl: SCHOOL }] } });
+  await refused();
+  answerWith();
+  assert.equal((await pulls(id, "sales_app", MEMBER)).forge.configured, true);
 });
 
 test("what an owner saves in the project's form later wins over an entry for the same repository", async () => {

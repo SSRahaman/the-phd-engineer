@@ -6,7 +6,7 @@ import { linkedProject } from "./devices";
 import { forgeRepo } from "./forgeAuth";
 import { hasFramework } from "./frameworks";
 import { appCodeRoot } from "./projectPaths";
-import { normalizeRepoUrl, repoSlug } from "./repoUrl";
+import { normalizeRepoUrl, repoSlug, type RepoHost } from "./repoUrl";
 import { getStore } from "./store";
 import type { Project } from "./store/types";
 
@@ -96,6 +96,21 @@ const reportsOf = (p: Pick<Project, "frappeApp">, app: string | null, snaps: Git
 /** The computers sent the apps of a bench, and nobody has chosen which of them is the project's. So nothing is known of "the" repository. */
 export const needsApp = (p: Pick<Project, "frappeApp">, app: string | null, snaps: GitSnapshot[]): boolean =>
   !app && !p.frappeApp && snaps.length > 0 && !reportsOf(p, app, snaps).length;
+
+/**
+ * The repository and the branch of a project, or of one app of a bench, as its computers sent them. For `forgeRepo`.
+ * >>> WHY not from the newest report alone: a computer can have the bench without this app, and an agent before 0.3.7 sends no
+ * address that is called `upstream`. The app then passed for one in the project's repository, and "merge number 12 of
+ * school_app" merged number 12 of the project app.
+ */
+export async function reportedRepo(p: Project, app: string | null): Promise<{ branch: string | null; host: RepoHost | null; webUrl: string | null } | null> {
+  const reports = reportsOf(p, app, await listGitSnapshots(p.id)).map((r) => r.repo), at = reports.find((r) => r.webUrl);
+  if (!at && app && app !== p.frappeApp && isBench(p)) {
+    const listed = (await getFrappeFacet(p.id))?.apps.find((a) => a.name === app);
+    if (listed?.webUrl) return { branch: reports[0]?.branch ?? null, ...normalizeRepoUrl(listed.webUrl) };
+  }
+  return reports[0] ? { branch: reports[0].branch, host: at?.host ?? null, webUrl: at?.webUrl ?? null } : null;
+}
 
 export interface BenchApp { name: string; stock: boolean; version: string | null; branch: string | null; webUrl: string | null }
 
