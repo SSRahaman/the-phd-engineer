@@ -71,7 +71,7 @@ function Workspace() {
           {state && "started" in state && <span className="meta" role="status">The download has started. Your browser&apos;s list of downloads shows how far it is.</span>}
         </div>
         <div className="stack-sm">
-          <p className="muted">Check the file before you rely on it. Open a terminal in the folder <code className="code">the-phd-engineer-project-dashboard</code>, paste this command, drag the file into the window and press Enter.</p>
+          <p className="muted">Check the file before you rely on it. Open Terminal, type <code className="code">cd</code> and a space, drag the folder <code className="code">the-phd-engineer-project-dashboard</code> into the window and press Enter. Then paste this command, drag the file into the window and press Enter.</p>
           <div className="command"><code>{CHECK}</code><CopyButton text={CHECK} name="Copy command" /></div>
         </div>
       </form>
