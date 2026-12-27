@@ -92,7 +92,7 @@ A project that is deleted forever takes everything that was kept for it along: i
 
 ![The page Settings, Files with the days for unused attachments, the days for the Bin and the button Save](screen%20shots/files-retention.webp)
 
-A shorter time can affect older items at the next cleanup. Keeping more files uses storage. These settings cannot recover files that were already removed.
+The largest number is `3650`, which is ten years. A shorter time can affect older items at the next cleanup. Keeping more files uses storage. These settings cannot recover files that were already removed.
 
 ---
 
