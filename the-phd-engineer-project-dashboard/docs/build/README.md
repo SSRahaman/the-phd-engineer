@@ -3,9 +3,9 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 27 Dec 2026 — the open cards, third release: taken names, the ended sign-in, a backup on the Mac mini (live since TIME)
+## 27 Dec 2026 — the open cards, third release: taken names, the ended sign-in, a backup on the Mac mini (live since 18:29)
 
-**Live:** commit `COMMIT`, revision `REVISION`, agent 0.3.6 as before. To go back: `phd-engineer-00057-xeg`, and reload open tabs: that revision does not
+**Live:** commit `aa8f32b`, revision `phd-engineer-00059-yaz`, agent 0.3.6 as before. To go back: `phd-engineer-00057-xeg`, and reload open tabs: that revision does not
 know **Keep both** and would replace the file. It reads and shows every file that this one stored, and deletes none that is still used (both ran on one set of data).
 An asset that this release moved keeps its storage name, so that revision would store a new file of the same name in the former folder over it.
 
@@ -34,7 +34,13 @@ An asset that this release moved keeps its storage name, so that revision would 
 
 **Checked before the release**
 
-CHECKED
+- The whole suite at that commit: 2,072 pass in memory and on SQLite, 2,183 on PostgreSQL 19, 0 failures. In the first two one test ran into its limit of 60 seconds while three suites and
+  the helpers ran at once. Alone it needs 4 seconds, and passed on both. Types clean, lint 0 errors.
+- In Chrome, on the production build: uploads under taken names (one file, fifty, two tabs, keyboard only, phone), names in Bengali and Arabic, the Bin with 210 newer
+  entries, things of a deleted project, the ended sign-in on six pages, words typed before the script of the sign-in page, and 243 checks of typed words.
+- The Mac kit's own test: 331 passed. Two computers with the agent and one skill: 20 checks.
+- The candidate on the real data: the pages signed out, a walk through a test project, the kept lists after each change against the plain ones, uploads with the new and the older release on one
+  database, a project that was deleted for good. It answers as fast as the release before. After the traffic moved: the same on the live address, and no error in its log.
 
 **Known and not fixed.** Two people who save the same product note, feature note or part of the prompt at the same moment: the later one wins. Two first uploads of the
 same new name at the same moment give two files with one name. An upload that is cut between its two steps leaves a stored file that nothing names. Two people who delete the
@@ -44,7 +50,8 @@ file was. On a phone a message can cover the buttons of a window for some second
 On a Mac two names that the disk takes for one are found only after the install, and `replaced-…` data is never deleted by itself.
 Not tested: Safari, Firefox, a real phone, a real screen reader, Windows, Linux, the Firestore emulator, a real Mac mini, and a real bucket as the target of a restore.
 
-**Nothing is being built.** To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
+**Being built since then:** release 4, #card1607 to #card1612: a picture for each section of the Guide and each user page, one command that links a folder with several services, a table of the services, a GitHub account for each app
+of a bench, and a guide for a Frappe bench. The plan is `docs/designs/services.md` on the local branch `part-s-base`. To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
 `review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs` makes the documentation's pictures.
 
 ## 27 Dec 2026 — the open cards, second release: typed words, a lost connection, the backup file, agent 0.3.6 (live since 15:02)
