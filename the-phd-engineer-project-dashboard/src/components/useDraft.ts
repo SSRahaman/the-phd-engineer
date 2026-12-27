@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { draftOf, keepDraft, settleDraft, waitDraft, watchDrafts } from "@/lib/drafts";
 import { useRuntime } from "./RuntimeProvider";
 
@@ -57,7 +57,10 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
   const settled = !!now && known && same(now.value, there);
   useEffect(() => { if (settled) set(null); });
   const words = settled ? null : now;
-  const was = words ? words.was : there;
+  // A picture that is uploaded late calls the `type` of an earlier render. By then the words can have been saved,
+  // or have another name because the note was created.
+  const newest = useRef({ draft, there });
+  useEffect(() => { newest.current = { draft, there }; });
   return {
     waiting: !!words && draft.waiting,
     kept: !words || draft.kept,
@@ -67,7 +70,10 @@ export function useEdit<V>(thing: string, there: V, known = true, same: (a: V, b
     value: words ? words.value : there,
     /** Somebody changed it after these words were begun. */
     changed: !!words && known && !same(words.was, there),
-    type: (value: V) => set(same(value, was) ? null : { value, was }),
+    type: (value: V) => {
+      const at = newest.current, was = at.draft.read()?.was ?? at.there;
+      at.draft.set(same(value, was) ? null : { value, was });
+    },
     discard: () => set(null),
     /** Go on with these words, over what is there now. */
     keep: () => { if (words) set({ value: words.value, was: there }); },
