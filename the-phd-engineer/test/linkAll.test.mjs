@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { explain } from "../lib/api.mjs";
 import { isNeverRead } from "../lib/codemap/engine/secrets.mjs";
 import { tryLock } from "../lib/lock.mjs";
 import { lockDir } from "../lib/paths.mjs";
@@ -937,6 +938,21 @@ test("a folder that belongs to somebody else is named in words, and the next run
   chmodSync(api, 0o755);
   assert.equal((await run(["--all", "--yes"], at("Shop"))).code, 0);
   assert.equal(fake.groups.length, 1);
+
+  // the folder itself cannot be looked into: "no service is in this folder" would be false
+  chmodSync(at("Shop"), 0o311);
+  r = await run(["--all"], at("Shop"));
+  chmodSync(at("Shop"), 0o755);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /phd cannot use \S+\/Shop\. The folder belongs to another user/);
+});
+
+test("what the disk answers is put into words, and nothing else is taken for the disk", () => {
+  const e = (code, syscall, more) => Object.assign(new Error(`${code}: made-up, ${syscall}`), { code, syscall, ...more });
+  assert.equal(explain(e("EACCES", "open", { path: "/x/.phd.json" })), "phd cannot use /x/.phd.json. The folder belongs to another user of this computer, or it is locked");
+  assert.match(explain(e("EPERM", "scandir", { path: "/x/Desktop/Shop" })), process.platform === "darwin" ? /or your terminal may not open it\. To allow that, open System Settings, Privacy & Security, Files & Folders$/ : /or it is locked$/);
+  assert.equal(explain(e("ENOSPC", "write")), "phd cannot use a file. The disk of this computer is full");
+  for (const other of [e("EACCES", "spawn git", { path: "git" }), e("EACCES", "connect", { address: "127.0.0.1" }), new Error("made-up"), e("ENOENT", "open", { path: "/x" })]) assert.equal(explain(other), other.message);
 });
 
 test("somebody connects a project while the run is under way: their group stays", async () => {

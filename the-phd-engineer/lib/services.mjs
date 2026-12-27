@@ -96,7 +96,8 @@ async function walk(root) {
     if (opened > MOST_FOLDERS && far) break;
     if (opened > MOST_FOLDERS) throw new Fail(`More than ${MOST_FOLDERS.toLocaleString("en-US")} folders are in this one. ${ONE_PRODUCT}`, { fix: RUN_THERE });
     let entries;
-    try { entries = await readdir(dir, { withFileTypes: true }); } catch { continue; }      // not ours to read
+    try { entries = await readdir(dir, { withFileTypes: true }); }
+    catch (e) { if (!depth) throw e; continue; }      // not ours to read. The folder itself: "no service is in it" would be false
     let here = inProgram;
     if (depth) {
       if (entries.some((e) => e.name === ".git")) {

@@ -143,10 +143,17 @@ export function createApi({ url, token = "", device = "", timeoutMs = 20_000, de
  */
 export const isPaused = (e) => e?.code === "device_paused" || (e?.status === 403 && /^device is offline\b/i.test(e.body?.error ?? ""));
 
-/** What the disk of this computer answers, in words. Node says "EACCES: permission denied, open '…'". */
+/**
+ * What the disk of this computer answers, in words. Node says "EACCES: permission denied, open '…'". A Mac answers EPERM as well when the
+ * person has not allowed the terminal to open Desktop, Documents or Downloads.
+ */
 const LOCKED = "The folder belongs to another user of this computer, or it is locked";
-const DISK = { EACCES: LOCKED, EPERM: LOCKED, EROFS: "This disk can only be read", ENOSPC: "The disk of this computer is full" };
-export const fromDisk = (e) => !(e instanceof ApiError) && typeof e?.syscall === "string" && Object.hasOwn(DISK, e.code ?? "");
+const DISK = {
+  EACCES: LOCKED, EROFS: "This disk can only be read", ENOSPC: "The disk of this computer is full",
+  EPERM: process.platform === "darwin" ? "It is locked, or your terminal may not open it. To allow that, open System Settings, Privacy & Security, Files & Folders" : LOCKED,
+};
+/** A program that does not start and a port that is taken have the same codes. */
+export const fromDisk = (e) => !(e instanceof ApiError) && Object.hasOwn(DISK, e?.code ?? "") && !/^(spawn|connect|listen|bind)/.test(e.syscall ?? "spawn");
 
 /** Turn any failure into one short, token-free sentence with the next step. */
 export function explain(e) {
