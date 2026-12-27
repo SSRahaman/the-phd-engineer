@@ -735,6 +735,17 @@ test("the library adds a large file where a small install has a private file: th
   assert.match(r.stdout, /your own file, not sent: data\/notes\.txt/);
 });
 
+test("a small install whose files were put back by hand to an older version is still a small one: the update leaves the large file in the cloud (#card1560)", async () => {
+  await small();
+  publishV(2, { ...HEAVY, "SKILL.md": md("# Second") }); await sync("field-notes");
+  put({ "SKILL.md": HEAVY["SKILL.md"] });
+  publishV(3, { ...HEAVY, "SKILL.md": md("# Third") }); fake.reset();
+  const r = await sync("field-notes");
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal(here()["SKILL.md"], md("# Third"));
+  assert.ok(!("data/big.txt" in here()) && marker().lite, r.stdout);
+});
+
 test("--add covers what the answer before it named: a file that came later is named first (#card1559)", async () => {
   await installed();
   put({ "one.md": "one\n", "SKILL.md": md("See one.md") });

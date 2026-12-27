@@ -327,10 +327,11 @@ function nextVersion(c, { own, leaving, changed }) {
     removed: [...theirs].filter(([key]) => !next.has(key)).map(([, f]) => f.path) };
 }
 
-/** The library's version with exactly the files of this folder, whatever became of it. */
-async function exactly(c) {
-  const mine = manifestDigest(c.name, c.folder.files);
-  return (await c.versions()).find((v) => v.digest === mine);
+/** The library's version with exactly the files of this folder, and those a small install left in the cloud, whatever became of it. */
+async function exactly({ name, pub, marker, folder, here, versions }) {
+  const listed = asKeys(Object.keys(marker?.files ?? {})), away = ({ path: p }) => !here.has(skillPathKey(p)) && !listed.has(skillPathKey(p));
+  const mine = manifestDigest(name, [...folder.files, ...(marker?.lite ? pub.files.filter((f) => liteSkips(f) && away(f)) : [])]);
+  return (await versions()).find((v) => v.digest === mine);
 }
 
 /** Which version of the library this folder comes from, as a marker (the list at the top). Null: nobody can say. */
@@ -347,7 +348,7 @@ async function comesFrom(c) {
   // library calls a request the owner passed over for a newer one: such files are a change nobody
   // accepted yet, and downloading over them would take it away without a word.
   const old = await exactly(c);
-  if (old?.wasPublished) return old.digest === pub.digest ? published : markerFor({ library: api.url, name, version: old, files: c.folder.files });
+  if (old?.wasPublished) return old.digest === pub.digest ? published : markerFor({ library: api.url, name, version: old, files: c.folder.files, lite: !!marker?.lite });
   const { changed, missing } = compare(wanted, here), complete = !changed.length && !missing.length;
   return complete || (c.sent?.digest === pub.digest && !(marker?.seq > pub.seq)) ? published : marker;
 }

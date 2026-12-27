@@ -346,6 +346,14 @@ test("the folder of a small install: the large files left in the cloud stay in t
   assert.match(r.stdout, /1 large file stays in the skill, though not in this folder: data\/big\.txt/);
   assert.deepEqual(waiting(), { ...HEAVY, "references/guide.md": "mine\n" });
   assert.ok(!puts().some((q) => q.path.includes(sha(BIG))));
+
+  // the way on was taken, so the next sync does not advise it again
+  let next = await sync();
+  assert.equal(next.code, 0, next.stdout);
+  assert.match(next.stdout, /sent already v3\. It waits for the owner/);
+  fake.reject("field-notes");
+  next = await sync();
+  assert.match(next.stdout, /exactly these files as v3, and the owner did not choose them\. v2 is in use/);
 });
 
 test("the install note is gone: the push names the large files that would leave the skill and stops; --keep and --delete each do what they say", async () => {
