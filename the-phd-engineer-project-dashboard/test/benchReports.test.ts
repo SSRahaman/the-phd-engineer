@@ -159,6 +159,22 @@ test("a bench with one app of one's own: that app is its index, also in the firs
   assert.equal((await index(`${BENCH}/apps/sales_app`)).status, 200);
 });
 
+test("the first app of one's own is the index of its bench, also when the bench reported before it was made", async () => {
+  await link(BENCH);
+  await facet([]);
+  assert.equal((await index(BENCH)).status, 200);
+  // >>> RULE: an older phd sends its list of the apps after the index. A refusal here would keep that list old, and refuse for good.
+  assert.equal((await index(`${BENCH}/apps/hr_tools`)).status, 200);
+  assert.equal(await indexed(), `${BENCH}/apps/hr_tools`);
+  for (const stock of ["frappe", "erpnext"]) assert.equal((await index(`${BENCH}/apps/${stock}`)).status, 409, "the list has the one, and the name says it of the other");
+
+  // with another app of one's own on the list nobody can tell the two apart, so the words say what helps
+  await facet(["sales_app"]);
+  const no = await index(`${BENCH}/apps/hr_tools`);
+  assert.equal(no.status, 409);
+  assert.match(no.error, /Run phd link and then phd index in \/home\/alex\/frappe-bench\. If that is refused too, update phd on this computer: open Connect in the dashboard$/);
+});
+
 test("a folder called apps outside a bench says nothing about an app", async () => {
   // the bench itself can lie in one
   const bench = "/srv/apps/frappe-bench";
