@@ -54,7 +54,6 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 | What comes from the app | How the server knows it | What it does |
 | --- | --- | --- |
 | Its folder (`POST /api/agent/link`) | This computer's folder for the project is the bench, and the new one is `apps/<app>` in it | Keeps the bench. The answer has a sentence for the person, which every version of `phd` prints. The address of the app does not become the one of the project |
-| The link taken away (`path: null`) | `phd` sends the folder (`root`). An older one does not | Keeps the bench, when it hears the folder |
 | Its Git report | One repository without an app name, in that folder | Keeps the report of the bench and answers with 200 and `kept`. An error would stop the hooks of an older `phd` before they send the documentation |
 | Its index | `root` ends in `apps/<app>`, or the code of an app lies in the top folder of a clone, and it is not the app that the project shows | Refuses it with 409 and says where to run `phd index`. Only a person or Claude runs that command, and both read the answer |
 

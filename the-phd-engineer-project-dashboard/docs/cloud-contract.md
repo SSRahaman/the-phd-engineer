@@ -420,8 +420,8 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
 
 - `POST /api/agent/resolve` `{ cwd, deviceId?, remoteUrl? }` → `{ project: { id, ref, name, framework, frappeApp } | null, via: "link" | "remote" | "path" | null }`
   (match order: the device's linked paths → the git remote → a stored root path)
-- `POST /api/agent/link` `{ deviceId, projectId, path, root? }` → records `Device.paths[projectId] = path`; `path: null` removes it, and `root`
-  then says in which folder a person did that. When the recorded path is a bench and the folder is one of its apps, nothing changes
+- `POST /api/agent/link` `{ deviceId, projectId, path }` → records `Device.paths[projectId] = path`; `path: null` removes it. When the
+  recorded path is a bench and `path` is one of its apps, nothing changes, and `repository` has a sentence for the person
 - `GET  /api/agent/briefing?project=<id>&app=&session=&event=` → `{ project, sopHash, sopMarkdown, text, digest, feedback }`
   (`sopMarkdown` = the content of `.phd/SOP.md`; the agent rewrites the file when `sopHash` changes.
   With `session`, feedback already delivered to that session is not repeated — DocStore `agentState`, one for

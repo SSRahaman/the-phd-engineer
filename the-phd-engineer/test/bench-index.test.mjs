@@ -100,10 +100,6 @@ test("an app that phd linked to the project of its bench says where the whole be
   assert.equal(before(), was);
   assert.match(r.stdout, new RegExp(`The dashboard keeps its report of the whole bench\\. Run phd git in ${bench}\\n`));
   assert.doesNotMatch(r.stdout, /sent 1 repo/);
-
-  // what this folder takes away is its own link, and the dashboard can only know that when it hears the folder
-  await runCli(["link", "--unlink"], { env, cwd: app });
-  assert.deepEqual(fake.links.at(-1), { deviceId: fake.links.at(-1).deviceId, projectId: project.id, path: null, root: app });
 });
 
 test("phd index --app says that it was asked for in the bench", async () => {

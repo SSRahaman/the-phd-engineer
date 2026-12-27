@@ -276,7 +276,7 @@ export async function startFakeDashboard(opts = {}) {
       if (body.path === null) delete device.paths[body.projectId];
       else if (typeof body.path === "string" && body.path.startsWith("/")) device.paths[body.projectId] = body.path.replace(/\/+$/, "");
       else return fail(res, 400, "path must be an absolute folder path");
-      fake.links.push({ deviceId: device.id, projectId: body.projectId, path: body.path, ...(body.root && { root: body.root }) });
+      fake.links.push({ deviceId: device.id, projectId: body.projectId, path: body.path });
       const { token: _t, ...shown } = device;
       return send(res, 200, { ok: true, device: shown });
     }

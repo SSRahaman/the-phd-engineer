@@ -34,7 +34,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     const app = b.bench ? null : await strayApp(info, cleanPath(b.root), index.dirTree);
     if (app) {
       const bench = appFolder(cleanPath(b.root))?.bench;
-      return fail(`This project is the whole bench, so the code of ${app} alone does not take its place. Run phd index ${bench ? `in the folder of the bench: ${bench}` : "on a computer that has the bench"}`, 409);
+      return fail(`This project is the whole bench, so the code of ${app} alone does not take its place. Run phd index ${bench ? `in ${bench}` : "on a computer that has the bench"}. To show ${app} only, choose Set as project app in the dashboard, under Code and Frappe`, 409);
     }
     const project = await (await getStore()).saveProjectIndex(id, index);
     if (!project) return fail("project not found", 404);

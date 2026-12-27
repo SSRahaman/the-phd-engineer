@@ -77,17 +77,6 @@ test("Devices keeps the folder of the bench when an app inside it is linked", as
   assert.equal(await folder(), "/home/alex/bench-2", "the bench can move");
 });
 
-test("a link that is taken away in the folder of an app leaves the one of the bench", async () => {
-  await link(BENCH);
-  await link(null, { root: `${BENCH}/apps/hr_tools` });
-  assert.equal(await folder(), BENCH);
-  await link(null, { root: BENCH });
-  assert.equal(await folder(), undefined);
-  await link(BENCH);
-  await link(null);
-  assert.equal(await folder(), undefined, "an older phd does not say where it was: as before");
-});
-
 test("an app that is the project itself is linked and reports as before, also when it lies in a bench", async () => {
   const app = `${BENCH}/apps/sales_app`;
   await link(app, { remoteUrl: address("sales_app") });
@@ -132,11 +121,11 @@ test("the index of a bench stays when one of its apps is indexed alone", async (
   await index(BENCH);
   const refused = await index(`${BENCH}/apps/hr_tools`);
   assert.equal(refused.status, 409, "a person reads this in the terminal, and the Rust workspace of the app is not sent after it");
-  assert.equal(refused.error, `This project is the whole bench, so the code of hr_tools alone does not take its place. Run phd index in the folder of the bench: ${BENCH}`);
+  assert.equal(refused.error, `This project is the whole bench, so the code of hr_tools alone does not take its place. Run phd index in ${BENCH}. To show hr_tools only, choose Set as project app in the dashboard, under Code and Frappe`);
   assert.equal(await indexed(), BENCH);
   // from a computer that has only a clone of that app, in a folder of any name
   const clone = await index("/work/people", {}, OFFICE, "hr_tools");
-  assert.deepEqual([clone.status, clone.error], [409, "This project is the whole bench, so the code of hr_tools alone does not take its place. Run phd index on a computer that has the bench"]);
+  assert.deepEqual([clone.status, clone.error], [409, "This project is the whole bench, so the code of hr_tools alone does not take its place. Run phd index on a computer that has the bench. To show hr_tools only, choose Set as project app in the dashboard, under Code and Frappe"]);
   assert.equal(await indexed(), BENCH);
 
   // a newer phd says that it was asked for in the bench: `phd index --app hr_tools`
