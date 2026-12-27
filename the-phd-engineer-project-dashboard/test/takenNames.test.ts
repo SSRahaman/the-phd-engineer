@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RowOp } from "../src/lib/store/rows";
@@ -195,6 +195,19 @@ test("a text saved by its name alone, as Claude does, puts the older one into th
   const [entry] = await store.listTrash();
   assert.equal(await text(await PLACES["the Drive"].open((await restore(entry)).restored!.entityId)), "a person's words");
   await clear();
+});
+
+test("a file that cannot be read any more is mended by sending it again (#card1655)", { skip: process.getuid?.() === 0 ? "root may read everything" : false }, async () => {
+  await clear();
+  const again: Record<string, () => Promise<Response>> = {
+    ...Object.fromEntries(Object.entries(PLACES).map(([where, place]) => [where, () => place.send("plan.txt", "the plan")])),
+    "a text of Claude": () => docs.POST(request("/api/drive/doc", "POST", JSON.stringify({ name: "rules.md", content: "# Rules" }))),
+  };
+  for (const send of Object.values(again)) await send();
+  for (const key of await stored()) chmodSync(path.join(dir, "objects", key), 0o000);
+  for (const [where, send] of Object.entries(again)) assert.deepEqual([where, (await send()).status], [where, 201]);
+  for (const place of Object.values(PLACES)) assert.equal(await text(await place.open((await place.list()).find((f) => f.name === "plan.txt")!.id)), "the plan");
+  assert.equal((await store.listTrash(500)).length, 3, "the older ones are in the Bin");
 });
 
 test("what a person deleted is still on the page of the Bin after Claude has saved a text 250 times", async () => {

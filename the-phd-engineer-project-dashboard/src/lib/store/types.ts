@@ -917,7 +917,8 @@ export interface ObjectStore {
    * >>> RULE: a list that is kept as ONE object is changed with this, never with `get` and `put`. Claude saves several
    * notes at the same moment, and each save took the ones before it off the list (#card1655).
    * >>> RULE: what cannot be read is an error, and nothing is written. Taken for an empty list, it would become one.
-   * >>> RESTRICTION: not for a key under a swept folder (objectKey.ts), and `next` must be fit to be called twice.
+   * >>> RESTRICTION: not for a key under a swept folder (objectKey.ts), and `next` must be fit to be called twice, also
+   * with what it made itself: when the answer to a write is lost on the way, nobody can tell whose bytes are there.
    */
   change(key: string, next: (now: Buffer | null) => string, contentType?: string): Promise<void>;
   get(key: string): Promise<Buffer | null>;

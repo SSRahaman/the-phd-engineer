@@ -452,6 +452,7 @@ export class S3ObjectStore implements ObjectStore {
       let res = await put(this.noConditions ? {} : condition);
       if (res.status === 501 && !this.noConditions) { this.noConditions = true; res = await put({}); }
       if (res.status === 412 || res.status === 409) return false;           // 409: two such writes at the very same moment
+      if (res.status === 404 && now !== null) { await this.missing(action, res); return false; }   // deleted since it was read
       if (res.status !== 200) throw await this.fail(action, res);
       await res.arrayBuffer().catch(() => {});
       this.bucketSeenAt = Date.now();

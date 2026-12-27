@@ -21,7 +21,7 @@ import {
 } from "./rowMap";
 import { RestoreBlocked, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, isRestoreBlocked } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
-import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
+import { compareCells, isMissingRow, isStaleDoc, isTaken, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
 /**
  * The DataStore — every domain rule of the dashboard, on top of a row driver (Firestore; see
@@ -141,6 +141,9 @@ const UNIQUES: Record<string, string[][]> = {
   project_cheatsheets: [["project_id", "library"]],
   app_connections: [["project_id", "app_ref", "connected_id", "connected_app"]],
 };
+
+/** Where the id can come from outside (`syncId`, `chosenId`), so that a new thing can get the id of a deleted one. */
+const ID_COMES_AGAIN = new Set(["project_docs", "project_notes"]);
 
 /** Where a thing of each kind is kept (`isThere`). */
 const TABLE_OF: Record<AddedKind, string> = {
@@ -740,10 +743,11 @@ export class RowStore implements DataStore {
     "replace": restoring a binned file over the live file that took its name would destroy newer
     work to undo an older delete.
   */
-  async restoreTrash(tid: string) {
+  async restoreTrash(tid: string, triesLeft = 10): Promise<(TrashEntry & { atTop?: true; as?: string }) | null> {
     const t = await this.d.get("trash", tid);
-    if (!t) return null;
-    const snap = JSON.parse(t.snapshot as string) as Record<string, Row[]>;
+    // Firestore keeps a large snapshot in parts. An entry without it was deleted while it was read.
+    if (typeof t?.snapshot !== "string") return null;
+    const snap = JSON.parse(t.snapshot) as Record<string, Row[]>;
     // An entry that is ONLY a removed feature (a binned mind-map) has nowhere to go — say so,
     // and leave it in the bin to be purged, rather than delete it and call that a restore.
     const retired = retiredFeatureOf(snap);
@@ -754,17 +758,18 @@ export class RowStore implements DataStore {
     // >>> RULE: a restore that was cut off goes on here (#card1655). What it is about is there then, and its entry too. What is
     // missing still comes back, and what is there stays as it is, because somebody may have changed it since. It was called
     // "something newer occupies its place. Remove that first", and that was the restored thing itself.
-    // A page of the documentation gets its old id when it is sent again (`syncId`). So it is the restored one only while
-    // nobody has changed it. Any other one is refused as before, or its older words would leave the Bin and be gone.
+    // A page of the documentation and a note can get their old id when they are sent again. Such a one is the restored one only
+    // while nobody has changed it. Any other one is refused as before, or its older words would leave the Bin and be gone.
     const root = tables[0], was = snap[root]?.find((r) => r[pkOf(root)] === t.entity_id), there = was ? await this.d.get(root, String(t.entity_id)) : null;
-    const begun = there != null && (root !== "project_docs" || there.updated_at === was?.updated_at);
+    const begun = there != null && (!ID_COMES_AGAIN.has(root) || there.updated_at === was?.updated_at);
     const idsOf = (rows: Row[], pk: string) => rows.map((r) => String(r[pk]));
     // Before #card1581 a file uploaded again under its name had the storage name of the deleted one. This would come back with its bytes.
     if (file?.project_id && (await this.d.find("project_assets", { object_key: str(file.object_key) })).some((r) => r.id !== file.id)) throw new RestoreBlocked(explainOverwritten(t));
     try {
       // The folder was deleted for good, so nothing can bring it back, and this could never leave the Bin.
       if (!begun && inDrive?.parent_id && (await this.folderGone(String(inDrive.parent_id)))) { inDrive.parent_id = null; atTop = true; }
-      if (!begun && file) file.name = await this.freeFileName(file);
+      if (file) file.name = begun ? there.name : await this.freeFileName(file);
+      if (begun && inDrive?.parent_id && !there.parent_id) atTop = true;     // the first try put it there, for the reason above
       // >>> WHY: no page shows or changes a slug. A newer project keeps it also after it was renamed, as the refusal asks, and this one could never come back.
       for (const p of snap.projects ?? []) p.slug = await freeName(String(p.slug), async (slugs) => (await this.d.find("projects", { slug: slugs }, { only: ["slug"] })).map((r) => String(r.slug)), "-");
       const inSnap = (table: string, key: unknown) => (snap[table] ?? []).some((r) => r[pkOf(table)] === key);
@@ -776,6 +781,12 @@ export class RowStore implements DataStore {
       };
       for (const [n, table] of tables.entries()) {
         const pk = pkOf(table), back = new Set(begun ? idsOf(await this.d.find(table, { [pk]: idsOf(snap[table], pk) }, { only: [pk] }), pk) : []);
+        // An open page can send its note or page again while the project is in the Bin. That one has the id then, and nobody can
+        // open or remove it there. So the older one gets another id, unless both say the same.
+        if (!begun && n && ID_COMES_AGAIN.has(table)) for (const sent of await this.d.find(table, { [pk]: idsOf(snap[table], pk).filter((rid) => rid.startsWith("new-")) })) {
+          const older = snap[table].find((r) => r[pk] === sent[pk])!;
+          if (older.title === sent.title && older.content === sent.content) back.add(String(sent[pk])); else older[pk] = id();
+        }
         rows: for (const row of snap[table] ?? []) {
           if (back.has(String(row[pk]))) continue;
           // The entity itself (first table) must not already be back; its children carry ids
@@ -809,6 +820,12 @@ export class RowStore implements DataStore {
       await this.d.write([{ op: "update", table: "trash", id: tid, patch: { kind: t.kind }, expectedUpdatedAt: null }, ...ops]);
     } catch (e) {
       if (isRestoreBlocked(e)) throw e;
+      // Somebody else restores the same entry at this moment. What they did not bring back by the next look comes back then.
+      // An entry without a `root` holds a task from before tasks were cards, and `itemCardOps` leaves out the card that is there.
+      if (isTaken(e) && triesLeft && (!root || (was && (begun || (!there && (await this.d.get(root, String(t.entity_id)))))))) {
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * 300));
+        return this.restoreTrash(tid, triesLeft - 1);
+      }
       // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
       const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
       const own = t.project_id != null && !(await this.getProjectInfo(String(t.project_id))), first = own ? String(t.project_id) : connectedTo;

@@ -12,6 +12,7 @@ import { imageKey } from "../src/lib/docs/projectSync";
 import { BUCKET_LAYOUT, ensureBucketLayout } from "../src/lib/store/bucketLayout";
 import { FsObjectStore } from "../src/lib/store/fsObjects";
 import { GcsObjectStore, MAX_OBJECT_BYTES, makeGcsObjectStore } from "../src/lib/store/gcsObjects";
+import { Turns } from "../src/lib/store/inTurn";
 import { assertSignable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix, SIGNED_GET_PREFIX, SIGNED_PUT_PREFIX } from "../src/lib/store/objectKey";
 import { makeS3ObjectStore, S3ObjectStore } from "../src/lib/store/s3Objects";
 import type { ObjectStore } from "../src/lib/store/types";
@@ -875,6 +876,64 @@ test("gcs change: two servers at the same moment, and an outage never reads as a
     if (saved === undefined) delete process.env.STORAGE_EMULATOR_HOST; else process.env.STORAGE_EMULATOR_HOST = saved;
     await fake.close();
   }
+});
+
+test("gcs: a service that is unwell is asked four times and no more, also for a change (#card1655)", async () => {
+  const fake = await startFakeGcs();
+  try {
+    await fake.store.put("feature-docs/p.json", "[1]");
+    for (const [what, run] of [["GET", () => fake.store.get("feature-docs/p.json")], ["POST", () => fake.store.change("feature-docs/p.json", () => "[2]")]] as const) {
+      let asked = 0;
+      // The client asked without end. 403 is never tried again, so it ends the test in that case.
+      fake.before = (request) => (!request.startsWith(what) ? undefined : ++asked > 20 ? 403 : 503);
+      await assert.rejects(run(), /HTTP 503/);
+      assert.equal(asked, 4, what);
+    }
+    let failures = 2;
+    fake.before = (request) => (request.startsWith("POST") && failures-- > 0 ? 503 : undefined);
+    await fake.store.change("feature-docs/p.json", () => "[2]");
+    assert.equal(await text(fake.store, "feature-docs/p.json"), "[2]", "a short outage is not noticed");
+  } finally { await fake.close(); }
+});
+
+test("gcs change: twenty servers at once, and more writes a second than Cloud Storage takes of one object (#card1655)", async () => {
+  const fake = await startFakeGcs(), saved = process.env.STORAGE_EMULATOR_HOST, key = "gcp-docs/_index.json";
+  try {
+    process.env.STORAGE_EMULATOR_HOST = fake.address;
+    const servers = Array.from({ length: 20 }, () => new GcsObjectStore({ bucket: "phd-test", projectId: "demo-phd" }));
+    const add = (store: ObjectStore, n: number) => store.change(key, (now) => JSON.stringify([...(JSON.parse(String(now ?? "[]")) as number[]), n]));
+    await Promise.all(servers.map(add));
+    assert.deepEqual((JSON.parse((await text(fake.store, key))!) as number[]).sort((a, b) => a - b), servers.map((_, n) => n), "each one is stored");
+    // More refusals than one save sends by itself.
+    let refused = 0;
+    fake.before = (request) => (request.startsWith("POST") && refused++ < 5 ? 429 : undefined);
+    await add(fake.store, 20);
+    assert.equal((JSON.parse((await text(fake.store, key))!) as number[]).length, 21);
+  } finally {
+    if (saved === undefined) delete process.env.STORAGE_EMULATOR_HOST; else process.env.STORAGE_EMULATOR_HOST = saved;
+    await fake.close();
+  }
+});
+
+test("gcs change: when the answer to a stored change is lost, it is asked again about its own result (#card1655)", async () => {
+  const fake = await startFakeGcs(), seen: string[] = [];
+  try {
+    await fake.store.put("feature-docs/p.json", "older");
+    let answers = 1;
+    fake.before = (request) => (request.startsWith("POST") && answers-- > 0 ? "lost" : undefined);
+    await fake.store.change("feature-docs/p.json", (now) => { seen.push(String(now)); return "newer"; });
+    assert.deepEqual(seen, ["older", "newer"]);
+    assert.equal(await text(fake.store, "feature-docs/p.json"), "newer");
+  } finally { await fake.close(); }
+});
+
+test("a change that is refused every time ends with a sentence, and the next one has its turn (#card1655)", async () => {
+  const turns = new Turns(40);
+  let tries = 0;
+  const [never, next] = await Promise.allSettled([turns.take("gcp-docs/_index.json", async () => { tries++; return false; }), turns.take("gcp-docs/_index.json", async () => true)]);
+  assert.match(String((never as PromiseRejectedResult).reason), /"gcp-docs\/_index\.json" was not saved: .* Try again\./);
+  assert.equal(next.status, "fulfilled");
+  assert.ok(tries > 1);
 });
 
 test("fs change: a file that cannot be read is an error, and stays as it is (#card1655)", { skip: process.getuid?.() === 0 ? "root may read everything" : false }, async () => {

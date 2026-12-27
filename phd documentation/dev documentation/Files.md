@@ -42,6 +42,7 @@ The bytes are stored first, under a name that nothing has: `drive/<random id>` f
 | An upload under a taken name, **Replace** | keeps its id and names the new bytes, so a link, the logo and an icon show the new file | go to the Bin as a file of their own, "replaced by a newer file" |
 | The same, **Keep both** | a new one: `plan 2.md` in the Drive, `plan-2.md` for an asset | stay |
 | The same file sent again | as it was | stay |
+| The same file sent again, while the stored one cannot be read | as with **Replace**, which mends it (#card1655) | go to the Bin as they are |
 | A document saved by its name alone, as `phd_add_drive_doc` does | as with **Replace** | go to the Bin |
 | An edit of a text in the Drive | keeps its id and names the new bytes | are deleted after the row is stored. The edit says which text it began from, and is refused when the file holds another one |
 | A move to another folder, or a new name | only the row changes | stay |

@@ -23,8 +23,8 @@ export interface FakeGcs {
   objects: Map<string, { body: Buffer; updated: string; /** Which version it is. A write counts it up. */ generation?: number }>;
   /** Every request, as `METHOD path?query`, decoded. */
   log: string[];
-  /** Asked before a request is carried out; a number is answered as that HTTP error instead. */
-  before: ((request: string) => number | void) | null;
+  /** Asked before a request is carried out; a number is answered as that HTTP error instead. "lost": it is carried out, and its answer never arrives. */
+  before: ((request: string) => number | "lost" | void) | null;
   close(): Promise<void>;
 }
 
@@ -46,7 +46,8 @@ export async function startFakeGcs(prefix?: string): Promise<FakeGcs> {
     state.log.push(request);
     const json = (status: number, body: unknown) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
     const forced = state.before?.(request);
-    if (forced) return json(forced, { error: { code: forced, message: "made to fail" } });
+    if (forced === "lost") res.end = () => { req.socket.destroy(); return res; };
+    else if (forced) return json(forced, { error: { code: forced, message: "made to fail" } });
     const meta = (name: string) => {
       const o = objects.get(name)!;
       return { name, size: String(o.body.length), updated: o.updated, crc32c: crc32c(o.body), generation: versionOf(name), metageneration: "1" };
