@@ -866,7 +866,7 @@ You need three things.
 
 - **A bench.** If you have none, follow [the installation of Frappe](https://docs.frappe.io/framework/user/en/installation) up to the command \`bench init\`. Then type \`cd ~\`, and after it \`bench init frappe-bench\`, so that every line of this page fits as it stands. On Windows, Frappe runs inside Ubuntu, and so does everything on this page.
 - **The helper \`phd\`** on the same computer. Do **Once for each computer** in [Connect a computer](/guide?section=connect), then come back here. An older \`phd\` does not know every command of this page: update it in [Connect](/connect#agent) first.
-- **A token of your GitHub account.** [Code and GitHub accounts](/guide?section=code) shows how to get one, and how to save the account here. If your apps belong to several accounts, do both for each. Will you make a new app? Then choose **All repositories** under **Repository access**, because a new app has no place on GitHub yet that you could choose.
+- **A token of your GitHub account.** [Code and GitHub accounts](/guide?section=code) shows how to get one, and how to save the account here. If your apps belong to several accounts, do both for each. Will you make a new app? It has no place on GitHub yet, so the token cannot name it. Choose **All repositories** under **Repository access**, or let the token open the new one in step 3.
 
 Then see whether everything is ready.
 
@@ -979,6 +979,8 @@ Do this for your own apps only. A stock app has its place already.
 **You should see** a last line that begins with \`branch\`, and the files of your app on GitHub. Do the same in the folder of \`hr_tools\`. It can use another account.
 
 **A check mark in place of the three steps** means that the app has its place already. Type \`git push\` once and paste the token. If Git answers with a line that begins with \`git push --set-upstream\`, type that line.
+
+**Is your token only for chosen repositories?** Then it cannot open the new one. After the first of the three steps, do what [Code and GitHub accounts](/guide?section=code) shows under **Let a token open one more repository**.
 
 ### 4. Link the bench
 

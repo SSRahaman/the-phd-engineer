@@ -37,7 +37,7 @@ You need three things.
 
 - **A bench.** If you have none, follow [the installation of Frappe](https://docs.frappe.io/framework/user/en/installation) up to the command `bench init`. Then type `cd ~`, and after it `bench init frappe-bench`, so that every line of this page fits as it stands. On Windows, Frappe runs inside Ubuntu, and so does everything on this page.
 - **The helper `phd`** on the same computer. [Connect a Mac or Linux computer](05-connect-mac.md) shows how to get it. An older `phd` does not know every command of this page: [update it](05-connect-mac.md#update-an-existing-agent) first.
-- **A token of your GitHub account.** [GitHub accounts](03-github.md) shows how to get one, and how to save the account in the dashboard. If your apps belong to several accounts, do both for each. Will you make a new app? Then choose **All repositories** under **Repository access**, because a new app has no place on GitHub yet that you could choose.
+- **A token of your GitHub account.** [GitHub accounts](03-github.md) shows how to get one, and how to save the account in the dashboard. If your apps belong to several accounts, do both for each. Will you make a new app? It has no place on GitHub yet, so the token cannot name it. Choose **All repositories** under **Repository access**, or let the token open the new one in [step 3](#3-give-each-app-its-place-on-github).
 
 Then see whether everything is ready.
 
