@@ -13,7 +13,8 @@ export const LIMIT_MS = 30_000;
 /** The same for what the server works on for long: a project with all that is in it, the whole Bin. */
 export const LONG_MS = 5 * 60_000;
 
-export interface Reply<T = unknown> { ok: boolean; status: number; data: T | null; error: string | null }
+/** `late`: nobody had answered when the time was over. Without it, status 0 means that the line broke off, often at once. */
+export interface Reply<T = unknown> { ok: boolean; status: number; data: T | null; error: string | null; late?: boolean }
 
 /** `limit`: longer where the server has much to do first. Given up too early, a delete is called failed and happens all the same. */
 export async function send<T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELETE", url: string, body?: unknown, limit = LIMIT_MS): Promise<Reply<T>> {
@@ -29,8 +30,8 @@ export async function send<T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELE
     if (res.status === 401) refused();
     const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
     return { ok: res.ok, status: res.status, data: res.ok ? data : null, error: res.ok ? null : data?.error ?? null };
-  } catch {
-    return { ok: false, status: 0, data: null, error: null };
+  } catch (e) {
+    return { ok: false, status: 0, data: null, error: null, late: e instanceof DOMException && e.name === "TimeoutError" };
   }
 }
 
