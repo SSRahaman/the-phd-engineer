@@ -35,6 +35,7 @@ meta/complete.json                      last, with the SHA-256 of the index
 | While it runs | What happens |
 | --- | --- |
 | A file is deleted | It is named under `missing`. The backup is whole |
+| A file is still being uploaded | It is not in the backup, and nothing is said about it |
 | A file cannot be read, or changes while it is read | The download breaks off, and the browser says so |
 | A row changes | It is in the file as it was when its page was read |
 | A table, collection or folder is found that is in no plan | It is named under `leftOut`, not copied |

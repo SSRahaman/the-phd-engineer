@@ -42,6 +42,9 @@ export function isKeyClash(err: unknown): err is ObjectKeyClash {
   return err instanceof Error && err.name === "ObjectKeyClash";
 }
 
+/** The names this store gives to files that are not finished: `tempFor` and `deleteIfOlder`. */
+const UNFINISHED = /\.[0-9a-f]{12}\.(part|gone)$/;
+
 /**
  * Local-filesystem object store — the portable default (the Cloud Storage adapter in
  * gcsObjects.ts sits behind the same interface).
@@ -142,16 +145,20 @@ export class FsObjectStore implements ObjectStore {
     return this.walk(prefix, null, limit, () => null);
   }
 
+  /**
+   * >>> WHY without this store's own unfinished files: an upload that is running grows while it is read,
+   * and a backup broke off on it (#card1351). `list` names them, for the clean-up of uploads that were given up.
+   */
   async listAfter(prefix: string, after: string | null, limit: number): Promise<ObjectListing[]> {
     return this.walk(prefix, after, limit, (err) => {
       if (errCode(err) === "ENOENT" || errCode(err) === "ENOTDIR") return null;   // nothing there, or gone since
       throw err;
-    });
+    }, UNFINISHED);
   }
 
   /**
    * The walk behind both listings. `unread` says what a folder or file that cannot be read means:
-   * it answers null (nothing there) or throws.
+   * it answers null (nothing there) or throws. Files named like `leaveOut` do not count.
    *
    * >>> The prefix goes through the same path-guard as a key, so it cannot escape the root either.
    * `after` is only ever compared, never made into a path.
@@ -161,7 +168,7 @@ export class FsObjectStore implements ObjectStore {
    * key they contribute gives the identical order here, so `limit` cuts the same keys on a laptop
    * and in the cloud — without first walking everything under the prefix.
    */
-  private async walk(prefix: string, after: string | null, limit: number, unread: (err: unknown) => null): Promise<ObjectListing[]> {
+  private async walk(prefix: string, after: string | null, limit: number, unread: (err: unknown) => null, leaveOut?: RegExp): Promise<ObjectListing[]> {
     const clean = cleanObjectPrefix(prefix);
     const dirPart = clean.endsWith("/") ? clean.slice(0, -1) : clean.includes("/") ? clean.slice(0, clean.lastIndexOf("/")) : "";
     const namePart = clean.endsWith("/") ? "" : clean.slice(clean.lastIndexOf("/") + 1);
@@ -172,7 +179,7 @@ export class FsObjectStore implements ObjectStore {
       if (!dirents) return;
       const entries: { at: string; p: string; isDir: boolean }[] = [];
       for (const d of dirents) {
-        if (rel === dirPart && namePart && !d.name.startsWith(namePart)) continue;
+        if ((rel === dirPart && namePart && !d.name.startsWith(namePart)) || leaveOut?.test(d.name)) continue;
         const p = path.join(abs, d.name);
         // a symlink is whatever it points at (the object root may live on another disk)
         const isDir = d.isSymbolicLink() ? ((await stat(p).catch(() => null))?.isDirectory() ?? false) : d.isDirectory();

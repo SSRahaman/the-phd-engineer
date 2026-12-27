@@ -828,6 +828,27 @@ test("gcs listAfter: an outage in the middle of a walk throws; it never reads as
   } finally { await fake.close(); }
 });
 
+test("fs listAfter: a file that is still being written, or was left half written, is not listed (#card1351)", async () => {
+  // The backup reads what this names. It broke off when somebody uploaded a large file meanwhile.
+  const { root, done } = await fsRoot();
+  try {
+    const store = new FsObjectStore(root);
+    await store.put("drive/a", "whole");
+    let go!: () => void;
+    const waiting = new Promise<void>((r) => { go = r; });
+    const upload = store.putStream("drive/b", Readable.from((async function* () { yield Buffer.from("first half, "); await waiting; yield Buffer.from("second half"); })()));
+    for (let i = 0; i < 200 && (await readdir(path.join(root, "drive"))).length < 2; i++) await pause(5);
+    await writeFile(path.join(root, "drive/a.0123456789ab.part"), "from a server that died");
+    await writeFile(path.join(root, "drive/a.0123456789ab.gone"), "from a sweep that died");
+    const after = async () => (await store.listAfter("drive/", null, 10)).map((o) => o.key);
+    assert.deepEqual(await after(), ["drive/a"]);
+    assert.equal((await keys(store, "drive/")).length, 4, "`list` names them: the clean-up of uploads that were given up finds them so");
+    go();
+    await upload;
+    assert.deepEqual(await after(), ["drive/a", "drive/b"]);
+  } finally { await done(); }
+});
+
 test("fs listAfter: a folder this process may not read throws, where `list` counts it as empty", { skip: process.getuid?.() === 0 ? "root may read everything" : undefined }, async () => {
   const { root, done } = await fsRoot();
   const closed = path.join(root, "rich/closed");
