@@ -17,24 +17,26 @@ The full design is the build spec (SPEC §2 to §6); this README is the map.
 
 | File | What it does | Who imports it |
 |------|--------------|----------------|
-| `contract.ts` | **The contract.** Types of every request and answer (`DocNode`, `DocVersion`, `WriteResult`, `Manifest`, `Part`, `DocsPolicy`, …), every error code with its HTTP status and a plain message (`DocError`), every limit (`LIMITS`), the `.claude` shape helpers (`isManagedClaudePath`, `isGenerated`, `isProtected`, `holdsProtected`, `scopeOf`), the generated skill path, the reserved skill names, and the managed-block markers. Imports nothing. | everything below; the UI (`src/components/docs/`); the routes; the tests |
-| `paths.ts` | `cleanDocPath(input, {folder?, scopes?})` — turns any input into a clean docs path or throws `DocError(400, bad_path / reserved / claude_path)`. `checkDocPath` is the same without the throw. Small helpers: `parentOf`, `ancestorsOf`, `isWithin`. | every route and service function that takes a path; the UI for form checks |
+| `contract.ts` | **The contract.** Types of every request and answer (`DocNode`, `DocVersion`, `WriteResult`, `Manifest`, `Part`, `DocsPolicy`, …), every error code with its HTTP status and a plain message (`DocError`), every limit (`LIMITS`), the `.claude` shape helpers (`isManagedClaudePath`, `isGenerated`, `isProtected`, `holdsProtected`, `scopeOf`), the generated skill path, the reserved skill names, and the managed-block markers. Imports nothing. | `paths.ts`, `pageTree.ts`, `links.ts`; the tests |
+| `paths.ts` | `cleanDocPath(input, {folder?, scopes?})` — turns any input into a clean docs path or throws `DocError(400, bad_path / reserved / claude_path)`. `checkDocPath` is the same without the throw. Small helpers: `parentOf`, `ancestorsOf`, `isWithin`. | `pageTree.ts`, `projectSync.ts`; `lib/fileName.ts`; the tests |
 | `pageTree.ts` | Documentation pages as the folders they are kept in: `buildPageTree`, reading order, folder names in plain words, `findPages`, `firstPage`. Pure, no React. Imports only `contract.ts` and `paths.ts`. | `DocPageList.tsx`, `DocsTab.tsx`, `SharedReader.tsx`; `lib/sharing.ts` for `pagePath`; `test/docsPageTree.test.ts` |
 | `links.ts` | Links between documentation pages: `linksBetween` finds the page a relative link leads to among the pages the reader was given, `headingSlug` names a heading the way GitHub does. Pure, imports only `contract.ts`. | `PageText.tsx`, `MarkdownViewer.tsx`; `images.ts` for `pathFrom`; `test/docsLinks.test.ts` |
+| `projectSync.ts` | What `phd docs sync` and the page agree on: which files are pages or pictures (`parseFile`), a page's path and id (`docPath`, `fileId`, `pathTaken`), the list with its fingerprints (`manifest`), and removing a page that nobody changed meanwhile (`removePage`). Server only. | the routes `projects/[id]/docs/sync` and `docs/[id]`; `lib/projectContext.ts`, `download.ts`; `test/projectSync.test.ts` |
+| `download.ts` | The pages of one choice (`selected`, `docsFor`, `withText`), their pictures and pasted files, and all of it as one ZIP. Server only. | the route `projects/[id]/docs/download`; `lib/sharing.ts` for a guest |
+| `images.ts` | `rewriteScreenshots` gives each picture of a page the address this reader may open. Only a picture of the same documentation counts. Imports only `links.ts`. | `DocsTab.tsx`; `lib/sharing.ts`, `download.ts` |
+| `rules.ts` | The sentences that tell Claude to keep both documentations current. | `lib/standingRules.ts`, `agentBriefing.ts`, `projectContext.ts`, `promptTemplate.ts`, `mcp/rpc.ts`; `api/mcp/tools.ts` |
 | `README.md` | this map | — |
 
-The rest of the folder is built on top of these two (SPEC §14.2, dashboard backend): `content.ts`
-(content rules for `.claude` files), `service.ts` (writes, versions, moves, deletes),
-`scaffold.ts` (each scope's `.claude` folder and the managed block), `memory.ts` (memory as files),
-`migrate.ts` (old docs and memory rows into files), `search.ts`, `sweep.ts` (unused bytes), `digest.ts`
-(the SOP digest after a fetch). Add each to the table above when it lands.
+**Not built yet:** the `.claude` folder of each scope, versions and memory as files. `contract.ts` and
+`paths.ts` are the first part of that design ([cloud-docs.md](../../../docs/designs/cloud-docs.md) §14), so they
+hold rules that nothing uses today. Add each new file to the table above when it lands.
 
 ## The shared test vectors
 
 | File | Covers | Run by |
 |------|--------|--------|
 | `test/fixtures/docs-paths.json` | every path rule (SPEC §2.3), NFC/NFD pairs, the Turkish I, case collisions, and the `.claude` shapes with nested and read-only parts | `test/docsPaths.test.ts`; the agent's `test/claudeSync.test.mjs` (it keeps its own copy of the `.claude` rules in `lib/claudePaths.mjs`) |
-| `test/fixtures/claude-content.json` | the content rules for `.claude` files (SPEC §4.4): text only, sizes, `SKILL.md` front matter, inline shell, `@` imports, credentials | `test/docsContent.test.ts` (once `content.ts` exists); `test/docsPaths.test.ts` checks that the file is well formed |
+| `test/fixtures/claude-content.json` | the content rules for `.claude` files (SPEC §4.4): text only, sizes, `SKILL.md` front matter, inline shell, `@` imports, credentials | nothing yet, it waits for the content rules; `test/docsPaths.test.ts` checks that the file is well formed |
 
 Credential-shaped values in `claude-content.json` are fake and stored in pieces (the test joins them),
 so no secret scanner flags the file. Non-ASCII characters in both files are written as `\uXXXX`, so an

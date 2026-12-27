@@ -11,16 +11,17 @@ on the device and on the server.
 
 ## The copy rule
 
-The engine is written only here. The dashboard runs a generated copy in
-`the-phd-engineer-project-dashboard/src/lib/codemap/engine/`, written by
-`node scripts/sync-codemap-engine.mjs` (run in `the-phd-engineer/`). Each copied file starts with one
+The engine is written only here. **The dashboard has no copy yet:** its side of the code map is not
+built. When it is, `node scripts/sync-codemap-engine.mjs` (run in `the-phd-engineer/`) writes a copy to
+`the-phd-engineer-project-dashboard/src/lib/codemap/engine/`. Each copied file starts with one
 generated line (`// GENERATED from …`; this README gets it as an HTML comment), then the original
-byte for byte. A change here must ship with the re-synced copy, or the dashboard's
-`codemapEngineCopy.test.ts` fails. `--check` writes nothing and exits 1 when the copy is behind.
+byte for byte. From then on a change here ships with the re-synced copy, and a test in the dashboard
+(`codemapEngineCopy.test.ts`, still to be written) compares the two. `--check` writes nothing and
+exits 1 when the copy is behind.
 The script refuses (exit 2, nothing written) when there is no dashboard package beside this one, a
 link on the way to the target, or a target file it did not generate.
 
-The dashboard imports the `.mjs` files from TypeScript (`allowJs`) and takes its types from
+The dashboard will import the `.mjs` files from TypeScript (`allowJs`) and take its types from
 `index.d.ts` (import the types from `…/engine/index`, without an extension: TypeScript looks for
 `index.d.mts` behind an `.mjs` path, not `index.d.ts`).
 
