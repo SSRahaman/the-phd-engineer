@@ -14,7 +14,7 @@ export function ServerAway() {
   const looking = useLiveStatus() === "connecting";
   if (!useServerAway()) return null;
   return (
-    <div className="page">
+    <div className="page shell-line">
       <div className="notice notice-action">
         {/* Only the sentence is read out: the button changes at each look, also at those nobody asked for. */}
         <p role="status"><strong>The server cannot be reached.</strong> What you see here may be old.</p>
