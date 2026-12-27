@@ -101,7 +101,8 @@ function useFiles(projectId?: string) {
     places: (pasted) => answer(`/api/files/places${pasted ? "" : "?pasted=0"}`, SEARCH_LIMIT_MS),
   }), [projectId]);
   useEffect(() => feed.open(), [feed]);
-  useLive({ areas: ["attachments", "assets", "drive", "trash", "projects"], projectId }, (ev) => void (ev.action === "resync" ? feed.back() : feed.read()));
+  // Look up anew after a "create" as well: Claude Code sends one when a conversation that shows pictures is stored, and they can be in the list already.
+  useLive({ areas: ["attachments", "assets", "drive", "trash", "projects"], projectId }, (ev) => void (ev.action === "resync" ? feed.back() : feed.read(ev.area === "attachments" && ev.action === "create")));
   return { feed, ...useSyncExternalStore(feed.watch, feed.state, feed.state) };
 }
 
