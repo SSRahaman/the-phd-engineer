@@ -3,9 +3,9 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 27 Dec 2026 — the open cards, second release: typed words, a lost connection, the backup file, agent 0.3.6
+## 27 Dec 2026 — the open cards, second release: typed words, a lost connection, the backup file, agent 0.3.6 (live since 15:02)
 
-**Live:** commit `COMMIT2`, revision `REVISION2`, agent **0.3.6**. To go back: `phd-engineer-00055-som`, and reload open tabs. **Not further back** once a
+**Live:** commit `3fea1e1`, revision `phd-engineer-00057-xeg`, agent **0.3.6**. To go back: `phd-engineer-00055-som`, and reload open tabs. **Not further back** once a
 computer runs 0.3.6: it repeats an adding call that got no answer, and an older dashboard stores it twice.
 
 | Card | What changed | Where the reasons are |
@@ -47,20 +47,25 @@ computer runs 0.3.6: it repeats an adding call that got no answer, and an older 
 - Each part had a second reader who tried to break it. Three more read the joined release: access and data, the pages, old callers. They found one loss of
   words on the way back to the older release, one in the Drive and several smaller faults. All are repaired, apart from what stands below.
 
+- The candidate without traffic and then the live site: signed out, every page, a test project, the kept lists, one skill sent with `phd skills sync` and one
+  saved by Claude's tool. Connect's own command took a copy of a computer from 0.3.2 to 0.3.6.
+
 **Known and not fixed.** A request typed while the dashboard does not answer is not in the log later; the conversation that holds it is sent. A
 conversation that begins without a connection gets the dashboard's tools only after `/mcp` and a reconnect of phd. An upload under a taken name in the
 Drive replaces the old file for good (#card1581, next release). An open page does not say by itself that the sign-in has ended; the next click or save does
 (#card1582, next release). Not tested: Safari, Firefox, a real phone, a real screen reader, Windows, Linux and the Firestore emulator. The stores pass on
 a real PostgreSQL 19. Six test files of the dashboard still expect the in-memory database there.
 
-**Being built, each on its own local branch** (not on GitHub; `git branch --list 'part-*'`). A part is finished when a second person tried to break
-it. Then it comes to `main` and this table moves up:
+**Being built** (local branches, not on GitHub). A part is finished when a second person tried to break it. `integrate3` joins them, and comes to `main`
+with the third release:
 
 | Branch | Cards | What it is about |
 |---|---|---|
 | `part-i-backup` | #card1353 | loading a backup into a new dashboard, on a Mac mini too |
-| `part-m-found` | #card1566 to #card1568, #card1570, #card1571 | what the second readers of the first release found beside their cards |
-| `part-p-gone` (on top of `part-m-found`) | #card1576 | nothing is stored any more for a project that was deleted for good |
+| `integrate3` | #card1566 to #card1568, #card1570, #card1571 | what the second readers of the first release found beside their cards |
+| `integrate3` | #card1576 | nothing is stored any more for a project that was deleted for good |
+| `integrate3` | #card1581 | an upload under a taken name asks, and the older file goes to the Bin |
+| not begun | #card1582 | an open page says when the sign-in has ended |
 
 To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
 `review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs` makes the documentation's pictures.
