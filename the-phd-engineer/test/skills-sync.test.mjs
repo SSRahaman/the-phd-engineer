@@ -805,9 +805,14 @@ test("a small install: a file of the person's at the place of one that is in the
   put({ "data/big.txt": "my own small note\n", "SKILL.md": md("# Edited") });
   let r = await sync("field-notes");
   assert.equal(r.code, 1, "with something to send, the person decides first");
-  assert.doesNotMatch(r.stdout, /not part of it:/, "each file is named once");
-  assert.match(r.stdout, /the skill has another file of that name, which this small install left in the cloud: data\/big\.txt/);
+  assert.doesNotMatch(r.stdout, /not part of/, "the skill does have a file of that name");
+  assert.match(r.stdout, /nothing was sent: 1 file here is your own, not the skill's/);
+  assert.match(r.stdout, /the skill has another file of that name, which this small install left in the cloud, and yours would take its place: data\/big\.txt/);
   assert.ok(!fake.pending.has("field-notes"));
+  put({ "mine.txt": "private\n" });
+  r = await sync("field-notes");
+  assert.match(r.stdout, /nothing was sent: 2 files here are your own, not the skill's\n\s+not part of it: mine\.txt\n\s+the skill has another file of that name/, "each file is named once");
+  rmSync(at("mine.txt"));
 
   put({ "SKILL.md": md() });
   r = await sync("field-notes");

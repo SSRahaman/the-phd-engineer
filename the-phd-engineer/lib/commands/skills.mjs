@@ -311,8 +311,19 @@ function skillNamed(given, ctx) {
 }
 
 async function sendToo(r) {
-  say(`  ${b(printable(r.name))}  ${plural(r.own.length, "file")} here ${r.own.length === 1 ? "is" : "are"} not part of the skill in the library: ${some(r.own)}`);
+  printYours(r, `  ${b(printable(r.name))}  `);
   return /^y(es)?$/i.test(await ask(`  Send ${r.own.length === 1 ? "it" : "them"} too? [y/N] `));
+}
+
+/**
+ * The files that need a word before they go, in the stop and in the question alike. >>> RULE: a yes for one at the place of a
+ * file in the cloud replaces the skill's own. That is said before the yes, never only after it (#card1561).
+ */
+function printYours(r, start) {
+  const cloud = r.ownAtCloud, own = r.own.filter((p) => !cloud.includes(p));
+  say(`${start}${plural(r.own.length, "file")} here ${r.own.length === 1 ? "is" : "are"} ${cloud.length ? "your own, not the skill's" : "not part of the skill in the library"}`);
+  if (own.length) say(`      not part of it: ${some(own)}`);
+  if (cloud.length) say(`      the skill has another file of that name, which this small install left in the cloud, and yours would take its place: ${some(cloud)}`);
 }
 
 /**
@@ -375,9 +386,7 @@ function printSynced(r, folder) {
       return say(dim("      Until then only this computer has the change."));
     }
     case "added":
-      say(`  ${bad("✗")} ${name}  nothing was sent: ${plural(r.own.length, "file")} here ${r.own.length === 1 ? "is" : "are"} not part of the skill in the library`);
-      list("not part of it: ", r.own.filter((p) => !r.ownAtCloud.includes(p)));
-      list("the skill has another file of that name, which this small install left in the cloud: ", r.ownAtCloud);
+      printYours(r, `  ${bad("✗")} ${name}  nothing was sent: `);
       return say(`      ${dim(`send ${r.own.length === 1 ? "it" : "them"} too:`)} phd skills sync ${r.name} --add${r.leaving.length ? " --delete" : ""}     ${dim(`or move ${r.own.length === 1 ? "it" : "them"} out of the folder and run this again`)}`);
     case "both":
       say(`  ${bad("✗")} ${name}  changed here AND in the library since ${printable(r.from)}, so nothing was touched`);
