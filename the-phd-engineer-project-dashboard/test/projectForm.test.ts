@@ -17,6 +17,7 @@ Object.assign(process.env, { PHD_DB_BACKEND: "memory", PHD_OBJECTS_BACKEND: "fs"
 delete process.env.PHD_GCS_BUCKET;
 delete process.env.PHD_AUTH;
 
+const { readsOf } = await import("./readMeter");
 const { getStore, resetStores } = await import("../src/lib/store");
 const { MemoryRows } = await import("../src/lib/store/memoryRows");
 const { PATCH } = await import("../src/app/api/projects/[id]/route");
@@ -60,6 +61,13 @@ test("another field changed meanwhile, the same save sent twice and an older tab
   const p = await there();
   assert.deepEqual([p.description, p.setupGuide], ["A shop for coffee.", null]);
   assert.equal((await save({ setupGuide: "yarn", was: { setupGuide: "" } })).status, 200, "it was empty when the form was opened, and still is");
+});
+
+test("a save looks at the project once, and the store once more as it writes", async () => {
+  const { save } = await opened();
+  // The file tree and the code graph are part of the project, so each look at it can be 2 MB. Only the memory store counts.
+  const { projects = 0 } = (await readsOf(() => save({ description: "A shop for coffee.", was }))).by;
+  assert.ok(projects <= 2, `${projects} looks`);
 });
 
 test("a name that is taken is told apart from a field that was changed", async () => {

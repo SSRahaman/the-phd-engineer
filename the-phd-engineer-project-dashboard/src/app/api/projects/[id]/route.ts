@@ -120,7 +120,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const named = Object.keys(patch).filter((k) => typeof was[k] === "string"), next = wordsOf(patch, named);
     const changed = (now: Record<string, string>) => json({ error: "Someone changed this project after you began. Choose which text to keep.", code: "changed", now }, 409);
     let updated: Project | null = null;
-    for (let look = 1, present: Project | null = current; !updated; look++, present = await store.getProject(id)) {
+    for (let look = 1; !updated; look++) {
+      const present = look === 1 ? current : await store.getProject(id);
       if (!present) return fail("project not found", 404);
       // >>> RULE: `was` is compared with what this caller is served, and `now` says no more than that. An address stored
       // long ago can hold a token, and the credential is for an admin's eyes. The same words sent again are no conflict.
