@@ -12,6 +12,8 @@ import home from "./home.webp";
 import homeDark from "./home.dark.webp";
 import newProject from "./new-project.webp";
 import newProjectDark from "./new-project.dark.webp";
+import searchBox from "./search-box.webp";
+import searchBoxDark from "./search-box.dark.webp";
 import shareDocs from "./share-docs.webp";
 import shareDocsDark from "./share-docs.dark.webp";
 
@@ -22,5 +24,6 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/files-unused.webp": { light: filesUnused, dark: filesUnusedDark },
   "/guide/home.webp": { light: home, dark: homeDark },
   "/guide/new-project.webp": { light: newProject, dark: newProjectDark },
+  "/guide/search-box.webp": { light: searchBox, dark: searchBoxDark },
   "/guide/share-docs.webp": { light: shareDocs, dark: shareDocsDark },
 };

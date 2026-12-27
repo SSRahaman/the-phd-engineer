@@ -331,10 +331,16 @@ A shared project shows its name, description, columns and card titles. A shared 
     id: "search",
     group: "Every day",
     title: "Find anything",
-    body: `Press **Cmd K** on a Mac or **Ctrl K** on another computer. On a phone, use the magnifier at the top. One box searches projects, boards, cards, notes, documents, rules, memory, conversations, computers, skills and the names of files in **Drive**.
+    body: `One box searches projects, boards, cards, notes, documents, rules, memory, conversations, computers, skills and the names of files in **Drive**.
 
-- **Type a few words.** Each word you add makes the list shorter. Capital letters do not matter, but spelling does.
-- **Open a result** with the arrow keys and Return, or select it. A document opens at once, a note opens the list of notes. Esc closes the box.
+1. Choose **Search** at the top of the menu, or press **Cmd K** on a Mac and **Ctrl K** on another computer. On a phone, use the magnifier at the top.
+2. Type a few words. Each word you add makes the list shorter. Capital letters do not matter, but spelling does.
+3. Select a result to open it, or use the arrow keys and Enter. Esc closes the box.
+
+![The search box with the word opening, and the document, file, card and conversation it found](/guide/search-box.webp)
+
+A document opens at once, a note opens the list of notes.
+
 - **Type a short name** such as \`#card12\` to go straight to that card.
 - **Leave the box empty** to see what you opened lately and every page of the app.
 

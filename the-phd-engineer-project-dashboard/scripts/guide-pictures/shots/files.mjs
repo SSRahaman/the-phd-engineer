@@ -56,7 +56,7 @@ You should see "Thank you for your message".
 
 | You ask about | We answer |
 |---|---|
-| The opening hours | On the same day |
+| What we sell | On the same day |
 | An order | Within one day |
 | A refund | Within two days |
 `,
@@ -133,6 +133,12 @@ const files = {
       },
       marks: [{ target: { css: "[role=dialog] input[type=email]" }, number: 2, side: "right" }, { target: "User documentation", number: 3, side: "right" }, { target: "Grant view access", number: 4 }],
       crop: { of: { window: true }, by: 16 },
+    },
+    {
+      name: "search-box", open: "/", size: [1040, 720],
+      act: async (s) => { await s.click({ text: "Search" }); await s.type({ css: "input[aria-label='Search the workspace']" }, "opening"); await s.until({ text: "Sessions" }); },
+      marks: [{ target: { css: "input[aria-label='Search the workspace']" }, number: 2, side: "right" }, { target: { css: "[role=option]" }, number: 3, side: "right" }],
+      crop: { of: { window: true }, by: 12 },
     },
   ],
 };
