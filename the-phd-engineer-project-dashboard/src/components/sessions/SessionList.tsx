@@ -1,14 +1,16 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Search, Star, X } from "lucide-react";
 import type { ClaudeSession } from "@/lib/claude/sessions";
 import { useLive } from "@/lib/useLive";
 import { useRuntime } from "@/components/RuntimeProvider";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Spinner } from "@/components/ui/Spinner";
 import { StatusDot } from "@/components/ui/StatusDot";
+import { useFetched } from "@/components/ui/useFetched";
 
 /*
   Claude Code sessions from every device, most recently active first. With `projectId` it is that
@@ -22,24 +24,14 @@ import { StatusDot } from "@/components/ui/StatusDot";
 */
 
 export type SessionRow = ClaudeSession & { name: string | null; starred: boolean };
-interface Loaded { query: string; sessions: SessionRow[] }
 
 export const sessionTitle = (s: { name: string | null; title: string | null }): string => s.name || s.title || "Untitled session";
-
-async function fetchSessions(query: string): Promise<SessionRow[] | null> {
-  const res = await fetch(`/api/claude/sessions?${query}`, { cache: "no-store" }).catch(() => null);
-  const body = res?.ok ? ((await res.json().catch(() => null)) as { sessions?: SessionRow[] } | null) : null;
-  return body?.sessions ?? null;
-}
 
 export function SessionList({ projectId }: { projectId?: string }) {
   const { live } = useRuntime();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
-  const [data, setData] = useState<Loaded | null>(null);
-  const [failed, setFailed] = useState(false);
   const [projects, setProjects] = useState<ReadonlyMap<string, string>>(new Map());
-  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 250);
@@ -47,20 +39,16 @@ export function SessionList({ projectId }: { projectId?: string }) {
   }, [text]);
 
   const query = new URLSearchParams({ ...(projectId ? { project: projectId } : {}), ...(q ? { q } : {}) }).toString();
-  // Read again whenever the search changes or `tick` moves (the reader came back, a live event, the once-a-minute check).
-  const load = useCallback(() => setTick((t) => t + 1), []);
-  useEffect(() => {
-    let current = true;
-    void fetchSessions(query).then((list) => {
-      if (!current) return;
-      setFailed(!list);
-      if (list) setData({ query, sessions: list });
-    });
-    return () => { current = false; };
-  }, [query, tick]);
+  // Read again whenever the search changes, the reader comes back, on a live event and in the once-a-minute check.
+  const { data, failed, reload: load } = useFetched<{ sessions: SessionRow[] }>(`/api/claude/sessions?${query}`);
   useLive({ areas: ["claude", "devices"], projectId }, load);
+  // The rows of the search before stay until the new answer is here, and only until then.
+  const [before, setBefore] = useState<SessionRow[]>();
+  if (data && data.sessions !== before) setBefore(data.sessions);
+  const loading = data === undefined;
+  const sessions = loading ? before : data?.sessions;
 
-  const anyActive = data?.sessions.some((s) => s.status === "active") ?? false;
+  const anyActive = sessions?.some((s) => s.status === "active") ?? false;
   useEffect(() => {
     if (!live || !anyActive) return;
     const t = setInterval(load, 60_000);
@@ -74,9 +62,6 @@ export function SessionList({ projectId }: { projectId?: string }) {
       .catch(() => {});
   }, [projectId]);
 
-  const sessions = data?.sessions ?? [];
-  const loading = data?.query !== query && !failed;
-
   return (
     <div>
       <div className="filter-bar">
@@ -86,16 +71,12 @@ export function SessionList({ projectId }: { projectId?: string }) {
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && text) { e.stopPropagation(); setText(""); } }} />
           {text && <button type="button" className="icon-btn icon-btn-sm" aria-label="Clear search" onClick={() => setText("")}><X size={14} /></button>}
         </div>
-        {loading && data && <Spinner label="Updating the list" />}
+        {loading && sessions && <Spinner label="Updating the list" />}
       </div>
 
-      {!data ? (
-        failed ? (
-          <div className="panel">
-            <EmptyState title="The sessions could not be loaded." body="Check the connection and try again."
-              action={<button type="button" className="btn" onClick={() => { setFailed(false); load(); }}>Try again</button>} />
-          </div>
-        ) : (
+      {failed && <LoadFailed what="The sessions" {...failed} />}
+      {!sessions ? (
+        !failed && (
           <ul className="list card" aria-busy="true" aria-label="Loading sessions">
             {[0, 1, 2].map((i) => <li key={i} className="row"><span className="row-main"><span className="skeleton">Loading</span></span></li>)}
           </ul>

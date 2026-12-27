@@ -1,14 +1,17 @@
 "use client";
 import { MarkdownViewer } from "../MarkdownViewer";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import type { ClaudeFile } from "@/lib/claude/sync";
 import type { Device } from "@/lib/devices";
 import { humanBytes, plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { RelativeTime } from "@/components/ui/RelativeTime";
+import { Spinner } from "@/components/ui/Spinner";
+import { useFetched } from "@/components/ui/useFetched";
 
 /*
   What Claude Code has in `.claude` on each device that has this project linked: the memory files
@@ -21,124 +24,30 @@ import { RelativeTime } from "@/components/ui/RelativeTime";
   >>> Read-only. The files live on the machine; the dashboard only shows the last report.
 */
 
-interface Report { device: Device; files: ClaudeFile[] }
-
-async function get<T>(url: string): Promise<T | null> {
-  const res = await fetch(url, { cache: "no-store" }).catch(() => null);
-  return res?.ok ? ((await res.json().catch(() => null)) as T | null) : null;
-}
-
-/** The devices that have the project linked, each with what it last reported. null = the device list could not be read. */
-async function fetchReports(projectId: string): Promise<Report[] | null> {
-  const list = await get<{ devices: Device[] }>("/api/devices");
-  if (!list) return null;
-  const linked = (list.devices ?? []).filter((d) => d.paths?.[projectId]);
-  const loaded = await Promise.all(linked.map((d) => get<Report>(`/api/devices/${d.id}`)));
-  return loaded.filter((r): r is Report => r !== null).map((r) => ({
-    device: r.device,
-    files: (r.files ?? []).filter((f) => f.project === projectId || f.project === null),
-  }));
-}
+const Loading = () => (
+  <ul className="list card" aria-busy="true" aria-label="Loading memory files">
+    {[0, 1].map((i) => <li key={i} className="row"><span className="row-main"><span className="skeleton">Loading</span></span></li>)}
+  </ul>
+);
 
 export function ClaudeFiles({ projectId }: { projectId: string }) {
-  const [reports, setReports] = useState<Report[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { data, failed, reload } = useFetched<{ devices: Device[] }>("/api/devices");
   const [open, setOpen] = useState<ClaudeFile | null>(null);
-  const [tick, setTick] = useState(0);
+  useLive({ areas: ["devices", "claude"], projectId }, reload);
 
-  const load = useCallback(() => setTick((t) => t + 1), []);
-  useEffect(() => {
-    let current = true;
-    void fetchReports(projectId).then((list) => {
-      if (!current) return;
-      setFailed(!list);
-      if (list) setReports(list);
-    });
-    return () => { current = false; };
-  }, [projectId, tick]);
-  useLive({ areas: ["devices", "claude"], projectId }, load);
-
-  if (!reports) {
-    return failed ? (
-      <div className="panel">
-        <EmptyState title="The memory files could not be loaded." body="Check the connection and try again."
-          action={<button type="button" className="btn" onClick={() => { setFailed(false); load(); }}>Try again</button>} />
-      </div>
-    ) : (
-      <ul className="list card" aria-busy="true" aria-label="Loading memory files">
-        {[0, 1].map((i) => <li key={i} className="row"><span className="row-main"><span className="skeleton">Loading</span></span></li>)}
-      </ul>
-    );
-  }
-  if (reports.length === 0) {
-    return (
-      <div className="panel">
-        <EmptyState title="No device has this project linked." body="Run phd link in the project's folder on a connected device."
-          action={<Link className="btn" href="/connect">Connect a device</Link>} />
-      </div>
-    );
-  }
+  if (!data) return failed ? <LoadFailed what="The devices" {...failed} /> : <Loading />;
+  const linked = data.devices.filter((d) => d.paths?.[projectId]);
 
   return (
     <div className="stack">
-      {reports.map(({ device, files }) => {
-        const memory = files.filter((f) => f.kind === "memory");
-        const skills = files.filter((f) => f.kind === "skill");
-        return (
-          <section key={device.id} className="panel" aria-label={device.name}>
-            <header className="panel-header">
-              <h3 className="section-title truncate">{device.name}</h3>
-              <span className="meta">Seen <RelativeTime iso={device.lastSeenAt} /></span>
-            </header>
-            <div className="stack">
-            <p className="meta mono truncate">{device.paths[projectId]}</p>
-            {files.length === 0 ? <p className="muted">This device has not reported its .claude files yet.</p> : (
-              <div className="split">
-                <div className="stack-sm">
-                  <h4 className="label">Memory · {plural(memory.length, "file")}</h4>
-                  {memory.length === 0 ? <p className="muted">No memory files.</p> : (
-                    <ul className="list">
-                      {memory.map((f) => (
-                        <li key={f.id}>
-                          <button type="button" className="row list-row" onClick={() => setOpen(f)}>
-                            <span className="row-main">
-                              <span className="row-title truncate">{f.name}</span>
-                              <span className="row-meta">
-                                <span className="mono truncate">{f.rel}</span>
-                                <span>{f.project ? "This project" : "All projects"}</span>
-                              </span>
-                            </span>
-                            <span className="row-end is-inline">{humanBytes(f.size)}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                <div className="stack-sm">
-                  <h4 className="label">Skills · {skills.length}</h4>
-                  {skills.length === 0 ? <p className="muted">No skills installed.</p> : (
-                    <ul className="list">
-                      {skills.map((f) => (
-                        <li key={f.id}>
-                          <div className="row list-row">
-                            <span className="row-main">
-                              <span className="row-title truncate">{f.name}</span>
-                              {f.description && <span className="meta clamp-2">{f.description}</span>}
-                              <span className="row-meta"><span>{f.project ? "This project" : "All projects"}</span></span>
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            )}
-            </div>
-          </section>
-        );
-      })}
+      {failed && <LoadFailed what="The devices" {...failed} />}
+      {linked.length === 0 && (
+        <div className="panel">
+          <EmptyState title="No device has this project linked." body="Run phd link in the project's folder on a connected device."
+            action={<Link className="btn" href="/connect">Connect a device</Link>} />
+        </div>
+      )}
+      {linked.map((device) => <DeviceFiles key={device.id} device={device} projectId={projectId} onOpen={setOpen} />)}
 
       <Dialog open={open !== null} onClose={() => setOpen(null)} title={open?.name ?? ""} wide>
         {open && (
@@ -151,5 +60,70 @@ export function ClaudeFiles({ projectId }: { projectId: string }) {
         )}
       </Dialog>
     </div>
+  );
+}
+
+/** What one device reported last. Each device is asked for by itself: one that fails still stands in the list and says so. */
+function DeviceFiles({ device, projectId, onOpen }: { device: Device; projectId: string; onOpen: (f: ClaudeFile) => void }) {
+  const { data, failed, reload } = useFetched<{ files?: ClaudeFile[] }>(`/api/devices/${device.id}`);
+  useLive({ areas: ["devices", "claude"], projectId }, reload);
+  const files = (data?.files ?? []).filter((f) => f.project === projectId || f.project === null);
+  const memory = files.filter((f) => f.kind === "memory");
+  const skills = files.filter((f) => f.kind === "skill");
+
+  return (
+    <section className="panel" aria-label={device.name}>
+      <header className="panel-header">
+        <h3 className="section-title truncate">{device.name}</h3>
+        <span className="meta">Seen <RelativeTime iso={device.lastSeenAt} /></span>
+      </header>
+      <div className="stack">
+        <p className="meta mono truncate">{device.paths[projectId]}</p>
+        {failed && <LoadFailed what="The files of this device" line {...failed} />}
+        {!data ? !failed && <Spinner label="Loading the files of this device" /> : files.length === 0 ? <p className="muted">This device has not reported its .claude files yet.</p> : (
+          <div className="split">
+            <div className="stack-sm">
+              <h4 className="label">Memory · {plural(memory.length, "file")}</h4>
+              {memory.length === 0 ? <p className="muted">No memory files.</p> : (
+                <ul className="list">
+                  {memory.map((f) => (
+                    <li key={f.id}>
+                      <button type="button" className="row list-row" onClick={() => onOpen(f)}>
+                        <span className="row-main">
+                          <span className="row-title truncate">{f.name}</span>
+                          <span className="row-meta">
+                            <span className="mono truncate">{f.rel}</span>
+                            <span>{f.project ? "This project" : "All projects"}</span>
+                          </span>
+                        </span>
+                        <span className="row-end is-inline">{humanBytes(f.size)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="stack-sm">
+              <h4 className="label">Skills · {skills.length}</h4>
+              {skills.length === 0 ? <p className="muted">No skills installed.</p> : (
+                <ul className="list">
+                  {skills.map((f) => (
+                    <li key={f.id}>
+                      <div className="row list-row">
+                        <span className="row-main">
+                          <span className="row-title truncate">{f.name}</span>
+                          {f.description && <span className="meta clamp-2">{f.description}</span>}
+                          <span className="row-meta"><span>{f.project ? "This project" : "All projects"}</span></span>
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }

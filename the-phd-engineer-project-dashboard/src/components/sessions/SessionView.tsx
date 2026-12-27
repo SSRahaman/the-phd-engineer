@@ -13,12 +13,14 @@ import { Tooltip } from "@/components/Tooltip";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field } from "@/components/ui/Field";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { MenuButton } from "@/components/ui/Menu";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Spinner } from "@/components/ui/Spinner";
 import { StatusDot, type DotTone } from "@/components/ui/StatusDot";
 import { Swatch } from "@/components/ui/Swatch";
+import { getJson } from "@/components/ui/useFetched";
 import { sessionTitle, type SessionRow } from "./SessionList";
 
 /*
@@ -73,6 +75,8 @@ export function SessionView({ session: initial, project, initialTurns }: {
   const [busy, setBusy] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [image, setImage] = useState<string | null>(null);
+  /** The newer turns could not be read. */
+  const [unread, setUnread] = useState<{ status: number; busy: boolean } | null>(null);
   // The newest seq already asked for — advanced here, not from state, so two events in a row do not ask for the same turns.
   const cursor = useRef(initialTurns.length ? initialTurns[initialTurns.length - 1].seq : -1);
   const pulling = useRef(false);
@@ -82,11 +86,12 @@ export function SessionView({ session: initial, project, initialTurns }: {
   const pull = useCallback(async () => {
     if (pulling.current) { again.current = true; return; }
     pulling.current = true;
+    setUnread((u) => u && { ...u, busy: true });
     try {
       for (;;) {
-        const res = await fetch(`/api/claude/sessions/${id}/turns?after=${cursor.current}&limit=200`, { cache: "no-store" }).catch(() => null);
-        if (res?.status === 404) { setGone(true); return; }
-        const body = res?.ok ? ((await res.json().catch(() => null)) as TurnsReply | null) : null;
+        const { data: body, status } = await getJson<TurnsReply>(`/api/claude/sessions/${id}/turns?after=${cursor.current}&limit=200`, "no-store");
+        if (status === 404) { setGone(true); return; }
+        setUnread(body ? null : { status: status ?? 0, busy: false });
         if (!body) return;
         const fresh = body.turns.filter((t) => t.seq > cursor.current);
         if (fresh.length) {
@@ -201,6 +206,7 @@ export function SessionView({ session: initial, project, initialTurns }: {
         </>}
       />
 
+      {unread && <LoadFailed what="The session" stale {...unread} onRetry={() => void pull()} />}
       {turns.length === 0 ? (
         <div className="panel"><EmptyState title="No turns have been synced yet." /></div>
       ) : (
