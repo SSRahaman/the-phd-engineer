@@ -45,8 +45,8 @@ import { useFetched } from "./ui/useFetched";
 
 interface TemplateState {
   before: string; after: string; connected: string; skills: PromptSkills; generated: boolean;
-  /** What is stored for the part; "" while it is the generated text (lib/promptTemplate.ts). */
-  beforeSaved: string; afterSaved: string;
+  /** What is stored for the part; "" while it is the generated text (lib/promptTemplate.ts). A server of an earlier release does not say. */
+  beforeSaved?: string; afterSaved?: string;
   /** The code path of the scoped app, resolved by the server. The header uses this, never rootPath. */
   path: string | null;
   project: { ref: string; name: string; rootPath: string | null; framework: string | null; frappeApp: string | null };
@@ -161,8 +161,9 @@ function PromptPart({ which, title, copyText, t, projectId, app, reload, onSaved
   which: Part; title: string; copyText: string; t: TemplateState; projectId: string; app: string;
   reload: () => void; onSaved: (answer: TemplateState) => void;
 }) {
-  const shown = t[which], stored = t[`${which}Saved`];
-  const edit = useEdit(partName(projectId, which, app), stored);
+  const shown = t[which], known = t[`${which}Saved`], stored = known ?? "";
+  // Not known: nobody is asked about a change that nobody made. The save goes through, as it did in that release.
+  const edit = useEdit(partName(projectId, which, app), stored, known !== undefined);
   // The editor is open, with this text: the one shown before, or a generated text the person has emptied. Neither is
   // an edit. When somebody saves another text (`of` is not the stored one any more), that one is shown.
   const [open, setOpen] = useState<{ text: string; of: string } | null>(null);
@@ -182,7 +183,7 @@ function PromptPart({ which, title, copyText, t, projectId, app, reload, onSaved
       return;
     }
     const answer = (await res.json()) as TemplateState;
-    if (edit.saved(sent, answer[`${which}Saved`])) setOpen(null); else edit.wait();
+    if (edit.saved(sent, answer[`${which}Saved`] ?? sent.value)) setOpen(null); else edit.wait();
     onSaved(answer);
   }
 

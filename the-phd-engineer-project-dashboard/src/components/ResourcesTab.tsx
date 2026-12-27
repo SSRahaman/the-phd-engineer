@@ -153,9 +153,12 @@ function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
     const sent = edit.read();
     if (!sent) return;
     setBusy(true);
-    const reply = await send<{ markdown: string }>("PUT", url, { markdown: sent.value, was: sent.was });
+    const reply = await send<{ markdown?: string }>("PUT", url, { markdown: sent.value, was: sent.was });
     setBusy(false);
-    if (reply.data) { setData(reply.data); if (!edit.saved(sent, reply.data.markdown)) edit.wait(); return; }
+    // >>> WHY not the answer alone: a server that went back to the release before #card1370 says only "saved". The editor
+    // was empty then, and the next save replaced all notes with the words typed since.
+    const markdown = reply.data?.markdown ?? sent.value;
+    if (reply.data) { setData({ markdown }); if (!edit.saved(sent, markdown)) edit.wait(); return; }
     edit.wait();
     if (reply.status === 409) reload();
     toast(failure("The notes were not saved.", reply), "error");
