@@ -197,6 +197,22 @@ test("a run that is cut off between the files and git init is finished too, and 
   assert.deepEqual(wouldAdd(top, pc.env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
 });
 
+test("Ctrl+C in the middle says how far it came, and the next run does the rest", async () => {
+  const { fake, run, top, env } = await product();
+  const child = spawn(process.execPath, [CLI, "link", "--all", "--yes"], { env, cwd: top });
+  let out = "";
+  const code = await new Promise((resolve) => {
+    child.stdout.on("data", (d) => { out += d; if (/✓ backend/.test(out)) child.kill("SIGINT"); });
+    child.stderr.on("data", (d) => { out += d; });
+    child.on("close", resolve);
+  });
+  assert.equal(code, 130, out);
+  assert.match(out, /○ Stopped after 1 of 4 folders\. Run phd link --all again to go on from there\./);
+  const r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual([fake.projects.length, fake.groups.length], [4, 1]);
+});
+
 test("a bench is one project, and only the files of PhD Engineer get into its repository", async () => {
   const pc = await computer(), { fake, run, env, named, linkOf } = pc, top = bench(pc);
   let r = await run(["--all", "--yes"], path.join(top, "sites", "shop.test"));      // anywhere in the bench
