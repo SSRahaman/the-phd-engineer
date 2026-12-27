@@ -20,5 +20,6 @@
     3. After the first commit, in a terminal: git push -u origin main
 
   When Git asks for a password, put in a personal access token of demo-work, not the password of the website.
-  You make one at https://github.com/settings/personal-access-tokens, with Contents: Read and write.
+  To make one, sign in to GitHub as demo-work and open https://github.com/settings/personal-access-tokens
+  Choose this repository there, and Contents: Read and write.
   phd and Claude never see it.

@@ -240,7 +240,7 @@ A conversation belongs to the project of the folder in which you started it. Cla
 | `Authentication failed` | The token has ended or was not pasted whole. Run the same line again and paste a new one |
 | `Updates were rejected` at the first push | The repository on GitHub is not empty. Make a new one there, without a README |
 | Claude cannot push | Git waits for the token, and only you can paste it. Do one push yourself in Terminal |
-| `phd git account` says that an SSH key decides | The address begins with `git@`. The command shows the line that changes it to one with a login name |
+| **this folder has an address with an SSH key** | The address begins with `git@`, and the key on this computer decides the account. To let the login name decide, run the line that stands below the message |
 | The table shows an old state | Run `phd git` in that folder |
 
 ## Several apps in one Frappe bench
