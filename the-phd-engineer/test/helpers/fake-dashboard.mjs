@@ -44,6 +44,7 @@ export async function startFakeDashboard(opts = {}) {
     sessions: new Map(),     // sessionId → { byteCount, raw, turnCount, status, projectId, cwd, gitBranch, model, deviceId, posts }
     claudeFiles: new Map(),  // deviceId → files[]
     index: new Map(), git: new Map(), facets: new Map(), prompts: [], links: [],
+    appApis: [],             // { projectId, body }: each list of what a Frappe app offers, in the order it came
     deviceFlow: new Map(),   // device_code → { user_code, polls, status }
     approveAfterPolls: opts.approveAfterPolls ?? 2,
     interval: opts.interval ?? 5,
@@ -379,7 +380,7 @@ export async function startFakeDashboard(opts = {}) {
       return send(res, 200, { ok: true, digest: briefing(project, "prompt").digest });
     }
 
-    const proj = /^\/api\/projects\/([^/]+)\/(index|git\/snapshot|facets\/(?:frappe|rust))$/.exec(path);
+    const proj = /^\/api\/projects\/([^/]+)\/(index|app-api|git\/snapshot|facets\/(?:frappe|rust))$/.exec(path);
     if (proj && req.method === "PUT") {
       const [, id, what] = proj;
       const project = fake.projects.find((p) => p.id === id);
@@ -400,6 +401,7 @@ export async function startFakeDashboard(opts = {}) {
         return send(res, 200, { ok: true, at: body.at ?? new Date().toISOString(), repos: body.repos.length, ...own });
       }
       if (!body?.data || typeof body.data !== "object") return fail(res, 400, "data (an object) is required");
+      if (what === "app-api") { fake.appApis.push({ projectId: id, body }); return send(res, 200, { ok: true }); }
       fake.facets.set(`${id}:${what.slice(7)}`, body);
       return send(res, 200, { ok: true, ...own });
     }

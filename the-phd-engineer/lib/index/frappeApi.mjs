@@ -1,0 +1,154 @@
+/**
+ * What a Frappe app offers to everybody who builds on it (#card1670): each function with `@frappe.whitelist()` at the top level of
+ * a module, and its DocTypes with their fields. A phone app in front of the bench calls exactly these, and its Claude reads them
+ * in the dashboard (`phd_app_api`) without the bench on that computer.
+ *
+ * >>> WHY the code map's pieces (`lib/codemap/extract`): strings and comments are masked there, and a decorator or a signature may
+ * go over several lines. A second reader of Python would find other functions than the map does.
+ * >>> RULE: a default is read from the mask in which the contents of every string are blank. A text there can be a key, so it never
+ * gets as far as this list. The same for a field's `default` and `description` (`doctypeOf`).
+ * >>> RESTRICTION: only files are read. No bench is started, no function called, no site and no database asked. What was made on a
+ * site alone (a custom field, a server script) is not in a file, and not in this list.
+ * >>> `lib/push.mjs` loads this file only where there is an app to read: the map's engine is not needed for any other project.
+ */
+import { createHash } from "node:crypto";
+import { listFiles, readBytes } from "../codemap/files.mjs";
+import { cut, looksTokenShaped, scrubLiterals } from "../codemap/engine/index.mjs";
+import { doctypeOf } from "../codemap/extract/doctype.mjs";
+import { codeContext } from "../codemap/extract/regex.mjs";
+import { docAbove, pyDocstring } from "../codemap/extract/sig.mjs";
+import { runGit } from "../codemap/git.mjs";
+
+/** For each app. The dashboard cuts at the same numbers (`src/lib/appApi.ts` there). */
+export const API_LIMITS = Object.freeze({ functions: 300, docTypes: 200, fields: 80, args: 40 });
+const MAX_TYPE = 120, MAX_DEFAULT = 60;
+/** Another number when this file reads more or in another way: then every app is sent once more. */
+const VERSION = 1;
+/** Fields that hold no value. The answer of a site has none of them. */
+const LAYOUT = new Set(["Section Break", "Column Break", "Tab Break", "HTML", "Button", "Image", "Fold", "Heading"]);
+const VERBS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]);
+
+const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+const oneLine = (s) => s.replace(/\s+/g, " ").trim();
+
+/** The parts between two brackets, by the commas that stand in no bracket of their own: `[from, to]` in the text. */
+function parts(code, open, close) {
+  const out = [];
+  let depth = 0, from = open + 1;
+  for (let i = open + 1; i <= close; i++) {
+    const c = code[i];
+    if (i === close || (c === "," && !depth)) { if (code.slice(from, i).trim()) out.push([from, i]); from = i + 1; }
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+  }
+  return out;
+}
+
+/** Where `what` stands in this part, outside every bracket, or -1. A `=` that belongs to `==`, `<=` and the like is none. */
+function at(code, [from, to], what) {
+  let depth = 0;
+  for (let i = from; i < to; i++) {
+    const c = code[i];
+    if (c === what && !depth && !(what === "=" && (code[i + 1] === "=" || "=!<>:".includes(code[i - 1])))) return i;
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+  }
+  return -1;
+}
+
+/** A default as the list shows it. `code` is the mask without the contents of strings, so an empty string is the only one it can tell. */
+function defaultOf(code) {
+  const s = oneLine(code.replace(/[rbuf]{0,2}("""|'''|"|')([ \n\r\t]*)\1/gi, (_, _quote, inside) => (inside ? '"…"' : '""')));
+  return looksTokenShaped(s) ? "…" : cut(s, MAX_DEFAULT);
+}
+
+function argsOf({ code, nocom }, open, close) {
+  const args = [];
+  for (const [from, to] of parts(code, open, close)) {
+    const colon = at(code, [from, to], ":"), equals = at(code, [from, to], "="), typed = colon >= 0 && (equals < 0 || colon < equals);
+    const name = code.slice(from, typed ? colon : equals < 0 ? to : equals).trim();
+    // `*` and `/` alone separate, and `*args` cannot be sent over HTTP. `**kwargs` can: it takes every other name.
+    if (!/^(?:\*\*)?[\p{L}_][\p{L}\p{N}_]{0,99}$/u.test(name)) continue;
+    const type = typed ? cut(scrubLiterals(oneLine(nocom.slice(colon + 1, equals < 0 ? to : equals)), "type", "python"), MAX_TYPE) : "";
+    args.push({ name, ...(type && { type: looksTokenShaped(type) ? "…" : type }), ...(equals >= 0 && { default: defaultOf(code.slice(equals + 1, to)) }) });
+  }
+  return args.slice(0, API_LIMITS.args);
+}
+
+/** `whitelist(allow_guest=False, xss_safe=False, methods=None)`, given by name or in this order. */
+function rulesOf({ code, nocom }, open, close) {
+  const given = {};
+  parts(code, open, close).forEach(([from, to], i) => {
+    const equals = at(code, [from, to], "=");
+    given[equals < 0 ? ["allow_guest", "xss_safe", "methods"][i] : code.slice(from, equals).trim()] = nocom.slice(equals < 0 ? from : equals + 1, to).trim();
+  });
+  const said = given.methods ?? "", verbs = [...said.matchAll(/["']([A-Za-z]{3,7})["']/g)].map((m) => m[1].toUpperCase()).filter((v) => VERBS.has(v));
+  // A name instead of a list says at least where the answer stands. Nothing here means: each method Frappe takes.
+  return { guest: given.allow_guest === "True", methods: verbs.length ? [...new Set(verbs)] : /^(?!None$)[A-Za-z_][\w.]{0,59}$/.test(said) ? [said] : [] };
+}
+
+/** The `def` that the decorator ending on this line belongs to. Other decorators and comments may stand between them. */
+function nextDef({ codeLines, lineStarts, st }, from) {
+  for (let i = from; i < codeLines.length; i++) {
+    const line = codeLines[i];
+    if (!line.trim() || st.parenAtLine[i] > 0 || line[0] === "@") continue;
+    const m = /^(?:async[ \t]+)?def[ \t]+([\p{L}_][\p{L}\p{N}_]*)[ \t]*\(/u.exec(line);
+    return m && { name: m[1], line: i + 1, open: lineStarts[i] + m[0].length - 1 };
+  }
+  return null;
+}
+
+function functionsOf(text, file) {
+  const module = file.replace(/\.py$/, "").replace(/\/__init__$/, "").split("/");
+  if (!module.every((s) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(s))) return [];      // Python cannot import it, so nobody can call it
+  const ctx = codeContext(text, { lang: "python", rel: file }), found = new Map();
+  // Without a space before the `@`: a method of a class has one, and is called by its form and not by an address.
+  for (const m of ctx.code.matchAll(/^@(?:frappe\.)?whitelist[ \t]*\(/gm)) {
+    const open = m.index + m[0].length - 1, close = ctx.st.parenClose.get(open);
+    const def = close === undefined ? null : nextDef(ctx, ctx.lineOf(close) + 1), end = def && ctx.st.parenClose.get(def.open);
+    if (!end) continue;
+    const about = pyDocstring(ctx.lines, ctx.lineOf(end)) ?? docAbove(ctx.lines, def.line - 1, "py");
+    found.set(def.name, { name: [...module, def.name].join("."), args: argsOf(ctx, def.open, end), ...rulesOf(ctx, open, close), about, file, line: def.line });
+  }
+  return [...found.values()];
+}
+
+function docTypeOf(text) {
+  const dt = doctypeOf(text);
+  if (!dt) return null;
+  const fields = dt.fields.filter((f) => !LAYOUT.has(f.type));
+  return {
+    name: dt.name, module: dt.module, single: dt.single, table: dt.table,
+    fields: fields.slice(0, API_LIMITS.fields).map((f) => ({ name: f.name, type: f.type ?? "", ...(f.to && { to: f.to }), ...(f.choices.length && { choices: f.choices }), ...(f.required && { required: true }) })),
+    more: Math.max(0, fields.length - API_LIMITS.fields),
+  };
+}
+
+/** When the commit that is checked out was made. The dashboard does not take the list of a computer that is behind. */
+async function commitTime(dir) {
+  const { ok, out } = await runGit(dir, ["log", "-1", "--format=%cI", "--", "."]), at = Date.parse(out.trim());
+  return ok && at ? new Date(at).toISOString() : null;
+}
+
+/**
+ * Read the app `name` in `dir`, whose branch is `branch`. Both lists are in the order of the names: the dashboard compares two of them.
+ * `mark` stands for the files as they are now (their names, sizes and times). Null when it is the one in `seen`: then no file was
+ * opened, and that is all that an answer of Claude costs where nobody touched the app.
+ */
+export async function readFrappeApi(dir, name, { branch = null, seen = null } = {}) {
+  const { files } = await listFiles(dir), functions = [], docTypes = new Map();
+  const read = files.filter((f) => f.rel.startsWith(`${name}/`) && (f.lang === "python" || f.lang === "json"));
+  const mark = createHash("sha256").update(JSON.stringify([VERSION, branch, read.map((f) => [f.rel, f.size, f.mtimeMs])])).digest("hex").slice(0, 24);
+  if (mark === seen) return null;
+  for (const f of read) {
+    const bytes = readBytes(f.abs);
+    if (!bytes || (f.lang === "python" && !bytes.includes("whitelist"))) continue;      // most files of an app: read, and never taken apart
+    if (f.lang === "python") functions.push(...functionsOf(bytes.toString("utf8"), f.rel));
+    else { const dt = docTypeOf(bytes.toString("utf8")); if (dt) docTypes.set(dt.name, dt); }
+  }
+  const all = { functions: functions.sort(byName), docTypes: [...docTypes.values()].sort(byName) };
+  return {
+    mark, branch, commitAt: await commitTime(dir), functions: all.functions.slice(0, API_LIMITS.functions), docTypes: all.docTypes.slice(0, API_LIMITS.docTypes),
+    left: { functions: Math.max(0, all.functions.length - API_LIMITS.functions), docTypes: Math.max(0, all.docTypes.length - API_LIMITS.docTypes) },
+  };
+}

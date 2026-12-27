@@ -14,7 +14,7 @@ import { sameDashboard } from "./config.mjs";
 import { projectRepos, remoteOf } from "./git.mjs";
 import { fewAtATime, reportedLogin } from "./gitAccount.mjs";
 import { buildProjectIndex } from "./index/build.mjs";
-import { benchContext, isAppName, isCoreApp, scanBench } from "./index/frappe.mjs";
+import { benchContext, isAppName, isCoreApp, loneApp, scanBench } from "./index/frappe.mjs";
 import { cacheDir } from "./paths.mjs";
 import { findLink, LINK_FILE } from "./project.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
@@ -74,8 +74,34 @@ async function indexTarget(root, { facet, app, frappeApp }) {
 }
 
 /**
+ * What the own apps in `root` offer (lib/index/frappeApi.mjs): `PUT /api/projects/{id}/app-api`, one list for each app, of a bench or
+ * linked without one (#card1670). → `{ app, functions, docTypes, left, kept, from }` for each list that was sent.
+ * `changedOnly` is for the hooks: an app whose files are the ones of last time is not opened, and nothing is sent.
+ * >>> RULE: a dashboard from before that has no such address answers 404 without a sentence. Nobody is told, and the files count as
+ * sent: a request after every answer of Claude would help nobody. `phd index` sends the list whatever was sent before.
+ */
+export async function pushAppApis({ api, cfg, env = process.env, root, projectId, facet, changedOnly = false, timeoutMs = 120_000 }) {
+  const bench = facet === undefined ? await scanBench(root) : facet;
+  const apps = bench ? bench.apps.filter((a) => !a.core).map((a) => ({ name: a.name, dir: path.join(root, "apps", a.name), branch: a.branch })) : [await loneApp(root)].filter(Boolean);
+  if (!apps.length) return [];
+  const { readFrappeApi } = await import("./index/frappeApi.mjs"), sent = [];      // the engine of the code map: only where there is an app to read
+  for (const { name, dir, branch } of apps) {
+    const known = readState(env).projects[projectId]?.appApis?.[name] ?? null;
+    const list = await readFrappeApi(dir, name, { branch, seen: changedOnly ? known : null });
+    if (!list) continue;
+    const { mark, ...data } = list;
+    let answer = null;
+    try { answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/app-api`, { ...who(cfg), data: { app: name, ...data } }, { timeoutMs }); }
+    catch (e) { if (e.status !== 404 || e.body?.error) throw e; }
+    updateState((s) => { (projectState(s, projectId).appApis ??= {})[name] = mark; }, env);
+    if (answer) sent.push({ app: name, functions: data.functions.length, docTypes: data.docTypes.length, left: data.left, kept: !!answer.kept, from: answer.from ?? null });
+  }
+  return sent;
+}
+
+/**
  * Walk the project and `PUT /api/projects/{id}/index`, with the facets that apply
- * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests).
+ * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests), and what its Frappe apps offer.
  */
 export async function pushIndex({ api, cfg, env = process.env, root, projectId, app = null, onPhase = () => {}, timeoutMs = 120_000 }) {
   const id = encodeURIComponent(projectId), sent = [];
@@ -119,5 +145,7 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   // and this with the services: one that got a project of its own since then is still in the index that went up
   updateState((s) => { projectState(s, projectId).apart = built.apart.map((rel) => rel.normalize("NFC")); }, env);      // the disk of a Mac can write a name in two ways
   stamp(env, projectId, "indexedAt");
-  return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], sent, index, rust: built.rust, frappe: facet, stats: built.stats };
+  const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, timeoutMs });
+  if (apis.length) sent.push("app-api");
+  return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }

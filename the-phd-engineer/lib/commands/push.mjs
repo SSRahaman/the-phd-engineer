@@ -30,6 +30,10 @@ export async function index(argv, ctx) {
   if (r.rust) say(`    Rust: ${r.rust.crates.length} crate${r.rust.crates.length === 1 ? "" : "s"}${r.rust.toolchain ? ` · toolchain ${r.rust.toolchain}` : ""}${r.rust.edition ? ` · edition ${r.rust.edition}` : ""} · ${r.rust.dependencies.length} dependencies`);
   if (r.frappe) say(`    Frappe bench: ${plural(r.frappe.apps.length, "app")} (${r.frappe.apps.filter((a) => a.core).length} core, read-only) · ${plural(r.frappe.sites.length, "site")}${r.app ? ` · indexed app: ${r.app}` : ""}`);
   for (const name of r.linked) say(warn(`    ${name}: a link to a folder somewhere else, so it is not in the index. Move the folder itself into apps, then run phd index again`));
+  for (const a of r.apis) {
+    if (a.kept) { say(warn(`    ${a.app}: the dashboard has a newer list, from ${printable(a.from ?? "another computer")}. Run git pull in this app, then phd index again`)); continue; }
+    say(`    ${a.app} offers ${plural(a.functions, "function")} and ${plural(a.docTypes, "DocType")}${a.left.functions + a.left.docTypes ? warn(`, and ${a.left.functions + a.left.docTypes} more that the list has no room for`) : ""}`);
+  }
   if (r.frappe && !i.fileCount && !r.linked.length) say(warn("    This bench has no app of your own yet, so the index is empty. Make your first app with bench new-app, then run phd index again"));
   say(dim(`    sent: ${r.sent.map((s) => `PUT …/${s}`).join(", ")}`));
 }

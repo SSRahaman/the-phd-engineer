@@ -65,7 +65,7 @@ import { waitLock } from "./lock.mjs";
 import { memoryNote, missingMemory } from "./benchMemory.mjs";
 import { claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
 import { activeLink, benchScope, knownLinks, rememberLink } from "./project.mjs";
-import { pushGit } from "./push.mjs";
+import { pushAppApis, pushGit } from "./push.mjs";
 import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ONCE, waitingSessions } from "./sessions.mjs";
 import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop } from "./sop.mjs";
@@ -332,6 +332,12 @@ export async function runWorker(env = process.env) {
     if ((job.kind === "stop" || job.kind === "end") && claimSlot(job.projectId, "gitAt", GIT_GAP_MS, env)) {
       const g = await pushGit({ api, cfg, env, root: job.root, projectId: job.projectId });
       done.did.push(`git:${g.repos.length}`);
+      // What a Frappe app offers, for the projects that build on it (#card1670). An app that nobody touched costs one look at the
+      // times of its files, and no request.
+      try {
+        const lists = await pushAppApis({ api, cfg, env, root: job.root, projectId: job.projectId, changedOnly: true });
+        if (lists.length) done.did.push(`api:${lists.length}`);
+      } catch (e) { log("app-api", e.message); }
     }
     if (atStart || job.kind === "stop" || job.kind === "end") {
       try {

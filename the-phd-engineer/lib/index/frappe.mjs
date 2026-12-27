@@ -74,7 +74,7 @@ async function gitDirs(appDir) {
 }
 
 /** Current branch from an app's `HEAD` (`ref: refs/heads/<branch>`). */
-async function gitBranch(appDir) {
+export async function gitBranch(appDir) {
   try {
     const head = (await readFile(path.join((await gitDirs(appDir)).own, "HEAD"), "utf8")).trim();
     const m = head.match(/ref:\s*refs\/heads\/(.+)$/);
@@ -147,6 +147,20 @@ export async function isBench(root) {
 /** A single Frappe app (not a bench)? It has a top-level or one-level-down `hooks.py`. */
 export async function isFrappeAppDir(root) {
   return await exists(path.join(root, "hooks.py")) || await exists(path.join(root, path.basename(root).replace(/-/g, "_"), "hooks.py"));
+}
+
+/**
+ * The Frappe app that is linked without its bench: `{ name, dir, branch }`, or null. Never one of Frappe's own.
+ * >>> WHY by its package: a clone can have any name. `hooks.py` with an `app_name` in it is what `bench new-app` writes, and a
+ * Python project can have a file of that name without it.
+ */
+export async function loneApp(root) {
+  const folders = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && isAppName(d.name) && !SKIP.has(d.name)).map((d) => d.name);
+  for (const name of folders.sort((a, b) => Number(b === path.basename(root)) - Number(a === path.basename(root)))) {
+    if (!/^app_name\s*=/m.test(await readFile(path.join(root, name, "hooks.py"), "utf8").catch(() => ""))) continue;
+    return isFrappeApp(name, ...Object.values(await gitRemotes(root))) ? null : { name, dir: root, branch: await gitBranch(root) };
+  }
+  return null;
 }
 
 /**
