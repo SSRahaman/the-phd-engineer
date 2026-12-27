@@ -40,6 +40,12 @@ import type { MemoryEntry, Project, SopStep } from "@/lib/store/types";
   — no schema migration, and it travels with backups like every other object.
 */
 
+/**
+ * What stands in place of the prompt when its saved text could not be read. >>> RULE: say it. Claude worked without the
+ * project's own rules, and nothing in what it got showed that they were missing (#card1655).
+ */
+export const PROMPT_UNREAD = "The project's own prompt could not be read. Ask for it with phd_work_prompt before you start.";
+
 export interface PromptTemplate {
   /** §1 — the full section text: the user's saved edit, or the generated standard if unedited (markdown) */
   before: string;

@@ -152,6 +152,8 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
     listGitSnapshots(id), getFrappeFacet(id), store.listIconConfig(id),store.listAppConnections(id),
   ]);
   if (!ctx) return null;
+  // An error, as for an app of a bench below: the computer keeps the copy it has, and Claude goes on with the project's own rules there.
+  if (!ctx.workPrompt) throw new Error("The project's own prompt could not be read, so no copy of the project was made.");
   const own = (facet?.apps ?? []).filter((a) => !a.core && /^[a-z][a-z0-9_]*$/i.test(a.name));
   const bench = {...ctx.project,forgeCredentialId:null};
   // Read once for every app, and only when there is one.
