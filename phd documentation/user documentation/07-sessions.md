@@ -58,7 +58,7 @@ Do this within 30 days. After that, Claude Code deletes its own conversation fil
 
 **You should see** how many conversations were checked. Open [Sessions](https://phd-engineer-322707862847.asia-south1.run.app/sessions) and check that your conversation ends with the latest message.
 
-This brings only the conversation. Bring the project files to the second Mac separately, for example with Git, and check there that you have the right files and branch.
+This sends only the conversation. Bring the project files to the second Mac separately, for example with Git, and check there that you have the right files and branch.
 
 ## On the second Mac
 

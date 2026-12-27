@@ -7,7 +7,7 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 ## Keep a working rule
 
 1. Choose **SOP**. This stands for standard operating procedure. Read the starter steps already there.
-2. Scroll down to **New step**, below the last rule. Type a rule you can check, such as “Before changing the website, explain your plan and wait for my approval.”
+2. Scroll down to **New step**, below the last rule. Type a rule you can check, such as “Run the tests before you say it is finished.”
 3. Choose **Add step**. The two small boxes above it can stay empty, unless the rule is for one folder or needs a named skill.
 
 ![The SOP tab of a project, with a new rule typed into the box New step](screen%20shots/sop-add-step.webp)
@@ -28,7 +28,7 @@ Here is a request that you can adapt.
 
 ![The box 2. Request with a request in it, and the words Saved to dashboard above it](screen%20shots/prompt-request.webp)
 
-**You should see** **Saved to dashboard** above the box a moment after you stop typing. Your latest request is always kept there. Keep older versions in **Knowledge → Notes** if you want a history.
+**You should see** the words **Saved to dashboard** above the box a moment after you stop typing. Your latest request is always kept there. Keep older versions in **Knowledge → Notes** if you want a history.
 
 Copying by itself does not start a job. Claude begins when you send the prompt. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
 
@@ -55,7 +55,7 @@ A copied prompt has a short list called **Load these skills before you start**. 
 
 ![The skills used in a project, with Remove and Add back. One of them says why it is not in the prompt](screen%20shots/prompt-skills.webp)
 
-**You should see** **Removed from the prompt** below the name. The skill stays off the list, even when Claude uses it again. Any other skill that is not in the prompt says why: the skills library has no published skill with this name, or the prompt has its eight already.
+**You should see** the words **Removed from the prompt** below the name. The skill stays off the list, even when Claude uses it again. Any other skill that is not in the prompt says why: the skills library has no published skill with this name, or the prompt has its eight already.
 
 To ask for one skill by name, type `//` in the request and choose it. When Claude learns something a skill does not hold, the prompt asks it to send a new version. That version waits for the owner.
 
@@ -137,7 +137,7 @@ Claude keeps notes about each app beside that app’s code, so it does not have 
 
 ![The apps of a practice bench. Sales app is the project app, stock app has a button, and Frappe is read-only](screen%20shots/frappe-apps.webp)
 
-**You should see** **Project app** beside your app.
+**You should see** the words **Project app** beside your app.
 
 ### Let Claude write the notes
 

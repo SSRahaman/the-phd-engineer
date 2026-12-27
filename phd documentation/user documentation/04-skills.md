@@ -24,11 +24,11 @@ Website notes/
 1. Open [Skills](https://phd-engineer-322707862847.asia-south1.run.app/skills) and choose **Add skill**.
 2. Choose **Choose a folder**. Select **Website notes** itself and approve the browser’s file prompt. You can also drag the folder into the box.
 3. Check **Skill name**, the file count and the size. For this example, keep `website-notes` if the name is free. Reusing a name adds a version to that skill.
-4. Choose **Add skill** in the window. Leave the tab open while it reads and sends files. If you like, write `First set of website examples` in **What changed** before that.
+4. Choose **Add skill** in the window. Leave the tab open while it reads and sends files.
 
 ![The window Add a skill with the folder Website notes, its name and its three files](screen%20shots/skill-add.webp)
 
-**You should see** the page of your new skill.
+**You should see** the page of your new skill. **What changed** can stay empty. If you write a line there, such as `First set of website examples`, it stands beside the version later.
 
 **Why three files?** Claude starts with a small instruction file called `SKILL.md`. The dashboard created this file in the uploaded copy because the example folder had none. The two originals on your Mac stay where they were.
 
@@ -138,6 +138,8 @@ phd skills sync website-notes --note "What I changed"
 ```
 
 ![Terminal after both commands: one changed file is found, then sent as an update request](screen%20shots/skill-sync.webp)
+
+**You should see** what was done with the skill:
 
 - If the dashboard has the newer version, it is downloaded.
 - If your copy is newer, it is sent. It waits on the **Skills** page until the owner publishes it.
