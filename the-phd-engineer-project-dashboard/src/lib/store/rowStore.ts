@@ -1303,24 +1303,38 @@ export class RowStore implements DataStore {
       throw e;
     }
   }
-  async deleteDriveNode(nid: string, tries = 5): Promise<void> {
+  /** `cut` is the entry of a try that was refused half way. */
+  async deleteDriveNode(nid: string, tries = 5, cut?: Row): Promise<void> {
     // Snapshot the WHOLE subtree and keep every file's bytes until purge.
-    const rows = await this.subtreeRows(nid);
-    if (!rows.length) return;
-    const root = rows[0];
+    const left = await this.subtreeRows(nid);
+    if (!left.length) return;
+    const root = left[0], gone = cut ? await this.goneWith(cut, left) : [], rows = [...left, ...gone];
+    const entry = this.trashOp("drive", nid, String(root.name || "Drive item"), null, root.kind === "folder" ? `folder · ${rows.length - 1} inside` : "file", { drive_nodes: rows });
     try {
       await this.d.write([
-        this.trashOp("drive", nid, String(root.name || "Drive item"), null, root.kind === "folder" ? `folder · ${rows.length - 1} inside` : "file", { drive_nodes: rows }),
-        ...[...rows].reverse().map((r) => (r.kind === "file" ? RowStore.delAsRead("drive_nodes", r) : this.del("drive_nodes", [r])[0])),       // deepest first
+        ...(gone.length ? this.del("trash", [cut!]) : []), entry,
+        ...[...left].reverse().map((r) => (r.kind === "file" ? RowStore.delAsRead("drive_nodes", r) : this.del("drive_nodes", [r])[0])),       // deepest first
       ]);
     } catch (e) {
-      if (isStaleDoc(e) && tries > 1) return this.deleteDriveNode(nid, tries - 1);
-      throw e;
+      if (!isStaleDoc(e) || tries <= 1) throw e;
+      const half = "row" in entry && (await this.d.get("trash", String(entry.row.id)));
+      return this.deleteDriveNode(nid, tries - 1, half || cut);
     }
     // What came into one of these folders after they were read would be on no page. It goes into the Bin too.
     const folders = rows.filter((r) => r.kind === "folder").map((r) => String(r.id));
     const late = folders.length ? await this.d.find("drive_nodes", { parent_id: folders }, { only: ["id"] }) : [];
     for (const { id: lateId } of late) await this.deleteDriveNode(String(lateId), tries - 1);
+  }
+
+  /**
+   * What only the entry `cut` still has. On Firestore more than 400 rows go in several commits. When a later one is refused, the
+   * first ones are stored: without this, one folder had two entries, and neither could come back while the other was there.
+   * A row that is somewhere else by now was moved there, and is not deleted.
+   */
+  private async goneWith(cut: Row, left: Row[]): Promise<Row[]> {
+    const here = new Set(left.map((r) => r.id)), gone = RowStore.rowsIn(cut.snapshot).filter((r) => !here.has(r.id));
+    const moved = new Set((await this.d.find("drive_nodes", { id: gone.map((r) => String(r.id)) }, { only: ["id"] })).map((r) => r.id));
+    return gone.filter((r) => !moved.has(r.id));
   }
 
   // ── boards ───────────────────────────────────────────────────────────────────

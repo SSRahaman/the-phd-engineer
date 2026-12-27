@@ -47,7 +47,7 @@ The bytes are stored first, under a name that nothing has: `drive/<random id>` f
 | A move to another folder, or a new name | only the row changes | stay |
 
 - **The new version and the entry in the Bin are one write** (`putFile` in `src/lib/store/rowStore.ts`). It counts only while the row is the one that was read. Otherwise the server looks again, up to five times: somebody has replaced, renamed, moved or deleted the file in that moment.
-- **Deleting works the same way.** A version that comes in while a file is deleted gets into the Bin too, and so does a file that comes into a folder while the folder is deleted.
+- **Deleting works the same way.** A version that comes in while a file is deleted gets into the Bin too, and so does a file that comes into a folder while the folder is deleted. On Firestore a folder with more than 400 files goes in several commits. When a later one is refused, the next try takes up what the first ones deleted, so the Bin has the folder once.
 - **What is put into a folder of the Drive writes the folder along.** A folder that is gone answers 404 with a sentence, and nothing is stored.
 - **When the row was not stored, the bytes go again,** but only when no row and no entry of the Bin names them. A row can be stored although its answer got lost. After a refusal, a folder that is gone for example, only the rows are asked: nothing was stored, and the Bin would cost two reads for each file in it.
 - **A reader can hold an older row.** `readDriveFile` looks at the row again when the bytes it names are gone. The search for used pictures does so too: without the words of a text, a picture in it would count as unused.
