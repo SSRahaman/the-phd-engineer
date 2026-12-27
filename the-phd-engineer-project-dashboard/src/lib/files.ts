@@ -145,14 +145,15 @@ export function forgetUsage(): void {
        (a restored card must come back with its pictures). A table added later is read too; what
        holds no text at all is left out (`NOT_CONTENT`, `NO_TEXT`);
     2. documents kept in the object store: project prompt templates, feature notes, the product
-       (resource) docs, and every text file in the Drive;
+       (resource) docs, and every text file in the Drive, also those the bin can bring back: a text that was
+       replaced goes there (#card1581);
     3. Claude Code sessions: the images each one's turns show (see `attachmentIds` in claude/sync.ts);
     4. requests that people write on the Prompt tab and have not sent yet (#card1571).
 
   WHAT IT COSTS (Firestore): one document read per row — tables, sessions and requests are walked by
   document id (`rawReadAfter`, `afterId`), each page starting after the last id of the one before,
   so nothing is read twice and no skipped row is billed. Plus one object read per template,
-  feature-notes file, product doc and Drive text file — at most the first MAX_TEXT_BYTES of each —,
+  feature-notes file, product doc and Drive text file, in the Drive or in the bin — at most the first MAX_TEXT_BYTES of each —,
   one read per Claude session (and its turns once, for a session synced before its image list was
   kept). Several are read side by side (`READS_AT_ONCE`, `TEXTS_AT_ONCE`), and no more than that is
   in memory at a time. It runs once a day (housekeeping, and only when some file is old enough to be
@@ -246,6 +247,11 @@ function placeOf(table: string, r: Row): UsedIn {
 
 const isTextFile = (contentType: string, name: string): boolean =>
   /^(text\/|application\/json)/i.test(contentType) || /\.(md|markdown|txt)$/i.test(name);
+const isDriveText = (r: Row): r is Row & { object_key: string } => r.kind === "file" && typeof r.object_key === "string" && isTextFile(text(r.content_type), text(r.name));
+/** The files and folders of the Drive that an entry of the bin would bring back. None when its words are broken: nothing comes back from it. */
+function driveRowsIn(snapshot: unknown): Row[] {
+  try { return (JSON.parse(text(snapshot)) as Record<string, Row[]>).drive_nodes ?? []; } catch { return []; }
+}
 
 /** The uploads these texts show, each once. */
 function shownIn(texts: readonly unknown[]): string[] {
@@ -272,7 +278,7 @@ async function scanUsage(): Promise<Usage> {
   const boardProject = new Map<string, string | null>();
   const laneBoard = new Map<string, string>();
   const cardInfo = new Map<string, { label: string; lane: string }>();
-  const textFiles: Array<{ key: string; what: string; driveId: string; place: UsedIn }> = [];
+  const textFiles: Array<{ key: string; what: string; driveId?: string; place: UsedIn }> = [], binnedTexts: typeof textFiles = [];
   const inTables = new Map<string, Found[]>();
   const readTable = (table: string) => step(`the ${table.replace(/_/g, " ")} table`, async () => {
     const found: Found[] = [];
@@ -284,8 +290,10 @@ async function scanUsage(): Promise<Usage> {
       else if (table === "boards") boardProject.set(id, text(r.project_id) || null);
       else if (table === "board_columns") laneBoard.set(id, text(r.board_id));
       else if (table === "cards") cardInfo.set(id, { label: placeOf(table, r).label, lane: text(r.column_id) });
-      else if (table === "drive_nodes" && r.kind === "file" && typeof r.object_key === "string" && isTextFile(text(r.content_type), text(r.name))) {
+      else if (table === "drive_nodes" && isDriveText(r)) {
         textFiles.push({ key: r.object_key, driveId: id, what: `the Drive file "${text(r.name)}"`, place: { type: "drive", id, label: `Drive: ${short(text(r.name))}`, projectId: null } });
+      } else if (table === "trash" && r.kind === "drive") {
+        for (const f of driveRowsIn(r.snapshot).filter(isDriveText)) binnedTexts.push({ key: f.object_key, what: `the Drive file "${text(f.name)}" in the bin`, place: placeOf(table, r) });
       }
       const ids = shownIn(Object.values(r));
       if (ids.length) found.push({ ids, place: placeOf(table, r), card: table === "cards" ? id : table === "card_moves" ? text(r.card_id) : undefined });
@@ -356,6 +364,7 @@ async function scanUsage(): Promise<Usage> {
     as unused. For the same reason the bin is read even when it was empty at the start.
   */
   await eachLimit([() => readTable("trash"), async () => { inDrive = await readTexts(textFiles); }], 2, (read) => read());
+  const inBin = await readTexts(binnedTexts);
 
   /* Put together in one fixed order, whichever answer came first: the place a file names first must not change from one look to the next. */
   const places = new Map<string, UsedIn[]>();
@@ -372,6 +381,7 @@ async function scanUsage(): Promise<Usage> {
     }
   }
   textFiles.forEach((f, i) => add({ ids: inDrive[i], place: f.place }));
+  binnedTexts.forEach((f, i) => add({ ids: inBin[i], place: f.place }));
   stored.forEach((d, i) => add({ ids: inStored[i], place: d.place() }));
   /*
     >>> RESTRICTION: a request belongs to the person who writes it. Everybody here may know that it shows the file.

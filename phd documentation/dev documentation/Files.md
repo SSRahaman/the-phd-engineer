@@ -51,6 +51,7 @@ The bytes are stored first, under a name that nothing has: `drive/<random id>` f
 - **What is put into a folder of the Drive writes the folder along.** A folder that is gone answers 404 with a sentence, and nothing is stored.
 - **When the row was not stored, the bytes go again,** but only when no row and no entry of the Bin names them. A row can be stored although its answer got lost.
 - **A reader can hold an older row.** `readDriveFile` looks at the row again when the bytes it names are gone. The search for used pictures does so too: without the words of a text, a picture in it would count as unused.
+- **A text in the Bin still uses its pictures.** Restore brings it back, so the search reads the texts of the Drive that are in the Bin too, one read of the file store for each. Without that, a pasted picture that only the replaced version shows was deleted after 30 days.
 - **Restore** gives a file the next free name when its own is taken, and answers it (`as`). A file whose folder is in the Bin is refused with a sentence. A file whose folder was deleted for good comes back at the top of the Drive (`atTop`).
 - **Deleting for good** asks every row and every entry of the Bin of that kind who else names the bytes (`unreferenced`). The nightly run does this once for up to 100 files. One by one it would read the whole Bin for each.
 - **Files from before keep their older storage names,** and everything reads them as before. The next version gets a new one.

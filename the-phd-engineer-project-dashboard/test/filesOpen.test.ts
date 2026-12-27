@@ -34,6 +34,7 @@ const filesRoute = await import("../src/app/api/files/route");
 const placesRoute = await import("../src/app/api/files/places/route");
 const attachmentRoute = await import("../src/app/api/attachments/[id]/route");
 const requestRoute = await import("../src/app/api/projects/[id]/template/draft/route");
+const driveDoc = await import("../src/app/api/drive/doc/route");
 import type { FileFilter, FileInfoList, FilePlaces } from "../src/lib/fileList";
 import type { FileList } from "../src/lib/files";
 import type { Row, RowOp } from "../src/lib/store/rows";
@@ -271,6 +272,19 @@ test("something deleted while the search runs is found in the bin", async () => 
     return read(table, ...rest);
   }, () => usageIndex());
   assert.deepEqual(usage.places.get(moved.id)?.map((u) => u.type), ["bin"]);
+});
+
+test("a picture in a Drive text that was replaced or deleted is in use for as long as the Bin can bring the text back (#card1581)", async () => {
+  const store = await getStore(), before = await image("before"), inFolder = await image("in a folder");
+  const save = async (name: string, content: string, parentId: string | null = null) =>
+    assert.equal((await driveDoc.POST(new Request("http://x/api/drive/doc", { method: "POST", headers: { [PRINCIPAL_HEADER]: WRITER }, body: JSON.stringify({ name, content, parentId }) }))).status, 201);
+  await save("notes.md", `The plan ${before.md}`);
+  await save("notes.md", "Without the picture");
+  const folder = await store.createDriveFolder({ parentId: null, name: "Old plans" });
+  await save("deep.md", inFolder.md, folder.id);
+  await store.deleteDriveNode(folder.id);
+  const usage = await usageIndex(), where = (id: string) => usage.places.get(id)?.map((u) => `${u.type}: ${u.label}`);
+  assert.deepEqual([where(before.id), where(inFolder.id)], [["bin: Bin: notes.md"], ["bin: Bin: Old plans"]]);
 });
 
 test("after a failure nothing more is read", async () => {
