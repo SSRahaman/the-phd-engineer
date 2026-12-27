@@ -41,6 +41,8 @@ const { localPrincipal } = await import("../src/lib/auth/principal");
 const draftRoute = await import("../src/app/api/projects/[id]/template/draft/route");
 const oneRoute = await import("../src/app/api/trash/[id]/route");
 const binRoute = await import("../src/app/api/trash/route");
+const templateRoute = await import("../src/app/api/projects/[id]/template/route");
+const featuresRoute = await import("../src/app/api/projects/[id]/features/route");
 
 after(() => { mock.restoreAll(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -184,6 +186,24 @@ test("a session that goes on after its project was deleted for good makes no new
   assert.ok(again.ok, "the transcript is still stored");
   assert.deepEqual(await usedSkills(p.id), { skills: [], removed: [] });
   assert.deepEqual(await docs.query(registry.projectFacets(p.id)), []);
+});
+
+test("an open page that saves for a project in the Bin, or for one that is gone, leaves nothing behind either", async () => {
+  const p = await makeProject(), ctx = { params: Promise.resolve({ id: p.id }) };
+  await store.deleteProject(p.id);
+  const board = await store.createBoard({ projectId: p.id, title: "Late board" });
+  const lane = await store.createColumn({ boardId: board.id, title: "Late lane" });
+  const card = await store.createCard({ columnId: lane.id, title: "Late card" });
+  const link = { app_ref: "shop", connected_id: p.id, connected_app: "", created_at: AT, updated_at: AT };
+  await store.rawWrite("app_connections", [{ ...link, id: "late-link", project_id: "another" }, { ...link, id: "late-self", project_id: p.id }]);
+  await store.rawWrite("project_group_members", [{ id: "late-member", group_id: "g1", project_id: p.id, created_at: AT }]);
+  await purge(await entryOf(p.id));
+  assert.deepEqual([...(await heldBy([p.id, board.id, lane.id, card.id])).keys()], []);
+
+  const put = (route: { PUT: (req: Request, c: typeof ctx) => Promise<Response> }, body: object) => route.PUT(new Request("http://localhost/api", { method: "PUT", headers: PAGE, body: JSON.stringify(body) }), ctx);
+  assert.equal((await put(templateRoute, { before: "our rules" })).status, 404);
+  assert.equal((await put(featuresRoute, { docs: { api: { purpose: "words" } } })).status, 404);
+  assert.deepEqual([...(await heldBy([p.id])).keys()], []);
 });
 
 test("nothing is removed for a project that is there, or that another entry can still bring back", async () => {

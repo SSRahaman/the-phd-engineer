@@ -416,6 +416,8 @@ export async function saveTemplate(projectId: string, patch: { before?: string; 
     ...(patch.after !== undefined ? { after: patch.after } : { after: stored.after, afterExtra: stored.afterExtra }),
     updatedAt: new Date().toISOString(),
   };
+  // An open page can still save after the project was deleted. Nothing would ever remove that file (#card1563).
+  if (!(await (await getStore()).getProject(projectId))) throw new Error("project not found");
   await getObjectStore().put(KEY(projectId, app), JSON.stringify(next), "application/json");
   return { ...(await getTemplate(projectId, app)) };
 }

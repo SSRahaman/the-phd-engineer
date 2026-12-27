@@ -832,8 +832,14 @@ export class RowStore implements DataStore {
     if (await this.d.get("projects", pid)) return false;
     if ((await this.d.find("trash", { entity_id: pid }, { limit: 1, omit: ["snapshot"] })).length) return false;
     // `project_items` holds the tasks from before they became cards; the deletion never took them along.
-    // The other tables can hold a row that was written in the moment of the deletion.
-    const rows = await Promise.all([...PROJECT_OWNED, "project_items"].map(async (t) => this.del(t, await this.d.find(t, { project_id: pid }, { only: ["id"] }))));
+    // The other tables can hold what an open page saved after the deletion, a new board for example.
+    const boards = await this.d.find("boards", { project_id: pid }, { only: ["id"] });
+    const { cols, cards, moves } = await this.boardContents(boards.map((b) => b.id as string));
+    const rows = [
+      this.del("card_moves", moves), this.del("cards", cards), this.del("board_columns", cols), this.del("boards", boards),
+      ...(await Promise.all([...PROJECT_OWNED, "project_items", "project_group_members", "app_connections"].map(async (t) => this.del(t, await this.d.find(t, { project_id: pid }, { only: ["id"] }))))),
+      this.del("app_connections", await this.d.find("app_connections", { connected_id: pid }, { only: ["id"] })),
+    ];
     if (rows.some((ops) => ops.length)) await this.d.write(rows.flat());
     return true;
   }

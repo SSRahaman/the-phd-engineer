@@ -8,7 +8,7 @@ A deleted thing goes to the Bin first and can be restored. This page says what h
 
 | Where | What |
 | --- | --- |
-| Tables | Every row of the project, with the Bin entry that holds them. Tasks from before the board, and a row written in the moment of the deletion (`store.forgetProject`) |
+| Tables | Every row of the project, with the Bin entry that holds them. Tasks from before the board, and what an open page saved while the project was in the Bin, such as a new board (`store.forgetProject`) |
 | Collections | Requests nobody sent yet, access given to guests, the project's folder on each computer, Git states, what computers found in the code, the list of used skills, the state of the documentation sync |
 | File store | `assets/<project>/`, `documentation/<project>/`, the prompt templates and the feature notes of the project and of each app |
 
@@ -38,7 +38,8 @@ Until 27 Dec 2026 a picture of the documentation left its file behind until the 
 - **An unfinished purge is finished at night.** A note `purge-<project>` goes into `settings` before the entry leaves the Bin, because after that nothing says which project it was. So a server that stops in the middle loses nothing. The note leaves when every place is empty. One place that fails does not stop the others, and one project does not stop the next.
 - **The nightly run starts at the oldest entry** and stops at the first one that is too young. It removes up to 500 a night and goes on from there the next night. Before, it read the newest 500 entries, and an older one behind them stayed for ever.
 - **An entry that cannot be removed is passed over** until the next night.
-- **Nothing is written for a project that is gone.** A session that goes on is still stored. Its skills make no new list (`src/lib/skills/used.ts` asks for the project only when a list would be made).
+- **A session that goes on after the purge is still stored.** Its skills make no new list (`src/lib/skills/used.ts` asks for the project only when a list would be made). What a computer sends by itself is refused, and so are the prompt template and the feature notes.
+- **Not covered:** a page that is still open on the project can add a note, a memory entry, an SOP step, a roadmap item, a page, a log line, a cheatsheet, a file, a folder or a board after the purge. Those routes do not ask whether the project is there. The row stays, and no page shows it.
 
 ## Drafts from before 27 Dec 2026
 
@@ -51,7 +52,7 @@ Projects that were deleted for good before this release left their files and dra
 | | Before | Now |
 | --- | --- | --- |
 | Delete one card or note, 501 entries in the Bin | 506 | 1 to 4 |
-| Delete one project | the whole Bin | 23 to 26 |
+| Delete one project | the whole Bin | 27 to 30 |
 | A night with nothing to remove | up to 500 | 21 |
 
 A file or picture reads one row more for each deleted file or page of the same project, because one of them can have the same stored file.

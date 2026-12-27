@@ -39,5 +39,7 @@ export async function PUT(req: Request, ctx: Ctx) {
       navigation: typeof d.navigation === "string" ? d.navigation.slice(0, 2000) : undefined,
     };
   }
+  // Notes for a project that is gone would stay for ever (#card1563).
+  if (!(await (await getStore()).getProject(id))) return fail("project not found", 404);
   return json({ docs: await saveFeatureDocs(id, clean, app) });
 }
