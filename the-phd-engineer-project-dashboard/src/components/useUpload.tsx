@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { WhenTaken } from "@/lib/fileName";
 import { plural } from "@/lib/fmt";
 import { toast } from "./Toaster";
@@ -27,8 +27,13 @@ export interface UploadPlace {
   /** The address that takes a file of this name. */
   to: (name: string) => string;
 }
+/** `null` is Cancel. "left": the page is gone, and the person has not answered. */
+type Answer = WhenTaken | "left" | null;
 /** `given`: the name as the person knows it. `name`: the one that the server makes of it, and that is taken. */
-interface Question { taken: { given: string; name: string }[]; label: string; answer: (chosen: WhenTaken | null) => void }
+interface Question { taken: { given: string; name: string }[]; label: string; answer: (chosen: Answer) => void }
+
+/** "a.png, b.png, c.png and 27 more were": fifty names do not fit into a message. */
+const these = (names: string[]) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} ${names.length === 1 ? "was" : "were"}`;
 
 /** Sends one file. No time limit: a large one takes minutes on a slow line. */
 async function sendFile(url: string, file: File): Promise<Reply<{ replaced?: boolean }>> {
@@ -45,7 +50,9 @@ async function sendFile(url: string, file: File): Promise<Reply<{ replaced?: boo
  */
 export function useUpload(): { upload: (files: File[], place: UploadPlace) => Promise<string | null>; question: ReactNode; busy: boolean } {
   const [open, setOpen] = useState<Question | null>(null), [waiting, setWaiting] = useState(0);
-  const turn = useRef<Promise<unknown>>(Promise.resolve());
+  const turn = useRef<Promise<unknown>>(Promise.resolve()), here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  useEffect(() => () => open?.answer("left"), [open]);     // after an answer this does nothing: the first one counts
   /**
    * One selection after the other. >>> WHY: people drop once more when a slow line makes them wait. Side by side, the second
    * question took the place of the first, whose files were gone without a word, and of two versions the older could win.
@@ -62,17 +69,26 @@ export function useUpload(): { upload: (files: File[], place: UploadPlace) => Pr
     if (folder.status !== null) { toast(failure("Nothing was uploaded.", { ok: false, error: null, ...folder }), "error"); return null; }
     // The second of two files with one name is another file: nobody is asked about it, and it gets a number.
     const there = new Set(namesIn(folder.data)), asked = [...files.keys()].filter((i) => there.has(names[i]) && names.indexOf(names[i]) === i);
-    const chosen = !asked.length ? "both" : await new Promise<WhenTaken | null>((answer) => setOpen({ taken: asked.map((i) => ({ given: files[i].name, name: names[i] })), label, answer }));
-    if (!chosen) return null;
+    const chosen = !asked.length ? "both" : !here.current ? "left"
+      : await new Promise<Answer>((answer) => setOpen({ taken: asked.map((i) => ({ given: files[i].name, name: names[i] })), label, answer }));
+    if (chosen === "left") toast(`${these(files.map((f) => f.name))} not uploaded to ${label}: a name is taken there. Open the folder and upload again to choose what happens.`, "warning");
+    if (!chosen || chosen === "left") return null;
 
+    // One message for each reason, after the last file: the page shows four messages at most.
+    const failed = new Map<string, string[]>();
     let uploaded = 0, replaced = 0;
     for (const [i, file] of files.entries()) {
       // "both" for a name that is free: somebody can have taken it since the question.
       const sent = await sendFile(`${to(file.name)}&taken=${chosen === "replace" && asked.includes(i) ? "replace" : "both"}`, file);
-      if (!sent.ok) { toast(sent.error || `${file.name} was not uploaded. Check the connection and try again.`, "error"); continue; }
+      if (!sent.ok) {
+        const why = sent.error ? `: ${sent.error}` : ". Check the connection and try again.";
+        failed.set(why, [...(failed.get(why) ?? []), file.name]);
+        continue;
+      }
       uploaded++;
       if (sent.data?.replaced) replaced++;
     }
+    for (const [why, missing] of failed) toast(`${these(missing)} not uploaded${why}`, "error");
     return uploaded ? `Uploaded ${plural(uploaded, "file")} to ${label}.${replaced ? ` The older ${replaced === 1 ? "one is" : "ones are"} in the Bin.` : ""}` : null;
   }
 
@@ -95,5 +111,5 @@ export function useUpload(): { upload: (files: File[], place: UploadPlace) => Pr
       </div>
     </Dialog>
   );
-  return { upload, question, busy: waiting > 0 };
+  return { upload, question, busy: waiting > 0 && !open };
 }

@@ -35,7 +35,11 @@ const ui = await (async () => {
         import { useUpload } from "@/components/useUpload";
         export { act };
         export const words = (node) => renderToStaticMarkup(node).replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();
-        export const show = (box, onDrawn) => act(async () => createRoot(box).render(createElement(() => { onDrawn(useUpload()); return null; })));`,
+        export async function show(box, onDrawn) {
+          const root = createRoot(box);
+          await act(async () => root.render(createElement(() => { onDrawn(useUpload()); return null; })));
+          return () => act(async () => root.unmount());
+        }`,
       resolveDir: path.resolve(import.meta.dirname, ".."), loader: "tsx",
     },
     bundle: true, write: false, format: "cjs", platform: "node", jsx: "automatic", logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
@@ -43,23 +47,25 @@ const ui = await (async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "phd-upload-question-")), file = path.join(dir, "ui.cjs");
   try {
     writeFileSync(file, out.outputFiles[0].text);
-    return createRequire(import.meta.url)(file) as { act(fn: () => unknown): Promise<void>; words(node: ReactNode): string; show(box: object, onDrawn: (now: Shown) => void): Promise<void> };
+    return createRequire(import.meta.url)(file) as { act(fn: () => unknown): Promise<void>; words(node: ReactNode): string; show(box: object, onDrawn: (now: Shown) => void): Promise<() => Promise<void>> };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
 
 /** The folder on the server, and what was sent to it. `list`: how it answers when the page looks into the folder. */
-let folder: string[], sent: string[], list: () => Promise<Response>, now: Shown;
+let folder: string[], sent: string[], list: () => Promise<Response>, refuse: (name: string) => Response | null, now: Shown, leave: () => Promise<void>;
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   if (init?.method !== "POST") return list();
   const q = new URL(url, "http://localhost").searchParams, name = assetFileName(q.get("name")!), how = q.get("taken");
+  const no = refuse(name);
+  if (no) return no;
   sent.push(`${q.get("name")} ${how}`);
   const replaced = how === "replace" && folder.includes(name);
   folder.push(name);
   return Response.json({ replaced }, { status: 201 });
 }) as typeof fetch;
 beforeEach(async () => {
-  folder = ["logo.png", "my_plan.txt"]; sent = []; told.length = 0; list = async () => Response.json(folder);
-  await ui.show({ ...box }, (drawn) => { now = drawn; });
+  folder = ["logo.png", "my_plan.txt"]; sent = []; told.length = 0; list = async () => Response.json(folder); refuse = () => null;
+  leave = await ui.show({ ...box }, (drawn) => { now = drawn; });
 });
 
 const settle = () => ui.act(async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); });
@@ -109,6 +115,7 @@ test("files that are dropped while others are on their way wait: every question 
   slow.resolve();
   await settle();
   assert.match(question()!, /logo\.png/, "the first question stays until it is answered");
+  assert.equal(now.busy, false, "nothing is sent before the answer");
   await answer("Replace");
   assert.match(question()!, /my_plan\.txt/);
   await answer("Replace");
@@ -133,6 +140,33 @@ test("the folder could not be read, or only half of it: nothing is sent, and the
     const done = await drop("logo.png");
     assert.deepEqual([question(), sent, done.receipt, told.map((t) => t.split(".")[0])], [null, [], null, ["Nothing was uploaded"]]);
   }
+});
+
+test("whoever leaves the page without an answer is told that nothing was sent", async () => {
+  const told1 = "logo.png was not uploaded to pics: a name is taken there. Open the folder and upload again to choose what happens.";
+  const open = await drop("logo.png");
+  assert.match(question()!, /logo\.png/);
+  await leave();
+  await settle();
+  assert.deepEqual([sent, open.receipt, told], [[], null, [told1]], "the question went away with the page");
+
+  leave = await ui.show({ ...box }, (drawn) => { now = drawn; });
+  const slow = Promise.withResolvers<void>();
+  list = async () => { await slow.promise; return Response.json(folder); };
+  const taken = await drop("logo.png"), free = await drop("new.png");
+  await leave();
+  slow.resolve();
+  await settle();
+  assert.deepEqual([sent, taken.receipt, free.receipt], [["new.png both"], null, "Uploaded 1 file to pics."]);
+  assert.deepEqual(told, [told1, told1], "the page was gone before it could ask");
+});
+
+test("files that did not arrive are told in one message for each reason, with their number", async () => {
+  const names = Array.from({ length: 50 }, (_, i) => `photo ${i + 1}.png`);
+  refuse = (name) => { if (+name.match(/\d+/)![0] > 20) throw new TypeError("Failed to fetch"); return name === "photo_3.png" ? Response.json({ error: "too large" }, { status: 413 }) : null; };
+  const done = await drop(...names);
+  assert.equal(done.receipt, "Uploaded 19 files to pics.");
+  assert.deepEqual(told, ["photo 3.png was not uploaded: too large", "photo 21.png, photo 22.png, photo 23.png and 27 more were not uploaded. Check the connection and try again."]);
 });
 
 test("the question says the name that the person knows, and the one the file has here", async () => {
