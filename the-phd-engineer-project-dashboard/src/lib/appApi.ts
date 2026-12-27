@@ -226,14 +226,17 @@ const told = (l: Listed): ApiEntry => ({ app: l.app, branch: l.branch, commitAt:
 export interface AppApiAnswer {
   /** Every list there is, the newest first. */
   lists: ApiEntry[];
-  /** The one that was asked for: of this app and branch, or else the newest of the app, or of the project's own app. */
+  /** The one that was asked for: of this app and branch, or else the newest of the app. Without an app, the one shown first. */
   api: AppApi | null;
 }
 
 export async function readAppApi(project: Project, ask: { app?: string | null; branch?: string | null } = {}): Promise<AppApiAnswer> {
   const docs = await getDocStore(), coll = projectFacets(project.id);
   const listed = (await docs.get<Lists>(coll, LISTS))?.lists ?? [], app = ask.app?.trim().toLowerCase();
-  const own = listed.find((l) => l.app === project.frappeApp) ?? listed[0], name = app || own?.app.toLowerCase();
+  // >>> WHY the numbers count: the project app of a bench can be one that offers nothing yet, and its page and its Claude would
+  // then hear "no function" while the app beside it has fifty.
+  const own = (of: Listed[]) => of.find((l) => l.app === project.frappeApp) ?? of[0];
+  const first = own(listed.filter((l) => l.functions + l.docTypes > 0)) ?? own(listed), name = app || first?.app.toLowerCase();
   const one = listed.find((l) => l.app.toLowerCase() === name && (!ask.branch || l.branch === ask.branch));
   const list = one && await docs.get<List>(coll, one.id);
   return { lists: listed.map(told), api: one && list ? { ...told(one), functions: list.functions, docTypes: list.docTypes } : null };

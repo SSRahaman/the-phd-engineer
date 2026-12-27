@@ -84,6 +84,21 @@ test("one list for each app comes back as it was sent, with who sent it, and the
   assert.deepEqual([(await get(bench, "?app=nothing")).api, (await get(phone)).api], [null, null]);
 });
 
+test("an app that offers nothing is not the first one shown, and Claude hears which other apps there are", async () => {
+  await put(bench, list([fn("a")], [], { app: "big_shop" }));
+  await put(bench, list());
+  assert.equal((await get(bench)).api.app, "big_shop", "the project app has nothing");
+  const ref = (await store.getProjectInfo(bench))!.ref, said = await claude({ projectId: "#" + ref });
+  assert.match(said, /^big_shop offers 1 function and 0 DocTypes/);
+  assert.match(said, /\nOther apps of this project: shop_api\. Give one as `app`\.\n/);
+  assert.doesNotMatch(await claude({ projectId: "#" + ref, app: "big_shop" }), /Other apps/, "it knew which one it wants");
+  await put(bench, list([fn("b")]));
+  assert.equal((await get(bench)).api.app, "shop_api", "the project app comes first when it has something");
+  await put(bench, list([], [], { app: "big_shop" }));
+  await put(bench, list());
+  assert.equal((await get(bench)).api.app, "shop_api", "and when nobody has");
+});
+
 test("a choice list that phd cut still says that it goes on, and a DocType keeps a long name", async () => {
   const name = "Shop Order Item Extra Fee For Each Delivery Day", choices = [...Array.from({ length: 40 }, (_, i) => `Choice ${i}`), "…"];
   await put(bench, list([], [dt(name, [{ name: "kind", type: "Select", choices }])]));
