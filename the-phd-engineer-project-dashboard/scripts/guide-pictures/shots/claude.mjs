@@ -46,12 +46,24 @@ async function conversations(app, { site, computers: { home, office } }) {
   ]);
 }
 
+/** What a person asked for and what Claude wrote about it, the first entry first. */
+async function log(app, { site }) {
+  const say = (actor, action) => app.post(`/api/projects/${site.id}/log`, { actor, action, sessionId: HOURS });
+  await say("you", "Show the opening hours on the Contact page.");
+  await say("ai", "Read the SOP and #card4. Moved the card to Working on it.");
+  await say("ai", "Added a table with the opening hours to the page Contact, because they stood only at the very end of the page. Sunday says Closed.");
+  await say("ai", "Moved #card4 to UAT. To check it, open the page Contact and look at Sunday.");
+}
+/** What is added while the pictures are taken is "just now" in one run and "1 min ago" in the next. */
+const TIME = ["just now|\\d+ min ago", "2 min ago"];
+
 const sop = (w) => `/projects/${w.site.id}?tab=sop`;
 
 const claude = {
   async prepare(app, w) {
     await shortRules(app, w.site);
     await conversations(app, w);
+    await log(app, w);
     return { addRule: () => app.post(`/api/projects/${w.site.id}/sop`, { text: NEW_RULE }) };
   },
   shots: [
@@ -80,6 +92,12 @@ const claude = {
       crop: { of: [{ css: "h1" }, "More options", { css: ".turns" }], by: 16 },
     },
     { name: "phd-pull", terminal: "phd-pull" },
+    {
+      name: "claude-log", open: (w) => `/projects/${w.site.id}?tab=activity`, size: [1040, 800],
+      marks: [{ target: "Activity" }],
+      crop: { of: [{ css: "h1" }, "Share project", { css: "ol.list" }], by: 14 },
+      rewrite: [TIME],
+    },
   ],
 };
 export default claude;

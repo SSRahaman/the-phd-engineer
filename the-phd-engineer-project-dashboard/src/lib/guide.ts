@@ -858,6 +858,10 @@ Google can also copy the database every day and keep earlier versions of the fil
 
 If this session ended now, the next one should be able to continue from the board, the log and the memory alone.
 
+A person reads the log in the **Activity** tab of the project, the newest entry first. A good entry says what was done and why, or how to check it.
+
+![The Activity tab of a project, with a request and what Claude wrote about its work](/guide/claude-log.webp)
+
 ### The tools
 
 A token with **read** scope sees only the read tools. Nothing that manages access (tokens, people, settings) is a tool.

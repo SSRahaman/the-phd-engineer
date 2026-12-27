@@ -2,6 +2,8 @@
 import type { ShippedPicture } from "../../MarkdownViewer";
 import addCard from "./add-card.webp";
 import addCardDark from "./add-card.dark.webp";
+import claudeLog from "./claude-log.webp";
+import claudeLogDark from "./claude-log.dark.webp";
 import home from "./home.webp";
 import homeDark from "./home.dark.webp";
 import newProject from "./new-project.webp";
@@ -25,6 +27,7 @@ import sopEditStepDark from "./sop-edit-step.dark.webp";
 
 export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/add-card.webp": { light: addCard, dark: addCardDark },
+  "/guide/claude-log.webp": { light: claudeLog, dark: claudeLogDark },
   "/guide/home.webp": { light: home, dark: homeDark },
   "/guide/new-project.webp": { light: newProject, dark: newProjectDark },
   "/guide/phd-pull.webp": { light: phdPull, dark: phdPullDark },
