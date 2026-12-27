@@ -38,7 +38,7 @@ const services = {
     { name: "link-all-plan", terminal: "link-all-plan", folder: "My product" },
     { name: "link-all-done", terminal: "link-all-done", folder: "My product" },
     { name: "link-all-one", terminal: "link-all-one", folder: "My product" },
-    { name: "git-account-new", terminal: "git-account-new", folder: "desktop app", size: [760, 800] },
+    { name: "git-account-new", terminal: "git-account-new", folder: "desktop app", size: [760, 840] },
     { name: "git-account", terminal: "git-account", folder: "backend" },
     { name: "first-push", terminal: "first-push", folder: "backend" },
     {

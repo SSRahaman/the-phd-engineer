@@ -13,9 +13,10 @@ import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { closedRepository, repoRoot, repoState } from "../git.mjs";
 import { addressFor, appIn, askAccounts, chosenFor, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken, whyAskedAgain } from "../gitAccount.mjs";
-import { benchContext, scanBench } from "../index/frappe.mjs";
+import { benchContext, isBench, scanBench } from "../index/frappe.mjs";
 import { findOnPath } from "../install.mjs";
 import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
+import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { activeLink } from "../project.mjs";
 import { appLinks, few, findServices, holdsServices, LEFT, masterFolder } from "../services.mjs";
@@ -74,8 +75,10 @@ function typed(args) {
 /* ── what the dashboard says ──────────────────────────────────────────────────────────── */
 
 /**
- * The account chosen for the project of this folder. → `{ link, app, name, chosen, old }`, or null when there is nothing to
+ * The account chosen for the project of this folder. → `{ app, own, around, name, chosen, old }`, or null when there is nothing to
  * compare: not signed in, not linked, or a dashboard that does not know the question. `old` says how old a kept answer is.
+ * `own`: the choice was made for this very folder. >>> RULE: a repository inside a linked folder (`around`) is a new service, and one in a
+ * bench a new app, until the dashboard knows it. Taken for the project around it, it was told to go into the repository of that project.
  * @param {{ answers: Map<string, Promise<object | null>>, silent?: boolean }} asked   one question for each project, also when
  *   it has many apps, and none after the first without an answer: thirty services would wait thirty times
  */
@@ -87,10 +90,12 @@ async function ofProject({ env, cwd }, dir, asked = { answers: new Map() }) {
   if (!asked.answers.has(id)) asked.answers.set(id, asked.silent ? kept() : askAccounts({ api: clientFor(cfg, env, { timeoutMs: 8000 }), env, projectId: id }).catch(kept));
   const line = liveLine();
   line.show("  asking the dashboard…");
-  const accounts = await asked.answers.get(id), app = appIn(link, dir);
+  const accounts = await asked.answers.get(id), at = appIn(link, dir);
   line.clear();
   if (!accounts?.answered) return null;
-  return { app, name: app ?? readState(env).projects[id]?.name ?? null, chosen: chosenFor(accounts, app), old: accounts.old ?? null };
+  const app = at && sameFolder(path.join(link.root, "apps", at), dir) && await isBench(link.root) ? at : null, linked = sameFolder(link.root, dir);
+  const own = app ? Object.hasOwn(accounts.apps, app) : linked, name = app ?? (linked ? readState(env).projects[id]?.name : null) ?? null;
+  return { app, own, around: app || linked ? null : link.root, name, chosen: app && !own ? null : chosenFor(accounts, app), old: accounts.old ?? null };
 }
 
 /* ── phd git account ──────────────────────────────────────────────────────────────────── */
@@ -125,12 +130,13 @@ async function show(ctx, root) {
   say(`\n  ${b(printable(project?.name ?? path.basename(root)))}  ${dim(root)}\n`);
   if (a?.repository) row("repository", `${a.repository}${which(read)}`);
   row("account", accountWords(a));
-  const here = sameRepository(a, chosen), other = otherAccount(read, chosen);
-  if (project) row("project", !chosen ? "no account is chosen in the dashboard" : `${b(chosen.account)}${other ? warn(", another account than this folder uses") : here && a.login ? ", the same" : here ? "" : ` for ${chosen.repository ?? "its repository"}`}${project.old ? dim(`  (from ${project.old}, because the dashboard did not answer)`) : ""}`);
+  const here = sameRepository(a, chosen), other = otherAccount(read, chosen), alone = !!project?.around && !here;
+  if (alone) row("project", "none of its own yet");
+  else if (project) row("project", !chosen ? "no account is chosen in the dashboard" : `${b(chosen.account)}${other ? warn(", another account than this folder uses") : here && a.login ? ", the same" : here ? "" : ` for ${chosen.repository ?? "its repository"}`}${project.old ? dim(`  (from ${project.old}, because the dashboard did not answer)`) : ""}`);
   row("name", read.name ? printable(read.name) : "not set");
   row("e-mail", read.email ? printable(read.email) : "not set");
   say("");
-  if (a?.kind === "other") say(`  ${await holdsOthers(root, ctx.env) ? OTHERS : `To put it on GitHub: ${command(chosen?.account ?? "<login name>")}. It says each step.`}\n`);
+  if (a?.kind === "other") say(`  ${await holdsOthers(root, ctx.env) ? OTHERS : `To put it on GitHub: ${command((!alone && chosen?.account) || "<login name>")}. It says each step.`}\n`);
   if (read.guessed) say(`  A push goes to this address only when you name it: ${b(pushThere(read))}\n`);
   if (a?.kind === "key") say(`  ${warn("!")} ${keyWords(read)}.\n    Put the address without it in its place: ${b(replaceKey(read, chosen?.account ?? "<login name>"))}\n    Then delete that key on ${a.host}.\n`);
   else if (chosen && here && a.kind === "https" && (other || !a.login)) say(`  To use ${chosen.account} in this folder: ${command(chosen.account)}\n`);
@@ -193,12 +199,13 @@ async function notSet(ctx, root, login, read) {
   const a = read.addresses[0], why = (what) => `\n  ${warn("!")} The account was not set, because this folder has ${what}`;
   if (a?.kind === "ssh") {
     // `git@github-work:…` is a name from ~/.ssh/config. The dashboard may know the repository, else the name itself tells the service
-    const service = /git(?:hub|lab)/i.exec(a.host)?.[0].toLowerCase();
-    const to = a.host.includes(".") ? `${a.host}${a.path}` : (await ofProject(ctx, root))?.chosen?.repository ?? (service ? `${service}.com${a.path}` : "github.com/<owner>/<repository>.git");
+    const service = /git(?:hub|lab)/i.exec(a.host)?.[0].toLowerCase(), chosen = (await ofProject(ctx, root))?.chosen?.repository;
+    const place = (address) => address.slice(address.indexOf("/")).replace(/\.git$/i, "").toLowerCase(), known = chosen && place(chosen) === place(a.path) ? chosen : null;
+    const to = a.host.includes(".") ? `${a.host}${a.path}` : known ?? (service ? `${service}.com${a.path}` : "github.com/<owner>/<repository>.git");
     say(`${why("an address with an SSH key, and that key decides it")}.\n    With an address like this one, the login name decides:\n      ${b(`git remote ${read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${to}`))}`)}\n`);
     return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: to.includes("<") ? "" : to.slice(to.indexOf("/")) })}\n`);
   }
-  const project = await ofProject(ctx, root), known = project?.chosen?.repository, own = known ?? `github.com/${login}/${nameOnline(root)}`;
+  const project = await ofProject(ctx, root), known = project?.own ? project.chosen?.repository : null, own = known ?? `github.com/${login}/${nameOnline(root)}`;
   const host = own.split("/")[0], at = own.slice(host.length + 1), site = host === "github.com" ? "GitHub" : host;
   const { branch, lastCommit } = await repoState(root);
   // >>> RULE: the name of the branch is read, never assumed. An app from `bench new-app` can be on `version-16`
@@ -208,8 +215,8 @@ async function notSet(ctx, root, login, read) {
   say("       Choose Private, unless everybody may read the code.");
   say(`    2. In this folder: ${b(`git remote add ${remote} ${spoken(printable(`https://${login}@${own}.git`))}`)}`);
   say(`    3. ${lastCommit ? "Then" : "After the first commit"}, in a terminal: ${b(`git push -u ${remote} ${branch ? spoken(printable(branch)) : "<branch>"}`)}`);
-  if (project) say(`    4. Last: ${b("phd git")}. Then the dashboard knows the address, and you can choose the account there.`);
   say(`\n${await aboutPassword(root, login, { protocol: "https", host, path: `/${at}.git` })}`);
+  if (project) say(`\n  Afterwards run ${project.around ? `${b("phd link --all")} in the folder ${printable(path.basename(project.around))}. It makes a project for this one.` : `${b("phd git")} here. Then the dashboard knows the address, and you can choose the account there.`}`);
   if (await holdsOthers(root, ctx.env)) say(`\n  ${OTHERS}`);
   say("");
 }

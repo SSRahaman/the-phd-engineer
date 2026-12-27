@@ -214,13 +214,13 @@ test("a folder without an address: the name and the e-mail address are saved, an
   assert.equal(r.code, 1, "the account is not set yet: what stands behind && must not push");
   assert.match(r.stdout, /✓ Saved for the commits of this folder\n\n +name +Sam Office\n +e-mail +sam\.office@example\.com\n\n {2}Only this folder was changed\.\n/);
   assert.match(r.stdout, /The account was not set, because this folder has no address on GitHub or GitLab yet\.\n +To put it on GitHub as demo-work:\n\n +1\. In the browser, signed in as demo-work, open https:\/\/github\.com\/new\n +Make a repository with the name sales_app\. Leave it empty[^\n]*\n +Choose Private[^\n]*\n +2\. In this folder: git remote add origin https:\/\/demo-work@github\.com\/demo-work\/sales_app\.git\n +3\. Then, in a terminal: git push -u origin version-16\n/);
-  assert.doesNotMatch(r.stdout, /<|main|4\. /, "no project is linked here, so no dashboard waits for the address");
+  assert.doesNotMatch(r.stdout, /<|main|Afterwards/, "no project is linked here, so no dashboard waits for the address");
 
   // the two commands do what they say, and then the folder has its account
   git(dir, box.env, ...r.stdout.match(/2\. .*?: git (.*)/)[1].split(" "));
   assert.match((await phd(dir, "git", "account")).stdout, /repository +github\.com\/demo-work\/sales_app\n +account +demo-work\n/);
 
-  // the dashboard knows the repository, the folder has a name that GitHub does not take, `origin` is taken, and there is no commit yet
+  // the dashboard knows this folder, the folder has a name that GitHub does not take, `origin` is taken, and there is no commit yet
   const web = path.join(top, "Our web site (new)"); mkdirSync(web, { recursive: true });
   git(web, box.env, "init", "-q", "-b", "trunk"); git(web, box.env, "remote", "add", "origin", "/srv/git/web.git");
   r = await phd(web, "git", "account", "demo-work");
@@ -229,8 +229,33 @@ test("a folder without an address: the name and the e-mail address are saved, an
   link(web, "p_app");
   fake.accounts.p_app.project.repository = "gitlab.com/demo-shop/app";
   r = await phd(web, "git", "account", "demo-shop");
-  assert.match(r.stdout, /To put it on gitlab\.com as demo-shop:\n\n[^\n]*signed in as demo-shop, make the repository demo-shop\/app, if it is not there yet\.\n +Leave[\s\S]*git remote add gitlab https:\/\/demo-shop@gitlab\.com\/demo-shop\/app\.git\n[^\n]*git push[^\n]*\n +4\. Last: phd git\. Then the dashboard knows the address, and you can choose the account there\.\n/);
+  assert.match(r.stdout, /To put it on gitlab\.com as demo-shop:\n\n[^\n]*signed in as demo-shop, make the repository demo-shop\/app, if it is not there yet\.\n +Leave[\s\S]*git remote add gitlab https:\/\/demo-shop@gitlab\.com\/demo-shop\/app\.git\n[\s\S]*\n {2}Afterwards run phd git here\. Then the dashboard knows the address, and you can choose the account there\.\n/);
   assert.doesNotMatch(r.stdout, /github\.com\/new/);
+});
+
+test("a new service in a linked folder, and a new app in a linked bench, never go into the repository of the project around them", async () => {
+  repo(top, "https://demo-work@github.com/demo-work/my-product.git", "p_master");
+  fake.accounts.p_master = { project: { repository: "github.com/demo-work/my-product", account: "demo-work" } };
+  updateState((s) => { s.projects.p_master = { name: "My product" }; }, box.env);
+  const web = repo(path.join(top, "website"));
+  let r = await phd(web, "git", "account");
+  assert.match(r.stdout, /^\n {2}website {2}[\s\S]*project +none of its own yet\n[\s\S]*To put it on GitHub: phd git account <login name>\./);
+  r = await phd(web, "git", "account", "demo-shop");
+  assert.match(r.stdout, /Make a repository with the name website\.[\s\S]*git remote add origin https:\/\/demo-shop@github\.com\/demo-shop\/website\.git\n[\s\S]*\n {2}Afterwards run phd link --all in the folder My product\. It makes a project for this one\.\n/);
+  assert.doesNotMatch(r.stdout, /my-product/);
+  // a second name of GitHub in the settings of SSH says nothing about the server, and the project around it is no answer
+  git(web, box.env, "remote", "add", "origin", "git@work:demo-shop/website.git");
+  assert.match((await phd(web, "git", "account", "demo-shop")).stdout, /set-url origin "https:\/\/demo-shop@github\.com\/<owner>\/<repository>\.git"/);
+  // another working copy of the same repository is not a new service
+  const copy = repo(path.join(top, "copy"), "https://sam-private@github.com/demo-work/my-product.git");
+  assert.match((await phd(copy, "git", "account")).stdout, /project +demo-work, another account than this folder uses/);
+
+  benchApp("sales_app"); link(bench, "p_bench");
+  const app = benchApp("hr_tools");      // made a minute ago: the dashboard has not heard of it
+  assert.match((await phd(app, "git", "account")).stdout, /project +no account is chosen in the dashboard\n/);
+  r = await phd(app, "git", "account", "demo-shop");
+  assert.match(r.stdout, /name hr_tools\.[\s\S]*git remote add origin https:\/\/demo-shop@github\.com\/demo-shop\/hr_tools\.git\n[\s\S]*\n {2}Afterwards run phd git here\./);
+  assert.doesNotMatch(r.stdout, /sales_app/);
 });
 
 test("a folder without a repository of its own: the one above is named when it holds this folder, and left alone when it does not", async () => {

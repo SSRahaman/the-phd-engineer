@@ -200,7 +200,7 @@ One command links the whole bench. It shows what it will do, and changes nothing
 
 ![Terminal lists the two apps of the bench, asks whether to go on, and which app you work on most](screen%20shots/bench-link.webp)
 
-**You should see** a check mark beside **This folder**. The bench is now in **Projects**. The last line, **Commit**, is for developers, and you can leave it out.
+**You should see** a check mark beside **This folder**. The bench is now in **Projects**.
 
 > **Never type `git init` or `git add` in the folder of the bench yourself.** The folder `sites` holds the passwords of your databases, and `phd link --all` keeps it out of Git. The folders `sites` and `archived` never leave your computer. Do not put them on GitHub or in a shared folder.
 

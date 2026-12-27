@@ -42,7 +42,9 @@ A folder can lie in a repository that leaves it out. `phd link --all` gives a be
 
 ## A folder without an address
 
-`phd git account <login name>` saves the name and the e-mail address and lists three steps: make an empty repository on GitHub, `git remote add`, `git push -u`. The repository is the one that the dashboard has for the project, else `<login name>/<name of the folder>`. The branch is read and never assumed, because an app can be on `version-16`. When `origin` is taken by a folder on the disk, the new address gets another name. The command ends with 1, so that a push behind `&&` does not run.
+`phd git account <login name>` saves the name and the e-mail address and lists three steps: make an empty repository on GitHub, `git remote add`, `git push -u`. The repository is the one that the dashboard has for this very folder, else `<login name>/<name of the folder>`. The branch is read and never assumed, because an app can be on `version-16`. When `origin` is taken by a folder on the disk, the new address gets another name. The command ends with 1, so that a push behind `&&` does not run.
+
+**A repository inside a linked folder has no project yet.** `.phd.json` is looked for upwards, so a new service finds the one of its master folder, and a new app the one of its bench. Their choice is not its own (`own` and `around` in `ofProject`): taken for it, a new service was told to go into the repository of the master folder. The last line says how it gets a project: `phd link --all` in the folder around it, or `phd git` for an app of a bench.
 
 ## Who keeps the password
 

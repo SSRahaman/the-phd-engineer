@@ -23,3 +23,5 @@
   To make one, sign in to GitHub as demo-work and open https://github.com/settings/personal-access-tokens
   Choose this repository there, and Contents: Read and write.
   phd and Claude never see it.
+
+  Afterwards run phd link --all in the folder My product. It makes a project for this one.
