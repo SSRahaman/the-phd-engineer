@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { closestCorners, KeyboardSensor, type CollisionDetection, type DroppableContainer, type KeyboardCoordinateGetter, type KeyboardSensorProps, type PointerSensorProps } from "@dnd-kit/core";
-import { byArrow, laneThenCard, MousePenSensor } from "../src/components/board/drag";
-import { laneAt } from "../src/components/board/model";
+import { byArrow, laneThenCard, MousePenSensor, under } from "../src/components/board/drag";
+import { laneAt, placeOver } from "../src/components/board/model";
+import type { CardInfo } from "../src/lib/store/types";
 
 /*
   Which lane and which card lie under the card in the hand, and where an arrow key takes it (#card1371).
@@ -157,6 +158,24 @@ test("with the mouse a card lies in the place nearest to where it is held, whate
     const y = TOP + 2 + place * (CARD + GAP) + off;
     assert.equal(drop(laneThenCard, lanes, "T", middle(0), y + heightOf("T") / 2).over, lanes[0][place], `held ${off} px from place ${place + 1}. It stayed up to two places behind the hand`);
   }
+});
+
+test("a card from another lane goes before the card it begins at, and after the last one when it is held lower", () => {
+  /** The place `card` gets in the second lane when it is held with its top at `y`, before that lane has made room. */
+  const place = (cards: string[], card: string, y: number) => {
+    const all = targets([[card], cards]), held = inHand(middle(1), y + heightOf(card) / 2, heightOf(card));
+    const collisions = laneThenCard({
+      active: { id: card } as never, collisionRect: held, droppableContainers: all, pointerCoordinates: { x: middle(1), y }, droppableRects: new Map(all.map((d) => [d.id, d.rect.current!])),
+    });
+    const over = under({ active: { id: card, rect: { current: { initial: held, translated: held } } } as never, collisions })!;
+    return [over.laneId, placeOver(cards.map((id) => ({ id }) as CardInfo), over, card)].join(" ");
+  };
+  const top = (cards: string[], i: number) => cardBox([[], cards], 1, i).top;
+  for (const [card, cards] of [["A0", ["B0", "B1", "B2"]], ["A0", ["B0", "T", "B2"]], ["T", ["B0", "B1", "B2"]]] as const) {
+    for (let i = 0; i < 3; i++) assert.equal(place([...cards], card, top([...cards], i) + 5), "lane1 " + i, `${card} held at ${cards[i]}`);
+    assert.equal(place([...cards], card, top([...cards], 2) + CARD), "lane1 3", `${card} held below the last card`);
+  }
+  assert.equal(place([], "T", TOP + 300), "lane1 0");
 });
 
 /** What the board hears of a press at 100, 100, or of a card picked up with a key, and what follows it. The page is two plain event targets. */
