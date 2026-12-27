@@ -8,10 +8,11 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { readConfigFile, writeJsonFile } from "../lib/config.mjs";
 import { tryLock } from "../lib/lock.mjs";
+import { expectUpload } from "../lib/sessions.mjs";
 import { readState, updateState } from "../lib/state.mjs";
 import { cleanup, makeRepo, runCli, sandbox, sleep, until } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
@@ -40,17 +41,22 @@ function computer() {
   };
   /** A folder with the project's `.phd.json`, as a clone brings it. */
   c.checkout = (name, project) => makeRepo(path.join(box.root, name), box.env, { "README.md": `# ${name}\n`, ...(project ? { ".phd.json": JSON.stringify({ project, url: fake.url }) } : {}) });
-  /** Open a Claude session there and wait until its worker is done. → what the hook printed */
-  c.session = async (repo) => {
+  /** Open a Claude session there. → what the hook printed */
+  c.start = async (repo) => {
     const { file } = writeTranscript(box.claudeDir, { cwd: repo, count: 1 });
-    const before = readState(box.env).lastWorker?.at;
     const r = await run(["hook", "SessionStart", "--phd-managed"], { cwd: repo, env: { ...box.env, CLAUDE_PROJECT_DIR: repo }, input: JSON.stringify({ session_id: SESSION_A, transcript_path: file, cwd: repo, hook_event_name: "SessionStart", source: "startup" }) });
     assert.equal(r.code, 0, r.stderr);
+    return JSON.parse(r.stdout || "{}");
+  };
+  /** The same, and wait until its worker is done. */
+  c.session = async (repo) => {
+    const before = readState(box.env).lastWorker?.at;
+    const said = await c.start(repo);
     if (!existsSync(c.note) || !JSON.parse(readFileSync(c.note, "utf8")).enabled) {
       const w = await until(() => { const w = readState(box.env).lastWorker; return w && w.at !== before && w; });
       assert.ok(w?.ok, w?.error ?? "the worker of this session start was not seen");
     }
-    return JSON.parse(r.stdout);
+    return said;
   };
   c.device = () => fake.devices.get(readConfigFile(box.env).deviceId);
   boxes.push(c);
@@ -177,6 +183,28 @@ test("an update without `phd setup`, as the plugin's: the first Claude session s
   const away = await oldComputer(null), there = away.checkout("shop", "p_shop");
   fake.failNext.push({ match: /briefing/, status: 503, times: 1 });
   assert.match((await away.session(there)).systemMessage, OFF_NOW);
+});
+
+test("of several sessions that start in the same moment, one says it", async () => {
+  const c = await oldComputer(null), repo = c.checkout("shop", "p_shop");
+  const said = await Promise.all(Array.from({ length: 6 }, () => c.start(repo)));
+  assert.equal(said.filter((s) => OFF_NOW.test(s.systemMessage)).length, 1);
+});
+
+test("where phd cannot write, as on a full disk, a session still gets its brief, and a later one switches it off", { skip: process.platform === "win32" || process.getuid() === 0 }, async () => {
+  const c = await oldComputer(null), repo = c.checkout("shop", "p_shop");
+  // this session waits to be sent and goes on now, which is written down as well
+  expectUpload(c.env, readConfigFile(c.env), { sessionId: SESSION_A, file: "", cwd: repo, root: repo, projectId: "p_shop", ended: true });
+  const oldReceiver = tryLock(c.lock);
+  chmodSync(c.configDir, 0o500);
+  try {
+    const said = await c.start(repo);
+    assert.match(said.hookSpecificOutput?.additionalContext ?? "", /standing brief/);
+    assert.equal(said.systemMessage, undefined);
+  } finally { chmodSync(c.configDir, 0o700); }
+  assert.match((await c.start(repo)).systemMessage, OFF_NOW);
+  oldReceiver.release();
+  assert.deepEqual(JSON.parse(readFileSync(c.note, "utf8")), { enabled: false });
 });
 
 test("a session start looks for new pages once, so that Claude does not begin with old ones", async () => {

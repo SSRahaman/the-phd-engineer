@@ -200,7 +200,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // housekeeping that must not cost the hook anything: make sure the dashboard knows this device and this checkout
     const unknown = !isRegistered(state, cfg, env) || state.links?.[root]?.projectId !== projectId || !state.links[root].posted;
     if (unknown) detach({ ...job, kind: "start" }, env);      // that worker looks at the skills as well, once the device exists
-    goesOn(env, state, sessionId);
+    try { goesOn(env, state, sessionId); } catch (e) { debug("goes on:", e?.message); }      // a full disk must not cost the brief
     // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
     const look = !unknown && (!backgroundSync(env) || waitingSessions(state, cfg, { except: sessionId, most: 1 }).length > 0);
     // >>> The skills question travels WITH the brief request, not before it: the brief is what the

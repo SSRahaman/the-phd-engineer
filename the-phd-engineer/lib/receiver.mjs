@@ -11,7 +11,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { readJsonFile, writeJsonFile } from "./config.mjs";
-import { lockHeld } from "./lock.mjs";
+import { lockHeld, tryLock } from "./lock.mjs";
 import { CLI_PATH, configDir, lockDir } from "./paths.mjs";
 import { readState } from "./state.mjs";
 
@@ -55,13 +55,21 @@ export function startReceiver(env, cfg, manual = false) {
  * a note keeps what the person chose, and one without a note had it on without anybody asking.
  * >>> WHY "off" is written although no note means the same: a receiver of the old release still runs in
  * memory, and it ends only at a written "off". It looks every 5 seconds.
+ * >>> RULE: a note that cannot be written, as on a full disk, stops nothing: a session would start without its
+ * brief. The next start tries again.
  */
 export function endUnaskedSync(env, cfg) {
   if (choice(env) !== null || cfg.sources.token !== "config") return false;
   const last = readState(env).registered;            // an older release told Devices nothing about background sync
   if (!receiverRuns(env) && !(last && last.backgroundSync === undefined)) return false;
-  chooseBackgroundSync(env, false);
-  return true;
+  let lock;                                          // of several sessions that start in the same moment, one says it
+  try {
+    lock = tryLock(`${receiverLock(env)}-off`);
+    if (!lock || choice(env) !== null) return false;
+    chooseBackgroundSync(env, false);
+    return true;
+  } catch { return false; }
+  finally { lock?.release(); }
 }
 export const SWITCHED_OFF = [
   "Background sync is off from now on, because nobody had switched it on here. Rules and pages still arrive while you work in Claude Code.",
