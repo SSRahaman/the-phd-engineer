@@ -79,7 +79,8 @@ export function Lane({ lane, lanes, cards, matching, total, filtered, dropTarget
         )}
       </header>
       <div ref={setNodeRef} className="lane-body">
-        <SortableContext items={cards.map((c) => c.id)} strategy={verticalListSortingStrategy}>
+        {/* >>> RULE: the id is the lane's. While a card is carried, it says which lane a card belongs to (drag.ts). */}
+        <SortableContext id={lane.id} items={cards.map((c) => c.id)} strategy={verticalListSortingStrategy}>
           {cards.map((c) => (
             <CardTile key={c.id} card={c} lanes={lanes} selected={c.id === selectedId} onOpen={onOpen} onMove={onMove} />
           ))}

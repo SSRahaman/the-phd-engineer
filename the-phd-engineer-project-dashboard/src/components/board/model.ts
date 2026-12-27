@@ -51,28 +51,84 @@ export function laneCards(board: BoardData, laneId: string): CardInfo[] {
   return board.cards.filter((c) => c.columnId === laneId).sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt));
 }
 
+/** Where a lane stands on the screen, from its left to its right edge. */
+export interface LaneBox { id: string; left: number; right: number }
+
 /**
- * Where a card dropped at `visibleIndex` among a lane's VISIBLE cards belongs among ALL of the
- * lane's cards — the `toPosition` the API takes (an index that does not count the card itself).
+ * The lane at `x`, or the nearest one. Lanes stand side by side, so nothing else is asked.
  *
- * >>> WHY this exists: with a filter or a search on, the lane shows a subset. Sending the visible
- * index would drop the card in the wrong place among the hidden ones. It lands just before the
- * visible card it was dropped above; past the last visible card, just after that card.
+ * >>> RULE: the lanes and the pointer say which lane it is, never the cards. The nearest corner used to say it, and
+ * the cards beside an empty lane are nearer than the corners of that lane: the card was saved there. Exactly between
+ * two lanes the card was as far from its own new place as from the nearest card on the other side. It went over, found
+ * the same again and went back, until React stopped the page: "This page couldn't load" (#card1371).
  */
-export function fullIndex(all: CardInfo[], visible: CardInfo[], visibleIndex: number, movingId: string): number {
+export function laneAt(x: number, lanes: readonly LaneBox[]): string | null {
+  const gap = (l: LaneBox) => Math.max(l.left - x, x - l.right, 0);
+  return lanes.reduce<LaneBox | null>((near, l) => (near && gap(near) <= gap(l) ? near : l), null)?.id ?? null;
+}
+
+/** The lane to the left (-1) or to the right (1) of a lane. There is none beside the first and the last. */
+export function laneBeside(laneId: string, step: -1 | 1, lanes: readonly LaneBox[]): string | null {
+  const row = [...lanes].sort((a, b) => a.left - b.left);
+  return row[row.findIndex((l) => l.id === laneId) + step]?.id ?? null;
+}
+
+/** What lies under the card in the hand: a card, or a lane that shows none. `below`: the card hangs lower than that card. */
+export interface Under { id: string; laneId: string; below: boolean }
+
+/**
+ * How many of the cards a lane shows lie above the card in the hand.
+ * In the lane it lies in, it takes the place of the card under it. In another lane it goes before that card, or after
+ * it when it hangs below: under the last card, only that says that the end is meant.
+ */
+export function placeOver(shown: readonly CardInfo[], over: Under, cardId: string): number {
+  const at = shown.findIndex((c) => c.id === over.id);
+  if (at < 0) return shown.filter((c) => c.id !== cardId).length;
+  return at + (over.below && !shown.some((c) => c.id === cardId) ? 1 : 0);
+}
+
+/**
+ * Where a card with `at` of a lane's VISIBLE cards above it belongs among ALL of the lane's cards: the `toPosition`
+ * the API takes (an index that does not count the card itself).
+ *
+ * >>> WHY this exists: with a filter or a search on, a lane shows a subset, and a place among those says nothing about
+ * the hidden ones. The card goes right after the visible card above it, at the top right before the first one.
+ */
+export function fullIndex(all: CardInfo[], visible: CardInfo[], at: number, movingId: string): number {
   const full = all.filter((c) => c.id !== movingId);
   const shown = visible.filter((c) => c.id !== movingId);
   if (shown.length === 0) return full.length;
-  if (visibleIndex >= shown.length) return full.findIndex((c) => c.id === shown[shown.length - 1].id) + 1;
-  return Math.max(0, full.findIndex((c) => c.id === shown[Math.max(0, visibleIndex)].id));
+  const beside = shown[Math.max(0, Math.min(at, shown.length) - 1)].id;
+  return full.findIndex((c) => c.id === beside) + (at > 0 ? 1 : 0);
+}
+
+/** A place as a screen reader hears it. `visible` are the cards the lane shows, `at` how many of them lie above this one. */
+export const placeText = (visible: readonly CardInfo[], cardId: string, at: number, lane: string): string =>
+  `Place ${at + 1} of ${visible.filter((c) => c.id !== cardId).length + 1} in ${lane}.`;
+
+/** A card put into a lane: under `at` of its other cards, or under all of them. */
+export interface Move { cardId: string; laneId: string; at: number | "end" }
+
+/**
+ * The move that letting go of a card asks for, or null when it was put back in its place. `board` is the board before
+ * the drag, `visible` the cards of that lane the person could see, `at` how many of them lie above the card.
+ *
+ * >>> RULE: "its place" is the one among the VISIBLE cards. Counted among all of them, a card that was picked up and put
+ * back with a filter on went behind the hidden cards that follow it (#card1371).
+ */
+export function dropMove(board: BoardData, visible: CardInfo[], cardId: string, laneId: string, at: number): Move | null {
+  if (visible.findIndex((c) => c.id === cardId) === at) return null;
+  const all = laneCards(board, laneId), to = fullIndex(all, visible, at, cardId);
+  // As a number, the last place makes the server read the whole lane to find it.
+  return { cardId, laneId, at: to === all.filter((c) => c.id !== cardId).length ? "end" : to };
 }
 
 /** The board after moving one card — what the screen shows while the server catches up. */
-export function withCardMoved(board: BoardData, cardId: string, toLaneId: string, toPosition: number): BoardData {
+export function withCardMoved(board: BoardData, cardId: string, toLaneId: string, toPosition: number | "end"): BoardData {
   const card = board.cards.find((c) => c.id === cardId);
   if (!card) return board;
   const target = laneCards(board, toLaneId).filter((c) => c.id !== cardId);
-  target.splice(Math.max(0, Math.min(toPosition, target.length)), 0, { ...card, columnId: toLaneId });
+  target.splice(toPosition === "end" ? target.length : Math.max(0, Math.min(toPosition, target.length)), 0, { ...card, columnId: toLaneId });
   const placed = new Map(target.map((c, i) => [c.id, i]));
   return {
     ...board,
@@ -80,11 +136,8 @@ export function withCardMoved(board: BoardData, cardId: string, toLaneId: string
   };
 }
 
-/** The board with one card back where it was in `start`; what else has changed since stays. */
-export function withCardBack(board: BoardData, start: BoardData, cardId: string): BoardData {
-  const was = start.cards.find((c) => c.id === cardId);
-  return was ? withCardMoved(board, cardId, was.columnId, laneCards(start, was.columnId).findIndex((c) => c.id === cardId)) : board;
-}
+/** The board with these moves made on it, the oldest first. */
+export const withMoves = (board: BoardData, moves: readonly Move[]): BoardData => moves.reduce((b, m) => withCardMoved(b, m.cardId, m.laneId, m.at), board);
 
 /** The lane a card goes back to for rework: where work happens — never UAT, never the last lane. */
 export function reworkLane(columns: BoardColumn[]): BoardColumn | null {

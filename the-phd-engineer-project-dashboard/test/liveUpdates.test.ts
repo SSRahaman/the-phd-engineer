@@ -112,6 +112,20 @@ test("off: an open page asks for nothing, and coming back asks once", async (t) 
   assert.equal(FakeSource.made[1].readyState, FakeSource.CLOSED);
 });
 
+test("the browser's Back puts an old page on the screen: it asks at once, however short ago the last read was", async () => {
+  const { listen, readAgain } = await import("../src/lib/liveConnection");
+  for (const live of [false, true]) {
+    FakeSource.made.length = 0;
+    const heard: string[] = [], leave = listen((ev) => heard.push(ev.action), live);
+    if (live) { FakeSource.made[0].onopen!(); assert.deepEqual(heard.splice(0), ["resync"]); }
+    readAgain();
+    assert.equal(FakeSource.made.length, 1, live ? "the line that stands is used" : "the server is asked first: without it, Next loads the whole page and shows an error");
+    if (!live) { assert.deepEqual(heard, []); FakeSource.made[0].onopen!(); FakeSource.made[0].onerror!(); }
+    assert.deepEqual(heard, ["resync"], "the page is told to read again, once");
+    leave();
+  }
+});
+
 test("on: the page connects at once, lets go while hidden and reconnects when shown", async () => {
   const { listen } = await import("../src/lib/liveConnection");
   FakeSource.made.length = 0;

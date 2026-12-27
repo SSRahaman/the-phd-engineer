@@ -2,6 +2,8 @@
 
 Use `src/components/ui/useFileDrop.ts` on an upload surface. Spread its handlers on the target, add `is-over` when active, and retain the labelled picker for touch and keyboard use. The hook only consumes file transfers. Dragging text, links or board cards stays with the original control. Moving across a target’s child controls keeps its highlight.
 
+Board cards are no file drops: dnd-kit moves them, with the mouse, a pen or the keyboard. The pointer decides the lane, and the nearest card only the place in it. The rules and their tests are in [Board totals](Board.md#which-lane-and-which-place-a-dragged-card-gets).
+
 | Target | Upload path | Review check |
 | --- | --- | --- |
 | Drive | `DriveManager.upload` | Check blank space in All files and inside an empty folder. Drop on a folder tile, a list row and Upload. Check each file lands in the indicated folder once. |

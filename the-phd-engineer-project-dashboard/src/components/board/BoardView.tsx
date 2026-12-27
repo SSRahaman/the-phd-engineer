@@ -1,11 +1,10 @@
 "use client";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
-  DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners, useSensor, useSensors,
-  type Announcements, type DragEndEvent, type DragOverEvent, type DragStartEvent, type UniqueIdentifier,
+  DndContext, DragOverlay, KeyboardSensor, useSensor, useSensors,
+  type Announcements, type DragCancelEvent, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from "@dnd-kit/core";
-import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { RefreshCw, Search, X } from "lucide-react";
 import type { CardInfo, CardKind } from "@/lib/store/types";
 import { plural } from "@/lib/fmt";
@@ -19,8 +18,9 @@ import { SubTabs, useTabParam } from "../ui/Tabs";
 import { CardDrawer } from "./CardDrawer";
 import { CardFace } from "./CardFace";
 import { Lane } from "./Lane";
-import { failure, send } from "./api";
-import { LANE_STEP, NO_APP, cardMatches, fullIndex, inApp, laneCards, withCardBack, withCardMoved, type BoardData, type KindFilter } from "./model";
+import { failure } from "./api";
+import { byArrow, laneThenCard, MousePenSensor, under } from "./drag";
+import { LANE_STEP, NO_APP, cardMatches, dropMove, fullIndex, inApp, laneCards, placeOver, placeText, withMoves, type BoardData, type KindFilter, type Move } from "./model";
 import { useBoard } from "./useBoard";
 
 /*
@@ -45,14 +45,6 @@ import { useBoard } from "./useBoard";
 */
 
 const KIND_TABS = [{ id: "all", label: "All" }, { id: "task", label: "Tasks" }, { id: "bug", label: "Bugs" }] as const;
-
-/** Mouse and pen only — see the note on touch above. */
-class MousePenSensor extends PointerSensor {
-  static activators = [{
-    eventName: "onPointerDown" as const,
-    handler: ({ nativeEvent: e }: ReactPointerEvent) => e.isPrimary && e.button === 0 && e.pointerType !== "touch",
-  }];
-}
 
 /** `?card=` — the open card. Opening adds a history entry so Back closes it (a full-screen sheet on a phone). */
 function useCardParam(): [string | null, (id: string | null) => void] {
@@ -98,7 +90,11 @@ export function BoardView(props: BoardProps) {
 }
 
 function Board({ state, isBench = false }: BoardProps) {
-  const { board, openCards, setBoard, loading, failed, reload, hold, release } = state;
+  const { openCards, loading, failed, reload, move, hold, release } = state;
+  // >>> RULE: the card in the hand is only DRAWN in the lane it was carried to. Nothing is moved before it is dropped,
+  // so Escape, a changed tab or a new answer of the server leaves nothing to put back.
+  const [inHand, setInHand] = useState<Move | null>(null);
+  const board = useMemo(() => (inHand ? withMoves(state.board, [inHand]) : state.board), [state.board, inHand]);
   const lanes = board.columns;
 
   // ── what is shown ──
@@ -117,11 +113,8 @@ function Board({ state, isBench = false }: BoardProps) {
   // >>> Counts describe open work. Keep every lane searchable, including UAT and Done.
   const inScope = useMemo(() => openCards.filter((c) => inApp(c, app)), [openCards, app]);
   const tabs = KIND_TABS.map((t) => ({ ...t, count: t.id === "all" ? inScope.length : inScope.filter((c) => c.kind === t.id).length }));
-  const visible = useMemo(() => {
-    const by = new Map<string, CardInfo[]>();
-    for (const l of lanes) by.set(l.id, laneCards(board, l.id).filter((c) => cardMatches(c, filter)));
-    return by;
-  }, [board, lanes, filter]);
+  const visibleIn = useCallback((b: BoardData, laneId: string) => laneCards(b, laneId).filter((c) => cardMatches(c, filter)), [filter]);
+  const visible = useMemo(() => new Map(lanes.map((l) => [l.id, visibleIn(board, l.id)])), [board, lanes, visibleIn]);
 
   /*
     >>> WHY a lane draws only its first cards: each one is a drag target with a menu of its own. A
@@ -137,121 +130,107 @@ function Board({ state, isBench = false }: BoardProps) {
   const selected = cardId ? board.cards.find((c) => c.id === cardId) ?? null : null;
 
   // ── moving ──
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overLane, setOverLane] = useState<string | null>(null);
-  const before = useRef<BoardData | null>(null);
   const dragging = useRef(false);
   const dragEndedAt = useRef(0);
-  const dragCard = dragId ? board.cards.find((c) => c.id === dragId) ?? null : null;
+  const dragCard = inHand ? board.cards.find((c) => c.id === inHand.cardId) ?? null : null;
 
-  // The project keeps its board mounted across tabs. Release an interrupted drag on tab exit.
+  /*
+    >>> RULE: leaving the board ends the drag as Escape does. dnd-kit goes on listening when its page is gone: the next
+    Space, typed on another tab, was swallowed and saved the card in the lane it had been carried to (#card1371). It
+    gives a drag up when the window changes its size, and there is no other way to tell it.
+  */
   useEffect(() => () => {
-    if (dragging.current) {
-      release();
-      void reload();
-    }
-  }, [release, reload]);
-
-  const laneOf = useCallback((id: UniqueIdentifier | undefined | null): string | null => {
-    if (id == null) return null;
-    if (lanes.some((l) => l.id === id)) return String(id);
-    return board.cards.find((c) => c.id === id)?.columnId ?? null;
-  }, [lanes, board.cards]);
+    if (!dragging.current) return;
+    release(); // the project keeps its board while another tab is shown
+    setTimeout(() => window.dispatchEvent(new Event("resize")));
+  }, [release]);
 
   /**
-   * The cards a lane draws. >>> RULE: a drop is placed among THESE (`fullIndex`), never among cards the person cannot see.
-   * The card being dragged counts as one more, or a lane at its limit would drop it from the screen mid-drag.
+   * The cards a lane draws. The card in the hand counts as one more, or a lane at its limit would drop it from the
+   * screen mid-drag. >>> RULE: a drop is placed among THESE, never among cards the person cannot see.
    */
-  const drawnIn = (laneId: string): CardInfo[] => {
-    const cards = visible.get(laneId) ?? [];
-    return cards.slice(0, limitOf(laneId) + (dragCard?.columnId === laneId ? 1 : 0));
-  };
+  const drawnIn = (laneId: string): CardInfo[] => (visible.get(laneId) ?? []).slice(0, limitOf(laneId) + (inHand?.laneId === laneId ? 1 : 0));
 
   /**
-   * Send a move the screen already shows. `start` is the board before it.
-   * >>> RULE: when it fails, the card goes back at once, without waiting for `reload`. With no
-   * connection the reload fails too, and the card stayed in a lane it was never moved to.
-   * The message says what the screen did: an answer can be lost after the server moved the card, and
-   * then the reload shows it there.
+   * Make a move, and say so when it is refused: the board has put the card back by then. The message says what the
+   * screen did. An answer can be lost after the server moved the card, and then the next one shows it there.
    */
-  const commit = useCallback(async (start: BoardData, cardId: string, toLaneId: string, toPosition: number | "end", note?: string): Promise<boolean> => {
-    const reply = await send("PATCH", `/api/cards/${cardId}`, { toColumnId: toLaneId, toPosition, note });
-    if (!reply.ok) {
-      setBoard((b) => withCardBack(b, start, cardId));
-      if (before.current) before.current = withCardBack(before.current, start, cardId); // for a drag that began meanwhile
-      toast(failure("The card was put back where it was.", reply), "error");
-    }
-    void reload();
+  const make = useCallback(async (m: Move, note?: string): Promise<boolean> => {
+    const reply = await move(m, note);
+    if (!reply.ok) toast(failure("The card was put back where it was.", reply), "error");
     return reply.ok;
-  }, [reload, setBoard]);
+  }, [move]);
 
   /** Move a card to the end of a lane — "Move to…", the drawer's Lane field, Accept, Reopen. */
-  const moveTo = useCallback((card: CardInfo, toLaneId: string, note?: string): Promise<boolean> => {
-    if (card.columnId === toLaneId) return Promise.resolve(true);
-    setBoard((b) => withCardMoved(b, card.id, toLaneId, laneCards(b, toLaneId).length));
-    return commit(board, card.id, toLaneId, "end", note);
-  }, [board, setBoard, commit]);
+  const moveTo = useCallback((card: CardInfo, toLaneId: string, note?: string): Promise<boolean> =>
+    card.columnId === toLaneId ? Promise.resolve(true) : make({ cardId: card.id, laneId: toLaneId, at: "end" }, note), [make]);
 
   const sensors = useSensors(
     useSensor(MousePenSensor, { activationConstraint: { distance: 6 } }),
-    // Space picks up and drops; Enter is left alone so it still opens the card.
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
+    // Space picks up and drops; Enter is left alone so it still opens the card. No smooth scrolling: the next arrow
+    // key starts from where the lane has scrolled to so far, and a key held down lost steps.
+    useSensor(KeyboardSensor, { coordinateGetter: byArrow, scrollBehavior: "auto", keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] } }),
   );
 
+  /**
+   * Where the card is, for a screen reader: dnd-kit asks for these words right after each handler below.
+   * A step that did not change the place says nothing, or the first one would replace "Picked up".
+   */
+  const said = useRef("");
+  function tell(laneId: string, at: number, cardId: string, what = "") {
+    const place = placeText(visible.get(laneId) ?? [], cardId, at, lanes.find((l) => l.id === laneId)?.title ?? "the board");
+    if (what || !said.current.endsWith(place)) said.current = what + place;
+  }
+  /** The arrow keys go from card to card, so the lane they are in draws more before its last one is reached. */
+  function drawAhead(e: DragStartEvent, laneId: string, at: number) {
+    if (e.activatorEvent instanceof KeyboardEvent && at + 1 >= limitOf(laneId)) showUpTo(laneId, limitOf(laneId) + LANE_STEP);
+  }
+  /** A card and its place among the visible ones, on the board without the hand. */
+  function atRest(id: string) {
+    const card = state.board.cards.find((c) => c.id === id);
+    return card ? { card, at: visibleIn(state.board, card.columnId).indexOf(card) } : null;
+  }
+
   function onDragStart(e: DragStartEvent) {
+    const rest = atRest(String(e.active.id));
+    if (!rest) return;
+    const { card, at } = rest, laneId = card.columnId;
     hold();
     dragging.current = true;
-    before.current = board;
-    setDragId(String(e.active.id));
-    setOverLane(laneOf(e.active.id));
-    // The arrow keys go from card to card. Past the last one drawn, the next is in another lane, Done perhaps.
-    if (e.activatorEvent instanceof KeyboardEvent) for (const l of lanes) showUpTo(l.id, Infinity);
+    setInHand({ cardId: card.id, laneId, at: laneCards(board, laneId).indexOf(card) });
+    drawAhead(e, laneId, at);
+    tell(laneId, at, card.id, `Picked up ${card.title}. `);
   }
-  // Crossing into another lane moves the card there at once, so the lane makes room for it.
   function onDragOver(e: DragOverEvent) {
-    const id = String(e.active.id);
-    const to = laneOf(e.over?.id);
-    setOverLane(to);
-    const from = laneOf(id);
-    if (!to || !from || from === to) return;
-    const shown = drawnIn(to);
-    const at = shown.findIndex((c) => c.id === e.over?.id);
-    const position = fullIndex(laneCards(board, to), shown, at < 0 ? shown.length : at, id);
-    setBoard((b) => withCardMoved(b, id, to, position));
+    const over = under(e);
+    if (!over || !inHand) return;
+    const { laneId } = over, { cardId } = inHand, shown = drawnIn(laneId), at = placeOver(shown, over, cardId);
+    drawAhead(e, laneId, at);
+    tell(laneId, at, cardId);
+    // Crossing into another lane draws the card there at once, so the lane makes room for it.
+    if (laneId !== inHand.laneId) setInHand({ cardId, laneId, at: fullIndex(laneCards(board, laneId), shown, at, cardId) });
+  }
+  function onDragEnd(e: DragEndEvent) {
+    const over = under(e), rest = atRest(String(e.active.id));
+    if (over && rest) {
+      const { laneId } = over, cardId = rest.card.id, at = placeOver(drawnIn(laneId), over, cardId);
+      const made = dropMove(state.board, visibleIn(state.board, laneId), cardId, laneId, at);
+      showUpTo(laneId, at + 1); // a card dropped below the last one stays on screen
+      tell(laneId, at, cardId, `Dropped ${rest.card.title}. `);
+      if (made) void make(made);
+    }
+    endDrag();
+  }
+  function onDragCancel(e: DragCancelEvent) {
+    const rest = atRest(String(e.active.id));
+    if (rest) tell(rest.card.columnId, rest.at, rest.card.id, `Move cancelled. ${rest.card.title} is back. `);
+    endDrag();
   }
   function endDrag() {
     dragging.current = false;
     dragEndedAt.current = performance.now();
-    setDragId(null);
-    setOverLane(null);
+    setInHand(null);
     release();
-  }
-  function onDragEnd(e: DragEndEvent) {
-    const id = String(e.active.id);
-    const start = before.current;
-    const to = laneOf(e.over?.id);
-    endDrag();
-    if (!start) return;
-    if (!to) { setBoard(start); return; }
-    const shown = drawnIn(to);
-    const overAt = shown.findIndex((c) => c.id === e.over?.id);
-    // Dropped on the lane itself (not on a card): keep the place the card already has there, else the end.
-    const mineAt = shown.findIndex((c) => c.id === id);
-    const visibleIndex = overAt >= 0 ? overAt : mineAt >= 0 ? mineAt : shown.length;
-    const position = fullIndex(laneCards(board, to), shown, visibleIndex, id);
-    showUpTo(to, shown.length); // a card dropped below the last one stays on screen
-    const was = laneCards(start, to).findIndex((c) => c.id === id);
-    const cameFrom = start.cards.find((c) => c.id === id)?.columnId;
-    if (cameFrom === to && was === position) { setBoard(start); return; }
-    setBoard((b) => withCardMoved(b, id, to, position));
-    // As a number, the last place makes the server read the whole lane to find it.
-    const last = position === laneCards(board, to).filter((c) => c.id !== id).length;
-    void commit(start, id, to, last ? "end" : position);
-  }
-  function onDragCancel() {
-    const start = before.current;
-    endDrag();
-    if (start) setBoard(start);
   }
 
   // A click that ends a drag (pointer up over the same card, or the Space that drops it) is not "open".
@@ -260,14 +239,8 @@ function Board({ state, isBench = false }: BoardProps) {
     setCardId(card.id);
   }, [setCardId]);
 
-  const laneName = (id: UniqueIdentifier | undefined | null) => lanes.find((l) => l.id === laneOf(id))?.title ?? "the board";
-  const cardName = (id: UniqueIdentifier) => board.cards.find((c) => c.id === id)?.title ?? "the card";
-  const announcements: Announcements = {
-    onDragStart: ({ active }) => `Picked up ${cardName(active.id)} in ${laneName(active.id)}.`,
-    onDragOver: ({ active, over }) => (over ? `${cardName(active.id)} is over ${laneName(over.id)}.` : undefined),
-    onDragEnd: ({ active, over }) => (over ? `Dropped ${cardName(active.id)} in ${laneName(over.id)}.` : `${cardName(active.id)} was put back.`),
-    onDragCancel: ({ active }) => `Move cancelled. ${cardName(active.id)} was put back.`,
-  };
+  const words = () => said.current;
+  const announcements: Announcements = { onDragStart: words, onDragOver: words, onDragEnd: words, onDragCancel: words };
 
   // ── phone: jump to a lane ──
   const track = useRef<HTMLDivElement>(null);
@@ -295,7 +268,7 @@ function Board({ state, isBench = false }: BoardProps) {
 
   const refresh = (
     <button type="button" className="btn btn-sm" onClick={() => void reload()}
-      disabled={loading || !!dragId} aria-label="Refresh board" aria-busy={loading}>
+      disabled={loading || !!inHand} aria-label="Refresh board" aria-busy={loading}>
       {loading ? <Spinner label="Updating the board" /> : <RefreshCw size={14} aria-hidden />} Refresh
     </button>
   );
@@ -333,7 +306,7 @@ function Board({ state, isBench = false }: BoardProps) {
 
       {/* `id` keeps the ids dnd-kit generates the same on the server and in the browser (it counts otherwise). */}
       <DndContext
-        id="board" sensors={sensors} collisionDetection={closestCorners}
+        id="board" sensors={sensors} collisionDetection={laneThenCard}
         onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={onDragCancel}
         accessibility={{
           announcements,
@@ -347,7 +320,7 @@ function Board({ state, isBench = false }: BoardProps) {
               cards={drawnIn(lane.id)} matching={visible.get(lane.id)?.length ?? 0}
               onMore={(all) => showUpTo(lane.id, all ? Infinity : limitOf(lane.id) + LANE_STEP)}
               total={board.cards.filter((c) => c.columnId === lane.id).length}
-              filtered={filtered} dropTarget={!!dragId && overLane === lane.id}
+              filtered={filtered} dropTarget={inHand?.laneId === lane.id}
               selectedId={selected?.id ?? null} defaultKind={addKind} app={addApp}
               onOpen={open} onMove={(card, to) => void moveTo(card, to)} onChanged={() => void reload()}
             />

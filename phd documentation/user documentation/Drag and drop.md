@@ -1,5 +1,7 @@
 # Upload by dragging a file
 
+To move a card on the board, see [Move a card](02-board.md#move-a-card).
+
 1. Open the destination in PhD Engineer. Leave it visible beside Finder or your file manager.
 2. Drag the file over the area in the table. When its border lights up, release the file.
 3. Look for the file name or updated picture. On a phone, or if dragging is inconvenient, use the button beside the drop area.

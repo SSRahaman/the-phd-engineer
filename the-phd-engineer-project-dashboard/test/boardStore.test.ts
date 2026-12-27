@@ -1,0 +1,166 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { boardStore } from "../src/components/board/boardStore";
+import { laneCards, withMoves, type BoardData, type Move } from "../src/components/board/model";
+import type { CardInfo } from "../src/lib/store/types";
+
+/*
+  What the board shows while moves and answers cross each other (#card1371). The server is a stand-in that answers when
+  the test says so, in any order: that is what a slow line and a quick hand do.
+*/
+interface Request { line: string; body: { toColumnId?: string; toPosition?: number | "end" } | null; keepalive?: boolean; answer(status: number, data?: unknown): Promise<void>; drop(): Promise<void> }
+let sent: Request[] = [];
+const settle = () => new Promise<void>((r) => { setImmediate(r); });
+/** Longer than the board waits for more events before it asks. */
+const wait = () => new Promise<void>((r) => { setTimeout(r, 200); });
+globalThis.fetch = ((url: string, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+  sent.push({
+    line: `${init?.method ?? "GET"} ${url}`, body: init?.body ? JSON.parse(String(init.body)) : null, keepalive: init?.keepalive,
+    answer: (status, data = {}) => { resolve(new Response(JSON.stringify(data), { status })); return settle(); },
+    drop: () => { reject(new TypeError("Failed to fetch")); return settle(); },
+  });
+})) as typeof fetch;
+const page = new EventTarget();
+Object.assign(globalThis, { window: page });
+const lines = () => sent.map((r) => r.line.replace("/api/", "").replace("?list=1", ""));
+const last = () => sent[sent.length - 1];
+
+const card = (id: string, columnId: string, position: number): CardInfo => ({
+  id, ref: id, columnId, appRef: null, title: id, tags: [], priority: null, kind: "task", position, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z",
+});
+const start: BoardData = {
+  id: "b", projectId: "p", title: "Board", createdAt: "", updatedAt: "",
+  columns: ["todo", "work", "test"].map((id, position) => ({ id, boardId: "b", title: id, position, color: null, kind: null })),
+  cards: ["a1", "a2", "a3"].map((id, i) => card(id, "todo", i)),
+};
+const to = (cardId: string, laneId: string, at: Move["at"] = "end"): Move => ({ cardId, laneId, at });
+const lanes = (b: BoardData) => b.columns.map((c) => laneCards(b, c.id).map((k) => k.id).join(" ")).join(" | ");
+
+/** A store that somebody looks at, and everything it showed. */
+function open(read = true) {
+  sent = [];
+  const store = boardStore(start), seen: string[] = [];
+  const leave = read ? store.subscribe(() => { const now = lanes(store.state().board); if (now !== seen.at(-1)) seen.push(now); }) : () => {};
+  return { store, seen, leave, now: () => lanes(store.state().board) };
+}
+
+test("two quick moves: the answer to the first does not take the second back, and the board is asked for once", async () => {
+  const { store, seen, now } = open();
+  void store.move(to("a1", "work"));
+  void store.move(to("a2", "test"));
+  assert.equal(now(), "a3 | a1 | a2", "shown at once");
+  await sent[0].answer(200);
+  assert.deepEqual(lines(), ["PATCH cards/a1", "PATCH cards/a2"], "an answer could not know of the second move: the board is not asked for yet");
+  await sent[1].answer(200);
+  assert.deepEqual(lines().slice(2), ["GET boards/b"]);
+  await last().answer(200, withMoves(start, [to("a1", "work"), to("a2", "test")]));
+  assert.deepEqual(seen, ["a2 a3 | a1 | ", "a3 | a1 | a2"], "no card went back at any moment");
+  assert.equal(sent.length, 3);
+});
+
+test("an answer that was asked for before a move does not undo it", async () => {
+  const { store, seen, now } = open();
+  void store.reload();
+  void store.move(to("a1", "work"));
+  await sent[0].answer(200, { ...start, cards: [...start.cards, card("new", "test", 0)] });
+  assert.equal(now(), "a2 a3 | a1 | new", "what is new in the answer is shown, and the move stays on top of it");
+  await sent[1].answer(200);
+  await last().answer(200, withMoves(start, [to("a1", "test")]));
+  assert.equal(now(), "a2 a3 |  | a1", "asked for after the move was saved, the answer counts: somebody else moved the card on");
+  assert.deepEqual(seen, ["a1 a2 a3 |  | ", "a2 a3 | a1 | ", "a2 a3 | a1 | new", "a2 a3 |  | a1"]);
+});
+
+test("a refused move takes back its own card, and no other", async () => {
+  const { store, now } = open();
+  const first = store.move(to("a1", "work")), second = store.move(to("a2", "test"));
+  await sent[0].answer(500);
+  assert.equal((await first).ok, false);
+  assert.equal(now(), "a1 a3 |  | a2");
+  await sent[1].drop();
+  assert.equal((await second).status, 0);
+  assert.equal(now(), "a1 a2 a3 |  | ");
+  await last().drop();
+  assert.equal(now(), "a1 a2 a3 |  | ", "with no connection there is no answer, and the card is back all the same");
+  assert.deepEqual([store.state().failed, store.state().loading], [true, false]);
+});
+
+test("the server gets the moves in the order they were made, each when the one before is answered", async () => {
+  const { store, seen, now } = open();
+  void store.move(to("a1", "work"));
+  void store.move(to("a2", "work", 1));
+  void store.move(to("a1", "test"));
+  assert.equal(now(), "a3 | a2 | a1");
+  assert.deepEqual(lines(), ["PATCH cards/a1"], "a2 went under a1. Without a1 there, the server puts it one place too low");
+  await sent[0].answer(500);
+  assert.deepEqual(last().body, { toColumnId: "work", toPosition: 1 });
+  await sent[1].answer(200);
+  assert.deepEqual([last().line, last().body?.toColumnId], ["PATCH /api/cards/a1", "test"], "overtaken on the way, the first move of a1 would win on the server");
+  assert.equal(now(), "a3 | a2 | a1", "the first was refused, the last counts");
+  await sent[2].answer(200);
+  assert.deepEqual(lines(), ["PATCH cards/a1", "PATCH cards/a2", "PATCH cards/a1", "GET boards/b"]);
+  assert.equal(seen.filter((s) => s.startsWith("a1")).length, 0);
+  void store.move(to("a3", "work"));
+  assert.equal(lines().at(-1), "PATCH cards/a3", "with none before it, a move is sent at once");
+});
+
+test("a page that is closed sends the moves that still wait, each once", async () => {
+  const { store } = open();
+  void store.move(to("a1", "work")); void store.move(to("a2", "work", 1)); void store.move(to("a3", "test")); void store.move(to("a3", "work"));
+  await sent[0].drop();
+  assert.deepEqual(lines(), ["PATCH cards/a1", "PATCH cards/a2"], "loaded again, the browser ends the request on its way first. That says nothing about the next one");
+  page.dispatchEvent(new Event("pagehide"));
+  assert.deepEqual(lines().slice(2), ["PATCH cards/a3", "PATCH cards/a3"]);
+  assert.ok(sent.every((r) => r.keepalive), "without it the browser drops them together with the page");
+  for (const r of sent.slice(1)) await r.answer(200);
+  page.dispatchEvent(new Event("pagehide"));
+  assert.deepEqual(lines().slice(4), ["GET boards/b"], "the browser can show the page again: nothing is sent twice");
+});
+
+test("while a card is in the hand the board stands still, and what came meanwhile is shown after the drop", async () => {
+  const { store, now } = open();
+  void store.reload();
+  store.hold();
+  await sent[0].answer(200, withMoves(start, [to("a3", "test")]));
+  assert.equal(now(), "a1 a2 a3 |  | ");
+  void store.reload();
+  assert.equal(sent.length, 1, "nothing is asked during a drag");
+  void store.move(to("a1", "work"));
+  store.release();
+  assert.equal(now(), "a2 | a1 | a3");
+  await wait();
+  assert.deepEqual(lines(), ["GET boards/b", "PATCH cards/a1"], "the move will ask when it is saved");
+  await last().answer(200);
+  assert.equal(lines().filter((l) => l === "GET boards/b").length, 2);
+});
+
+test("only the newest question counts, and a page that was left asks for nothing", async () => {
+  const { store, leave, now } = open();
+  void store.reload(); void store.reload();
+  await sent[1].answer(200, withMoves(start, [to("a1", "test")]));
+  await sent[0].answer(200, start);
+  assert.equal(now(), "a2 a3 |  | a1");
+  leave();
+  void store.move(to("a2", "work", 0));
+  assert.deepEqual(last().body, { toColumnId: "work", toPosition: 0 });
+  await last().answer(200);
+  assert.equal(sent.length, 3, "saved, and nobody looks");
+  assert.equal(now(), "a3 | a2 | a1", "it is known when the person comes back");
+});
+
+test("after the browser's Back the board shows the moves made on the first visit, and asks once what has changed since", async () => {
+  const { store, leave, now } = open();
+  await wait();
+  assert.equal(sent.length, 0, "the page came with its board: a first visit asks for nothing");
+  void store.move(to("a1", "work"));
+  leave();
+  await sent[0].answer(200);
+  assert.equal(sent.length, 1);
+  store.subscribe(() => {});
+  assert.equal(now(), "a2 a3 | a1 | ", "at once, before any answer");
+  await wait();
+  assert.deepEqual(lines(), ["PATCH cards/a1", "GET boards/b"]);
+  await last().answer(200, withMoves(start, [to("a1", "test"), to("a2", "work")]));
+  assert.equal(now(), "a3 | a2 | a1");
+  await wait();
+  assert.equal(sent.length, 2, "once");
+});
