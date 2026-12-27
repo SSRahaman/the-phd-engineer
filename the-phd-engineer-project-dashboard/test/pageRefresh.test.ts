@@ -93,9 +93,9 @@ test("what was asked for is owed until a new answer is on the screen", () => {
   assert.equal(refreshOwed(), true, "Back shows the page from before the answer");
 });
 
-test("what LiveRefresh owes is made on the next tab, never over words that are not saved", () => {
+test("what LiveRefresh owes is made on the next tab or once the window is closed, never over words that are not saved", () => {
   const live = source("components/ui/LiveRefresh.tsx");
-  assert.match(live, /if \(mayBeWriting\(\)\) oweRefresh\(\); else ask\(\);/, "after a new release Next loads the whole page instead");
-  assert.match(live, /if \(!refreshOwed\(\) \|\| mayBeWriting\(\)\) return;/);
-  assert.match(live, /\}, \[areas, address, refresh\]\);/, "the tab and the open card are in the address, a new answer brings new areas");
+  assert.match(live, /if \(mayBeWriting\(\)\) \{ oweRefresh\(\); setHeld\(\(n\) => n \+ 1\); \} else ask\(\);/, "after a new release Next loads the whole page instead");
+  assert.match(live, /if \(!refreshOwed\(\)\) return;\s+let left = false;\s+const leave = onceFree\(/, "it waits until nobody may be writing");
+  assert.match(live, /\}, \[areas, address, held, refresh\]\);/, "the tab and the open card are in the address, a new answer brings new areas");
 });

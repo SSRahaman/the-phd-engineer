@@ -40,6 +40,22 @@ export function useLive(filter: LiveFilter, onEvent: (ev: LiveEvent) => void): v
 export const mayBeWriting = (): boolean =>
   !!document.querySelector('dialog[open], [role="dialog"], textarea:not([data-empty] *), [contenteditable="true"], input:focus, textarea:focus');
 
+/**
+ * Calls `fn` once, as soon as nobody may be writing: now, or when the window is closed or the field is left.
+ * Returns the way out. >>> WHY it watches the page: a window closes without an event, often in another part of the page.
+ */
+export function onceFree(fn: () => void): () => void {
+  let over = false;
+  const look = () => { if (over || mayBeWriting()) return; leave(); fn(); };
+  const page = new MutationObserver(look);
+  const left = () => { setTimeout(look); };          // the next field has the focus a moment later
+  const leave = () => { over = true; page.disconnect(); document.removeEventListener("focusout", left); };
+  page.observe(document.body, { childList: true, subtree: true, attributeFilter: ["open", "data-empty"] });
+  document.addEventListener("focusout", left);
+  look();
+  return leave;
+}
+
 /** Latest release the server named on the shared connection. No second connection or polling. */
 export function useLiveRevision(): string | null {
   return useSyncExternalStore(watchLive, liveRevision, () => null);

@@ -34,7 +34,7 @@ With live updates on (`PHD_LIVE_UPDATES=1`) the page holds a line, and the brows
 
 - `data ?? []` on its own makes a failed request look like an empty list. Show `failed`.
 - No editor opens before the stored text is known. Until 27 December 2026 the notes of a product opened empty after a request that failed, and saving them replaced what was there.
-- Nothing is read again under words that somebody may be typing (`mayBeWriting`). The read is owed, and made when the editor is closed.
+- Nothing is read again under words that somebody may be typing (`mayBeWriting`). The read is owed, and made as soon as the editor or the window is closed and the field is left (`onceFree`). A page of the server follows the same rule.
 - Memory and the SOP always have an empty text field on the page. Their form sets `data-empty` while nothing is typed in it. Without that they would never be read again by themselves.
 - A page of the server is never asked for before the server has answered: when that request fails, Next loads the whole page and typed words are gone (`src/lib/useRefresh.ts`).
 

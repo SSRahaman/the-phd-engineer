@@ -28,9 +28,12 @@ class Ports { port1: { onmessage?: () => void } = {}; port2 = { postMessage: () 
 const listeners: Record<string, () => void> = {};
 const nothing = { addEventListener() {}, removeEventListener() {} };
 let writing = false;
-const page = { ...nothing, nodeType: 9, hidden: false, activeElement: null, defaultView: null, querySelector: () => (writing ? {} : null) };
+// Something on the page came, went or changed: a window that closes says it in no other way.
+const watching = new Set<() => void>();
+class Watch { fn: () => void; constructor(fn: () => void) { this.fn = fn; } observe() { watching.add(this.fn); } disconnect() { watching.delete(this.fn); } }
+const page = { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, nodeType: 9, hidden: false, activeElement: null, defaultView: null, querySelector: () => (writing ? {} : null) };
 const box = { ...nothing, nodeType: 1, nodeName: "DIV", tagName: "DIV", textContent: "", ownerDocument: page };
-Object.assign(globalThis, { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, document: page, window: globalThis, EventSource: FakeSource, MessageChannel: Ports, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, document: page, window: globalThis, EventSource: FakeSource, MessageChannel: Ports, MutationObserver: Watch, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true });
 
 interface Failed { stale: boolean; status: number; busy: boolean; onRetry(): void }
 interface Result { data: unknown; failed: Failed | null; reload(): void }
@@ -148,10 +151,23 @@ test("the connection was gone: a list on the screen is read again once, and neve
   online();
   assert.equal(await sinceThen(() => reached({ data: ["three"] })), 0, "it waits");
   assert.equal(await sinceThen(() => notes.draw("/notes")), 0);
+  const changes = () => ui.act(async () => { for (const fn of [...watching]) fn(); });
+  assert.equal(await sinceThen(changes), 0, "still open");
   writing = false;
-  assert.equal(await sinceThen(() => notes.draw("/notes")), 1, "the editor is closed: what was held back is made");
+  assert.equal(await sinceThen(changes), 1, "the window is closed, in whichever part of the page it stood: what was held back is made");
   assert.deepEqual(notes.data, ["three"]);
-  assert.equal(await sinceThen(() => notes.draw("/notes")), 0);
+  assert.equal(await sinceThen(changes), 0);
+
+  t.mock.timers.tick(20_000);
+  writing = true;
+  online();
+  assert.equal(await sinceThen(() => reached({ data: ["four"] })), 0);
+  listeners.focusout();
+  assert.equal(await sinceThen(() => ui.act(async () => t.mock.timers.tick(1))), 0, "from one field to the next");
+  listeners.focusout(); listeners.focusout();
+  writing = false;
+  assert.equal(await sinceThen(() => ui.act(async () => t.mock.timers.tick(1))), 1, "the field is left");
+  assert.equal(watching.size, 0, "nothing is watched while nothing is owed");
   await notes.leave();
 });
 
