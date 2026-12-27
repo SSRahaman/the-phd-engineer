@@ -21,7 +21,7 @@ import { describeRemote } from "./remoteUrl.mjs";
 import { readOwnFile } from "./safeFiles.mjs";
 import { manifestWanted } from "./stacks.mjs";
 
-const DEPTH = 3;              // folders below the master folder
+const DEPTH = 3;              // folders below the master folder. What lies deeper is no service, and is only named and kept out of the new repository
 const MOST = 30;              // repositories: with more it is the folder of everything, not of one product
 const MOST_FOLDERS = 4000;    // looked into, for the same reason
 const AT_ONCE = 6;            // repositories that Git is asked about at the same time
@@ -89,40 +89,42 @@ export const hasNoBranch = async (dir) => !(await documentationGit(dir))?.branch
 
 /** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a repository, which are only named. */
 async function walk(root) {
-  const repositories = [], programs = [], benches = [], links = [];
+  const repositories = [], programs = [], benches = [], links = [], deep = [];
   const queue = [{ dir: root, rel: "", depth: 0, inProgram: false }];
   for (let opened = 0; queue.length; opened++) {
+    const { dir, rel, depth, inProgram } = queue.shift(), far = depth > DEPTH;
+    if (opened > MOST_FOLDERS && far) break;
     if (opened > MOST_FOLDERS) throw new Fail(`More than ${MOST_FOLDERS.toLocaleString("en-US")} folders are in this one. ${ONE_PRODUCT}`, { fix: RUN_THERE });
-    const { dir, rel, depth, inProgram } = queue.shift();
     let entries;
     try { entries = await readdir(dir, { withFileTypes: true }); } catch { continue; }      // not ours to read
     let here = inProgram;
     if (depth) {
       if (entries.some((e) => e.name === ".git")) {
+        if (far) { deep.push(rel); continue; }
         repositories.push(rel);
         if (repositories.length > MOST) throw new Fail(`More than ${MOST} repositories are in this folder. ${ONE_PRODUCT}`, { fix: RUN_THERE });
         continue;
       }
-      if (await realBench(dir)) { benches.push(rel); continue; }
-      if (!here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
+      if (await realBench(dir)) { (far ? deep : benches).push(rel); continue; }
+      if (!far && !here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
     }
-    if (depth === DEPTH) continue;
     // `vendor` or `build` is not looked through. With a repository of its own it is no output of a program, but a service that is called so.
     const relOf = (name) => (rel ? `${rel}/${name}` : name), isOne = (name) => existsSync(path.join(dir, name, ".git"));
     const wanted = entries.filter((e) => !e.name.startsWith(".") && (!IGNORE.has(e.name) || (e.isDirectory() && isOne(e.name)))).sort((a, b) => a.name.localeCompare(b.name));
     for (const { name } of wanted.filter((e) => e.isDirectory())) queue.push({ dir: path.join(dir, name), rel: relOf(name), depth: depth + 1, inProgram: here });
-    links.push(...wanted.filter((e) => e.isSymbolicLink() && isOne(e.name)).map((e) => relOf(e.name)));
+    if (depth < DEPTH) links.push(...wanted.filter((e) => e.isSymbolicLink() && isOne(e.name)).map((e) => relOf(e.name)));
   }
-  return { repositories, programs, benches, links };
+  return { repositories, programs, benches, links, deep };
 }
 
 /**
  * The services of a master folder. `loose`: no branch is checked out.
  * → `{ services: [{ rel, dir, address, loose }], left: [{ rel, why, of? }] }`; `why` is "none" (no repository of its own), "copy" (another
- *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else) or "closed" (Git does not open it).
+ *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else), "deep" (a repository or a bench
+ *   below the third folder) or "closed" (Git does not open it).
  */
 export async function findServices({ root, repository }) {
-  const { repositories, programs, benches, links } = await walk(root);
+  const { repositories, programs, benches, links, deep } = await walk(root);
   const looked = [];
   for (let i = 0; i < repositories.length; i += AT_ONCE) {
     looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
@@ -140,7 +142,7 @@ export async function findServices({ root, repository }) {
     else { owner.set(s.shared, s.rel); services.push({ rel: s.rel, dir: s.dir, address: s.address, loose: s.loose }); }
   }
   services.sort((a, b) => repositories.indexOf(a.rel) - repositories.indexOf(b.rel));
-  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
+  return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.map((rel) => ({ rel, why: "deep" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
 }
 
 /**
@@ -202,6 +204,8 @@ export const plainName = (name) => printable(name.normalize("NFC").replace(/\s+/
 export const shortAddress = (url) => describeRemote(url).webUrl?.replace(/^https:\/\//, "") ?? null;
 const addressKey = (url) => shortAddress(url)?.toLowerCase() ?? null;
 const addressesOf = (p) => [p.repoUrl, p.githubUrl, p.gitlabUrl].map(addressKey).filter(Boolean);
+/** The repository that the dashboard has for this project, when it is another one than `address`. The dashboard keeps its own (`connectRemote`). */
+export const otherRepository = (p, address) => (addressKey(address) && addressesOf(p).length && !addressesOf(p).includes(addressKey(address)) ? shortAddress(p.repoUrl) ?? addressesOf(p)[0] : null);
 
 /** What a service is called beside the others: the name of its folder, or the way to it when two folders have one name. */
 function rolesOf(services) {

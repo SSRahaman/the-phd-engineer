@@ -10,6 +10,8 @@ import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isNeverRead } from "../lib/codemap/engine/secrets.mjs";
+import { tryLock } from "../lib/lock.mjs";
+import { lockDir } from "../lib/paths.mjs";
 import { planFolders, planGroup } from "../lib/services.mjs";
 import { applySop } from "../lib/sop.mjs";
 import { updateState } from "../lib/state.mjs";
@@ -634,7 +636,8 @@ test("another copy of a repository is left out: a worktree, a second clone, a co
 
 test("names with spaces, quotes, Bengali letters, a leading dash and signs of .gitignore", async () => {
   const pc = await computer([{ id: "p_x", ref: "proj1", name: "Evil\u001b]0;owned\u0007 name", repoUrl: "https://github.com/demo-work/evil" }]), { service, at, run, env, fake } = pc;
-  const names = ["মোবাইল অ্যাপ", "-rf", "it's \"new\"", "a*b [1]", "#1 !", "back\\slash"], top = at("আমার পণ্য");
+  // the Finder of a Mac stores "ো" and "é" as two signs, and Git reads them as one
+  const names = ["মোবাইল অ্যাপ", "-rf", "it's \"new\"", "a*b [1]", "#1 !", "back\\slash", "দোকান".normalize("NFD"), "Café".normalize("NFD"), " a space at both ends "], top = at("আমার পণ্য");
   for (const name of names) service(`আমার পণ্য/${name}`);
   service("আমার পণ্য/evil", { address: "https://github.com/demo-work/evil" });
   service("আমার পণ্য/one/api"); service("আমার পণ্য/two/api");
@@ -643,9 +646,29 @@ test("names with spaces, quotes, Bengali letters, a leading dash and signs of .g
   const r = await run(["--all", "--yes"], top);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /[\u0000-\u0009\u000b-\u001f]/, "nothing that a terminal would act on");
-  assert.deepEqual(fake.projects.map((p) => p.name).slice(1).sort(), ["আমার পণ্য", ...names.map((n) => `আমার পণ্য ${n}`), "আমার পণ্য one api", "আমার পণ্য two api"].sort());
+  assert.deepEqual(fake.projects.map((p) => p.name).slice(1).sort(), ["আমার পণ্য", ...names.map((n) => `আমার পণ্য ${n.normalize("NFC").trim()}`), "আমার পণ্য one api", "আমার পণ্য two api"].sort());
   assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md", "aXb 1/kept.txt"], "a sign in a name is a letter, not a pattern");
   assert.match((await run(["--all", "--yes"], top)).stdout, /Everything (else )?is linked already/);
+});
+
+test("what lies more than three folders below is named, and stays out of the new repository", async () => {
+  const pc = await computer(), { service, at, run, env, fake } = pc, top = at("Shop"), backup = "sites/shop.test/private/backups/1-shop_test-database.sql.gz";
+  service("Shop/web"); service("Shop/one/two/three/api");
+  writeTree(bench(pc, ["sales_app"], "Shop/server/home/demo/bench"), { [backup]: "everything" });
+  let r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Shop holds 1 service\n/);
+  for (const rel of ["one/two/three/api", "server/home/demo/bench"]) assert.ok(r.stdout.includes(`${rel}: more than three folders below this one. Run phd link in that folder`), rel);
+  assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
+  assert.deepEqual(fake.projects.map((p) => p.name), ["Shop web", "Shop"]);
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything else is linked already/);
+  // a copy of a database stays out even where the bench was not seen
+  writeTree(top, { [`old server/${backup}`]: "everything" });
+  assert.deepEqual(wouldAdd(top, env).filter((f) => /old server/.test(f)), []);
+
+  service("Clients/acme/2026/shop/api");
+  r = await run(["--all"], at("Clients"));
+  assert.match(r.stderr, /No service with a Git repository of its own is in this folder\n +fix: run phd link --all in the folder that holds all services of your product, such as acme\/2026\/shop\. For this folder alone: phd link/);
 });
 
 test("it refuses where no product can be, and asks the dashboard nothing", async () => {
@@ -685,6 +708,49 @@ test("a number changes one folder: another name, a project that exists, or left 
   assert.equal(existsSync(path.join(top, "website", ".phd.json")), false);
   assert.equal(fake.groups[0].name, "Acme shop");
   assert.equal(named("Shop website").repoUrl, "https://github.com/demo-shop/website", "the address of the project stays");
+});
+
+test("what a person may type by mistake makes no project, and links no folder", async () => {
+  const { fake, top, env, at, run, box } = await product(), before = photo(box.root);
+  // y belongs to the question before, and is no name for a project
+  const r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["1", "y", "1", "No", "1", "", "n"] });
+  assert.deepEqual([r.code, r.unasked], [0, 0], r.stdout + r.stderr);
+  assert.match(r.stdout, /backend: a new name, the short name of a project such as #proj7, or - to\s+leave this folder out\. Return goes back\./);
+  assert.equal(r.stdout.match(/Nothing was changed for backend\./g).length, 3);
+  assert.doesNotMatch(r.stdout, /a new project "(y|No)"/);
+
+  // phd link looks at the folder it runs in: a word behind it was not heard, and that folder was linked
+  for (const [args, words] of [[["all"], /phd link does not know "all"\n +fix: phd link --all +a folder with several services, or a bench/], [["-all"], /does not know "-all"\n +fix: phd link --all /],
+    [["--all", "--yes", "mobile app"], /phd link does not know "mobile app"\n +fix: open that folder in the terminal \(cd "mobile app"\), then run phd link there/], [[at("My product", "backend")], /fix: open that folder in the terminal/],
+    [["#proj7"], /phd link does not know "#proj7"\n +fix: phd link --project "#proj7" +a project that exists/], [["package.json"], /fix: phd link --project /], [["-x"], /fix: phd link --help/]]) {
+    const no = await run(args, args[0] === "--all" ? top : at("My product/website"));
+    assert.equal(no.code, 1, no.stdout);
+    assert.match(no.stderr, words);
+  }
+  assert.deepEqual(writes(fake), []);
+  assert.deepEqual(photo(box.root), before);
+  const here = await run(["."], at("My product/website"));      // "this folder", as in git add .
+  assert.equal(here.code, 0, here.stderr);
+  assert.match(here.stdout, /→ Shop website #proj7/);
+});
+
+test("the plan says who joins the group, that a choice counts for this time, and that a project keeps its address", async () => {
+  const pc = await computer([{ id: "p_old", ref: "proj1", name: "Old shop", repoUrl: "https://github.com/demo-shop/old" }]), { run, service, at, env, named } = pc, top = at("Shop");
+  service("Shop/api", { address: "https://github.com/demo-work/api" }); service("Shop/web");
+  let r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["1", "#proj1", "y"] });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /\n  api: the dashboard has another repository for Old shop, github\.com\/demo-shop\/old, and keeps it\. To change it, open that project and press Edit\.\n/);
+  Object.assign(named("Shop web"), { groupId: null, groupRole: null });
+  r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["2", "-", "n"] });
+  assert.match(r.stdout, /\n  web joins the group Shop, so Claude knows that they belong together\.\n/);
+  assert.match(r.stdout, /web +left out: as you chose, for this time\n/);
+
+  // a bench with a repository on GitHub: its project has the address of the app, whose pull requests it shows
+  const own = await computer(), office = bench(own);
+  git(office, own.env, "init", "-q"); git(office, own.env, "remote", "add", "origin", "https://github.com/demo-work/my-bench.git");
+  assert.equal((await own.run(["--all", "--yes"], office)).code, 0);
+  own.fake.projects[0].repoUrl = "https://github.com/demo-work/sales_app";
+  assert.doesNotMatch((await own.run(["--all", "--check"], office)).stdout, /another repository/);
 });
 
 test("one folder that is refused does not stop the others, and the next run does it", async () => {
@@ -813,6 +879,30 @@ test("somebody connects a project while the run is under way: their group stays"
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.deepEqual([named("Shop website").groupId, named("Shop website").groupRole], ["g_theirs", "theirs"]);
   assert.equal(named("My product backend").groupId, fake.groups[0].id);
+});
+
+test("two windows at the same time, or a plan that has grown old, make no second group", async () => {
+  const { fake, run, top, env, named, box } = await product(), before = photo(top);
+  const first = tryLock(path.join(lockDir(env), "link-all.lock"));      // the other window is at work
+  assert.equal((await run(["--all", "--check"], top)).code, 0);
+  let r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 1, r.stdout);
+  assert.match(r.stderr, /phd link --all is at work in another window already\. Nothing was changed here\n +fix: wait until it is done, then run phd link --all again\. It does what is left/);
+  assert.deepEqual(writes(fake), []);
+  assert.deepEqual(photo(top), before);
+  first.release();
+
+  // the other one was done while the plan stood here: its group is found, although the plan says that there is none
+  fake.onWrite = (entry, when) => {
+    if (when !== "after" || !/\/index$/.test(entry.path) || fake.groups.length) return;
+    fake.groups.push({ id: "g_first", ref: "grp1", name: "My product", description: null });
+    Object.assign(named("Shop website"), { groupId: "g_first", groupRole: "website" });
+  };
+  r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(fake.groups.length, 1);
+  assert.deepEqual(fake.projects.map((p) => p.groupId), Array(4).fill("g_first"));
+  assert.equal(existsSync(path.join(lockDir(env), "link-all.lock")), false, box.root);
 });
 
 test("a .gitignore that is a link is not written through, and no repository is made without it", async () => {

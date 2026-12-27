@@ -12,17 +12,20 @@
  * under a second name. A new step here needs such a sign too, or a second run repeats it for ever.
  */
 import { constants } from "node:os";
+import path from "node:path";
 import { explain, isPaused } from "../api.mjs";
 import { cachedAt, LOST_AFTER, passing, syncDocs } from "../documentation.mjs";
 import { leftOutAmong, remoteOf } from "../git.mjs";
 import { benchContext } from "../index/frappe.mjs";
+import { tryLock } from "../lock.mjs";
 import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { leaveOut, makeRepository, notLeftOut, notSearched, passwordsInGit, sameFolder, takesTooMuch } from "../masterRepo.mjs";
+import { lockDir } from "../paths.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { appLinks, findApps, findServices, hasNoBranch, holds, holdsProgram, masterFolder, nameKey, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
+import { appLinks, findApps, findServices, hasNoBranch, holds, holdsProgram, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
@@ -66,7 +69,19 @@ export async function linkAll({ check, yes }, ctx) {
   }
   let app = plan.app;
   if (plan.askApp.length && !yes && (app = await chooseApp(plan.askApp)) === STOPPED) return say("\n  Nothing was changed.\n");
-  await carryOut(seen, plan, app, ctx, cfg, api);
+  await alone(ctx.env, () => carryOut(seen, plan, app, ctx, cfg, api));
+}
+
+/**
+ * >>> RULE: one run at a time on this computer. Two windows at once made half of the projects each, and a group each: the product stayed
+ * divided, and the next run called that done. What a run leaves that was killed is taken over at once (lib/lock.mjs).
+ */
+async function alone(env, work) {
+  const lock = tryLock(path.join(lockDir(env), "link-all.lock"));
+  if (!lock) throw new Fail("phd link --all is at work in another window already. Nothing was changed here", { fix: "wait until it is done, then run phd link --all again. It does what is left" });
+  const beat = setInterval(() => lock.touch(), 30_000);
+  beat.unref();
+  try { await work(); } finally { clearInterval(beat); lock.release(); }
 }
 
 /** Everything the plan needs. Only reads. */
@@ -107,12 +122,12 @@ async function look({ env, cwd }, cfg, api) {
 
 /** No service with a repository. One repository for everything is still a plan of one line; for the rest, say what to do first. */
 function nothingToConnect(master, left) {
-  const without = left.filter((l) => l.why === "none"), bench = left.find((l) => l.why === "bench"), closed = left.filter((l) => l.why === "closed");
+  const without = left.filter((l) => l.why === "none"), bench = left.find((l) => l.why === "bench"), deep = left.find((l) => l.why === "deep"), closed = left.filter((l) => l.why === "closed");
   if (closed.length) throw new Fail(`Git does not open the ${closed.length > 1 ? "repositories" : "repository"} in this folder: ${listed(closed.map(nameOf))}`, { fix: `run git status in ${closed.length > 1 ? "one of them" : "it"}. It says why` });
   if (master.repository && without.length) return;
   if (bench) throw new Fail(`Only ${printable(bench.rel)} in this folder can be linked, and that is a Frappe bench`, { fix: `run phd link --all in ${printable(bench.rel)}` });
   if (without.length) throw new Fail(`No folder here has a Git repository of its own: ${listed(without.map(nameOf))}`, { fix: `make a repository in the folder of each service first (git init), then run phd link --all again. ${GUIDE}` });
-  throw new Fail("No service with a Git repository of its own is in this folder", { fix: "run phd link --all in the folder that holds all services of your product. For this folder alone: phd link" });
+  throw new Fail("No service with a Git repository of its own is in this folder", { fix: `run phd link --all in the folder that holds all services of your product${deep ? `, such as ${printable(path.posix.dirname(deep.rel))}` : ""}. For this folder alone: phd link` });
 }
 
 /**
@@ -153,7 +168,7 @@ function planOf(seen, choices) {
 }
 
 const WHY = {
-  chosen: () => "as you chose",
+  chosen: () => "as you chose, for this time",
   copy: (f) => `another copy of ${f.of ? printable(f.of) : "this folder"}`,
   elsewhere: (f) => `${shown(f.project)} is linked to ${printable(f.at)} on this computer`,
   gone: () => "its .phd.json names a project that is not in this dashboard",
@@ -162,6 +177,7 @@ const WHY = {
   bench: () => "a Frappe bench. Run phd link --all in it first, then here again",
   closed: () => "Git does not open its repository. git status in that folder says why",
   link: () => "a link to a folder somewhere else. Run phd link in that folder",
+  deep: () => "more than three folders below this one. Run phd link in that folder",
 };
 const leftOut = (f) => `left out: ${WHY[f.why](f)}`;
 const leftOutOf = (seen, plan) => [...plan.folders.filter((f) => f.does === "out"), ...seen.left.filter((l) => !l.part)];
@@ -229,9 +245,14 @@ function show(seen, plan) {
   if (plan.shut) more.push("Git would keep more than that today. A site that you remove goes to the folder archived, with its password and a copy of its database.");
   if (stock?.length) more.push(`${listed(stock, 6)} ${stock.length === 1 ? "comes" : "come"} from Frappe and ${stock.length === 1 ? "stays as it is" : "stay as they are"}.`);
   if (plan.app) more.push(`${printable(plan.app)} becomes the project app: the pull requests and the code index are its own.`);
-  if (plan.group?.joins.length) more.push(`The projects are connected${plan.group.id ? ` in the group ${plan.group.name}` : ""}, so Claude knows that they belong together.`);
+  const joins = plan.group?.joins ?? [], group = plan.group?.id ? ` the group ${plan.group.name}` : "";
+  if (joins.length) more.push(`${group && joins.every((f) => f.does === "linked") ? `${listed(joins.map(nameOf))} ${joins.length > 1 ? "join" : "joins"}${group}` : `The projects are connected${group && ` in${group}`}`}, so Claude knows that they belong together.`);
   if ([...plan.todo.values()].some((t) => t.length)) more.push("The code index and the state of Git of each folder are sent to the dashboard.");
   for (const f of plan.folders) if (f.loose && f.does !== "out") more.push(`${nameOf(f)}: no branch is checked out there, as Git leaves a submodule. Its pages come when you check one out, such as git switch main, and run this command again.`);
+  for (const f of plan.folders) {
+    const kept = f.does !== "out" && f.project && otherRepository(f.project, f.address);      // a bench can have the address of its project app
+    if (kept && !own?.some((a) => shortAddress(a.address)?.toLowerCase() === kept.toLowerCase())) more.push(`${nameOf(f)}: the dashboard has another repository for ${plainName(f.project.name)}, ${printable(kept)}, and keeps it. To change it, open that project and press Edit.`);
+  }
   const other = plan.folders.filter((f) => f.why === "dashboard").map(nameOf);
   if (other.length) more.push(`${listed(other)}: to link ${other.length > 1 ? "them" : "it"} to this dashboard instead, run phd link in ${other.length > 1 ? "each of them" : "it"}.`);
   for (const f of plan.folders) if (f.why === "elsewhere") more.push(`${nameOf(f)}: to use this folder instead of the other one, run phd link in it.`);
@@ -250,9 +271,9 @@ function show(seen, plan) {
 
 /** One folder, as the person wants it. → was anything changed? */
 async function change(f, seen, plan, choices) {
-  say(`\n  ${wrapped(`${nameOf(f)}: a new name, the short name of a project such as #proj7, or - to leave this folder out.`, terminalWidth() - 3).join("\n  ")}`);
+  say(`\n  ${wrapped(`${nameOf(f)}: a new name, the short name of a project such as #proj7, or - to leave this folder out. Return goes back.`, terminalWidth() - 3).join("\n  ")}`);
   const answer = await ask("  Type it here: ", { ended: "" });
-  if (!answer) return false;
+  if (!answer || /^(y|n|yes|no)$/i.test(answer)) { say(`  Nothing was changed for ${f.rel ? nameOf(f) : "this folder"}.`); return false; }      // y and n belong to the question before
   if (answer === "-") { choices.set(f.dir, { out: true }); return true; }
   const name = plainName(answer), others = plan.folders.filter((x) => x !== f && x.does !== "out");
   const project = pick(seen.projects, answer) ?? pick(seen.projects, `proj${answer}`) ?? seen.projects.find((p) => nameKey(p.name) === nameKey(name));
@@ -381,19 +402,25 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
 
   /** One group for the ones that have none. A role that a person wrote stays, and so does a group. */
   async function connect() {
-    const joins = plan.group?.joins.filter((f) => f.linked) ?? [], members = going.filter((f) => f.linked);
-    if (!joins.length || members.length < 2) return;
+    if (!plan.group?.joins.some((f) => f.linked) || going.filter((f) => f.linked).length < 2) return;
     line.show("  Connecting the projects…");
-    let group = plan.group.id;
     try {
-      group ??= (await api.post("/api/groups", { name: plan.group.name })).id;
-      for (const f of joins) {
-        try { await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group, ...(f.project.groupRole ? {} : { groupRole: f.role }), was: { groupId: "" } }); }
+      const group = plan.group.id ? plan.group : await groupNow();
+      group.id ??= (await api.post("/api/groups", { name: group.name })).id;
+      for (const f of group.joins.filter((f) => f.linked)) {
+        try { await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group.id, ...(f.project.groupRole ? {} : { groupRole: f.role }), was: { groupId: "" } }); }
         catch (e) { if (e?.code !== "changed") throw e; }      // somebody connected it meanwhile: that stays
       }
       line.clear();
-      say(`  ${ok("✓")} Connected as ${plan.group.name}`);
+      say(`  ${ok("✓")} Connected as ${group.name}`);
     } catch (e) { line.clear(); troubles.push({ name: "Connecting", text: said(e) }); if (hopeless(e)) ended ??= e; }
+  }
+
+  /** There was no group when the plan was made. Another computer can have made it since, and a second one would divide the product. */
+  async function groupNow() {
+    const [projects, groups] = await Promise.all([api.get("/api/projects"), api.get("/api/groups")]);
+    for (const f of going) f.project = projects.find((p) => p.id === f.project?.id) ?? f.project;
+    return planGroup({ product: plan.product, folders: plan.folders, groups });
   }
 
   finish(seen, plan, { order, done, troubles, ended, cfg, env });

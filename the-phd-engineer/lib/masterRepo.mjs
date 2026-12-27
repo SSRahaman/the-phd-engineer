@@ -19,7 +19,7 @@
 import { execFile } from "node:child_process";
 import { appendFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { gitEnv, leftOutAmong, repoRoot, SAFE_CONFIG, submodulesAmong, trackedBelow } from "./git.mjs";
+import { asGitReads, gitEnv, leftOutAmong, repoRoot, SAFE_CONFIG, submodulesAmong, trackedBelow } from "./git.mjs";
 import { Fail, printable } from "./log.mjs";
 import { fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
 
@@ -30,8 +30,8 @@ export function sameFolder(a, b) {
 
 /** One folder as a line of `.gitignore`. A name can hold the signs that mean something there; a line break it cannot say, and "?" stands for any sign. */
 const line = (rel) => `/${rel.replace(/[\\*?[]/g, "\\$&").replace(/[\r\n]/g, "?")}/`;
-/** Git on a Mac compares names with composed letters, ripgrep with the letters on the disk. */
-const forGit = (rel) => line(process.platform === "darwin" ? rel.normalize("NFC") : rel);
+/** The same line for Git. Ripgrep compares with the letters on the disk. */
+const forGit = (rel) => line(asGitReads(rel));
 
 /** The files lib/codemap/engine/secrets.mjs never opens (`isNeverRead`), and what programs make by themselves. A test compares the two lists. */
 const PRIVATE = `
@@ -78,6 +78,7 @@ secrets.txt
 *.tfvars
 site_config.json
 common_site_config.json
+**/private/backups/
 
 # Made by programs
 node_modules/

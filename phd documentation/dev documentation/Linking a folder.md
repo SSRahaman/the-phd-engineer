@@ -62,6 +62,7 @@ A master folder and its services, or a bench, linked by one command (#card1610).
 - In a bench it is always the bench, wherever in it the command runs. Else it is the top folder of the repository, or the folder itself when there is none.
 - A service is a folder with a Git repository of its own, at most three folders below. `node_modules`, folders that begin with a dot and what is inside a service are not looked at. A folder called `vendor` or `build` is not looked through, but with a repository of its own it is a service.
 - Left out and named: a folder that holds a program and has no repository, a second clone, a worktree or a copy of a service (`copy`), a bench inside the folder, a link to a repository somewhere else (no link is followed), a repository that Git does not open.
+- A repository or a bench that lies deeper than three folders is named too (`deep`), and gets its line in `.gitignore`. A bench that nobody saw had the copies of its databases in the new repository. The look below the third folder ends after 4,000 folders, without a word. That is why `**/private/backups/` is also in the list of names that never go in.
 - Each folder that is left out is named with the next step: `phd link` in it when its `.phd.json` names another dashboard or its project has another folder on this computer, the Bin when the project is gone.
 - A repository that Git does not open, mostly because it belongs to another user of the computer, stops the command when it is the master folder's own or when there is no other (`notClosed`, `nothingToConnect`). It is never taken for "no repository".
 - A bench is known by the framework in `apps/frappe`, also when that is a link to a folder somewhere else (`bench get-app --soft-link`). A bench that is not known as one would get a repository that takes its passwords. An app that is such a link is named in the plan, because the report of a bench follows no link.
@@ -102,6 +103,8 @@ A new step needs such a sign too. Without one, a second run does it again and ne
 
 The pages of a project belong to a branch (`syncDocs`). A submodule stands on no branch after every clone, so there the pages wait. The plan says so, and `leftFor` does not count their sign (`loose`). On another branch than the one the pages belong to, the end names `phd docs status`. Neither is a fault: the folder is linked.
 
+One run at a time on a computer (`alone`, the lock `link-all.lock`). Two windows at once made half of the projects each and a group each, and the product stayed divided. Before a new group is made, the projects and groups are read again: another computer can have made it since the plan (`groupNow`).
+
 What a person set stays. The group, the role and the project app are sent with `was`, what they held when the plan was made. If somebody chose one meanwhile, the server answers 409 `changed` and theirs stays.
 
 ### The repository of the master folder
@@ -115,6 +118,7 @@ What a person set stays. The group, the role and the project app are sent with `
 - Files with passwords that are in that repository already are named with the command that takes them out (`passwordsInGit`). `phd` does not run it.
 - In a master folder each service has a line, and so has a folder without a repository: it can hold an `.env`. Files with keys are left out by name, with the list that the code map never reads.
 - A file that is there is only added to, never through a link.
+- The Finder of a Mac stores "é" and the Bengali "ো" as two signs. Git reads them from the disk as one, but not from a pipe (`asGitReads` in `lib/git.mjs`). The lines in `.gitignore` have the one, and the lines in `.ignore` the letters of the disk, because ripgrep compares with those.
 - **`.ignore` beside it.** The search of Claude Code and of VS Code leaves out what `.gitignore` leaves out. Claude in the master folder would find not one line of the services. Ripgrep reads `.ignore` first, and Git does not know the file. The `.gitignore` inside each service still counts.
 - **A master folder whose `.gitignore` a person wrote** leaves the services out too, and nothing told them about the search. So each linked service that Git leaves out gets its line in `.ignore` (`notSearched`), and in a bench the folder `apps`. A line of the person about that folder stays the last word, whatever it says.
 
