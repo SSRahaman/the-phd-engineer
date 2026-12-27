@@ -16,6 +16,7 @@ An asset that this release moved keeps its storage name, so that revision would 
 | #card1353 | A downloaded backup is loaded by the Mac's setup wizard, by `setup.sh --restore-from` or by `npm run backup:restore`. It replaces, never merges, and keeps what was there | ADR-022, `Backup.md`, `src/lib/backup/README.md`, `deploy/macmini/README.md`, `test/backupRestore*.test.ts` |
 | #card1582 | A person who comes back to an open page reads that the sign-in has ended. **Sign in again** leads back to the same page | `Lost connection.md`, `src/lib/liveConnection.ts`, `test/liveUpdates.test.ts` |
 | #card1604 | Enter pressed before the script of a page ran put the typed password in the web address. The live log of 30 days held no such address | rule `form-in-address` in `src/lib/ui/rules.ts` |
+| #card1613 | On a slow line the sign-in is on the screen before its script. What was typed by then was emptied by **Sign in**. It stays now, and the button waits | `src/components/ui/useEarlyWords.ts`, rule `early-words`, `test/earlyWords.test.ts` |
 | #card1566, #card1567 | A moved file, and two changes at the same moment, stay. What was deleted meanwhile says so | `Files.md`, `test/assetMove.test.ts`, `test/lateEdits.test.ts` |
 | #card1576 | A save for a project that was deleted for good is refused | `Deleting for good.md`, `projectGone` in `src/lib/api.ts`, `test/binSuite.ts` |
 | #card1605 | What was deleted in a project before the project itself stays in the Bin, and can be restored after it | `Deleting for good.md`, `test/storeSuite.ts` |
@@ -27,7 +28,7 @@ An asset that this release moved keeps its storage name, so that revision would 
 
 - Nothing is stored over an older file: `storeFile()` gives each version a name of its own, and one write of rows makes it the file.
 - A route that the pages use answers 401 only when nobody is signed in. A refusal by GitHub or GitLab gets another status.
-- A form with a named password, e-mail or code field has `method="post"`.
+- A form with a named password, e-mail or code field has `method="post"`, and its button waits for the page's script (`useEarlyWords`).
 - A route that adds something to a project asks `projectGone` first.
 - Without its line in `src/lib/backup/plan.ts`, a new table, collection or folder makes a restore refuse the whole backup.
 
