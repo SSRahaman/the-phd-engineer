@@ -581,12 +581,12 @@ export class RowStore implements DataStore {
     const r = await this.d.get("project_notes", nid);
     return r ? toNote(r) : null;
   }
-  async createNote(input: { projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; tags?: string[] }) {
+  async createNote(input: { projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }) {
     const ts = now();
     const row: Row = {
       id: id(), project_id: input.projectId, app_ref: trimOrNull(input.appRef), title: input.title, content: input.content,
       format: input.format === "doc" ? "doc" : "md", doc_json: input.doc ? JSON.stringify(input.doc) : null,
-      header: null, footer: null, tags: JSON.stringify(input.tags ?? []), page_numbers: 0, pinned: 0, created_at: ts, updated_at: ts,
+      header: input.header ?? null, footer: input.footer ?? null, tags: JSON.stringify(input.tags ?? []), page_numbers: input.pageNumbers ? 1 : 0, pinned: 0, created_at: ts, updated_at: ts,
     };
     await this.d.write([{ op: "insert", table: "project_notes", row }]);
     return toNote(row);
