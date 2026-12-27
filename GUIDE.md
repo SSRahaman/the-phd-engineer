@@ -24,7 +24,7 @@ reads from and writes to. It remembers:
 | **Memory** | Lasting facts about a project, so nobody has to explain them twice. |
 | **Sessions** | Your Claude Code conversations, synced to your phone, tablet and other computers. |
 | **Files** | Everything you attached, per project. You can see and delete each one. |
-| **Docs** | The project's documentation, kept in the dashboard's Drive (see section 7). |
+| **Docs** | The project's documentation. The same pages are in the dashboard and in your project's folder (see section 7). |
 
 It has two parts:
 
@@ -318,7 +318,8 @@ Run these in Cloud Shell (put in the ID of your project, not its name):
 gcloud firestore backups schedules create --project YOUR-PROJECT --database='(default)' \
   --recurrence=daily --retention=7d
 
-# Restore the database to any minute of the last 7 days
+# Keep every change of the last 7 days as well, so that the database can go back to any minute of them
+# (this line only switches that on, it restores nothing)
 gcloud firestore databases update --project YOUR-PROJECT --database='(default)' --enable-pitr
 
 # Keep earlier versions of uploaded files
@@ -422,8 +423,8 @@ Some features are designed and checked but **not built yet**. They are listed ho
 [`docs/designs/`](the-phd-engineer-project-dashboard/docs/designs/):
 
 - the code map (lets Claude find the right files without reading the whole codebase);
-- loading a downloaded backup into a new dashboard, for example on a Mac mini;
-- guides for every language and framework (Frappe, Rust, Flutter, Swift and others);
+- guides for most languages and frameworks (Frappe, Rust, Flutter, Swift and others). Six are written: HTML,
+  CSS, Tailwind CSS, JavaScript, Next.js and Node.js back ends;
 - one-command setup on AWS, Utho and your own servers, with CI/CD, git sign-in and a daily
   Google Drive backup;
 - a full automatic sync of the Drive docs folder layout.
@@ -431,5 +432,7 @@ Some features are designed and checked but **not built yet**. They are listed ho
 Until those land, use the Google Cloud setup in this guide. It is complete and tested.
 
 To run it on a Mac mini at home instead, with no cloud bill, and open it from your phone over
-Tailscale: [`deploy/macmini/README.md`](the-phd-engineer-project-dashboard/deploy/macmini/README.md).
-It is built and tested on Linux; nobody has run it on a real Mac yet.
+Tailscale: [`deploy/macmini/README.md`](the-phd-engineer-project-dashboard/deploy/macmini/README.md). A
+[downloaded backup](the-phd-engineer-project-dashboard/deploy/macmini/README.md#load-a-downloaded-backup) brings
+your projects, files and people along. The setup is built and was tested on a MacBook, with stand-ins for the
+parts that change the system. Nobody has set up a real Mac mini with it yet.
