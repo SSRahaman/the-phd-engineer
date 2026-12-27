@@ -137,6 +137,9 @@ test("UserPromptSubmit: the log gets what the person typed, not the notices and 
   const notice = "<task-notification>\n<task-id>b1x2</task-id>\n<status>completed</status>\n<summary>Background command \"Run the tests\" completed (exit code 0)</summary>\n</task-notification>";
   assert.deepEqual(await logged(notice), [], "a notice is nobody's prompt");
   assert.deepEqual(await logged(`${notice}\n${notice}`), []);
+  const frame = "[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an automated background-task event.\nNo human input has been received.\n\n";
+  assert.deepEqual(await logged(frame + notice), [], "Claude Code puts these lines before it for the model");
+  assert.deepEqual(await logged(`${frame}What does this mean?`), [`${frame}What does this mean?`], "a person who asks about them is logged");
 
   const paste = (id, text) => `<pasted_content id="${id}">\n${text}\n</pasted_content id="${id}">`;
   assert.deepEqual(await logged(`Why does this fail?\n${paste("1", "Error: no such file\n  at line 3")}\nand this\n${paste("2", "exit 1")}`), ["Why does this fail?\nError: no such file\n  at line 3\nand this\nexit 1"]);

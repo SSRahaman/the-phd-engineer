@@ -132,13 +132,14 @@ const within = (promise, ms) => new Promise((resolve) => {
   promise.then((v) => { clearTimeout(t); resolve(v); });
 });
 
+const NOTICE = /^\s*(?:\[SYSTEM NOTIFICATION - NOT USER INPUT\]\n(?:.+\n)+\n)?<task-notification>/;
 const PASTE_MARK = /^<(\/?)pasted_content id="([^"\n]*)">(?:\n|$)/gm;
 /**
  * What the person typed of a prompt, for the project's log. "" for a notice of Claude Code itself: it sends those
  * ("a background task ended") as prompts too. It puts a pasted text between two lines of its own, and they go.
  */
 function typed(prompt) {
-  if (prompt.trimStart().startsWith("<task-notification>")) return "";
+  if (NOTICE.test(prompt)) return "";
   const marks = { "": new Set(), "/": new Set() };
   for (const [, slash, id] of prompt.matchAll(PASTE_MARK)) marks[slash].add(id);
   const words = prompt.replace(PASTE_MARK, (line, _, id) => (marks[""].has(id) && marks["/"].has(id) ? "" : line));
