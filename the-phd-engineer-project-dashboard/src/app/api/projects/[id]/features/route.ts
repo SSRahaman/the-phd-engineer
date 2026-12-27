@@ -40,6 +40,6 @@ export async function PUT(req: Request, ctx: Ctx) {
     };
   }
   // Notes for a project that is gone would stay for ever (#card1563).
-  if (!(await (await getStore()).getProject(id))) return fail("project not found", 404);
+  if (!(await (await getStore()).getProjectInfo(id))) return fail("project not found", 404);
   return json({ docs: await saveFeatureDocs(id, clean, app) });
 }

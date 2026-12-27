@@ -78,7 +78,7 @@ export function BinView({ initial }: { initial: Entry[] }) {
       />
       {failed && <LoadFailed what="The Bin" {...failed} />}
       {entries.length === 0 ? (
-        <div className="panel"><EmptyState title="The Bin is empty." body="Deleted cards, projects and files are kept here until you delete them for good." /></div>
+        <div className="panel"><EmptyState title="The Bin is empty." body="Deleted cards, projects and files are kept here, so that you can restore them. Settings → Files says for how long." /></div>
       ) : (
         <ul className="list card">
           {entries.map((e) => (

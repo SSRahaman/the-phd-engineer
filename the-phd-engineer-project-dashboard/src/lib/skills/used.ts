@@ -51,7 +51,7 @@ async function change(projectId: string, next: (now: UsedSkills) => UsedSkills |
     if (!to) return now;
     // >>> WHY only for the first name: a list is made once in a project's life, and a session is sent every
     // 20 seconds. One that goes on after its project was deleted for good must not make a new list (#card1563).
-    if (!row && !(await (await getStore()).getProject(projectId))) return null;
+    if (!row && !(await (await getStore()).getProjectInfo(projectId))) return null;
     const data = { ...to, revision: crypto.randomUUID() };
     if (row ? await docs.patch(coll, FACET, data, row.revision) : await docs.create(coll, FACET, data)) return to;
   }
