@@ -8,7 +8,7 @@ The Guide is written for a person with no technical background. The owner asked 
 - Explain a technical word where it first appears, or add it to **Words you will see**.
 - For each command, name the folder. After the steps, say what the reader should see.
 - Put what only Claude needs in the last section.
-- Start each numbered list at 1 and keep it in one piece. The renderer starts again at 1 after a command block.
+- Start each numbered list at 1 and keep it in one piece. A command that belongs to a step stands three spaces in, with an empty line before and after it. At the left edge it ends the list, and the next step gets the number 1.
 
 `GuideSection.group` sets the heading on the left. Keep the sections of one group together. Previous and Next follow the order of the list. Keep the `id` of a section, because links use it.
 
@@ -32,5 +32,7 @@ The Guide's pictures are packed with the app. `MarkdownViewer` puts them in afte
 ## Keep three guides in agreement
 
 **Connect a computer** and **Control background sync** are also in `GUIDE.md` and in user chapter 05. Change them together.
+
+**Several services in one folder** has the same steps as user chapter 13, and **Code and GitHub accounts** the same as chapter 03. The chapters add the reasons, the rarer cases and a table for when something goes wrong. A step that changes is changed in both.
 
 `test/guide.test.ts` checks that each link, `phd` command and tool exists, that no Markdown is left over as text, and that every line on background sync says the same in the three places.

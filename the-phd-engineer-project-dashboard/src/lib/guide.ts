@@ -540,7 +540,13 @@ Another program that supports MCP can use the dashboard directly. Its address is
 
 ### One repository or several?
 
-Git keeps every saved version of your files. A **repository** is a folder that Git looks after as a whole. GitHub is a website that keeps a copy of it, and an **account** is the name you sign in there with.
+| Word | What it means |
+|---|---|
+| **Repository** | A folder that the program Git looks after as a whole. Git keeps every saved version of its files |
+| **Commit** | One saved version |
+| **GitHub** | A website that keeps a copy of a repository |
+| **Push** | Sending your commits to GitHub |
+| **Account** | The name you sign in to GitHub with |
 
 GitHub gives access to a whole repository, never to one folder in it. So a service can have its own account only if it has its own repository.
 
@@ -631,7 +637,7 @@ Git sends the code from this computer to GitHub. Tell it once in each service wh
    phd git account demo-work
    \`\`\`
 
-3. Type the name and the e-mail address that your saved versions show. Return keeps what stands in brackets.
+3. Type the name and the e-mail address that your commits show. Return keeps what stands in brackets.
 4. Save the new files of PhD Engineer and send them.
 
    \`\`\`

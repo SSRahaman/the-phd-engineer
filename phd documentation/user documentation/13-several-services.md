@@ -1,8 +1,8 @@
 [Contents](README.md)  ·  [Open dashboard](https://phd-engineer-322707862847.asia-south1.run.app/projects)
 
-# One product with several services
+# Several services in one folder
 
-A product can have a backend, a website, a mobile app and a desktop app. You can keep them side by side in one **master folder**. Each service can still have its own board, its own rules for Claude, its own Git repository and its own GitHub account.
+A product often has several **services**: a backend, a website, a mobile app, a desktop app. They lie side by side in one folder, the **master folder**. This page is for you if you have such a folder. You do not have to be a developer to follow it.
 
 ```text
 My product/          the master folder
@@ -12,154 +12,236 @@ My product/          the master folder
 └── desktop app/
 ```
 
+**At the end** each service has its own board, its own rules and its own GitHub account, and Claude knows that they belong together.
+
+**Before you begin** you need two things.
+
+- The helper `phd` on this computer. [Connect a Mac or Linux computer](05-connect-mac.md) shows how to get it.
+- A **token** for each GitHub account. That is a password for programs, and [GitHub accounts](03-github.md) shows how to make one.
+
+**To open Terminal on a Mac**, press Command and Space, type Terminal and press Return.
+
+The dashboard has the same steps in short, under **Guide → Several services in one folder**. Do you use Frappe? Read [Several apps in one Frappe bench](#several-apps-in-one-frappe-bench) first.
+
+## One repository or several?
+
+| Word | What it means |
+| --- | --- |
+| **Repository** | A folder that the program Git looks after as a whole. Git keeps every saved version of its files |
+| **Commit** | One saved version |
+| **GitHub** | A website that keeps a copy of a repository |
+| **Push** | Sending your commits to GitHub |
+| **Account** | The name you sign in to GitHub with |
+
 Two facts explain the steps on this page.
 
-- **GitHub gives access to a whole repository, never to one folder in it.** A service needs its own repository before it can have its own GitHub account.
+- **GitHub gives access to a whole repository, never to one folder in it.** So a service can have its own account only if it has its own repository.
 - **In PhD Engineer, one repository is one project, and one project uses one GitHub account.**
-
-Do you use Frappe? Read [Several apps in one Frappe bench](#several-apps-in-one-frappe-bench) first.
-
-## 1. Choose how many repositories you want
 
 | | One repository for everything | One repository for each service |
 | --- | --- | --- |
-| GitHub account | The same for all services | Each service can have its own |
-| Board, rules and memory | One project for all services | One project for each service |
-| Choose it when | One team works on everything with one account | Services have different accounts, teams or release dates |
-| What to do | Run `phd link` once in the master folder. You are done. | Follow the steps below |
+| Choose it when | The same people work on all services, with one account | A service has its own account, its own people or its own release dates |
+| What you get here | One project with one board and one set of rules | A project for each service, and one for the master folder |
+| What to do | Link the folder with the command below. You are done | Follow this page to the end |
 
 In one repository, a rule can still be for one service only. Open **SOP** in the project and give that step the folder of the service.
 
-To see what you have now, open Terminal in the folder of one service and run this line. It changes nothing.
+You do not need to know which one you have. The next command shows it, and asks before it changes anything.
 
-```sh
-git rev-parse --show-toplevel
-```
+## Link everything with one command
 
-| It prints | What that means |
+1. Open Terminal in the master folder. On a Mac, type `cd` and a space, drag the folder from Finder into Terminal and press Return.
+2. Type this line and press Return. It shows what is in the folder.
+
+   ```sh
+   phd link --all
+   ```
+
+3. Read the list. To give a project another name or to leave a folder out, type its number, press Return and answer the question.
+4. Type `y` and press Return.
+
+![Terminal lists the services of My product and asks whether to go on](screen%20shots/link-all-plan.webp)
+
+**You should see** a check mark beside each service, and the address of a page with all of them.
+
+To look first and change nothing, run `phd link --all --check`.
+
+### What the list says
+
+| Beside a folder | What it means |
 | --- | --- |
-| The folder of the service | The service has its own repository. Go to step 3. |
-| The master folder | The services share one repository. Go to step 2. |
-| `not a git repository` | There is no repository yet. Go to step 2 and leave out its last command block. |
+| **a new project "…"** | The dashboard gets a project with this name |
+| **goes to …, by its Git address** | The project is there already, for example from another computer |
+| **is linked to …** | Nothing to do |
+| **no address on GitHub yet** | The folder has a repository, and GitHub has no copy of it. [The GitHub account on this computer](#the-github-account-on-this-computer) shows the way |
+| **left out: it has no Git repository of its own** | Git keeps no version of these files yet. [Give the folder its own repository](#give-a-folder-its-own-repository) |
+| **a part of this folder** | The services share the repository of the master folder |
 
-> **A link is for a whole repository.** In a service that shares the master repository, `phd link --create` links the whole master folder. If that has a project already, the command stops and changes nothing.
->
-> An agent older than 0.3.6 does not stop. It moves the master folder to the new project. To put that right, run `phd link --project proj1` in the master folder. Write the reference of the right project in place of `proj1`.
+After a number, type the new name, or `-` to leave that folder out. Nothing in a folder changes when it is left out.
 
-## 2. Give a service its own repository
+When all services share one repository, the list looks like this. The product then gets one project. That is right if one account is enough.
 
-Do this for one service at a time. Your files stay where they are.
+![Terminal says that My product is one Git repository for everything](screen%20shots/link-all-one.webp)
 
-1. In the master folder, commit all open changes first.
-2. On GitHub, sign in with the account that this service should use. Create an empty repository, for example `backend`. Do not add a README or other files there.
-3. Open Terminal in the folder of the service and run these lines. The last one only shows which files would be saved.
+### What the command writes
+
+- **In each folder that it links:** `.phd.json` names the project. `.phd/SOP.md` and `CLAUDE.md` hold the rules, so Claude reads them at the start of every conversation.
+- **In the master folder:** a project too, for work that concerns several services. If the folder had no repository, it gets one. The file `.gitignore` leaves out the services, passwords and keys, and `.ignore` lets Claude search in the services all the same.
+- **In the dashboard:** the projects are connected, so each one knows the others.
+
+You can run the command again at any time. It does only what is missing.
+
+## Give a folder its own repository
+
+You need this in two cases. A service stands under **Left out**. Or the list says **one Git repository for everything**, and a service needs another account than the rest. Do it for one service at a time. Your files stay where they are.
+
+1. Open Terminal in the folder of the service and run these lines. The second one takes over the list of files that must stay out of Git, such as passwords. The last one shows which files Git would keep.
+
+   ```sh
+   git init -b main
+   (echo; grep -v '^/' ../.gitignore) >> .gitignore
+   git add --dry-run .
+   ```
+
+2. Read what the last line shows. A password, a key or the folder `node_modules` must not be there. If one is, add its name with a line like this, and run the last line of step 1 again.
+
+   ```sh
+   echo "secrets.txt" >> .gitignore
+   ```
+
+3. Say which GitHub account this service uses, with its login name in place of `demo-work`. Two questions come first, for your name and your e-mail address. Return keeps what stands in brackets. Then Terminal shows three steps that put the folder on GitHub.
+
+   ```sh
+   phd git account demo-work
+   ```
+
+4. Save the first version of the files.
+
+   ```sh
+   git add .
+   git commit -m "First version"
+   ```
+
+5. Do the three steps that Terminal showed.
+6. Open Terminal in the master folder and run `phd link --all` again. It links only what is new.
+
+![Terminal shows three steps that put the desktop app on GitHub](screen%20shots/git-account-new.webp)
+
+**You should see** the service in the list with its address on GitHub.
+
+**Claude can do steps 1, 2 and 4 for you.** Start Claude Code in the folder of the service and write: “Give this folder its own Git repository, and delete nothing. Show me the list of files before the first commit.” Steps 3, 5 and 6 stay yours.
+
+> **Keep keys out of every repository.** A `.gitignore` works only in its own repository, so each new one needs its own list. If a key was ever saved in Git, make a new key and switch the old one off. Deleting the file does not remove it from the earlier versions.
+
+### If the service shared the repository of the master folder before
+
+Then take it out there, after step 6. Run these lines in the master folder.
 
 ```sh
-cp -n ../.gitignore .gitignore
-git init -b main
-git add --dry-run .
-```
-
-**Read that list before you go on.** It must not name a key file, `.env` or `node_modules`. If it does, write that name into the `.gitignore` of this service and run the last line again.
-
-Then save the first version and send it. Put your own name, address, account and repository in place of the examples.
-
-```sh
-git config user.name "Sam Office"
-git config user.email "sam@office.example"
-git add .
-git commit -m "First version of the backend"
-git remote add origin https://demo-work@github.com/demo-work/backend.git
-git push -u origin main
-```
-
-Git asks for a password. Step 3 says what to enter.
-
-Last, take the folder out of the master repository. Run these lines in the master folder.
-
-```sh
-printf '\n/backend/\n' >> .gitignore
 git rm -r --cached backend
-git add .gitignore
-git commit -m "The backend has its own repository now"
+git commit -am "The backend has its own repository now"
 ```
 
-`--cached` changes only the list of files in the master repository. Nothing is deleted from your computer, and the earlier versions of the folder stay in the history of the master repository. Put a name with a space in quotes, such as `"mobile app"`.
+Git writes `rm` beside each file, and yet nothing is deleted from your computer: `--cached` changes only the list of files in the master repository. The earlier versions of the service stay there too. Put a name with a space in quotes, such as `"mobile app"`.
 
-> **Keep keys out of every repository.** A `.gitignore` works only in its own repository, so each new repository needs its own. If a key was ever committed, make a new key and switch the old one off. Deleting the file does not remove it from the history.
+## The GitHub account on this computer
 
-You can also ask Claude: “Give the folder backend its own Git repository. Show me the list of files before the first commit, and delete nothing.”
+Git sends the code from this computer to GitHub. Tell it once in each service which account to use.
 
-## 3. Choose the account that Git uses on this computer
+1. Open Terminal in the folder of a service.
+2. Run this line with the login name of its account.
 
-Your computer needs to know which GitHub account sends the code of a service. A new repository from step 2 has these settings already. For a service that had its own repository before, run these lines in its folder.
+   ```sh
+   phd git account demo-work
+   ```
 
-```sh
-git remote set-url origin https://demo-work@github.com/demo-work/backend.git
-git config user.name "Sam Office"
-git config user.email "sam@office.example"
-```
+3. Type the name and the e-mail address that your commits show. Return keeps what stands in brackets.
+4. Save the new files of PhD Engineer and send them.
 
-| Part | What it decides |
-| --- | --- |
-| `demo-work@` in the address | Which GitHub account signs in when code is sent or fetched in this folder |
-| `user.name` and `user.email` | Which author the commits in this folder show |
+   ```sh
+   git add .phd.json .phd CLAUDE.md
+   git commit -m "Link to PhD Engineer"
+   git push -u origin HEAD
+   ```
 
-Run the first `git push` yourself in Terminal. When Git asks for a password, paste a [token](https://github.com/settings/personal-access-tokens) of that account that has **Contents → Read and write** for this repository. A Mac keeps it in Keychain together with the account name, so two accounts do not get mixed up. After that, Claude can send code from this folder with the same account.
+5. When Git asks for a password, paste the token of this account and press Return. You see nothing while you paste.
 
-**Check your result.** Run `git ls-remote origin` in the folder. If the account can open the repository, you see a list of its branches. The command changes nothing.
+![Git asks for the password of demo-work and sends the files](screen%20shots/first-push.webp)
 
-GitHub describes [other ways to use several accounts on one computer](https://docs.github.com/en/account-and-profile/how-tos/account-management/managing-multiple-accounts).
+**You should see** no error, and a last line that begins with `branch`. Do the same in the other services.
 
-## 4. Link each service to its own project
+If step 3 ends with three steps in place of a check mark, the folder is not on GitHub yet. Do those three steps first, then go on with step 4.
 
-In the folder of the service, make a new project for it:
+**What this changes.** `phd git account` changes only the folder you are in: the account that Git uses there, and the name and e-mail address on your commits. The token never goes through `phd`. A Mac keeps it in Keychain together with the login name, so two accounts do not get mixed up. After the first push, Claude can send code from this folder with the same account.
 
-```sh
-phd link --create "My product backend"
-```
+**On Linux**, Git often keeps no password. It then asks at every push, and Claude cannot send anything. `phd git account` tells you so and shows the line that lets Git remember the token for ten hours.
 
-Is the project in the dashboard already? Then use its reference: `phd link --project proj1`. Repeat this in each service, and commit the new files `.phd.json`, `.phd` and `CLAUDE.md` in each repository. Other computers then know the project too.
+**To see what is set**, run `phd git account` in one folder, or `phd git account --all` in the master folder.
 
-**The master folder can be a project of its own.** It is a good place for work and documents that concern the whole product. It needs a Git repository too, and its `.gitignore` should name the folders of the services. Then run `phd link --create "My product"` there.
+## The GitHub account in the dashboard
 
-**Check your result.** Run `phd status` in each folder. The line **this folder** names the project of that service.
+The dashboard uses it to show pull requests. A **pull request** is a proposed change that waits for approval. Only an owner can choose accounts. A member sees which account a service uses.
 
-## 5. Choose the GitHub account of each project
+1. Save each account once in [Settings → Git credentials](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=git). [GitHub accounts](03-github.md) shows how.
+2. Open the project of the master folder and choose **Overview**. Go down to **Connected projects**.
+3. Beside a service, choose **Choose account**.
+4. Choose the account in the list.
+5. Choose **Use it**.
 
-The dashboard uses this account for pull requests, branch checks and languages.
+![The services of My product, with the question whether the backend uses the account Work](screen%20shots/service-account.webp)
 
-1. As the owner, save each GitHub account once in **Settings → Git credentials**. [GitHub accounts](03-github.md) shows how.
-2. Open the project of a service and choose **Overview → Edit**.
-3. Check **Repository**, choose the account under **GitHub account**, and choose **Save**.
-4. Repeat for the other services.
+**You should see** the login name beside the service. Repeat it for the others. To take another account later, choose **Change** beside the service.
 
-**Check your result.** Open **Code → Git** in the project. Beside **Pull requests**, the word **Using** is followed by the name of the account.
+![All services of My product with their accounts, and a warning below the website](screen%20shots/services-table.webp)
 
-## 6. Connect the projects
+A line below a service says what is missing there and what to do. In this picture, the computer uses another account for the website than the dashboard. After a change on the computer, run `phd git` in that folder, and the table shows it.
 
-Now tell Claude that the services belong together.
+The master folder can stay without an address and without an account. With several computers, the table shows the one that reported last.
 
-1. Open **My product** and choose **Overview**. Without a master project, begin with the backend.
-2. Under **Connected projects**, choose **Connect a project**.
-3. Choose the project of a service and write its role, for example `mobile app`.
-4. In **What they share**, write what must fit together. For example: It calls the API in backend/src/api.
-5. Choose **Connect**. Repeat for each service. One group holds them all, so you connect each service only once.
-
-![The project My product with its backend and website connected, and the form that connects the mobile app](screen%20shots/connected-projects.png)
-
-**You should see** the other services on the page of each of them. A new conversation in one service now begins with that list. Claude tells you when a change here needs a change there. It does not edit the other service unless you ask.
-
-## 7. Work with several services
+## Where to start Claude Code
 
 | You want to | Start Claude Code in |
 | --- | --- |
-| Change one service | The folder of that service. Claude gets the rules, the board and the memory of that project. |
-| Change several services together | The linked master folder. Write the card on the board of **My product** and name the services in it. |
+| Change one service | The folder of that service. Claude gets its rules, its board and its notes |
+| Change several services together | The master folder. Write the card on the board of **My product** and name the services in it |
 
-A conversation belongs to the project of the folder in which you started it.
+A conversation belongs to the project of the folder in which you started it. Claude knows the other services and tells you when a change here needs one there. It does not edit another service unless you ask.
 
-**On another computer**, download the master repository first. Then download each service into it, set the account as in step 3 and run `phd link` in each folder.
+**If Claude Code asks about an account before a push**, Claude wants to send code with another account than you chose. The question names both. Say no, and tell Claude to run the command that stands in the question. If the other account is right, say yes.
+
+## Later
+
+- **A new service.** Put its folder into the master folder and run `phd link --all` there again.
+- **What must fit together.** Does the website call an address of the backend? Write that as a step under **SOP** in the project of the website. Claude reads it at the start of every conversation there.
+
+### On another computer
+
+1. Get `phd` there from [Connect](05-connect-mac.md).
+2. Make a folder with the same name as the master folder and open Terminal in it.
+3. Download each service with a line like this one. When Git asks for a password, paste the token of that account.
+
+   ```sh
+   git clone https://demo-work@github.com/demo-work/backend.git
+   ```
+
+4. Run `phd link --all` in the master folder.
+
+**You should see** the projects you have. None is made twice, also when a folder has another name there, such as `desktop-app` for `desktop app`.
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| `unknown option --all` | `phd` on this computer is an older one. [Update it](05-connect-mac.md#update-an-existing-agent) |
+| **No service with a Git repository of its own is in this folder** | You are in the folder of one service, or no service has a repository yet. Open the master folder, or [give a folder its own repository](#give-a-folder-its-own-repository) |
+| `grep: ../.gitignore: No such file or directory` | The master folder has no such list. Go on, and read the list of files in step 2 with care |
+| `Repository not found` | The repository is not on GitHub yet, its name is another one, or this account may not open it |
+| `Permission to … denied to …`, or error 403 | Git used the wrong account, or a token that may only read. Run `phd git account` with the right login name and push again. The token needs **Contents: Read and write** |
+| `Authentication failed` | The token has ended or was not pasted whole. Run the same line again and paste a new one |
+| `Updates were rejected` at the first push | The repository on GitHub is not empty. Make a new one there, without a README |
+| Claude cannot push | Git waits for the token, and only you can paste it. Do one push yourself in Terminal |
+| `phd git account` says that an SSH key decides | The address begins with `git@`. The command shows the line that changes it to one with a login name |
+| The table shows an old state | Run `phd git` in that folder |
 
 ## Several apps in one Frappe bench
 
