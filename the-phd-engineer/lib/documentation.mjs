@@ -147,7 +147,8 @@ export const cachedAt = (cfg, projectId, root, env) => stat(copyFile(cfg,project
  * person, and the second are the person's own files. */
 export function forgetContexts(env) {
   if (!stat(copiesDir(env))) return;
-  for (const key of fs.readdirSync(copiesDir(env))) fs.rmSync(path.join(copiesDir(env),key,"context.json"),{force:true});
+  for (const ent of fs.readdirSync(copiesDir(env),{withFileTypes:true}))
+    if (ent.isDirectory()) fs.rmSync(path.join(copiesDir(env),ent.name,"context.json"),{force:true});     // Finder leaves a file there
 }
 
 /** Did the request fail in a way that can pass by itself: no answer, a busy or restarting server? */

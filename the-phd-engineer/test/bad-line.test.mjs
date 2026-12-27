@@ -271,6 +271,19 @@ test("the copies go with the sign-in: after `phd logout`, and when the dashboard
   await refused("a tool of Claude's", () => handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_health", arguments: {} } }, { env: box.env, cwd: repo }));
 });
 
+test("a file that macOS leaves beside the copies stops neither the sign-in nor the sign-out", async () => {
+  assert.equal((await phd(["context", "sync"])).code, 0);
+  writeFileSync(path.join(box.configDir, "documentation", ".DS_Store"), "Finder was here");
+  let r = await phd(["login", "--url", fake.url, "--token-stdin"], { input: TEST_TOKEN });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Signed in[\s\S]*This device/);
+  fake.tokens.delete(TEST_TOKEN);
+  assert.match((await phd(["context", "sync"])).stderr, /did not accept this machine's token/);
+  r = await phd(["logout"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(copies(), []);
+});
+
 /* ── sessions that ended without a connection ────────────────────────────────────────────── */
 
 const otherSession = (n) => `0a1b2c3d-2222-4333-8444-${String(n).padStart(12, "0")}`;
