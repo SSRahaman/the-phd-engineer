@@ -7,7 +7,7 @@ export async function GET() {
   return json(await binEntries());
 }
 
-/** Empty the bin — permanent, and this is where all held asset/drive BYTES are removed. `left`: entries that stay, because their thing is still being deleted. */
+/** Empty the bin — permanent, and this is where all held asset/drive BYTES are removed. `left`: entries that stay, because their thing is still being deleted or came back in part. */
 export async function DELETE(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   try {

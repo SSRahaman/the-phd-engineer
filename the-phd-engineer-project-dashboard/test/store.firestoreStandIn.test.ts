@@ -244,6 +244,38 @@ test("a restore or a deletion that the server broke off between two commits is f
   }
 });
 
+test("an entry whose thing came back in part is not deleted for good, because it alone holds the rest (#card1664)", async () => {
+  const { db, driver, store, things } = await large(), stop = async () => { throw new Error("the server was stopped"); };
+  const purge = (id: string) => store.purgeTrash(id).then((gone) => `gone, with ${gone.keys.length} files`, (e: Error) => e.message);
+  for (const { what, id, whole, remove, there } of things) {
+    await remove();
+    const [entry] = await entryOf(store, id);
+    beforeCommit(db, 2, stop);
+    await assert.rejects(store.restoreTrash(entry.id), /stopped/);
+    assert.match(await purge(entry.id), /^Not all of “.+” is back yet\. Choose Restore again/, what);
+    const small = (await store.createDriveFolder({ parentId: null, name: "Empty folder" })).id;
+    await store.deleteDriveNode(small);
+    assert.deepEqual([(await store.emptyTrash()).left, (await store.listTrash()).map((e) => e.entityId)], [1, [id]], `${what}: Empty takes the other entry and leaves this one`);
+    await store.restoreTrash(entry.id);
+    assert.deepEqual([await there(), await store.listTrash()], [whole, []], what);
+
+    // The same while the restore still goes on. The files that were not back yet lost their bytes.
+    await remove();
+    let said = "";
+    const [again] = await entryOf(store, id);
+    beforeCommit(db, 2, async () => { said = await purge(again.id); });
+    await store.restoreTrash(again.id);
+    assert.match(said, /^Not all of/, `${what}, in the same moment`);
+    assert.deepEqual([await there(), await store.listTrash()], [whole, []], `${what}, in the same moment`);
+  }
+  await things[1].remove();
+  const [old] = await entryOf(store, things[1].id);
+  beforeCommit(db, 2, stop);
+  await assert.rejects(store.restoreTrash(old.id), /stopped/);
+  await driver.write([{ op: "update", table: "trash", id: old.id, patch: { restoring: new Date(Date.now() - 25 * 3_600_000).toISOString() } }]);
+  assert.match(await purge(old.id), /^gone/, "a day later it can leave the Bin, or the nightly run would never get it out");
+});
+
 test("what is deleted again while it comes back is all in the Bin, and nothing of it on no page (#card1655)", async () => {
   const { db, store, things } = await large();
   for (const { what, id, whole, remove, there } of things) for (const nth of [2, 3]) {

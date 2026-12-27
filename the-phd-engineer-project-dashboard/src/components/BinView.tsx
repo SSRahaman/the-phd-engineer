@@ -78,7 +78,7 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
   }
   async function empty() {
     const reply = await send<{ left?: number }>("DELETE", "/api/trash", undefined, LONG_MS), left = reply.data?.left ?? 0;
-    if (reply.ok && left) { reload(); toast(`The Bin was emptied, except for ${plural(left, "item")} that ${left === 1 ? "is" : "are"} still being deleted. Try again in a few minutes.`, "success"); }
+    if (reply.ok && left) { reload(); toast(`The Bin was emptied, except for ${plural(left, "item")} that ${left === 1 ? "is" : "are"} still being deleted or restored. Try again in a few minutes.`, "success"); }
     else if (reply.ok) { setData([]); toast("The Bin was emptied.", "success"); }
     else toast(refusal("The Bin was not emptied.", reply), "error");
   }

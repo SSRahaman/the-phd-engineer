@@ -36,6 +36,11 @@ export function explainStillDeleted(trashRow: { label?: unknown }): string {
   return `“${String(trashRow.label ?? "This item")}” is still being deleted. Try again in a few minutes.`;
 }
 
+/** A restore of it still goes on, or was cut off. What did not come back yet is in the entry and nowhere else. */
+export function explainHalfBack(trashRow: { label?: unknown }): string {
+  return `Not all of “${String(trashRow.label ?? "This item")}” is back yet. Choose Restore again, and it leaves the Bin when everything is there.`;
+}
+
 /** Somebody deleted it while a restore of it still went on. Both entries together have all of it. */
 export function explainDeletedAgain(trashRow: { label?: unknown }): string {
   return `“${String(trashRow.label ?? "This item")}” was deleted again while it came back. The Bin has it twice now. Restore the newest one first, then this one.`;

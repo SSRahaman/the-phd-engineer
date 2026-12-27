@@ -219,7 +219,7 @@ export async function deleteForGood(entries: string | string[]): Promise<number>
   return (await removeForGood((before) => store.purgeTrash(entries, before))).files;
 }
 
-/** Delete everything in the Bin for good. Resolves how many files went with it, and how many entries are left, because their thing is still being deleted. */
+/** Delete everything in the Bin for good. Resolves how many files went with it, and how many entries are left (`Purged.left`). */
 export async function emptyBin(): Promise<{ files: number; left: number }> {
   const store = await getStore();
   return removeForGood((before) => store.emptyTrash(before));
