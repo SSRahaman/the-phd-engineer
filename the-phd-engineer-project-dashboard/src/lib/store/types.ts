@@ -13,6 +13,9 @@ import type { NoteDoc } from "@/lib/noteDoc";
 
 // ─────────────────────────── domain entities ───────────────────────────
 
+/** The repository of one app of a bench and the account an owner chose for it, saved together (lib/appAccounts). */
+export interface AppAccount { repoUrl: string; forgeCredentialId: string }
+
 /** A codebase / effort the engineer is managing. `rootPath` is the folder we index. */
 export interface Project {
   id: string;
@@ -26,6 +29,8 @@ export interface Project {
   repoUrl: string | null;
   /** The default forge credential (token/account) assigned to this project, if any. */
   forgeCredentialId: string | null;
+  /** Accounts of single apps of a bench, by the app's name. Empty for a project of one repository. */
+  appAccounts: Record<string, AppAccount>;
   githubUrl: string | null;
   gitlabUrl: string | null;
   homepage: string | null;
@@ -611,6 +616,8 @@ export interface DataStore {
    * something else by now, or when the project is written at the same moment. The same words sent again are no conflict.
    */
   updateProject(id: string, patch: Partial<Pick<Project, "name" | "rootPath" | "description" | "repoUrl" | "forgeCredentialId" | "githubUrl" | "gitlabUrl" | "homepage" | "setupGuide" | "aiPhilosophy" | "uiPhilosophy" | "brandColor" | "framework" | "frappeApp" | "benchPath" | "groupId" | "groupRole" | "groupAppRef">>, expectedUpdatedAt?: string, was?: Record<string, unknown>): Promise<Project | null>;
+  /** Saves the repository and the account of one app together. Null takes them away. Accounts of other apps stay, also when two owners choose at once. */
+  setAppAccount(projectId: string, app: string, pair: AppAccount | null): Promise<Project | null>;
   /** Persist what the indexer computed (size, tech, dir tree, features, dep graph) — automation, not hand-edits. */
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
   deleteProject(id: string): Promise<void>;

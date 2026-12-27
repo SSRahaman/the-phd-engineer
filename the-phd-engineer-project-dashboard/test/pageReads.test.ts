@@ -127,3 +127,68 @@ test("Home shows when a finished card was edited or commented on, and still read
   assert.equal(await lastOnHome(project), before, "another place in the lane, or a save that changes nothing, is no news");
   assert.equal((await readsOf(() => pages.home.default({}))).by.cards, OPEN);
 });
+
+/* ── the table of services (#card1611) ─────────────────────────────────────────────────────── */
+
+/*
+  >>> WHY on the Firestore driver and not on the memory store: the open cards come from a list that only that driver keeps,
+  and the first look on a server that has just started costs more than the next ones. Both are counted here.
+*/
+test("the table of services reads no finished card, one list of cards for a whole bench, and little when it is opened again", async () => {
+  const { standInForFirestore } = await import("./firestoreStandIn");
+  const { saveFacet, saveGitSnapshot } = await import("../src/lib/deviceData");
+  const { sealForgeToken } = await import("../src/lib/forgeAuth");
+  const route = await import("../src/app/api/projects/[id]/services/route");
+  stores.resetStores();
+  process.env.PHD_DB_BACKEND = "firestore";
+  const db = standInForFirestore();
+  try {
+    let store = await stores.getStore();
+    const account = async (login: string) => (await store.createForgeCredential({ label: login, host: "github", tokenType: "classic", tokenEnc: sealForgeToken("ghp_" + login, "https://api.github.com"), tokenTail: "tail", username: login })).id;
+    const accounts = [await account("demo-work"), await account("demo-school"), await account("demo-notes")];
+    const report = async (id: string, repos: Record<string, unknown>[]) => { for (const deviceId of ["laptop", "office"]) await saveGitSnapshot(id, { deviceId, deviceName: deviceId, repos }); };
+    /** Cards, written at once: one by one takes half a minute on the stand-in. */
+    const fill = async (id: string, open: number, finished: number, app: (i: number) => string | null) => {
+      const lanes = await store.listColumns((await store.listBoards(id))[0].id), at = new Date().toISOString();
+      const rows = Array.from({ length: open + finished }, (_, i) => ({ id: `${id}-${i}`, ref: null, column_id: lanes[i < open ? i % 3 : 4].id, app_ref: app(i), title: `Card ${i}`, body: null, tags: "[]", priority: null, kind: "task", position: i, created_at: at, updated_at: at }));
+      await (store as unknown as { rawWrite(table: string, rows: object[]): Promise<void> }).rawWrite("cards", rows);
+    };
+
+    const group = await store.createGroup({ name: "Shop" }), members: string[] = [];
+    for (const [i, name] of ["Backend", "Website", "Mobile app", "Desktop app", "Shop"].entries()) {
+      const p = await store.createProject({ name, slug: `service-${i}`, repoUrl: `https://github.com/demo-work/service-${i}`, forgeCredentialId: accounts[i % 2] });
+      await store.updateProject(p.id, { groupId: group.id });
+      await report(p.id, [{ root: `/shop/${i}`, branch: "main", remoteUrl: `https://github.com/demo-work/service-${i}`, statusKnown: true }]);
+      await fill(p.id, 20, 200, () => null);
+      members.push(p.id);
+    }
+    const bench = (await store.createProject({ name: "Demo bench", slug: "demo-bench" })).id, apps = Array.from({ length: 12 }, (_, i) => `app_${i}`);
+    await store.updateProject(bench, { framework: "frappe", frappeApp: "app_0" });
+    await saveFacet(bench, "frappe", { data: { bench: "/bench", apps: ["frappe", ...apps].map((name) => ({ name, core: name === "frappe" })) } });
+    await report(bench, apps.map((app) => ({ app, root: `/bench/apps/${app}`, branch: "main", remoteUrl: `https://github.com/demo-work/${app}`, statusKnown: true })));
+    for (const [i, app] of apps.entries()) await store.setAppAccount(bench, app, { repoUrl: `https://github.com/demo-work/${app}`, forgeCredentialId: accounts[i % 3] });
+    await fill(bench, 100, 1_200, (i) => apps[i % 12]);
+
+    // A server that has just started, some minutes later: it keeps no list yet.
+    stores.resetStores();
+    db.pass(5 * 60_000);
+    store = await stores.getStore();
+    const look = async (id: string, rows: number) => {
+      const before = db.reads;
+      const res = await route.GET(new Request(`http://localhost/api/projects/${id}/services`, { headers: { "sec-fetch-site": "same-origin" } }), at(id));
+      const answer = (await res.json()) as { rows: { openCards: number | null; account: { login: string | null } }[] };
+      assert.equal(answer.rows.length, rows);
+      assert.equal(answer.rows.filter((r) => r.account.login).length, id === bench ? 12 : 5);
+      assert.equal(answer.rows.reduce((sum, r) => sum + (r.openCards ?? 0), 0), 100);
+      return db.reads - before;
+    };
+    const counted = { group: [await look(members[0], 5), await look(members[0], 5)], bench: [await look(bench, 13), await look(bench, 13)] };
+    // Measured on 27 Dec 2026: 165 and 67 for the group, 116 and 16 for the bench. 100 of the first ones are the open cards.
+    assert.ok(counted.group[0] <= 170 && counted.group[1] <= 70, JSON.stringify(counted));
+    assert.ok(counted.bench[0] <= 120 && counted.bench[1] <= 18, JSON.stringify(counted));
+  } finally {
+    process.env.PHD_DB_BACKEND = "memory";
+    delete (globalThis as { __phdFirestore?: unknown }).__phdFirestore;
+    stores.resetStores();
+  }
+});

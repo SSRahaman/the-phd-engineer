@@ -1,11 +1,14 @@
 "use client";
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Unlink } from "lucide-react";
+import type { ServiceRow } from "@/lib/services";
+import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
 import { ConnectionRow, useProjectApps } from "./project/Connect";
+import { ServicesTable, useServices } from "./ServicesTable";
 import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
@@ -14,7 +17,7 @@ import { anyFailed, useFetched } from "./ui/useFetched";
 /*
   Connected projects — the other projects this one shares services with (a backend, a mobile app,
   a cloud service). Members share a group, so from any one of them Claude is handed all the others:
-  their roles and their folders.
+  their roles and their folders. The table shows all of them, this one included (ServicesTable.tsx).
 
   >>> The role and the shared-services note are asked ONCE, while connecting, because they describe
   one connection. Two places to say the same thing is how they end up disagreeing.
@@ -24,8 +27,7 @@ import { anyFailed, useFetched } from "./ui/useFetched";
   Those are listed here as well: the far end is entitled to see, and to end, what points at it.
 */
 
-type Member = { id: string; name: string; ref: string; role: string | null; framework: string | null; app: string | null };
-type Group = { id: string; ref: string; name: string; description: string | null; members: Member[] };
+type Group = { id: string; ref: string; name: string; description: string | null; members: { id: string }[] };
 type Proj = { id: string; name: string; framework: string | null };
 type AppConn = { id: string; appRef: string; connectedApp: string | null; role: string | null; note: string | null; inbound: boolean; otherName: string; otherRootPath: string | null };
 
@@ -45,6 +47,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
   const groups = useFetched<Group[]>("/api/groups");
   const projects = useFetched<Proj[]>("/api/projects");
   const appConns = useFetched<{ connections: AppConn[] }>(`/api/projects/${project.id}/connections`);
+  const services = useServices(project.id, project.groupId ? "group" : null);
   const [form, setForm] = useState<typeof EMPTY | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -57,7 +60,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
     .filter((p) => p.id !== project.id && !siblings.some((m) => m.id === p.id))
     .map((p) => ({ value: p.id, label: p.framework ? `${p.name} (${frameworkLabel(p.framework)})` : p.name }));
 
-  function reloadAll() { groups.reload(); appConns.reload(); }
+  function reloadAll() { groups.reload(); appConns.reload(); services.reload(); }
 
   async function connect() {
     if (!form || !picked) return;
@@ -86,9 +89,9 @@ export function ConnectionsPanel({ project, onUpdate }: {
     setForm(null);
     reloadAll();
   }
-  async function disconnect(m: Member) {
+  async function disconnect(m: ServiceRow) {
     setBusy(true);
-    const ok = await send(`/api/projects/${m.id}`, "PATCH", { groupId: "", groupRole: "", groupAppRef: "" });
+    const ok = await send(`/api/projects/${m.projectId}`, "PATCH", { groupId: "", groupRole: "", groupAppRef: "" });
     setBusy(false);
     if (!ok) { toast("That project was not disconnected. Try again.", "error"); return; }
     reloadAll();
@@ -126,13 +129,12 @@ export function ConnectionsPanel({ project, onUpdate }: {
         {current && <p className="meta">Group {current.name} <span className="ref">#{current.ref}</span>{project.groupRole ? `, this project is the ${project.groupRole}` : ""}</p>}
         {known && siblings.length === 0 && connections.length === 0 && !form && <p className="muted">Not connected to any other project.</p>}
 
-        {siblings.length > 0 && (
-          <ul className="list">
-            {siblings.map((m) => (
-              <ConnectionRow key={m.id} name={m.name} refLabel={m.ref ? `#${m.ref}` : null} app={m.app} role={m.role} framework={m.framework} href={`/projects/${m.id}`}
-                removeQuestion={`Disconnect ${m.name}? The other connections stay.`} onRemove={() => void disconnect(m)} />
-            ))}
-          </ul>
+        {project.groupId && (
+          <ServicesTable services={services} action={(m) => !m.own && (
+            <ConfirmButton className="icon-btn" aria-label={`Disconnect ${m.name}`} question={`Disconnect ${m.name}? The other connections stay.`} confirmLabel="Disconnect" onConfirm={() => void disconnect(m)}>
+              <Unlink size={14} />
+            </ConfirmButton>
+          )} />
         )}
 
         {connections.length > 0 && (

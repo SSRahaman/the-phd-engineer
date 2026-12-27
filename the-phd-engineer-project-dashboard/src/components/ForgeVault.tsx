@@ -27,7 +27,7 @@ import { useFetched } from "./ui/useFetched";
 */
 
 interface Cred { id: string; label: string; host: string; tokenType: string; username: string | null; tokenTail: string; createdAt: string; lastUsedAt: string | null; apiOrigin?: string | null }
-interface Answer { githubClient?: GithubClient; projects: { id: string; name: string; credentialId: string }[]; credentials: Cred[]; env: { github?: boolean; gitlab?: boolean } }
+interface Answer { githubClient?: GithubClient; projects: { id: string; name: string; app?: string; credentialId: string }[]; credentials: Cred[]; env: { github?: boolean; gitlab?: boolean } }
 interface Form { current?: Cred; label: string; host: string; tokenType: string; token: string; serverUrl: string }
 
 const TYPE_LABEL: Record<string, string> = { "fine-grained": "Fine-grained", classic: "Classic", oauth: "OAuth", pat: "Personal access token" };
@@ -154,7 +154,7 @@ export function ForgeVault() {
                     {c.host === "github" && <GithubHealthRow id={c.id} name={c.label + " " + c.tokenTail} />}
                     <span className="row-meta">
                       {data.projects.some(p => p.credentialId === c.id) ? <>Projects {data.projects.filter(p => p.credentialId === c.id).map(p =>
-                        <Link key={p.id} className="link" href={"/projects/" + p.id + "?tab=code&sub=git"}>{p.name}</Link>)}</> : "No projects assigned"}
+                        <Link key={p.name} className="link" href={"/projects/" + p.id + "?tab=code&sub=" + (p.app ? "frappe" : "git")}>{p.name}</Link>)}</> : "No projects assigned"}
                     </span>
                   </span>
                   <span className="row-end is-inline">

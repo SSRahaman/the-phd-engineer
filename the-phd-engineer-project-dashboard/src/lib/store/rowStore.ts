@@ -8,7 +8,7 @@ import { stripTags, withoutEndSlashes } from "../longText";
 import { imageKey } from "./bucketLayout";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
 import type {
-  DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, CardWas, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
+  AppAccount, DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, CardWas, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
   IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DocHash, DriveNode, ProjectGroup, GroupMember, Purged, TrashEntry,
   NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo, AddedKind,
@@ -349,7 +349,7 @@ export class RowStore implements DataStore {
     const ts = now();
     const row: Row = {
       id: id(), ref: "", name: input.name, slug: input.slug, root_path: input.rootPath ?? null,
-      description: null, repo_url: input.repoUrl ?? null, forge_credential_id: input.forgeCredentialId ?? null, github_url: null, gitlab_url: null, homepage: null,
+      description: null, repo_url: input.repoUrl ?? null, forge_credential_id: input.forgeCredentialId ?? null, app_accounts: null, github_url: null, gitlab_url: null, homepage: null,
       setup_guide: null, size_bytes: null, file_count: null, indexed_at: null,
       tech_json: "[]", tree_json: null, features_json: "[]", libraries_json: "[]", docs_json: null, dep_json: null,
       ai_philosophy: null, ui_philosophy: null, brand_color: null, palette_json: null, logo_asset_id: null,
@@ -399,6 +399,27 @@ export class RowStore implements DataStore {
     }
     return this.unlessGone("projects", pid, async () => { await this.d.write(ops); return toProject(next); });
   }
+  /*
+    >>> WHY this write counts only while the project is the one that was read, and looks again if not: the column holds the
+    accounts of all apps. Two owners choosing for two apps in the same moment would undo one of the choices.
+  */
+  async setAppAccount(pid: string, app: string, pair: AppAccount | null, tries = 5): Promise<Project | null> {
+    const cur = await this.d.get("projects", pid);
+    if (!cur) return null;
+    const all = { ...toProject(cur).appAccounts };
+    if (pair) all[app] = pair; else delete all[app];
+    const patch = this.appAccountsPatch(all);
+    try {
+      return await this.unlessGone("projects", pid, async () => {
+        await this.d.write([{ op: "update", table: "projects", id: pid, patch, expectedUpdatedAt: String(cur.updated_at) }]);
+        return toProject({ ...cur, ...patch });
+      });
+    } catch (e) {
+      if (tries > 1 && isStaleDoc(e)) return this.setAppAccount(pid, app, pair, tries - 1);
+      throw e;
+    }
+  }
+  private appAccountsPatch = (all: Record<string, AppAccount>): Row => ({ app_accounts: Object.keys(all).length ? JSON.stringify(all) : null, updated_at: now() });
   async saveProjectIndex(pid: string, index: ProjectIndex) {
     const ts = now();
     const next = await this.patch("projects", pid, {
@@ -1681,13 +1702,24 @@ export class RowStore implements DataStore {
     return row ? toForge(row) : null;
   }
   async touchForgeCredential(fid: string) { await this.patch("forge_credentials", fid, { last_used_at: now() }); }
-  async deleteForgeCredential(fid: string) {
-    // Any project pointing at it falls back to "unassigned".
-    const users = await this.d.find("projects", { forge_credential_id: fid }, { omit: PROJECT_HEAVY });
-    await this.d.write([
-      ...users.map((p): RowOp => ({ op: "update", table: "projects", id: p.id as string, patch: { forge_credential_id: null } })),
-      { op: "delete", table: "forge_credentials", id: fid },
-    ]);
+  async deleteForgeCredential(fid: string, tries = 5): Promise<void> {
+    // Any project and any app pointing at it falls back to "unassigned". An app's account lies inside a column, where no
+    // query finds it, so this reads every project.
+    const freed = (await this.d.find("projects", undefined, { omit: PROJECT_HEAVY })).flatMap((row): RowOp[] => {
+      const { forgeCredentialId, appAccounts } = toProject(row);
+      const left = Object.fromEntries(Object.entries(appAccounts).filter(([, a]) => a.forgeCredentialId !== fid));
+      const apps = Object.keys(left).length < Object.keys(appAccounts).length;
+      if (!apps && forgeCredentialId !== fid) return [];
+      return [{ op: "update", table: "projects", id: row.id as string, expectedUpdatedAt: apps ? String(row.updated_at) : undefined,
+        patch: { ...(forgeCredentialId === fid ? { forge_credential_id: null } : {}), ...(apps ? this.appAccountsPatch(left) : {}) } }];
+    });
+    try {
+      await this.d.write([...freed, { op: "delete", table: "forge_credentials", id: fid }]);
+    } catch (e) {
+      // A project was saved in this moment. Its accounts are read again, so that no choice is lost.
+      if (tries > 1 && (isStaleDoc(e) || isMissingRow(e))) return this.deleteForgeCredential(fid, tries - 1);
+      throw e;
+    }
   }
 
   // ── abbreviations ────────────────────────────────────────────────────────────

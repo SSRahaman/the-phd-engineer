@@ -20,6 +20,8 @@ Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Don
 | A Claude Code session starts | 5,277 | 1,434 | 132 |
 | `phd_project_context` | 5,344 | 1,458 | 154 |
 | A documentation sync check | 8,177 | 2,936 | 287 |
+| The table of services, a group of five projects | new | 165 | 67 |
+| The table of services, a bench with twelve apps | new | 118 | 18 |
 
 A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes four: the card, its history, the time of the board and the lane it goes to. The lane gets nothing new. It is written so that nothing is stored when somebody deletes it in that moment ([Board](Board.md)). A comment from a person adds two for the counter described below. A call of Claude’s that adds something reads one row and writes two more, so that it counts once when it arrives again ([Claude’s calls](Claude%20calls.md)).
 
@@ -29,7 +31,9 @@ Files is not in the table. It reads every row of the workspace to find where eac
 
 The counts come from the Firestore driver over a stand-in for the database (`test/firestoreStandIn.ts`), by the rules Firestore bills by. They are not taken from an invoice.
 
-The last two rows were counted again on 27 Dec 2026. A sync check used to load the text of every page as well, 19 MB. It now compares a fingerprint stored with each page: [Documentation sync](Documentation%20sync.md#what-it-costs).
+The table of services has data of its own: five projects with 220 cards each, and a bench with 1,300, 100 of them open. It reads the open cards from the list the server keeps, once for each project and not once for each app, and no finished card. Two computers reported each project. `test/pageReads.test.ts` holds the limits.
+
+`phd_project_context` and the sync check were counted again on 27 Dec 2026. A sync check used to load the text of every page as well, 19 MB. It now compares a fingerprint stored with each page: [Documentation sync](Documentation%20sync.md#what-it-costs).
 
 ## Lists the server keeps
 

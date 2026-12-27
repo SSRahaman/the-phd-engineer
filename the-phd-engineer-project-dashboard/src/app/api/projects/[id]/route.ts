@@ -1,5 +1,6 @@
 import { frameworkInput, hasFramework } from "@/lib/frameworks";
-import { assignmentError } from "@/lib/forgeAuth";
+import { assignmentError, auditAccount } from "@/lib/forgeAuth";
+import { appAccount } from "@/lib/appAccounts";
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import type { Project } from "@/lib/store/types";
@@ -7,7 +8,7 @@ import { benchRoot } from "@/lib/projectPaths";
 import { withoutEndSlashes } from "@/lib/longText";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, principalOf, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -153,6 +154,13 @@ export async function PATCH(req: Request, ctx: Ctx) {
         await store.updateProject(id, { repoUrl: null });
         return json({ error: "An admin chose a git credential for this project while your change was being saved, so your repository change was undone and the project's repository was cleared. The credential is not used until an admin sets the repository again.", code: "conflict" }, 409);
       }
+    }
+    if (admin && (credChange || repoMove)) {
+      // The project app can have an account of its own from before it was the project app, and that one wins (`forgeRepo`).
+      // What an owner saves here for the same repository is the newer choice, so the older one goes.
+      const older = appAccount(updated, updated.frappeApp);
+      if (older && repoKey(older.repoUrl) === repoKey(updated.repoUrl)) updated = await store.setAppAccount(id, updated.frappeApp!, null) ?? updated;
+      await auditAccount(req, await principalOf(req), updated.repoUrl && updated.forgeCredentialId ? { repoUrl: updated.repoUrl, forgeCredentialId: updated.forgeCredentialId } : null, updated.name);
     }
     return json(servedProject(updated, admin));
   } catch (e) {

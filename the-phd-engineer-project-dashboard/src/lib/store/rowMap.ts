@@ -5,6 +5,7 @@ import type {
   ProjectDocsIndex, Doc, DocInfo, DriveNode, ProjectGroup, Note, TrashEntry, AppConnection,
   ClaudeSessionMark,
 } from "./types";
+import { readAppAccounts } from "@/lib/appAccounts";
 import { normalizeDoc } from "@/lib/noteDoc";
 
 /**
@@ -34,6 +35,7 @@ export const toProject = (r: Row): Project => ({
   description: (r.description as string) ?? null,
   repoUrl: (r.repo_url as string) ?? null,
   forgeCredentialId: (r.forge_credential_id as string) ?? null,
+  appAccounts: readAppAccounts(jparse<unknown>(r.app_accounts, null)),
   githubUrl: (r.github_url as string) ?? null,
   gitlabUrl: (r.gitlab_url as string) ?? null,
   homepage: (r.homepage as string) ?? null,

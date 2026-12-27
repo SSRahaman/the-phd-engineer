@@ -14,6 +14,7 @@ import { projectWork } from "./boardWork";
 import { connectedRefs } from "./connections";
 import { memoryInForce, newestNotes } from "./projectMemory";
 import { sopInForce } from "./projectSop";
+import { chosenAccount } from "./services";
 import { listSessions } from "./claude/sessions";
 import { frameworkLabel } from "./frameworks";
 import { hasScope, signInKey, type Principal } from "./auth/principal";
@@ -53,7 +54,11 @@ export const DIGEST_BUDGET = 900;
 export type BriefEvent = "start" | "resume" | "compact" | "prompt";
 
 export interface AgentBriefing {
-  project: { id: string; ref: string; name: string; framework: string | null; frappeApp: string | null };
+  /**
+   * `gitAccount`: the login name of the account chosen for the project, or for the app this brief is about. Null when none is.
+   * `gitRepository`: the repository it was chosen for, like `github.com/demo-work/backend`. A folder in another one is not meant.
+   */
+  project: { id: string; ref: string; name: string; framework: string | null; frappeApp: string | null; gitAccount: string | null; gitRepository: string | null };
   /** changes when any SOP step changes — the agent rewrites `.phd/SOP.md` when it does */
   sopHash: string;
   text: string;
@@ -330,7 +335,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   const reading = projectWork(store, projectId, app).catch(() => null);
   let notes: Promise<HumanFeedback[]> | null = null;
   const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, ALL_NOTES, w?.boards)));
-  const [sop, memory, work, news, refs, sessions, skills, usedHere] = await Promise.all([
+  const [sop, memory, work, news, refs, sessions, skills, usedHere, git] = await Promise.all([
     // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
     // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.
     sopInForce(store, projectId, app),
@@ -342,6 +347,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
     // Published skills only — what a read-only caller sees. A skill that still waits for the owner is never named to a model.
     listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
     usedSkills(projectId).then((u) => u.skills.map((s) => s.name)).catch(() => []),
+    chosenAccount(project, app).catch(() => ({ account: null, repository: null })),
   ]);
   const feedback = await readFeedback().catch(() => [] as HumanFeedback[]);
   await news.told(event === "prompt" ? DIGEST_NOTES : BRIEF_NOTES);
@@ -424,7 +430,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   if (text.length > TEXT_BUDGET) text = `${text.slice(0, TEXT_BUDGET - CUT_NOTE_ROOM).trimEnd()}\n… (cut to fit — phd_project_context has the rest)`;
 
   return {
-    project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp },
+    project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp, gitAccount: git.account, gitRepository: git.repository },
     sopHash, text, digest, feedback: (news.notes.length ? news.notes : feedback).slice(0, BRIEF_NOTES),
     sopMarkdown: sopFile(project, sop.shared),
   };

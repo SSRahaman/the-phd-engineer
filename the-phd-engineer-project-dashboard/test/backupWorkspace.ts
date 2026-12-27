@@ -88,9 +88,13 @@ export async function fillWorkspace(): Promise<Filled> {
   // Before the app refused them, a token could stand in a repository address. One is in the bin by now.
   const inAddress = random(), inBin = random(), inQuery = random();
   for (const [id, url] of [[project.id, `https://olive:${inAddress}@github.com/acme/bench.git`], [other.id, `https://x-token:${inBin}@gitlab.example.com/acme/old`]] as const) {
-    const [row] = (await store.rawReadAfter("projects", null, 100)).filter((r) => r.id === id);
+    // Without the column of #card1611, as a release before it wrote a project. The backup has to load that too.
+    const row = { ...(await store.rawReadAfter("projects", null, 100)).find((r) => r.id === id)! };
+    delete row.app_accounts;
     await store.rawWrite("projects", [{ ...row, repo_url: url, github_url: `https://github.com/acme/x?access_token=${inQuery}` }]);
   }
+  const [signIn] = await store.listForgeCredentials();
+  await store.setAppAccount(project.id, "sales_app", { repoUrl: "https://github.com/demo-work/sales_app", forgeCredentialId: signIn.id });
   Object.assign(secrets, { "token in an address": inAddress, "token in an address in the bin": inBin, "token in a query": inQuery });
   const lane = (await store.listColumns((await store.listBoards(project.id))[0].id))[0].id;
   const card = await store.createCard({ columnId: lane, title: "Say \"hello\" \\ 🚀", kind: "task" });

@@ -3,15 +3,19 @@ import { getStore } from "@/lib/store";
 import { forgeInfo, listPRs, repoApiOrigin } from "@/lib/forge";
 import { tokenForProject, credentialsWithOrigin, forgeRepo, mayChangePrs } from "@/lib/forgeAuth";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
+import { appAccount } from "@/lib/appAccounts";
 import { json, fail, guard } from "@/lib/api";
 import { withoutSecrets } from "@/lib/repoUrl";
 
 type Ctx = { params: Promise<{ id: string }> };
 
+/** What anybody who can read the project may know of an account. One saved long ago can be without a login name. */
+const loginOf = (c: { username: string | null; host: string }) => c.username || `a ${c.host === "gitlab" ? "GitLab" : "GitHub"} account`;
+
 /**
  * Open pull requests for the project's repository, plus what is needed to act on them (which
- * credential is in use, which ones could be). The repository is the project's own URL, or — only
- * when it has no credential — the remote its most recent device reported (`forgeRepo`).
+ * credential is in use, which ones could be). `forgeRepo` says which repository and which credential,
+ * for the app of `?app=` or for the project.
  * `canAct` says whether this caller may open and merge pull requests here (`mayChangePrs`).
  */
 export async function GET(req: Request, ctx: Ctx) {
@@ -27,12 +31,13 @@ export async function GET(req: Request, ctx: Ctx) {
   const target = repoApiOrigin(info.host, repo.webUrl);
   const { auth, source, label, refused, refusedDetail } = repo.refused
     ? { auth: null, source: null, label: undefined, refused: repo.refused, refusedDetail: undefined }
-    : await tokenForProject(p.forgeCredentialId, info.host, target);
+    : await tokenForProject(repo.forgeCredentialId, info.host, target);
 
   /*
     >>> RESTRICTION: the vault — which credentials exist, their ids, and the server each is bound
     to — is an admin's (the only caller who can assign one). Anyone else who can read the project
-    learns the name and provider of the credential in use, and nothing else.
+    learns the login name and the provider of the credential in use, and nothing else. GitHub shows
+    that name on every commit. The name a credential has in the vault is the owner's (#card1611).
   */
   const admin = !(await guard(req, "admin"));
   const vault = admin ? await credentialsWithOrigin() : [];
@@ -40,12 +45,12 @@ export async function GET(req: Request, ctx: Ctx) {
   // Only credentials that could be used here: same provider and, when the repository is known, bound to its server.
   const availableCredentials = vault.filter((c) => (!repo.host || c.host === repo.host) && (!target || c.apiOrigin === target)).map(shown);
   let assigned: ReturnType<typeof shown> | { label: string; host: string } | null = null;
-  if (p.forgeCredentialId && admin) {
-    const c = vault.find((v) => v.id === p.forgeCredentialId);
+  if (repo.forgeCredentialId && admin) {
+    const c = vault.find((v) => v.id === repo.forgeCredentialId);
     assigned = c ? shown(c) : null;
-  } else if (p.forgeCredentialId) {
-    const c = await store.getForgeCredential(p.forgeCredentialId);
-    assigned = c ? { label: c.label, host: c.host } : null;
+  } else if (repo.forgeCredentialId) {
+    const c = await store.getForgeCredential(repo.forgeCredentialId);
+    assigned = c ? { label: loginOf(c), host: c.host } : null;
   }
 
   const configured = !!(info.host && info.owner && info.repo && auth);
@@ -54,8 +59,8 @@ export async function GET(req: Request, ctx: Ctx) {
   const forge = {
     githubClient: admin && target === "https://api.github.com" && info.owner && info.repo ? firebaseGithubClient() ?? undefined : undefined,
     host: info.host, owner: info.owner, repo: info.repo, webUrl: repo.webUrl,
-    repoUrl: withoutSecrets(p.repoUrl), currentBranch: latest?.branch ?? null,
-    configured, canAct, tokenSource: auth ? source : null, tokenLabel: !auth ? null : source === "credential" ? label : "environment token",
+    repoUrl: withoutSecrets(appAccount(p, app || p.frappeApp)?.repoUrl ?? p.repoUrl), currentBranch: latest?.branch ?? null,
+    configured, canAct, tokenSource: auth ? source : null, tokenLabel: !auth ? null : source !== "credential" ? "environment token" : admin ? label : assigned?.label,
     assigned, availableCredentials,
     hint: repo.refused ? repo.refused
       : !info.host ? "Set the project's repository URL to a GitHub or GitLab repository."

@@ -190,6 +190,13 @@ export async function patchDevice(id: string, patch: { name?: unknown; paths?: u
   return saved && { ...d, ...saved };
 }
 
+/** Which project a folder of this device is linked to, that folder exactly and no folder in it. One read for all of them. */
+export async function linkedProject(deviceId: string): Promise<(path: string) => string | null> {
+  const device = DEVICE_ID.test(deviceId) ? await (await getDocStore()).get<DeviceDoc>(DEVICES, deviceId) : null;
+  const byFolder = new Map(Object.entries(device?.paths ?? {}).map(([id, path]) => [norm(path), id]));
+  return (path) => byFolder.get(norm(path)) ?? null;
+}
+
 /** Record where `projectId` is checked out on this device. (`path` null = unlink.) */
 export async function linkDevicePath(deviceId: string, projectId: string, path: string | null): Promise<Device | null> {
   if (!DEVICE_ID.test(deviceId)) return null;

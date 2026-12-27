@@ -6,6 +6,8 @@ The server sends the decrypted credential to the pinned GitHub API origin via `f
 
 `saveGithubCredential` validates replacements before updating the existing record. Only a completed save seeds the new status. A trial check leaves both the credential and its status untouched. Project assignments keep the same credential ID.
 
+A replacement is accepted only when it can still read every repository the account works on: those of projects and those of single apps of a bench (`accountsInUse` in `src/lib/appAccounts.ts`).
+
 ## State and refresh
 
 - `src/lib/githubHealth.ts` stores one status per credential in settings. A fingerprint of the sealed ciphertext prevents reuse across rotations. Status checks leave the project usage timestamp alone.

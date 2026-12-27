@@ -1,6 +1,10 @@
 import "server-only";
 import { getStore } from "./store";
-import type { ForgeCredential, ForgeCredentialFull } from "./store/types";
+import { appAccount } from "./appAccounts";
+import { audit } from "./auth/audit";
+import { clientIp } from "./auth/http";
+import type { Principal } from "./auth/principal";
+import type { AppAccount, ForgeCredential, ForgeCredentialFull, Project } from "./store/types";
 import { decryptSecret, encryptSecret } from "./secret";
 import { forgeInfo, repoApiOrigin, forgeUser, PUBLIC_API_ORIGIN, type ForgeAuth } from "./forge";
 import { normalizeRepoUrl, repoSlug, type RepoHost } from "./repoUrl";
@@ -111,6 +115,13 @@ export async function assignmentError(id: string, url: string | null | undefined
   return null;
 }
 
+/** Writes a chosen or removed account into the security log, for the project or app named by `where`. No key is in it. */
+export async function auditAccount(req: Request, who: Principal | null, pair: AppAccount | null, where: string): Promise<void> {
+  const cred = pair && await (await getStore()).getForgeCredential(pair.forgeCredentialId).catch(() => null);
+  const what = pair ? `${cred?.username ?? cred?.label ?? "An account"} on ${repoSlug(pair.repoUrl) ?? "its repository"}` : "No account";
+  audit("git.account", { actor: who?.name, userId: who?.userId, detail: `${what}, for ${where}`, ip: clientIp(req) });
+}
+
 /** The vault, masked, with each credential's bound origin — the token is decrypted and dropped here. */
 export async function credentialsWithOrigin(): Promise<(ForgeCredential & { apiOrigin: string | null })[]> {
   const store = await getStore();
@@ -140,10 +151,19 @@ export function envToken(host: string | null | undefined): string | null {
   return null;
 }
 
+/** A repository and the account that acts on it. With `refused` nothing may be asked or done, whatever else it says. */
+export interface RepoAccount { host: RepoHost | null; webUrl: string | null; forgeCredentialId: string | null; refused?: string }
+
 /**
- * The repository a project's pull-request calls are about: its own URL, or — only when it has NO
- * credential — the remote its latest device reported (`reported`, which `?app=` may pick). `app` is
- * that `?app=`, the bench app the call is for.
+ * Which repository and which account a call for this project is about: THE one answer, for pull requests, "Check GitHub",
+ * languages, the table of services and what a computer is told. `app` is the `?app=` of the call, the bench app it is for.
+ *
+ * An app with an account of its own (`appAccounts`, #card1611) has exactly the pair an owner saved. Everything else has the
+ * project's own URL and account, or — only when the project has NO credential — the remote its latest device reported
+ * (`reported`, which `?app=` may pick).
+ *
+ * >>> RULE: the account comes from here together with its repository, and no caller reads `forgeCredentialId` from the
+ * project beside it. An account of one app on the repository of another one is what that would become.
  *
  * >>> RULE (security review, round two: any write caller sent a git snapshot naming another
  * repository, and the owner's credential listed, opened and merged pull requests there): with a
@@ -152,12 +172,16 @@ export function envToken(host: string | null | undefined): string | null {
  * report is any write caller's word. With no URL there is nothing an admin chose, so `refused`.
  */
 export function forgeRepo(
-  p: { repoUrl: string | null; forgeCredentialId: string | null; frappeApp?: string | null },
+  p: Pick<Project, "repoUrl" | "forgeCredentialId" | "frappeApp" | "appAccounts">,
   reported: { host: RepoHost | null; webUrl: string | null } | null,
   app?: string | null,
-): { host: RepoHost | null; webUrl: string | null; refused?: string } {
+): RepoAccount {
+  const want = app?.trim() || null;
+  const chosen = appAccount(p, want ?? p.frappeApp);
+  if (chosen) return { ...normalizeRepoUrl(chosen.repoUrl), forgeCredentialId: chosen.forgeCredentialId };
+  const none = { host: null, webUrl: null, forgeCredentialId: null };
   if (p.forgeCredentialId && !p.repoUrl) {
-    return { host: null, webUrl: null, refused: "This project has a git credential but no repository address, so the credential was not used. Set the project's repository first: an admin can enter it in the project's settings, or use the credential on the repository the Git tab shows." };
+    return { ...none, forgeCredentialId: p.forgeCredentialId, refused: "This project has a git credential but no repository address, so the credential was not used. Set the project's repository first: an admin can enter it in the project's settings, or use the credential on the repository the Git tab shows." };
   }
   const repo = p.repoUrl ? normalizeRepoUrl(p.repoUrl) : { host: reported?.host ?? null, webUrl: reported?.webUrl ?? null };
   /*
@@ -167,12 +191,11 @@ export function forgeRepo(
     listed, opened or merged for it here. The project's own app may sit in a fork on a device, so it
     is not compared.
   */
-  const want = app?.trim() || null;
   if (want && want !== (p.frappeApp ?? null) && reported?.webUrl && repo.webUrl && repoSlug(reported.webUrl) !== repoSlug(repo.webUrl)) {
     const bare = (u: string) => u.replace(/^https:\/\//, "");
-    return { host: null, webUrl: null, refused: `Pull requests here are for the project's repository, ${bare(repo.webUrl)}. This app is in another repository, ${bare(reported.webUrl)}, so its pull requests are not listed, opened or merged here.` };
+    return { ...none, refused: `Pull requests here are for the project's repository, ${bare(repo.webUrl)}. This app is in another repository, ${bare(reported.webUrl)}, so its pull requests are not listed, opened or merged here. An owner can choose an account for this app under Code → Frappe.` };
   }
-  return repo;
+  return { ...repo, forgeCredentialId: p.forgeCredentialId };
 }
 
 /*
@@ -196,8 +219,8 @@ export interface ProjectAuth {
   /** Why a token that exists was NOT used for this repository — a sentence anyone who can read the project may see. */
   refused?: string;
   /**
-   * The same, naming the server the credential is bound to — for an admin only.
-   * >>> RESTRICTION: a self-hosted GitLab's address is part of the vault, which is an admin's.
+   * The same, naming the credential and the server it is bound to — for an admin only.
+   * >>> RESTRICTION: the names in the vault and a self-hosted GitLab's address are an admin's.
    */
   refusedDetail?: string;
 }
@@ -219,12 +242,13 @@ export async function tokenForProject(forgeCredentialId: string | null, host: st
     if (cred && sealed) {
       const named = { source: "credential" as const, label: cred.label, username: cred.username };
       if (cred.host !== kind) {
-        return { auth: null, ...named, refused: `The credential "${cred.label}" is for ${NAME[cred.host as Kind] ?? cred.host}, and this repository is ${kind ? `on ${NAME[kind]}` : "not on GitHub or GitLab"}. Choose a credential for its provider.` };
+        const why = (which: string) => `${which} is for ${NAME[cred.host as Kind] ?? cred.host}, and this repository is ${kind ? `on ${NAME[kind]}` : "not on GitHub or GitLab"}. Choose a credential for its provider.`;
+        return { auth: null, ...named, refused: why("The credential chosen here"), refusedDetail: why(`The credential "${cred.label}"`) };
       }
       if (sealed.apiOrigin !== target) {
         return {
           auth: null, ...named,
-          refused: `The credential "${cred.label}" is for another server than this repository's, so it was not used. An admin can choose a credential for this repository's server on the Git tab.`,
+          refused: "The credential chosen here is for another server than this repository's, so it was not used. An admin can choose a credential for this repository's server on the Git tab.",
           refusedDetail: `The credential "${cred.label}" is only sent to ${sealed.apiOrigin}, and this repository is ${target ? `served by ${target}` : "not on a server this app can reach"}, so it was not used. An admin can add a credential for that server under Settings, Git credentials.`,
         };
       }

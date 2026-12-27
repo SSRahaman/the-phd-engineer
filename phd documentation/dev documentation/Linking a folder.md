@@ -31,7 +31,7 @@ The two folders are compared by their number on the disk, not by name. A Mac ope
 
 The user chapter `13-several-services.md` has the steps for a master folder with several services, and for bench apps with different GitHub accounts. They rest on two rules of the dashboard.
 
-- **One project has one repository and one GitHub account.** With an account assigned, only the project's own address is used (`forgeRepo` in `src/lib/forgeAuth.ts`). A second app of a bench in another repository gets no pull requests there, and the answer says why.
+- **An account belongs to one repository.** An owner chooses it for a project, or for one app of a bench, and the address is saved with it. Pull requests then go to that address and to no other, whatever a computer reports. An app in another repository than the project needs an account of its own, and the answer says so ([Table of services](Table%20of%20services.md)).
 - **Connected projects are one group.** Each member is told about all the others (`src/lib/connections.ts`). An app of a bench has its own connections under **Code → Frappe**.
 
 ## A Frappe project is a bench or one app

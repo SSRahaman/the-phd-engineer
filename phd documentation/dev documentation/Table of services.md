@@ -1,0 +1,58 @@
+# Table of services
+
+Somebody with one product has several repositories, and often several GitHub accounts. One table shows for each of them where it lives, which account works on it and what its computers last said (#card1611).
+
+| Where | A row for each |
+| --- | --- |
+| **Overview → Connected projects** | Project of the group, this one included |
+| **Code → Frappe → Apps** | App of the bench. The project app comes first, Frappe's own apps last |
+
+`src/lib/services.ts` makes the rows for `GET /api/projects/ID/services`, and `ServicesTable.tsx` draws them. The page opens first and asks for the table then.
+
+## Where each fact comes from
+
+| Column | Source |
+| --- | --- |
+| Repository | The address saved with the account. Without an account it is the project's own address or the one from the last Git report. For an app it is the Git report, then the list of the bench: `bench get-app` calls the address `upstream`, and an older `phd` reports such an app without one |
+| Folder, branch, changed files, last report | The newest Git report of any computer (`phd git`) |
+| Open cards | The list the server keeps, without UAT and Done. Never by reading every card ([Database reads](Database%20reads.md)) |
+| Another account | A computer says which login name its folder asks Git for (`account` in the Git report). When it is not the chosen one, the row names the computer, the folder and the command that mends it |
+| A project of its own | The folder of the app is linked to another project on a computer that sent the bench |
+
+A row says what to do when something is missing. "No computer has sent this folder yet. Run `phd git` there."
+
+## The account of an app
+
+Until December 2026 a project had one account, so only the project app of a bench could have pull requests. Now each app can have one. It is stored in the project, in `projects.app_accounts`:
+
+```json
+{ "school_app": { "repoUrl": "https://github.com/demo-school/school_app", "forgeCredentialId": "…" } }
+```
+
+`src/lib/appAccounts.ts` alone reads and writes it. `forgeRepo` in `src/lib/forgeAuth.ts` is the one function that says which repository and which account a call uses: for pull requests, **Check GitHub**, the languages, the table and the brief.
+
+| Who | What they can do |
+| --- | --- |
+| An owner in the browser | Choose, change and take away, in the row or under **Code → Git**. Both send `PUT /api/projects/ID/git/account` |
+| A member, and any computer | Read the login name, such as `demo-work`. It stands on every commit anyway |
+| A key, also one with every permission, and so Claude | Read the same |
+| A guest | Nothing |
+
+Keep these rules when you change it:
+
+- **Repository and account are saved together**, for the address that stood in the question. The rows change when a computer reports, so the question keeps the address it began with.
+- **A report never moves an account**, and neither does the name of an app. An app that no computer has sent and that has no account gets none. `__proto__` and `../x` are no names of apps.
+- **The project app has its account in the project's own two fields.** The form on Overview, the Git tab, `phd link` and the release before read those. It gets an entry of its own only when it is in another repository than the project, as in a bench that is a repository itself.
+- **A deleted account is taken from every app that used it**, and no other one takes its place. When the release before deleted it, the choice is still there, and the row says **Account deleted**.
+- **A renewed account must still reach every app that uses it.** Else the old one stays ([GitHub credential health](GitHub%20credential%20health.md)).
+- **Only the login name leaves the server.** Ids, the names in the vault and keys go to an owner alone, from `/api/settings/forge`.
+
+## On a small screen
+
+The table turns into one block for each service when it has less than 860px. It goes by its own width and not by that of the window, because the sidebar takes 240px, 64px or nothing. It does not scroll inside itself, as other tables do: the list of accounts opens in it and would be cut off.
+
+## Tests
+
+- `test/appAccounts.test.ts` tries the ways around the rules: a report with another address, another app's name, a member, a key, a guest, an account of another server, a deleted account, a project from before.
+- `test/services.test.ts` holds what the rows say, `test/pageReads.test.ts` what they read.
+- `test/storeSuite.ts` saves, changes and deletes accounts of apps on all databases, also while the release before saves the same project. `test/backupRestore.test.ts` takes them through a backup.

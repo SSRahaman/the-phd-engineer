@@ -43,7 +43,7 @@ export default async function ProjectDetail({ params }: Props) {
     <div className="page">
       <LiveRefresh areas={["projects", "index"]} projectId={id} />
       <ProjectPage
-        project={{ ...servedProject(project, admin), forgeCredentialId: admin ? project.forgeCredentialId : null }}
+        project={{ ...servedProject(project, admin), forgeCredentialId: admin ? project.forgeCredentialId : null, appAccounts: admin ? project.appAccounts : {} }}
         canAssignAccounts={admin}
         board={board}
         index={stamp && { deviceName: stamp.deviceName, at: stamp.at, fileCount: stamp.fileCount }}

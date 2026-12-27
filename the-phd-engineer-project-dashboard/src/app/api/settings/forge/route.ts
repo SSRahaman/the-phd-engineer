@@ -1,5 +1,6 @@
 import { saveGithubCredential } from "@/lib/githubCredentials";
 import { firebaseGithubClient } from "@/lib/auth/providers";
+import { accountsInUse } from "@/lib/appAccounts";
 import { getStore } from "@/lib/store";
 import { tokenTail } from "@/lib/secret";
 import { validateForgeToken, envToken, bindingOrigin, sealForgeToken, credentialsWithOrigin } from "@/lib/forgeAuth";
@@ -17,8 +18,9 @@ export async function GET(req: Request) {
   const credentials = await credentialsWithOrigin();
   const env = { github: !!envToken("github"), gitlab: !!envToken("gitlab") };
   if (new URL(req.url).searchParams.get("projects") === "1") {
-    const projects = (await (await getStore()).listProjects()).filter(p => p.forgeCredentialId)
-      .map(p => ({ id: p.id, name: p.name, credentialId: p.forgeCredentialId }));
+    // An app of a bench can have an account of its own: one line for each, with the app's name.
+    const projects = (await (await getStore()).listProjects()).flatMap(p => accountsInUse(p).map(({ app, forgeCredentialId }) =>
+      ({ id: p.id, name: app ? `${p.name}, ${app}` : p.name, app: app ?? undefined, credentialId: forgeCredentialId })));
     return json({ credentials, env, projects, githubClient: firebaseGithubClient() ?? undefined });
   }
   return json({ credentials, env, githubClient: firebaseGithubClient() ?? undefined });

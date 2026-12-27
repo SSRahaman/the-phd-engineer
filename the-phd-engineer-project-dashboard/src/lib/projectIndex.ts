@@ -1,5 +1,5 @@
 import { frameworkIds } from "./frameworks";
-import type { DepGraph, DirNode, FeatureRef, Library, ProjectDocsIndex, ProjectIndex, TechEntry } from "./store/types";
+import type { AppAccount, DepGraph, DirNode, FeatureRef, Library, ProjectDocsIndex, ProjectIndex, TechEntry } from "./store/types";
 import { withoutSecrets } from "./repoUrl";
 
 /*
@@ -157,12 +157,12 @@ export function cleanIndex(raw: unknown): ProjectIndex | string {
  * hold a dependency spec with a credential in it.
  * >>> RESTRICTION (security review, round two): the id of the project's git credential is part of
  * the vault, which is an admin's. Anyone else learns only whether one is assigned
- * (`hasForgeCredential`).
+ * (`hasForgeCredential`). The same holds for the accounts of single apps (`appAccounts`).
  * >>> The repository addresses lose any user part, password, ?query and #fragment (`withoutSecrets`):
  * one stored before the routes cleaned them on the way in may still hold a pasted token.
  */
-export function servedProject<P extends { framework?: string | null; forgeCredentialId: string | null; techStack: TechEntry[]; libraries: Library[]; repoUrl: string | null; githubUrl: string | null; gitlabUrl: string | null }>(p: P, admin: boolean) {
-  const { forgeCredentialId, ...rest } = p;
+export function servedProject<P extends { framework?: string | null; forgeCredentialId: string | null; appAccounts: Record<string, AppAccount>; techStack: TechEntry[]; libraries: Library[]; repoUrl: string | null; githubUrl: string | null; gitlabUrl: string | null }>(p: P, admin: boolean) {
+  const { forgeCredentialId, appAccounts, ...rest } = p;
   return {
     ...rest,
     repoUrl: withoutSecrets(p.repoUrl),
@@ -172,6 +172,6 @@ export function servedProject<P extends { framework?: string | null; forgeCreden
     libraries: libraries(p.libraries),
     frameworks: frameworkIds(p.framework),
     hasForgeCredential: !!forgeCredentialId,
-    ...(admin ? { forgeCredentialId } : {}),
+    ...(admin ? { forgeCredentialId, appAccounts } : {}),
   };
 }

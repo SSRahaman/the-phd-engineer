@@ -153,6 +153,82 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual((await store.getProject(p.id))?.dirTree, small);
   });
 
+  // ── an account for each app of a bench (#card1611) ─────────────────────────
+
+  const SALES = { repoUrl: "https://github.com/demo-work/sales_app", forgeCredentialId: "cred-work" }, SCHOOL = { repoUrl: "https://github.com/demo-school/school_app", forgeCredentialId: "cred-school" };
+  /** A bench whose two apps have an account each. */
+  const benchWithAccounts = async (store: RowStore) => {
+    const p = await store.createProject({ name: "Demo bench", slug: "demo-bench", rootPath: "/bench" });
+    assert.deepEqual(p.appAccounts, {});
+    await store.setAppAccount(p.id, "sales_app", SALES);
+    assert.deepEqual((await store.setAppAccount(p.id, "school_app", SCHOOL))?.appAccounts, { sales_app: SALES, school_app: SCHOOL });
+    return p.id;
+  };
+  const accountsOf = async (store: RowStore, id: string) => (await store.getProject(id))?.appAccounts;
+
+  t("an app's account is saved, changed and taken away, and every reader of the project sees it", async (store) => {
+    const id = await benchWithAccounts(store);
+    for (const read of [await store.getProject(id), await store.getProjectInfo(id), (await store.listProjects())[0]]) assert.deepEqual(read?.appAccounts, { sales_app: SALES, school_app: SCHOOL });
+    await store.setAppAccount(id, "sales_app", SCHOOL);
+    await store.setAppAccount(id, "school_app", null);
+    assert.deepEqual(await accountsOf(store, id), { sales_app: SCHOOL });
+    await store.setAppAccount(id, "nobody", null);
+    await store.setAppAccount(id, "sales_app", null);
+    assert.deepEqual(await accountsOf(store, id), {});
+    assert.equal(await store.setAppAccount("nope", "sales_app", SALES), null);
+  });
+
+  t("whatever saves a project leaves the accounts of its apps, also the release before, and the Bin brings them back", async (store, driver) => {
+    const id = await benchWithAccounts(store), both = { sales_app: SALES, school_app: SCHOOL };
+    await store.updateProject(id, { name: "Demo bench 2", description: "ours", repoUrl: "https://github.com/demo-work/bench", forgeCredentialId: "cred-own" });
+    await store.saveProjectIndex(id, indexOf(bigTree()));
+    await store.setProjectPalette(id, [{ name: "Brand", color: "#1f6feb" }]);
+    assert.deepEqual(await accountsOf(store, id), both);
+    // The release before this one names the columns it knows, and no others. It runs beside this one for some minutes.
+    await driver.write([{ op: "update", table: "projects", id, patch: { description: "from the older one", tree_json: JSON.stringify({ name: "root", path: "", size: 1, files: 1, children: [] }), updated_at: "2099-01-01T00:00:00.000Z" } }]);
+    assert.deepEqual(await accountsOf(store, id), both);
+    const project = await store.getProject(id);
+    await store.deleteProject(id);
+    const [entry] = await store.listTrash();
+    await store.restoreTrash(entry.id);
+    assert.deepEqual(await store.getProject(id), project, "the same project, field for field");
+  });
+
+  t("a project from before this column, and one whose column holds anything else, has no accounts of apps", async (store, driver) => {
+    const { id } = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const before = { ...(await driver.get("projects", id))! };
+    delete before.app_accounts;
+    const junk = ["", "no json", "7", "[]", "null", JSON.stringify([SALES]), JSON.stringify({ sales_app: null, "../x": SALES, "": SALES, school_app: { repoUrl: SCHOOL.repoUrl }, one: { repoUrl: 1, forgeCredentialId: 2 } }), `{"__proto__": ${JSON.stringify(SALES)}}`];
+    await driver.writeAll("projects", [{ ...before, id: "old" }, ...junk.map((text, i) => ({ ...before, id: `junk${i}`, app_accounts: text }))]);
+    for (const p of await store.listProjects()) assert.deepEqual(p.appAccounts, {}, p.id);
+    assert.deepEqual((await store.setAppAccount("old", "sales_app", SALES))?.appAccounts, { sales_app: SALES });
+  });
+
+  t("two owners who choose in the same moment, for two apps or for one, lose no choice, whoever is first", async (store, driver) => {
+    for (const turns of orders(2, 2)) {
+      const { id } = await store.createProject({ name: `Bench ${turns.join("")}`, slug: `bench-${turns.join("")}` });
+      const { answers, order } = await takingTurns(driver, turns, (s) => s.setAppAccount(id, "sales_app", SALES), (s) => s.setAppAccount(id, "school_app", SCHOOL));
+      assert.deepEqual(answers.map((a) => a.status), ["fulfilled", "fulfilled"], order.join(", "));
+      assert.deepEqual(await accountsOf(store, id), { sales_app: SALES, school_app: SCHOOL }, order.join(", "));
+    }
+    const { id } = await store.createProject({ name: "Gone", slug: "gone" });
+    assert.equal(await new RowStore(deletedBeforeWrite(driver, "projects", id)).setAppAccount(id, "sales_app", SALES), null, "deleted meanwhile");
+  });
+
+  t("a deleted account leaves every project and every app that used it, and no other choice is lost", async (store, driver) => {
+    const make = (label: string) => store.createForgeCredential({ label, host: "github", tokenType: "classic", tokenEnc: "sealed", tokenTail: "tail", username: label });
+    const [work, school] = [await make("demo-work"), await make("demo-school")], id = await benchWithAccounts(store);
+    const other = await store.createProject({ name: "Atlas", slug: "atlas", repoUrl: SALES.repoUrl, forgeCredentialId: work.id });
+    const sales = { ...SALES, forgeCredentialId: work.id }, marks = { ...SCHOOL, forgeCredentialId: school.id };
+    await store.setAppAccount(id, "sales_app", sales);
+    await store.setAppAccount(id, "school_app", null);
+    // An owner chooses for the second app right before the deletion is written.
+    await new RowStore(beforeWrite(driver, () => store.setAppAccount(id, "school_app", marks))).deleteForgeCredential(work.id);
+    assert.deepEqual(await accountsOf(store, id), { school_app: marks });
+    assert.equal((await store.getProject(other.id))?.forgeCredentialId, null);
+    assert.deepEqual((await store.listForgeCredentials()).map((c) => c.id), [school.id]);
+  });
+
   // ── cards — the only unit of work ──────────────────────────────────────────
 
   t("a card is tagged task or bug, keeps a history, and resolves by its #ref", async (store) => {
