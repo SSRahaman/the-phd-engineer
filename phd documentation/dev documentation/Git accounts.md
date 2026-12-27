@@ -46,6 +46,8 @@ A folder can lie in a repository that leaves it out. `phd link --all` gives a be
 
 **A repository inside a linked folder has no project yet.** `.phd.json` is looked for upwards, so a new service finds the one of its master folder, and a new app the one of its bench. Their choice is not its own (`own` and `around` in `ofProject`): taken for it, a new service was told to go into the repository of the master folder. The last line says how it gets a project: `phd link --all` in the folder around it, or `phd git` for an app of a bench.
 
+**A home folder never gets these steps** (`wholeHome` in `lib/services.mjs`). Some people keep their settings files in Git, so the home folder is a repository. The three steps would then put everything on GitHub. One that has an address already takes its account as every other folder does.
+
 ## Who keeps the password
 
 phd never sees it. Git asks for it and hands it to the programs that `credential.helper` names. Three things can be the case, and `whyAskedAgain` tells them apart. It reads the names of the programs in Git's order, where an empty one takes away those before it, and starts none.

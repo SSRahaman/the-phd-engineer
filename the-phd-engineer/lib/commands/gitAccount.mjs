@@ -19,7 +19,7 @@ import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.
 import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { activeLink } from "../project.mjs";
-import { appLinks, few, findServices, holdsServices, LEFT, masterFolder } from "../services.mjs";
+import { appLinks, few, findServices, holdsServices, LEFT, masterFolder, wholeHome } from "../services.mjs";
 import { readState } from "../state.mjs";
 import { ask, interactive, notOpened } from "./context.mjs";
 
@@ -136,7 +136,7 @@ async function show(ctx, root) {
   row("name", read.name ? printable(read.name) : "not set");
   row("e-mail", read.email ? printable(read.email) : "not set");
   say("");
-  if (a?.kind === "other") say(`  ${await holdsOthers(root, ctx.env) ? OTHERS : `To put it on GitHub: ${command((!alone && chosen?.account) || "<login name>")}. It says each step.`}\n`);
+  if (a?.kind === "other" && !wholeHome(root, ctx.env)) say(`  ${await holdsOthers(root, ctx.env) ? OTHERS : `To put it on GitHub: ${command((!alone && chosen?.account) || "<login name>")}. It says each step.`}\n`);
   if (read.guessed) say(`  A push goes to this address only when you name it: ${b(pushThere(read))}\n`);
   if (a?.kind === "key") say(`  ${warn("!")} ${keyWords(read)}.\n    Put the address without it in its place: ${b(replaceKey(read, chosen?.account ?? "<login name>"))}\n    Then delete that key on ${a.host}.\n`);
   else if (chosen && here && a.kind === "https" && (other || !a.login)) say(`  To use ${chosen.account} in this folder: ${command(chosen.account)}\n`);
@@ -147,6 +147,9 @@ async function show(ctx, root) {
 /** `inside`: the folder of the repository that the person is in, "" in its top folder. What is changed is the repository, so it is named then. */
 async function set(ctx, root, inside, { login, name, email }) {
   const read = await readHere(root), a = read.addresses[0];
+  // The settings files of a person can be on GitHub, so an address there keeps its account. Without one, the next words would lead everything there.
+  const house = a?.kind === "other" && wholeHome(root, ctx.env);
+  if (login && house) throw new Fail(`This is ${house}, with everything that you have on this computer. Nothing was changed`, { fix: `open the folder of one service or app, then: ${HOW}` });
   if (login && a?.kind === "key") throw new Fail(`${keyWords(read)}. phd did not change anything`, { fix: `${replaceKey(read, login)}\n       Then delete that key on ${a.host}, and run the command again` });
   if (login && interactive()) ({ name, email } = await missing(root, read, { name, email }));
   const { now, set: done } = await setAccount(root, { login, name, email });

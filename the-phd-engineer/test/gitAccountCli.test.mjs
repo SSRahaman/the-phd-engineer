@@ -6,7 +6,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { installHooks } from "../lib/settings.mjs";
@@ -256,6 +256,27 @@ test("a new service in a linked folder, and a new app in a linked bench, never g
   r = await phd(app, "git", "account", "demo-shop");
   assert.match(r.stdout, /name hr_tools\.[\s\S]*git remote add origin https:\/\/demo-shop@github\.com\/demo-shop\/hr_tools\.git\n[\s\S]*\n {2}Afterwards run phd git here\./);
   assert.doesNotMatch(r.stdout, /sales_app/);
+});
+
+test("a home folder kept in Git is never led to GitHub; one that has an address already takes its account", async () => {
+  const house = path.join(box.root, "home");
+  repo(house);
+  try {
+    const before = readFileSync(path.join(house, ".git", "config"), "utf8");
+    const r = await phd(house, "git", "account", "demo-work", "--name", "Sam", "--email", "sam@example.com");
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /This is your home folder, with everything that you have on this computer\. Nothing was changed\n +fix: open the folder of one service or app, then: phd git account <login name>/);
+    assert.doesNotMatch(r.stdout + r.stderr, /git remote add|git push|github\.com\/new/);
+    assert.equal(readFileSync(path.join(house, ".git", "config"), "utf8"), before);
+    const shown = await phd(house, "git", "account");
+    assert.equal(shown.code, 0, shown.stderr);
+    assert.doesNotMatch(shown.stdout, /To put it on GitHub/);
+    // the settings files of a person, on GitHub already
+    git(house, box.env, "remote", "add", "origin", "https://github.com/demo-work/settings.git");
+    const set = await phd(house, "git", "account", "demo-work");
+    assert.equal(set.code, 0, set.stderr);
+    assert.match(set.stdout, /Git now uses demo-work in this folder/);
+  } finally { rmSync(path.join(house, ".git"), { recursive: true, force: true }); }
 });
 
 test("a folder without a repository of its own: the one above is named when it holds this folder, and left alone when it does not", async () => {

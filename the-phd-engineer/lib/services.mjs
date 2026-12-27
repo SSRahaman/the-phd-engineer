@@ -60,15 +60,19 @@ async function benchAround(dir) {
   }
 }
 
-/** The folder that `command` is about: the bench around `cwd`, or `cwd` itself. → `{ root, bench, repository, command }` */
-export async function masterFolder(cwd, env, command = "phd link --all") {
-  const here = path.resolve(cwd);
+/** What to call a folder that holds all a person has: the home folder, or one around it. Null for every other one. */
+export function wholeHome(dir, env) {
   let house = home(env);
   try { house = realpathSync(house); } catch { /* no such folder: nothing holds it */ }
-  const tooWide = (dir) => holds(dir, house);
+  return !holds(dir, house) ? null : sameFolder(dir, house) ? "your home folder" : "a folder around your home folder";
+}
+
+/** The folder that `command` is about: the bench around `cwd`, or `cwd` itself. → `{ root, bench, repository, command }` */
+export async function masterFolder(cwd, env, command = "phd link --all") {
+  const here = path.resolve(cwd), tooWide = (dir) => wholeHome(dir, env);
   const bench = await benchAround(here);
   if (bench && !tooWide(bench)) return { root: bench, bench: true, repository: await isRepository(bench) || notClosed(bench), command };
-  if (tooWide(here)) throw new Fail(`${ONE_PRODUCT}, and this is ${sameFolder(here, house) ? "your home folder" : "a folder around your home folder"}`, { fix: runThere(command) });
+  if (tooWide(here)) throw new Fail(`${ONE_PRODUCT}, and this is ${tooWide(here)}`, { fix: runThere(command) });
   const top = await repoRoot(here);
   // A home folder kept in Git (its settings files) is around everything, and says nothing about this folder.
   if (!top || tooWide(top)) return { root: here, bench: false, repository: notClosed(here), command };
