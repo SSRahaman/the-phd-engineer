@@ -301,6 +301,15 @@ test("in a terminal the command asks for the name and the address that this fold
   r = await typed("\n", "demo-work");
   assert.match(r.stdout, /e-mail +sam\.private@example\.com {2}\(from the general settings of Git on this computer\)/);
   assert.throws(() => git(dir, box.env, "config", "--local", "user.email"));
+  // Ctrl+D or Ctrl+C at a question: the person has thought better of it
+  const was = readFileSync(path.join(dir, ".git", "config"), "utf8");
+  for (const input of ["", "Sam Office\n"]) {
+    git(dir, box.env, "config", "--local", "user.name") && git(dir, box.env, "config", "--unset", "user.name");
+    r = await typed(input, "sam-private");
+    assert.deepEqual([r.code, r.stderr], [1, "\n  ✗ Nothing was changed\n\n"]);
+    assert.doesNotMatch(readFileSync(path.join(dir, ".git", "config"), "utf8"), /sam-private|Sam Office/);
+    writeFileSync(path.join(dir, ".git", "config"), was);
+  }
   // without a terminal there is nobody to ask
   assert.doesNotMatch((await phd(dir, "git", "account", "demo-work")).stdout, /in brackets/);
 });
