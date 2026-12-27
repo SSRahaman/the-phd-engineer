@@ -170,7 +170,7 @@ Git sends the code from this computer to GitHub. Tell it once in each service wh
 
 **You should see** no error, and a last line that begins with `branch`. Do the same in the other services.
 
-If step 3 ends with three steps in place of a check mark, the folder is not on GitHub yet. Do those three steps first, then go on with step 4.
+If step 3 ends with three steps in place of a check mark, the folder is not on GitHub yet. Do those three steps first, then go on with step 4. At the end, run `phd git` there, and the dashboard knows the new address.
 
 **What this changes.** `phd git account` changes only the folder you are in: the account that Git uses there, and the name and e-mail address on your commits. The token never goes through `phd`. A Mac keeps it in Keychain together with the login name, so two accounts do not get mixed up. After the first push, Claude can send code from this folder with the same account.
 
@@ -185,7 +185,7 @@ The dashboard uses it to show pull requests. A **pull request** is a proposed ch
 1. Save each account once in [Settings → Git credentials](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=git). [GitHub accounts](03-github.md) shows how.
 2. Open the project of the master folder and choose **Overview**. Go down to **Connected projects**.
 3. Beside a service, choose **Choose account**.
-4. Choose the account in the list.
+4. Open the list **Choose an account** and choose the one you want.
 5. Choose **Use it**.
 
 ![The services of My product, with the question whether the backend uses the account Work](screen%20shots/service-account.webp)
