@@ -219,15 +219,16 @@ One command links the whole bench. It shows what it will do, and changes nothing
 
 Until 27 December 2026 this took three commands, and they forgot the folder `archived`. A removed site goes there, with its password and a copy of its data.
 
-1. Type `phd link --all` in the folder of the bench. It puts the list of what stays out of Git right.
-2. Does Terminal say **Passwords of this bench are in its Git repository already**? Then type these two lines. The files stay on your computer.
+1. Type `phd link --all` in the folder of the bench.
+2. If it asks **Go on?**, type `y` and press Return. This puts the list of what stays out of Git right.
+3. Does Terminal say **Passwords of this bench are in its Git repository already**? Then type these two lines. The files stay on your computer.
 
    ```sh
    git rm -r --cached archived
    git commit -am "Keep removed sites out of Git"
    ```
 
-3. Older versions in Git still hold them. If you sent the bench to GitHub, change the passwords of those sites and of their databases.
+4. Older versions in Git still hold them. If you sent the bench to GitHub, change the passwords of those sites and of their databases.
 
 **You should see** no such words when you type `phd link --all` again.
 
