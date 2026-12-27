@@ -11,6 +11,7 @@ import { ConnectionRow, useProjectApps } from "./project/Connect";
 import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
+import { startHere } from "./ui/startHere";
 import { anyFailed, useFetched } from "./ui/useFetched";
 
 /*
@@ -106,7 +107,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
         )}
 
         {form && (
-          <form className="stack form-narrow" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
+          <form ref={startHere} className="stack form-narrow" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
             <Field label="Project">
               <Dropdown value={form.pick} onChange={(pick) => setForm({ ...form, pick, apps: [] })} placeholder="Choose a project" width="100%"
                 options={(projects.data ?? []).map((p) => ({ value: p.id, label: p.id === projectId ? `${p.name} (another app of this bench)` : p.framework ? `${p.name} (${frameworkLabel(p.framework)})` : p.name }))} />

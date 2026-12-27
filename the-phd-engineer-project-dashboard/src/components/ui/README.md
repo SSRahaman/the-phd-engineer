@@ -53,6 +53,9 @@ listens with `useLive`.
 `useFocusBack()` `→ [section, button, closing]` gives the focus back to the button that opened an editor. Both refs go on the
 elements, and `closing()` is called as the editor closes.
 
+`startHere` is the `ref` of a form that opens inside a page: its first field takes the keyboard, so the window goes there. The form
+that connects a project opens below the services of a product, and was out of sight (#card1611).
+
 `useEarlyWords(form)` `→ ready` is for a form that the server sends with its fields, such as the sign-in: words that were typed
 before the page's script was there are kept. Put `ref={form}` on the form and `disabled={busy || !ready}` on its button.
 

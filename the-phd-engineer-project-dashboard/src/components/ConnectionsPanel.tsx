@@ -13,6 +13,7 @@ import { ServicesTable, useServices } from "./ServicesTable";
 import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
+import { startHere } from "./ui/startHere";
 import { anyFailed, useFetched } from "./ui/useFetched";
 
 /*
@@ -152,7 +153,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
         )}
 
         {form && (
-          <form className="stack form-narrow" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
+          <form ref={startHere} className="stack form-narrow" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
             <Field label="Project">
               {connectable.length === 0 ? <p className="muted">There is no other project to connect.</p> : (
                 <Dropdown value={form.pick} onChange={(pick) => setForm({ ...form, pick, apps: [] })} placeholder="Choose a project" options={connectable} width="100%" />
