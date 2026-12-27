@@ -2,7 +2,8 @@
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { failure, send } from "./board/api";
+import { sentence } from "./auth/api";
+import { failure, refusal, send } from "./board/api";
 import { Dropdown } from "./Dropdown";
 import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
@@ -57,10 +58,10 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
       if (reply.ok) continue;
       // The next app would get the same answer. What is connected by now shows in the list.
       if (reply.status === 0 || reply.status === 401) { setBusy(false); toast(failure(`${far ?? picked.name} was not connected.`, reply), "error"); conns.reload(); return; }
-      failed.push(`${far ?? picked.name}: ${reply.error ?? "not connected"}`);
+      failed.push(sentence(`${far ?? picked.name}: ${refusal("It was not connected.", reply)}`));
     }
     setBusy(false);
-    if (failed.length > 0) toast(failed.join(". "), failed.length === targets.length ? "error" : "warning");
+    if (failed.length > 0) toast(failed.join(" "), failed.length === targets.length ? "error" : "warning");
     if (failed.length === targets.length) return;
     setForm(null);
     conns.reload();
