@@ -74,7 +74,8 @@ test("phd git account shows what Git uses here and what the project uses; with a
 
   r = await phd(dir, "git", "account", "@demo-work", "--name", "Sam Office", "--email", "sam.office@example.com");
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /✓ Git now uses demo-work in this folder[\s\S]*Only this folder was changed\.\n.*first push with this account yourself[\s\S]*personal access token of demo-work/);
+  // GitHub goes by the token and not by the name in front of it: made while signed in as somebody else, it is the wrong account again
+  assert.match(r.stdout, /✓ Git now uses demo-work in this folder[\s\S]*Only this folder was changed\.\n.*first push with this account yourself[\s\S]*personal access token of demo-work, not the password of the website\.\n +To make one, sign in to GitHub as demo-work and open https:\/\/github\.com\/settings\/personal-access-tokens\n +Choose this repository there, and Contents: Read and write\./);
   assert.deepEqual(account(dir), ["remote.origin.url https://demo-work@github.com/demo-work/backend.git"]);
   assert.equal(readFileSync(box.env.GIT_CONFIG_GLOBAL, "utf8"), GENERAL, "the general settings are the same, byte for byte");
   assert.equal(readState(box.env).projects.p_backend.gitAccounts.project.account, "demo-work", "the hook knows it from now on");
@@ -84,6 +85,7 @@ test("phd git account shows what Git uses here and what the project uses; with a
   assert.doesNotMatch(r.stdout, /To use/);
   r = await phd(dir, "git", "account", "sam-private");
   assert.match(r.stdout, /! The dashboard has demo-work for this project\. If sam-private is right, an owner\n +chooses it there, under Overview, Edit\./);
+  assert.match(r.stdout, /Choose demo-work under Resource owner, then this repository, and Contents: Read and write\./, "the repository is not one of the account's own");
 });
 
 test("phd git account without a sign-in, without a link, and with a dashboard that does not know the question", async () => {
@@ -331,8 +333,32 @@ test("a Git that does not answer in time is named, and nothing is changed", asyn
   writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *get-regexp*) sleep 7;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
   const runs = await Promise.all([[], ["demo-work"], ["--all"]].map((args) => runCli(["git", "account", ...args], { cwd: dir, env: { ...box.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } })));
   for (const r of runs.slice(0, 2)) assert.deepEqual([r.code, r.stdout, r.stderr], [1, "", "\n  ✗ Git did not answer in time. Nothing was changed\n    fix: run the command again. When it happens again, try git status in this folder\n\n"]);
-  assert.match(runs[2].stdout, /this folder +Git did not answer in time/);
+  assert.match(runs[2].stdout, /! this folder +Git gave no answer *\n +What to do: phd git account\n/);
   assert.deepEqual(account(dir), was);
+});
+
+test("a repository that Git does not open, and a computer without Git: that is said, and nobody is told to make a repository", async () => {
+  const dir = backend(), config = path.join(dir, ".git", "config"), was = readFileSync(config, "utf8");
+  const run = (cwd, env, ...args) => runCli(["git", "account", ...args], { cwd, env: { ...box.env, ...env } });
+  const other = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" }, none = { PATH: path.join(box.root, "empty") };      // Git's own switch for its tests
+  // the folder belongs to another user of this computer, as it often is in Docker. Then: a file in .git is broken
+  for (const env of [other, {}]) {
+    if (env !== other) writeFileSync(config, `${was}[remote "x"\n`);
+    for (const args of [[], ["demo-work", "--name", "Sam Office"]]) {
+      const r = await run(dir, env, ...args);
+      assert.deepEqual([r.code, r.stdout], [1, ""]);
+      assert.match(r.stderr, /✗ Git does not open the repository of this folder\n +fix: run git status here\. It says why/);
+      assert.doesNotMatch(r.stderr, /git init/);
+    }
+    assert.match((await run(top, env, "--all")).stdout, /! backend +Git gave no answer *\n +What to do: cd backend && phd git account\n/);
+  }
+  writeFileSync(config, was);
+  for (const [cwd, ...args] of [[dir], [dir, "demo-work"], [top, "--all"]]) {
+    const r = await run(cwd, none, ...args);
+    assert.deepEqual([r.code, r.stdout], [1, ""]);
+    assert.match(r.stderr, /Git is not installed on this computer\n +fix: install it from https:\/\/git-scm\.com\/downloads/);
+  }
+  assert.equal(readFileSync(config, "utf8"), was);
 });
 
 test("phd git account --all: one line for each service, one for each own app of a bench, and one question for each project", async () => {
@@ -474,6 +500,14 @@ test("before a push as another account the person is asked, with both names and 
   for (const url of ["https://demo-work@github.com/demo-work/backend.git", "https://Demo-Work@github.com/demo-work/backend.git", "https://github.com/demo-work/backend.git", "git@github.com:demo-work/backend.git", "https://sam-private@github.com/sam-private/backend.git"]) {
     git(dir, box.env, "remote", "set-url", "origin", url);
     assert.equal(word(await push(dir, "git push")), "", url);
+  }
+  // a name that is nobody's: GitHub goes by the key, so there is no account to compare, and nothing that must be deleted
+  for (const url of ["https://git@github.com/demo-work/backend.git", "https://sam.office%40example.com@github.com/demo-work/backend.git"]) {
+    git(dir, box.env, "remote", "set-url", "origin", url);
+    assert.equal(word(await push(dir, "git push")), "", url);
+    const r = await phd(dir, "git", "account");
+    assert.match(r.stdout, /account +not known, because something else stands in the address where the login name belongs\n +project +demo-work\n[\s\S]*To use demo-work in this folder: phd git account demo-work\n/);
+    assert.doesNotMatch(r.stdout, /key|sam\.office/);
   }
   // the name that Git takes from its general settings
   git(dir, box.env, "remote", "set-url", "origin", "https://github.com/demo-work/backend.git");

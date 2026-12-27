@@ -13,9 +13,10 @@ import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { repoRoot, repoState } from "../git.mjs";
-import { addressFor, appIn, askAccounts, chosenFor, fewAtATime, isLogin, keepsPasswords, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
+import { addressFor, appIn, askAccounts, chosenFor, closedRepository, fewAtATime, isLogin, keepsPasswords, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
 import { benchContext, scanBench } from "../index/frappe.mjs";
 import { IGNORE } from "../index/walk.mjs";
+import { findOnPath } from "../install.mjs";
 import { ago, b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { home } from "../paths.mjs";
 import { liveLine } from "../progress.mjs";
@@ -44,11 +45,13 @@ export async function gitAccount(argv, ctx) {
   const args = parseArgs(argv, { string: ["name", "email"], boolean: ["all", "help"] });
   if (args.help || ["-h", "help"].includes(args._[0])) return say(HELP);      // "help" would else be taken for a login name
   const { login, name, email } = typed(args);
+  if (!findOnPath("git", ctx.env)) throw new Fail("Git is not installed on this computer", { fix: "install it from https://git-scm.com/downloads, then run the command again" });
   if (args.all) {
     if (login || name || email) throw new Fail("--all only shows the accounts. Each folder gets its own", { fix: `Open the folder of one service or app, then: ${HOW}` });
     return showAll(ctx);
   }
   const root = await repoRoot(ctx.cwd), inside = root && await placeIn(ctx.cwd);
+  if (!root && closedRepository(ctx.cwd)) throw new Fail("Git does not open the repository of this folder", { fix: "run git status here. It says why, and often which command helps" });
   if (inside === null) throw new Fail(`${ctx.cwd} has no Git repository of its own`, { fix: "Open the folder of one service or app, then: phd git account\n       A new service or app needs a repository first. In its own top folder: git init\n       phd git account --all     shows every one of them, from the folder that holds them" });
   if (login || name || email) await set(ctx, root, inside, { login, name, email }); else await show(ctx, root);
 }
@@ -102,6 +105,7 @@ function accountWords(a) {
   if (a?.kind === "key") return warn("not shown, because a key stands in the address");
   if (a?.kind === "ssh") return "the SSH key on this computer decides it";
   if (a?.kind !== "https") return "none yet, because this folder has no address on GitHub or GitLab";
+  if (a.named && !a.login) return "not known, because something else stands in the address where the login name belongs";
   return a.login ? b(a.login) : `not set, so Git takes the one this computer has kept for ${a.host}, or asks`;
 }
 
@@ -111,11 +115,10 @@ const which = (read) => (read.remotes.length > 1 && read.remote ? dim(`  (the ad
 const holdsOthers = async (root) => (await benchContext(root))?.app === null || repositoriesBelow(root).length > 0;
 const OTHERS = `The services or apps in this folder have accounts of their own: ${b("phd git account --all")}`;
 
-const LATE = "Git did not answer in time";
 /** What Git does in this folder. A busy computer or a network disk can take longer than phd waits. */
 async function readHere(root) {
   const read = await readAccount(root);
-  if (!read) throw new Fail(`${LATE}. Nothing was changed`, { fix: "run the command again. When it happens again, try git status in this folder" });
+  if (!read) throw new Fail("Git did not answer in time. Nothing was changed", { fix: "run the command again. When it happens again, try git status in this folder" });
   return read;
 }
 
@@ -163,13 +166,18 @@ async function set(ctx, root, inside, { login, name, email }) {
 const pushThere = (read) => `git push ${spoken(printable(read.remote))}`;
 /**
  * What to do when Git asks for a password at this address.
+ * >>> RULE: say as whom to sign in. GitHub goes by the token and not by the name in front of it, so a token made while the
+ * browser is signed in as somebody else sends the push out as the wrong account again.
  * >>> RULE: never say who keeps it without a look. A Mac has Keychain. Git on Linux often has nothing, and there the helper that
  * comes with Git can keep it: in memory, and for this repository only.
  */
-const aboutPassword = async (root, login, a) => `  When Git asks for a password, put in a personal access token of ${login}, not the password of the website.\n`
-  + (a.host === "github.com" ? "  You make one at https://github.com/settings/personal-access-tokens, with Contents: Read and write.\n" : "")
-  + "  phd and Claude never see it."
-  + (await keepsPasswords(root, a) ? "" : `\n\n  ${warn("!")} Git on this computer keeps no password, so it asks at every push, and Claude cannot push.\n    With this it keeps it for up to ten hours, in memory only. Run it in this folder before the push:\n      ${b('git config credential.helper "cache --timeout=36000"')}`);
+async function aboutPassword(root, login, a) {
+  const owner = a.path.split("/")[1] ?? "", another = owner && owner.toLowerCase() !== login.toLowerCase();
+  return `  When Git asks for a password, put in a personal access token of ${login}, not the password of the website.\n`
+    + (a.host === "github.com" ? `  To make one, sign in to GitHub as ${login} and open https://github.com/settings/personal-access-tokens\n  Choose ${another ? `${printable(owner)} under Resource owner, then this repository` : "this repository there"}, and Contents: Read and write.\n` : "")
+    + "  phd and Claude never see it."
+    + (await keepsPasswords(root, a) ? "" : `\n\n  ${warn("!")} Git on this computer keeps no password, so it asks at every push, and Claude cannot push.\n    With this it keeps it for up to ten hours, in memory only. Run it in this folder before the push:\n      ${b('git config credential.helper "cache --timeout=36000"')}`);
+}
 
 /** The login name could not be set: why, and each step to where it can. */
 async function notSet(ctx, root, login, read) {
@@ -178,7 +186,7 @@ async function notSet(ctx, root, login, read) {
   if (a?.kind === "ssh") {
     const to = a.host.includes(".") ? `${a.host}${a.path}` : (await ofProject(ctx, root))?.chosen?.repository ?? "github.com/<owner>/<repository>.git";
     say(`${why("an address with an SSH key, and that key decides it")}.\n    With an address like this one, the login name decides:\n      ${b(`git remote ${read.remote ? `set-url ${spoken(printable(read.remote))}` : "add origin"} ${spoken(printable(`https://${login}@${to}`))}`)}\n`);
-    return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: "" })}\n`);
+    return say(`${await aboutPassword(root, login, { protocol: "https", host: to.split("/")[0], path: a.host.includes(".") ? a.path : "" })}\n`);
   }
   const known = (await ofProject(ctx, root))?.chosen?.repository, own = known ?? `github.com/${login}/${nameOnline(root)}`;
   const host = own.split("/")[0], at = own.slice(host.length + 1), site = host === "github.com" ? "GitHub" : host;
@@ -245,16 +253,16 @@ async function showAll(ctx) {
   const asked = { answers: new Map() };
   const rows = await fewAtATime(folders.slice(0, MOST_FOLDERS), async (dir) => {
     const read = await readAccount(dir), project = await ofProject(ctx, dir, asked), a = read?.addresses[0], chosen = project?.chosen;
-    const short = !read ? LATE : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? "not set" : "no address";
-    return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key" };
+    const short = !read ? "Git gave no answer" : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? (a.named ? "not known" : "not set") : "no address";
+    return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key", silent: !read };
   });
   const wide = (what) => Math.max(...rows.map((r) => r[what].length)) + 3;
   say(`\n  ${b(printable(path.basename(top)))} holds ${folders.length} ${bench ? "app" : "folder"}${folders.length === 1 ? "" : "s"} ${bench ? "of your own" : "with a Git repository"}\n`);
   for (const r of rows) {
-    say(`  ${r.other || r.key ? warn("!") : r.same ? ok("✓") : dim("–")} ${r.folder.padEnd(wide("folder"))}${r.short.padEnd(wide("short"))}${dim(r.repository)}`);
+    say(`  ${r.other || r.key || r.silent ? warn("!") : r.same ? ok("✓") : dim("–")} ${r.folder.padEnd(wide("folder"))}${r.short.padEnd(wide("short"))}${dim(r.repository)}`);
     const there = path.relative(ctx.cwd, r.dir).replace(/^-/, "./-"), go = there ? `cd ${spoken(printable(there))} && ` : "";
     if (r.other || r.open) say(`      the project uses ${b(r.chosen.account)}. To use it there: ${b(`${go}phd git account ${r.chosen.account}`)}`);
-    if (r.key) say(`      a key stands in the address. What to do: ${b(`${go}phd git account`)}`);
+    if (r.key || r.silent) say(`      ${r.key ? "a key stands in the address. " : ""}What to do: ${b(`${go}phd git account`)}`);
   }
   if (folders.length > MOST_FOLDERS) say(dim(`    … and ${folders.length - MOST_FOLDERS} more`));
   const stock = apps.filter((a) => a.core).map((a) => a.name);
