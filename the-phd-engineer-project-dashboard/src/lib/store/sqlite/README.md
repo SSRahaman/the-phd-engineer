@@ -101,17 +101,16 @@ what the self-check says on your own computer, on a hosted machine with a durabl
 an in-memory file. Each rule was broken once on purpose (24 ways) and a test failed every time.
 
 `npm run test:sqlite` runs the WHOLE suite with every test that asks for the in-memory database
-given an in-memory SQLite file instead (`test/backend-override.mjs`): 1,626 pass and none fails,
-the same count as on the memory database. A file that is about the choice of database, or that
-counts reads on the memory driver, leaves with one line at its top and says why.
+given an in-memory SQLite file instead (`test/backend-override.mjs`). None fails, and as many pass
+as on the memory database (counted on macOS on 27 Dec 2026). A file that is about the choice of
+database, or that counts reads on the memory driver, leaves with one line at its top and says why.
 
 **RULE: a test that lets something happen in the middle of a read or a write replaces the method
 of `rowsInUse()`** (`test/rowsInUse.ts`), never of `MemoryRows.prototype`. Nothing calls that one
-here, so such a test proves nothing on SQLite, and 38 of them failed (#card1570).
+here, so such a test proves nothing on SQLite, and those that expect a refusal fail (#card1570).
 
 A real start of the built app (`next start`) on a file: a project was created over HTTP, the
 process was stopped, started again, and the project was still there; the self-check answered
 ok for the database, a write, and the files folder.
 
-Not measured here: behaviour on macOS (every run above was on Linux), and speed on a large
-workspace.
+Not measured here: a real start on macOS (that one was on Linux), and speed on a large workspace.
