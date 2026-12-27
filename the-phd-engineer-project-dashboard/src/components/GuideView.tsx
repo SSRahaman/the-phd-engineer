@@ -3,6 +3,7 @@ import { Suspense, useEffect, useRef } from "react";
 import { GUIDE } from "@/lib/guide";
 import { Dropdown } from "@/components/Dropdown";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
+import { PICTURES } from "./guide/pictures";
 import { PageHeader } from "./ui/PageHeader";
 import { scrollWithin } from "./ui/scrollWithin";
 import { useTabParam } from "./ui/Tabs";
@@ -67,7 +68,7 @@ function Sections() {
         <div className="stack">
           <article className="panel" aria-labelledby="guide-section">
             <header className="panel-header"><h2 ref={heading} id="guide-section" className="section-title guide-title" tabIndex={-1}>{section.title}</h2></header>
-            <MarkdownViewer value={section.body} title={section.title} />
+            <MarkdownViewer value={section.body} title={section.title} pictures={PICTURES} />
           </article>
           <nav className="pager" aria-label="Read on">
             {before ? <button type="button" className="btn" onClick={() => turnTo(before.id)}>Previous<span className="hide-phone"> · {before.title}</span></button> : <span />}
