@@ -19,7 +19,7 @@ Somebody with one product has several repositories, and often several GitHub acc
 | Another account | A computer says which login name its folder asks Git for (`account` in the Git report). When it is not the chosen one, the row names the computer, the folder and the command that mends it. Only for a folder in the very repository of the row: a copy (a fork) is pushed with an account of its own |
 | A project of its own | The folder of the app is linked to another project on a computer that sent the bench |
 
-A row says what to do when something is missing. "No computer has sent this folder yet. Run `phd git` there."
+A row says what to do when something is missing. "No computer has sent this folder yet. Run `phd git` there." A bench in a group whose project app nobody has chosen says so (`needsApp`, the same question as in **Code → Git**): its computers send the apps, and none of them is the project yet.
 
 ## The account of an app
 

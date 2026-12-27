@@ -49,7 +49,7 @@ test("a group has one row for each project, with what its newest computer said",
   const { of, rows, canChoose } = await read(website.id);
   assert.deepEqual([of, canChoose, rows.map((r) => [r.name, r.own])], ["group", true, [["Shop backend", false], ["Shop website", true]]]);
   assert.deepEqual(rows[0], {
-    projectId: backend.id, app: null, name: "Shop backend", ref: backend.ref, role: "backend", own: false, stock: false, version: null, project: null,
+    projectId: backend.id, app: null, name: "Shop backend", ref: backend.ref, role: "backend", own: false, stock: false, version: null, project: null, needsApp: false,
     folder: "/shop/backend", webUrl: "https://github.com/demo-work/backend", account: { state: "chosen", login: "demo-work" }, isRepo: true,
     branch: "orders", changed: 3, openCards: 3, reported: { by: "Laptop", at: "2026-12-27T10:00:00.000Z" }, others: [{ computer: "Laptop", folder: "/shop/backend", login: "Demo-Private" }],
   });
@@ -122,6 +122,22 @@ test("the project app stands in the repository its computer reported when the be
   await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app" });
   await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: "https://github.com/demo-work/sales_app" }]);
   assert.equal((await read(p.id, "apps")).rows[0].webUrl, "https://github.com/demo-work/sales_app");
+});
+
+test("a bench without a project app says so in the table of a group, and names the computer that sent it", async () => {
+  const work = await account("demo-work"), p = await project("Bench of a group", { rootPath: "/bench" }), site = await project("Site of a group");
+  const group = await store.createGroup({ name: "Bench and site" });
+  await store.updateProject(p.id, { framework: "frappe", groupId: group.id });
+  await store.updateProject(site.id, { groupId: group.id });
+  const row = async () => only((await read(site.id)).rows.find((r) => r.projectId === p.id)!, "needsApp", "reported", "webUrl", "account");
+  assert.deepEqual(await row(), { needsApp: false, reported: null, webUrl: null, account: { state: "none", login: null } }, "no computer has sent it");
+  const at = "2026-12-27T10:00:00.000Z", sales = "https://github.com/demo-work/sales_app";
+  await report(p.id, "Laptop", at, [{ app: "sales_app", root: "/bench/apps/sales_app", branch: "main", remoteUrl: sales }, { app: "school_app", root: "/bench/apps/school_app", branch: "main", remoteUrl: "https://github.com/demo-school/school_app" }]);
+  assert.deepEqual(await row(), { needsApp: true, reported: { by: "Laptop", at }, webUrl: null, account: { state: "none", login: null } });
+  await store.updateProject(p.id, { repoUrl: sales, forgeCredentialId: work.id });
+  assert.deepEqual(await row(), { needsApp: true, reported: { by: "Laptop", at }, webUrl: sales, account: { state: "chosen", login: "demo-work" } });
+  await store.updateProject(p.id, { frappeApp: "sales_app" });
+  assert.deepEqual(await row(), { needsApp: false, reported: { by: "Laptop", at }, webUrl: sales, account: { state: "chosen", login: "demo-work" } });
 });
 
 test("an account stays with the app it was chosen for when another app becomes the project app", async () => {

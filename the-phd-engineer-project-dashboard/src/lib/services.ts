@@ -38,6 +38,8 @@ export interface ServiceRow {
   version: string | null;
   /** The project that the folder of this app was linked to, when it has one of its own beside the bench. */
   project: { id: string; name: string } | null;
+  /** This is a bench in a group, and nobody has chosen its project app. Its folder, branch and files are not known then. */
+  needsApp: boolean;
   folder: string | null;
   webUrl: string | null;
   account: ChosenAccount;
@@ -91,6 +93,10 @@ async function readAccounts(ids: (string | null)[]): Promise<(id: string | null)
 const reportsOf = (p: Pick<Project, "frappeApp">, app: string | null, snaps: GitSnapshot[]) =>
   snaps.flatMap((s) => { const repo = repoIn(s, app, p.frappeApp); return repo ? [{ by: s.deviceName, at: s.at, repo }] : []; });
 
+/** The computers sent the apps of a bench, and nobody has chosen which of them is the project's. So nothing is known of "the" repository. */
+export const needsApp = (p: Pick<Project, "frappeApp">, app: string | null, snaps: GitSnapshot[]): boolean =>
+  !app && !p.frappeApp && snaps.length > 0 && !reportsOf(p, app, snaps).length;
+
 export interface BenchApp { name: string; stock: boolean; version: string | null; branch: string | null; webUrl: string | null }
 
 /**
@@ -115,13 +121,14 @@ type Draft = Omit<ServiceRow, "account"> & { accountId: string | null; asked: Se
 
 function draftOf(p: Project, app: string | null, snaps: GitSnapshot[], apps: BenchApp[], more: Pick<ServiceRow, "name" | "ref" | "role" | "own" | "openCards">): Draft {
   const reports = reportsOf(p, app, snaps), latest = reports[0] ?? null, repo = latest?.repo ?? null, known = apps.find((a) => a.name === app);
+  const open = needsApp(p, app, snaps), sent = latest ?? (open ? { by: snaps[0].deviceName, at: snaps[0].at } : null);
   const { webUrl, accountId } = placeOf(p, app, apps, repo?.webUrl);
   return {
-    projectId: p.id, app, stock: known?.stock ?? false, version: known?.version ?? null, project: null, ...more,
+    projectId: p.id, app, stock: known?.stock ?? false, version: known?.version ?? null, project: null, needsApp: open, ...more,
     folder: repo?.root ?? appCodeRoot(p, app), webUrl, accountId: known?.stock ? null : accountId,
     isRepo: repo?.isRepo ?? true, branch: repo ? repo.branch : known?.branch ?? null,
     changed: repo && (repo.statusKnown || repo.changedCount > 0) ? repo.changedCount : null,
-    reported: latest && { by: latest.by, at: latest.at }, others: [],
+    reported: sent && { by: sent.by, at: sent.at }, others: [],
     // >>> RULE: only a computer that is in this very repository. A copy (a fork) is pushed with an account of its own, and the
     // command that would "mend" it would break that. The agent has the same rule (`otherAccount` in its lib/gitAccount.mjs).
     asked: reports.flatMap(({ by, repo: r }) => (r.account && r.webUrl && repoSlug(r.webUrl) === repoSlug(webUrl) ? [{ computer: by ?? "A computer", folder: r.root, login: r.account }] : [])),
