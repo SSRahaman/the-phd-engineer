@@ -283,15 +283,16 @@ test("a restore that begins while its entry is deleted for good keeps every file
     if (how.endsWith("folders")) await driver.write((await driver.find("drive_nodes", { kind: "file" })).filter((r) => r.id !== "f99").map((r) => ({ op: "update" as const, table: "drive_nodes", id: String(r.id), patch: { kind: "folder", object_key: null } })));
     await folder.remove();
     const [entry] = await entryOf(store, folder.id);
-    let restored: Promise<unknown> = Promise.resolve(), commits = 0, gone: Awaited<ReturnType<typeof store.emptyTrash>> | undefined;
+    let restored: Promise<unknown> = Promise.resolve(), commits = 0, purged = false;
     // The purge has read the entry. Before it is deleted, the first rows of a restore are stored. The others come when the purge is done.
     db.pause = async (what) => {
       if (what !== "commit") return;
       const nth = ++commits;
       if (nth === 1) { restored = store.restoreTrash(entry.id); while (commits < 3) await tick(); }
-      if (nth > 2) while (!gone) await tick();
+      if (nth > 2) while (!purged) await tick();
     };
-    gone = await (how === "all" ? store.emptyTrash() : store.purgeTrash(entry.id));
+    const gone = await (how === "all" ? store.emptyTrash() : store.purgeTrash(entry.id));
+    purged = true;
     await restored;
     db.pause = async () => {};
     assert.deepEqual([await folder.there(), gone.keys, gone.later, await store.listTrash()], [folder.whole, [], true, []], how);
