@@ -13,7 +13,7 @@
 
 /** → a credential-free URL, or null when there is nothing safe / meaningful to report. */
 export function sanitizeRemote(url) {
-  const raw = String(url ?? "").trim();
+  const raw = withoutAlias(String(url ?? "").trim());
   if (!raw) return null;
 
   const http = /^(https?):\/\/(?:[^@/\s]*@)?([^/\s?#]+)(\/[^?#\s]*)?/i.exec(raw);
@@ -28,6 +28,15 @@ export function sanitizeRemote(url) {
   if (scp && !/^[A-Za-z]$/.test(scp[2])) return `${scp[1] ? `${scp[1]}@` : ""}${scp[2]}:${scp[3]}`;   // (a single letter is a Windows drive)
 
   return null;
+}
+
+/**
+ * >>> WHY: with a second account on one computer, GitHub gets a second name in the settings of SSH: `git@github.com-work:org/repo.git`. That
+ * name means something on this computer only. Read as it stands, the repository had no address, and `phd link --all` made a second
+ * project for it. A name with a dot behind it could be a server of its own, so that one stays what it is.
+ */
+function withoutAlias(url) {
+  return url.replace(/^((?:ssh:\/\/)?(?:[^@/\s]*@)?(?:github\.com|gitlab\.com|bitbucket\.org))-[\w-]+(?=[:/])/i, "$1");
 }
 
 /**

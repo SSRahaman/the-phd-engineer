@@ -75,7 +75,7 @@ A master folder and its services, or a bench, linked by one command (#card1610).
 
 1. What the person typed.
 2. The project in the folder's own `.phd.json`.
-3. The project with the same Git address, whatever it is called.
+3. The project with the same Git address, whatever it is called. `git@github.com-work:…`, a second name of GitHub in the settings of SSH, counts as `github.com` (`withoutAlias` in `lib/remoteUrl.mjs`). A name such as `github-work` does not: only those settings know what it stands for.
 4. The project that was made for this folder (`rootPath`).
 5. The project with the same name.
 6. A new project: the name of the product and the name of the service. A service whose name begins with the name of the product keeps it as it is.
