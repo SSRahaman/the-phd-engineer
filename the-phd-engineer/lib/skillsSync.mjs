@@ -237,7 +237,7 @@ async function bring(c) {
   const next = nextVersion(c, s), settled = next.digest === c.waits?.digest, toSend = !settled && next.digest !== pub?.digest;
   // >>> WHY a new file stops everything, before one file moves: SKILL.md may already name it, and a version whose
   // guide points at a file that stayed behind is worse than none. In a folder that was never sent, each file is one.
-  if (toSend && s.own.length && (!c.add || (!pub && !c.waits))) return { name, outcome: "added", isNew: !pub, to: pub?.label, ...names };
+  if (toSend && s.own.length && (!c.add || c.neverSent)) return { name, outcome: "added", isNew: !pub, to: pub?.label, ...names };
   const problem = toSend && guideProblem(c, next);
   if (problem) return problem;
   const restored = s.missing.filter((p) => !s.leaving.includes(p));
@@ -298,6 +298,7 @@ async function agreed(c) {
   if (c.pub || c.waits) return yes;
   const versions = await c.versions(), mine = versions.find((v) => c.sent?.all.has(v.digest));
   c.seen = versions.length ? await filesOfVersion(c, mine ?? versions[0]) : null;
+  c.neverSent = !mine;
   return (key) => yes(key) || (mine ? !!c.seen?.has(key) : (whole && (!shown.size || shown.has(key))) || c.seen?.get(key)?.sha256 === c.here.get(key).sha256);
 }
 

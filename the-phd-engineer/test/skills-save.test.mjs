@@ -396,6 +396,25 @@ test("the first version still waits: a file the person added since is named and 
   assert.deepEqual(waiting(), { ...V1, "topics/b.md": "b\n" });
 });
 
+test("the first version was turned down: the next save is sent, for the folder was sent before, and a file the person added since is named (#card1559)", async () => {
+  await save({ files: list(V1) });
+  fake.reject(NAME);
+  writeTree(folder, { "mine.txt": "private\n" });
+  let r = await save({ files: list({ "topics/b.md": "b\n" }) });
+  assert.match(r.text, /Sent to the library as v2\./);
+  assert.match(r.text, /Not sent, because the skill does not have them: mine\.txt\./);
+  assert.deepEqual(waiting(), { ...V1, "topics/b.md": "b\n" });
+
+  // the same when the person sent the whole folder: what they sent then is what somebody agreed to
+  rmSync(folder, { recursive: true }); fake.reject(NAME);
+  writeTree(folder, { ...V1, "diary.md": "sent by the person\n" });
+  assert.equal((await runCli(["skills", "push", folder], { env: box.env, cwd: box.root })).code, 0);
+  fake.reject(NAME);
+  writeTree(folder, { "mine.txt": "private\n" });
+  r = await save({ files: list({ "topics/c.md": "c\n" }) });
+  assert.deepEqual(waiting(), { ...V1, "diary.md": "sent by the person\n", "topics/c.md": "c\n" }, r.text);
+});
+
 const BIG = "x y ".repeat(75_000);          // more than 256 KB: a small install leaves it in the cloud
 async function small() {
   publishV(1, { ...V1, "data/big.txt": BIG });
