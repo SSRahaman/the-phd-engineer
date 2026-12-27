@@ -9,6 +9,7 @@ A list that could not be loaded says so and offers **Try again**. Nothing on a p
 | The first request of a list fails | "The memory could not be loaded.", the reason, and **Try again** |
 | A list on the screen cannot be read again | The list stays, with "The memory could not be read again. You see what was loaded before." |
 | The server was looked for more than once and is not there | One line at the top of every page: "The server cannot be reached. What you see here may be old." |
+| The server is there and cannot draw the page, for example because its database is still away | "This page could not be loaded." and **Try again**, with the menu around it |
 | The sign-in has expired | "You do not have permission for this, or your sign-in has expired." This is not called a lost connection |
 
 ## The parts
@@ -18,6 +19,7 @@ A list that could not be loaded says so and offers **Try again**. Nothing on a p
 | `src/lib/liveConnection.ts` | Notices that the connection was gone, looks for the server, and tells the page once that it is back |
 | `src/components/ui/useFetched.ts` | Reads a list. `failed` says why there is none, `failed.stale` that an older one is on the screen |
 | `src/components/ui/LoadFailed.tsx` | The one message for all of them |
+| `src/app/error.tsx` | The same message in place of a page that the server could not draw |
 | `src/components/shell/ServerAway.tsx` | The line at the top. Pages that the server renders have no request of their own that could fail |
 
 ## How the server is looked for
@@ -36,7 +38,8 @@ With live updates on (`PHD_LIVE_UPDATES=1`) the page holds a line, and the brows
 - No editor opens before the stored text is known. Until 27 December 2026 the notes of a product opened empty after a request that failed, and saving them replaced what was there.
 - Nothing is read again under words that somebody may be typing (`mayBeWriting`). The read is owed, and made as soon as the editor or the window is closed and the field is left (`onceFree`). A page of the server follows the same rule.
 - Memory and the SOP always have an empty text field on the page. Their form sets `data-empty` while nothing is typed in it. Without that they would never be read again by themselves.
-- A page of the server is never asked for before the server has answered: when that request fails, Next loads the whole page and typed words are gone (`src/lib/useRefresh.ts`).
+- A page of the server is never asked for before the server has answered: when that request fails, Next loads the whole page and typed words are gone. The **Try again** of such a page asks first too (`useAskAgain` in `src/lib/useRefresh.ts`). A proxy that answers 502 counts as nobody.
+- A page that is read again comes without the frame around it, which says who is signed in. `src/components/ui/LiveRefresh.tsx` brings that along.
 
 ## How to check it
 

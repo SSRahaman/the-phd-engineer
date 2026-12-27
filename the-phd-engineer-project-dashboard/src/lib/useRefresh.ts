@@ -1,6 +1,7 @@
 "use client";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { anybodyThere, noAnswer } from "./liveConnection";
 import { askForPage, isKept, partLeft } from "./pageRefresh";
 
 /**
@@ -10,6 +11,18 @@ import { askForPage, isKept, partLeft } from "./pageRefresh";
 export function useRefresh(): () => void {
   const router = useRouter();
   return useCallback(() => askForPage(router), [router]);
+}
+
+/**
+ * "Try again" for what a page of the server could not read: `busy` and `onRetry` go into `LoadFailed`. `reset` is run with the new page.
+ * >>> RULE: it asks first whether anybody is there. When nobody answers, Next loads the whole page in its place, and
+ * the browser shows its error page. So the server is looked for, and the page is read when it is back.
+ */
+export function useAskAgain(reset?: () => void): { busy: boolean; onRetry: () => void } {
+  const refresh = useRefresh();
+  const [busy, start] = useTransition();
+  const again = async () => { if (await anybodyThere()) start(() => { refresh(); reset?.(); }); else noAnswer(); };
+  return { busy, onRetry: () => start(again) };
 }
 
 /**

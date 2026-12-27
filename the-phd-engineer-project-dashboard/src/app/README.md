@@ -46,5 +46,6 @@ renamed or removed without this table changing in the same commit.
   (`docs/ui-spec.md` is its specification).
 - No page is built in advance: `layout.tsx` is `force-dynamic`, because the frame around every page says who is
   signed in. A page need not say it again.
+- `error.tsx` — what stands in place of a page that the server could not draw, inside the shell, with **Try again**.
 
 What is planned and not built is in [`../../ROADMAP.md`](../../ROADMAP.md).
