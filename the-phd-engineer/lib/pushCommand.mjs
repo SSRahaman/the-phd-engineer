@@ -18,7 +18,7 @@ class Unreadable extends Error {}
 
 const END = /[ \t\r\n;&|<>()]/;       // ends a word outside quotes
 const OPENS = new Set(["if", "for", "while", "until"]), CLOSES = new Set(["fi", "done"]);
-const PASSED = new Set(["then", "else", "elif", "do", "!", "{", "}", "time", "command", "exec", "nohup"]);
+const PASSED = new Set(["then", "else", "elif", "do", "!", "{", "}", "time", "command", "builtin", "exec", "nohup"]);
 /** Options of `git` that change neither the folder nor a setting. */
 const HARMLESS = new Set(["-p", "--paginate", "-P", "--no-pager", "--no-optional-locks", "--no-replace-objects", "--no-advice", "--no-lazy-fetch", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs", "--icase-pathspecs"]);
 /** Options of `git push` that take the next word. */
