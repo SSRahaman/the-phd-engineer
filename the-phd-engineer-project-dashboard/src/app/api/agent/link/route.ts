@@ -1,5 +1,5 @@
 import { connectRemote } from "@/lib/autoRepository";
-import { appInBench } from "@/lib/benchReports";
+import { appInBench, appOfBench } from "@/lib/benchReports";
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
@@ -9,7 +9,7 @@ import { notYourDevice, speaksFor } from "@/lib/claude/sync";
 /**
  * Tie a folder on a device to a project: `{ deviceId, projectId, path }` (`path: null` unlinks).
  * The path is only ever compared with other paths — the server never opens it.
- * An app inside the bench that is this project's folder there changes nothing: `lib/benchReports.ts`.
+ * An app of the bench that is this project's folder there changes nothing, and neither does a clone of it: `lib/benchReports.ts`.
  * >>> Only for the caller's own device (`speaksFor`): a device's links decide which project its
  * sessions are filed under.
  */
@@ -27,10 +27,11 @@ export async function POST(req: Request) {
     const mine = await getDevice(deviceId);
     if (mine && !speaksFor(p, mine)) return fail(notYourDevice(p, mine), 403);
     if (mine?.offline) return fail("Resume this device in Devices.",403);
-    const app = appInBench(project, mine?.paths[projectId], path);
+    const bench = mine?.paths[projectId], app = mine && await appOfBench(project, mine.id, bench, path, body.remoteUrl);
     if (app) {
       // `phd` prints `repository`, in every version
-      const repository = `${app} is a part of the bench in ${mine!.paths[projectId]}, which is linked already. That folder stays the one of this project, and ${app} needs no link of its own.`;
+      const more = appInBench(project, bench, path) ? `, and ${app} needs no link of its own.` : `. If the bench is gone, run phd link --unlink here, then phd link --project ${project.ref}.`;
+      const repository = `${app} is a part of the bench in ${bench}, which is linked already. That folder stays the one of this project${more}`;
       return json({ ok: true, device: mine, repository });
     }
     const device = await linkDevicePath(deviceId, projectId, path);

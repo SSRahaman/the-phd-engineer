@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
 import { json, fail, caller, readJson, withBody } from "@/lib/api";
 import { cleanIndex } from "@/lib/projectIndex";
-import { strayApp } from "@/lib/benchReports";
+import { benchApps, strayApp } from "@/lib/benchReports";
 import { getIndexStamp, reportingDevice, saveIndexStamp } from "@/lib/deviceData";
 import { cleanPath } from "@/lib/devices";
 import { appFolder } from "@/lib/projectPaths";
@@ -34,7 +34,8 @@ export async function PUT(req: Request, ctx: Ctx) {
     const root = cleanPath(b.root), app = b.bench ? null : await strayApp(info, device.paths[id], root, index.dirTree);
     if (app) {
       // `phd` up to 0.3.6 also sends this from the bench, for the project app that it heard at the last `phd link`: hence that command
-      const place = appFolder(root), bench = place && place.app === app.name ? place.bench : null;
+      const place = appFolder(root), home = device.paths[id];
+      const bench = place && place.app === app.name ? place.bench : device.deviceId && (await benchApps(info, device.deviceId, home)).length ? home : null;
       const more = !app.own ? "" : app.listed ? `. To show ${app.name} only, choose Set as project app in the dashboard, under Code and Frappe`
         : bench ? ". If that is refused too, update phd on this computer: open Connect in the dashboard" : "";
       return fail(`This project is the whole bench, so the code of ${app.name} alone does not take its place. Run ${bench ? `phd link and then phd index in ${bench}` : "phd index on a computer that has the bench"}${more}`, 409);
