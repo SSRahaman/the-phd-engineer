@@ -14,7 +14,8 @@ type Ctx = { params: Promise<{ id: string }> };
  * the choice away, and the project keeps its repository.
  *
  * >>> RULE (#card1611): an owner in the browser, and nobody else. A key is refused too, so neither Claude nor a computer can
- * give itself another account. The pair is saved together, for the repository in the request, never for one from a report.
+ * give itself another account. (A key that an owner made with the permission Admin still changes the project's own account, by
+ * PATCH on the project.) The pair is saved together, for the repository in the request, never for one from a report.
  * >>> WHY the project app without an entry of its own keeps its account in the project's own fields: the form on Overview,
  * the Git tab, `phd link` and the release before this one read those, and all of them have to show the same choice. An app
  * in another repository than the project's gets an entry, so that a bench with a repository of its own keeps its address.
@@ -34,14 +35,15 @@ export async function PUT(req: Request, ctx: Ctx) {
     const repoUrl = typeof b?.repoUrl === "string" ? withoutSecrets(b.repoUrl) : null;
 
     const name = app ?? p.frappeApp, entry = appAccount(p, name);
-    let holder = p.frappeApp;
+    const apps = name ? benchApps(p, await getFrappeFacet(id), await listGitSnapshots(id)) : [], pair = pairHolder(p, apps);
+    // Whose the project's fields are, as `repoOf` sees it: the Git tab asked with the repository from there.
+    const holder = pair ?? p.frappeApp;
     if (app && app !== p.frappeApp) {
-      const apps = benchApps(p, await getFrappeFacet(id), await listGitSnapshots(id)), known = apps.find((a) => a.name === app);
+      const known = apps.find((a) => a.name === app);
       if (!known) return fail(`No computer has sent an app with the name ${app}. Run \`phd index\` in the bench folder first.`, 404);
       if (known.stock && account) return fail(`${app} is an app of Frappe itself. It is only read, so it needs no account.`);
-      holder = pairHolder(p, apps);
-      if (!account && !entry && app !== holder && forgeRepo(p, normalizeRepoUrl(known.webUrl), app).forgeCredentialId) {
-        return fail(`${app} is in the repository of the project and uses its account. Change it for ${holder ?? "the project"}.`);
+      if (!account && !entry && app !== holder && forgeRepo(p, { ...normalizeRepoUrl(known.webUrl), holder }, app).forgeCredentialId) {
+        return fail(`${app} is in the repository of the project and uses its account. Change it for ${pair ?? "the project"}.`);
       }
     }
     if (account) {

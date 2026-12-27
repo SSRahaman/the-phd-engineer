@@ -110,11 +110,12 @@ async function bench(frappeApp: string | null = null) {
 }
 const choose = (id: string, body: unknown, principal = OWNER) => accountRoute.PUT(req(`/api/projects/${id}/git/account`, principal, "PUT", body), ctx(id));
 const project = async (id: string) => (await (await getStore()).getProjectInfo(id))!;
-type Pulls = { forge: { configured: boolean; canAct: boolean; hint?: string; webUrl: string | null; repoUrl: string | null; tokenLabel: string | null; assigned: Record<string, unknown> | null; availableCredentials: { id: string }[] }; prs: unknown[] };
+type Pulls = { forge: { configured: boolean; canAct: boolean; hint?: string; currentBranch: string | null; webUrl: string | null; repoUrl: string | null; tokenLabel: string | null; assigned: Record<string, unknown> | null; availableCredentials: { id: string }[] }; prs: unknown[] };
 const pulls = async (id: string, app: string | null, principal = READER) =>
   (await (await prsRoute.GET(req(`/api/projects/${id}/git/prs${app === null ? "" : `?app=${encodeURIComponent(app)}`}`, principal), ctx(id))).json()) as Pulls;
 const act = (id: string, body: unknown, principal = MEMBER) => gitRoute.POST(req(`/api/projects/${id}/git`, principal, "POST", body), ctx(id));
 const why = async (res: Response) => ((await res.json()) as { error?: string }).error ?? "";
+const gitState = async (id: string, app: string) => ((await (await gitRoute.GET(req(`/api/projects/${id}/git?app=${app}`, MEMBER), ctx(id))).json()) as { repo: { repoUrl: string | null; host: string | null; webUrl: string | null } }).repo;
 
 /* ── each app has its account ──────────────────────────────────────────────────────────────── */
 
@@ -387,14 +388,79 @@ test("a computer that has the bench without an app does not bring another app's 
     assert.deepEqual(sent, [], "number 12 of sales_app is not merged for school_app");
   };
   await refused();
-  const state = async (app: string) => ((await (await gitRoute.GET(req(`/api/projects/${id}/git?app=${app}`, MEMBER), ctx(id))).json()) as { repo: { repoUrl: string | null; webUrl: string | null } }).repo;
-  assert.deepEqual([await state("school_app"), await state("sales_app")], [{ repoUrl: null, host: "github", webUrl: SCHOOL }, { repoUrl: SALES, host: "github", webUrl: SALES }], "phd_git_status names the repository of the app it was asked for");
+  assert.deepEqual([await gitState(id, "school_app"), await gitState(id, "sales_app")], [{ repoUrl: null, host: "github", webUrl: SCHOOL }, { repoUrl: SALES, host: "github", webUrl: SALES }], "phd_git_status names the repository of the app it was asked for");
   // An agent before 0.3.7 sends no address that is called `upstream`. The list of the bench has it.
   await report(id, OWNER_LAPTOP, "dev-owner-laptop", [{ app: "sales_app", root: "/bench/apps/sales_app", branch: "main", remoteUrl: SALES }, { app: "school_app", root: "/bench/apps/school_app", branch: "develop" }]);
   await saveFacet(id, "frappe", { data: { bench: "/bench", apps: [{ name: "sales_app", remoteUrl: SALES }, { name: "school_app", remoteUrl: SCHOOL }] } });
   await refused();
   answerWith();
   assert.equal((await pulls(id, "sales_app", MEMBER)).forge.configured, true);
+});
+
+test("a new project app gets no pull requests of the one before it, and an owner chooses for it in the Git tab", async () => {
+  const id = await bench("sales_app"), store = await getStore();
+  const work = await account("demo-work", "ghp_NEXT_1"), school = await account("demo-school", "ghp_NEXT_2"), lab = await account("demo-lab", "glpat_NEXT_3", "gitlab");
+  await store.updateProject(id, { repoUrl: SALES, forgeCredentialId: work.id });
+  await projectRoute.PATCH(req(`/api/projects/${id}`, MEMBER, "PATCH", { frappeApp: "school_app" }), ctx(id));
+  answerWith((url) => okJson(/\/merge$/.test(url) ? { merged: true } : []));
+  const { forge } = await pulls(id, "school_app", OWNER);
+  assert.deepEqual([forge.configured, forge.repoUrl], [false, null]);
+  assert.match(forge.hint ?? "", /another repository, github\.com\/demo-school\/school_app/);
+  assert.ok(forge.availableCredentials.some((c) => c.id === school.id) && !forge.availableCredentials.some((c) => c.id === lab.id), "to choose from: accounts for its own repository");
+  for (const body of [{ action: "pr-merge", number: 12 }, { action: "pr-create", title: "Marks", base: "main" }]) assert.match(await why(await act(id, { app: "school_app", ...body })), /another repository/);
+  assert.deepEqual(sent, [], "number 12 of sales_app is not merged for school_app");
+  // The Git tab shows the address of the new one, and sends that one with the account.
+  const shown = await gitState(id, "school_app");
+  assert.deepEqual([shown.repoUrl, shown.webUrl], [null, SCHOOL]);
+  assert.equal((await choose(id, { app: "school_app", repoUrl: shown.webUrl, forgeCredentialId: school.id })).status, 200);
+  const p = await project(id);
+  assert.deepEqual([p.repoUrl, p.forgeCredentialId, p.appAccounts], [SALES, work.id, { school_app: { repoUrl: SCHOOL, forgeCredentialId: school.id } }]);
+  for (const app of ["school_app", "sales_app"]) assert.equal((await pulls(id, app)).forge.configured, true, app);
+  assert.deepEqual([used("ghp_NEXT_2"), used("ghp_NEXT_1")].map((all) => all.map((u) => u.split("?")[0])), [["GET https://api.github.com/repos/demo-school/school_app/pulls"], ["GET https://api.github.com/repos/demo-work/sales_app/pulls"]]);
+});
+
+test("Check GitHub says what to do for a new project app, and asks nothing about a repository that nobody saved", async () => {
+  const id = await bench("sales_app"), store = await getStore();
+  await store.updateProject(id, { repoUrl: SALES, forgeCredentialId: (await account("demo-work", "ghp_CHECK")).id });
+  await projectRoute.PATCH(req(`/api/projects/${id}`, MEMBER, "PATCH", { frappeApp: "school_app" }), ctx(id));
+  const at = (await listGitSnapshots(id))[0].at, check = (app: string) => reportRoute.GET(req(`/api/projects/${id}/git/report?app=${app}&device=dev-owner-laptop&at=${at}`, MEMBER), ctx(id));
+  answerWith(() => okJson({}));
+  assert.match(await why(await check("school_app")), /No repository is saved for this app yet\. An owner saves it by choosing an account under Pull requests/);
+  assert.match(await why(await check("sales_app")), /tracking branch/, "the app with the address gets as far as before");
+  assert.deepEqual(sent, []);
+});
+
+test("a bench that is a repository itself lends its account to no app, not even to the project app", async () => {
+  const id = await bench("sales_app"), whole = "https://github.com/demo-work/whole-bench";
+  await (await getStore()).updateProject(id, { repoUrl: whole, forgeCredentialId: (await account("demo-work", "ghp_WHOLE")).id });
+  await saveFacet(id, "frappe", { data: { bench: "/Users/demo/whole-bench", apps: [] } });
+  answerWith((url) => okJson(/\/merge$/.test(url) ? { merged: true } : []));
+  for (const app of ["sales_app", "school_app"]) {
+    assert.match((await pulls(id, app, MEMBER)).forge.hint ?? "", /github\.com\/demo-work\/whole-bench\. This app is in another repository/, app);
+    assert.equal((await act(id, { app, action: "pr-merge", number: 3 })).status, 400, app);
+  }
+  assert.deepEqual([(await gitState(id, "sales_app")).webUrl, sent], [SALES, []]);
+  assert.equal((await pulls(id, null, MEMBER)).forge.currentBranch, null, "no computer sends the branch of the bench");
+  assert.deepEqual(sent.map((s) => s.url.split("?")[0]), ["https://api.github.com/repos/demo-work/whole-bench/pulls"], "without the name of an app it is the bench");
+  // A project app in a copy with another name looks alike. An owner chose this repository for it, so its pull requests stay.
+  await saveFacet(id, "frappe", { data: { bench: "/Users/demo/frappe-bench", apps: [] } });
+  assert.equal((await pulls(id, "sales_app", MEMBER)).forge.configured, true);
+});
+
+test("a name that no computer has sent, and an app without an address, get no pull requests of another app", async () => {
+  const id = await bench("sales_app"), store = await getStore();
+  await store.updateProject(id, { repoUrl: SALES, forgeCredentialId: (await account("demo-work", "ghp_NAMES")).id });
+  await report(id, MEMBER_LAPTOP, "dev-member-laptop", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: SALES }, { app: "notes_app", root: "/b/apps/notes_app", branch: "main" }]);
+  answerWith((url) => okJson(/\/merge$/.test(url) ? { merged: true } : []));
+  for (const app of ["scool_app", "School_App", "notes_app"]) {
+    assert.match((await pulls(id, app, MEMBER)).forge.hint ?? "", /No computer has sent an address for this app/, app);
+    assert.match(await why(await act(id, { app, action: "pr-merge", number: 12 })), /No computer has sent an address/, app);
+  }
+  assert.deepEqual(sent, [], "number 12 of sales_app is merged for no other name");
+  // A bench that nobody has linked: there is no list a name could be missing in, so it is the project's repository as before.
+  const alone = await store.createProject({ name: `Unlinked bench ${++n}`, slug: `unlinked-${n}`, repoUrl: SALES, forgeCredentialId: (await account("demo-work", "ghp_NAMES_2")).id });
+  await store.updateProject(alone.id, { framework: "frappe" });
+  assert.equal((await pulls(alone.id, "sales_app", MEMBER)).forge.configured, true);
 });
 
 test("what an owner saves in the project's form later wins over an entry for the same repository", async () => {

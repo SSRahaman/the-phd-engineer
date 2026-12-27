@@ -155,12 +155,19 @@ export function envToken(host: string | null | undefined): string | null {
 export interface RepoAccount { host: RepoHost | null; webUrl: string | null; forgeCredentialId: string | null; refused?: string }
 
 /**
+ * What the computers sent of the app that is asked for. `holder`: the app that the project's own URL and account belong to
+ * (`pairHolder`), null when it is none, the project app when it is left out. `bench`: they sent the apps of the bench, so an app
+ * without an address has none.
+ */
+export interface Reported { host: RepoHost | null; webUrl: string | null; holder?: string | null; bench?: boolean }
+
+/**
  * Which repository and which account a call for this project is about: THE one answer, for pull requests, "Check GitHub",
  * languages, the table of services and what a computer is told. `app` is the `?app=` of the call, the bench app it is for.
  *
  * An app with an account of its own (`appAccounts`, #card1611) has exactly the pair an owner saved. Everything else has the
  * project's own URL and account, or — only when the project has NO credential — the remote its latest device reported
- * (`reported`, which `?app=` may pick).
+ * (`reported`, which `?app=` may pick). `repoOf` (lib/services) puts together what the computers sent.
  *
  * >>> RULE: the account comes from here together with its repository, and no caller reads `forgeCredentialId` from the
  * project beside it. An account of one app on the repository of another one is what that would become.
@@ -173,7 +180,7 @@ export interface RepoAccount { host: RepoHost | null; webUrl: string | null; for
  */
 export function forgeRepo(
   p: Pick<Project, "repoUrl" | "forgeCredentialId" | "frappeApp" | "appAccounts">,
-  reported: { host: RepoHost | null; webUrl: string | null } | null,
+  reported: Reported | null,
   app?: string | null,
 ): RepoAccount {
   const want = app?.trim() || null;
@@ -187,13 +194,18 @@ export function forgeRepo(
   /*
     >>> RULE (security review, round three: on a Frappe bench, `?app=zz` listed the project's pull
     requests under app zz, and opened one there from zz's branch): when `app` names ANOTHER app of
-    the bench than the project's own, and its device reported it in another repository, nothing is
-    listed, opened or merged for it here. The project's own app may sit in a fork on a device, so it
-    is not compared.
+    the bench than the one the project's URL belongs to, and it is in another repository or in none that
+    a computer sent, nothing is listed, opened or merged for it here. The app that the URL belongs to may
+    sit in a fork on a device, so it is not compared.
   */
-  if (want && want !== (p.frappeApp ?? null) && reported?.webUrl && repo.webUrl && repoSlug(reported.webUrl) !== repoSlug(repo.webUrl)) {
+  const other = !!want && want !== (reported?.holder === undefined ? p.frappeApp ?? null : reported.holder);
+  if (other && reported?.bench && !reported.webUrl) {
+    return { ...none, refused: "No computer has sent an address for this app, so its pull requests are not listed, opened or merged here. Check the name of the app, or run phd git in its folder." };
+  }
+  if (other && reported?.webUrl && repo.webUrl && repoSlug(reported.webUrl) !== repoSlug(repo.webUrl)) {
     const bare = (u: string) => u.replace(/^https:\/\//, "");
-    return { ...none, refused: `Pull requests here are for the project's repository, ${bare(repo.webUrl)}. This app is in another repository, ${bare(reported.webUrl)}, so its pull requests are not listed, opened or merged here. An owner can choose an account for this app under Code → Frappe.` };
+    // Its own address is said with it: the Git tab offers an owner the accounts for that one.
+    return { host: reported.host, webUrl: reported.webUrl, forgeCredentialId: null, refused: `Pull requests here are for the project's repository, ${bare(repo.webUrl)}. This app is in another repository, ${bare(reported.webUrl)}, so its pull requests are not listed, opened or merged here. An owner can choose an account for this app under Code → Frappe.` };
   }
   return { ...repo, forgeCredentialId: p.forgeCredentialId };
 }

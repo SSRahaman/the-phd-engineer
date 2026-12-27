@@ -62,7 +62,7 @@ function AccountChoice({ row, onClose, onSaved }: { row: ServiceRow & { webUrl: 
   // The repository is kept with the choice: the row can change under the owner's hand.
   const [pin, setPin] = useState<{ id: string | null; label: string; repo: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const cancel = <button type="button" className="btn btn-sm" disabled={busy} autoFocus={!!pin} onClick={onClose}>Cancel</button>;
+  const cancel = <button type="button" className="btn btn-sm" disabled={busy} autoFocus={!!pin || !data} onClick={onClose}>Cancel</button>;
 
   async function save(chosen: NonNullable<typeof pin>) {
     setBusy(true);
@@ -73,7 +73,7 @@ function AccountChoice({ row, onClose, onSaved }: { row: ServiceRow & { webUrl: 
     onSaved();
   }
 
-  if (!data) return failed ? <LoadFailed what="The accounts" line {...failed} /> : <Spinner label="Loading the accounts" />;
+  if (!data) return <div className="cluster">{failed ? <LoadFailed what="The accounts" line {...failed} /> : <Spinner label="Loading the accounts" />}{cancel}</div>;
   const accounts = accountsFor(row.webUrl, data.credentials);
   if (pin) {
     return (

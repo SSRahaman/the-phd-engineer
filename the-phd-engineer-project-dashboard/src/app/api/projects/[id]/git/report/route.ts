@@ -4,6 +4,7 @@ import { repoSlug } from "@/lib/repoUrl";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
 import { forgeRepo, tokenForProject } from "@/lib/forgeAuth";
 import { githubReport, repoApiOrigin } from "@/lib/forge";
+import { repoOf } from "@/lib/services";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -12,17 +13,19 @@ export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const p = await (await getStore()).getProjectInfo(id);
   if (!p) return fail("Project not found.", 404);
-  const params = new URL(req.url).searchParams;
+  const params = new URL(req.url).searchParams, app = params.get("app");
   // Never what a computer reported: the repository is the one saved for this app, or else for the project.
-  const { host, webUrl, forgeCredentialId } = forgeRepo(p, null, params.get("app"));
+  const { host, webUrl, forgeCredentialId } = forgeRepo(p, null, app);
   const target = repoApiOrigin(host, webUrl);
   if (!webUrl || host !== "github" || !target) return fail("Set a GitHub repository under Overview → Edit.");
   const device = params.get("device");
   let branch: string | undefined;
   if (device !== null) {
-    const snap = (await listGitSnapshots(id)).find(s => s.deviceId === device);
-    const repo = snap && repoIn(snap, params.get("app"), p.frappeApp);
+    const snaps = await listGitSnapshots(id), snap = snaps.find(s => s.deviceId === device);
+    const repo = snap && repoIn(snap, app, p.frappeApp);
     if (!repo?.isRepo || !repo.webUrl || repoSlug(repo.webUrl) !== repoSlug(webUrl)) {
+      // The address of the project is another app's, as after "Set as project app" (`pairHolder`), and the tab shows this app's own.
+      if (app && repo?.webUrl && !(await repoOf(p, app, snaps)).saved) return fail("No repository is saved for this app yet. An owner saves it by choosing an account under Pull requests below.");
       return fail("The device and project must point to the same GitHub repository.");
     }
     if (snap?.at !== params.get("at")) return fail("The device report changed. Reload and check again.", 409);

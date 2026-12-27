@@ -36,8 +36,8 @@ Until December 2026 a project had one account, so only the project app of a benc
 | Who | What they can do |
 | --- | --- |
 | An owner in the browser | Choose, change and take away, in the row or under **Code → Git**. Both send `PUT /api/projects/ID/git/account` |
-| A member, and any computer | Read the login name, such as `demo-work`. It stands on every commit anyway |
-| A key, also one with every permission, and so Claude | Read the same |
+| A member, any computer, and so Claude | Read the login name, such as `demo-work`. It stands on every commit anyway |
+| A key that an owner made with the permission **Admin** | Read what an owner reads, and change the project's own account with `PATCH /api/projects/ID`, as before. Not the account of another app: the address above takes nobody but an owner in the browser |
 | A guest | Nothing |
 
 Keep these rules when you change it:
@@ -48,13 +48,13 @@ Keep these rules when you change it:
 - **The two fields belong to the app that is in their repository** (`pairHolder` in `src/lib/services.ts`), and to nobody when none is:
   - **Set as project app** moves no account. The fields stay with the first app, and the new project app stands in its own repository, without an account, until an owner chooses one.
   - A bench can be a repository itself, as `phd link --all` makes it. Then the fields are the bench's, and every app has its own entry or none.
-  - Until the new project app has an entry, the Git tab still shows the repository of the two fields for it.
-  - A copy (a fork) of the project's repository has the same name as a rule. So the fields stay with the project app while somebody works in one.
+  - A copy (a fork) of the project's repository has the same name as a rule. So the fields stay with an app while somebody works in one, and also when that computer sent the bench last.
+- **The Git tab and every call for pull requests ask the same** (`repoOf`). The Git tab shows a new project app in its own repository, and its pull requests come when an owner has chosen an account for it. One case differs on purpose: when no app is known to be in the project's repository, the table gives it to none, and a call leaves it with the project app, unless the repository has the name of the bench folder. The project app can be in a copy with another name, and an owner chose this repository for it.
 - **An app has one choice.** When an owner chooses or takes away and the two fields are the app's, an entry from before goes. Else the older one would come back.
-- **An app is looked for in every report**, and in the list of the bench when no report has its address (`reportedRepo`). The newest computer can have the bench without this app, and its pull requests are not those of the project app then.
+- **An app is looked for in every report**, and in the list of the bench when no report has its address (`repoOf`). The newest computer can have the bench without this app, and its pull requests are not those of the project app then. An app whose address no computer has sent gets no pull requests at all, and neither does a mistyped name.
 - **A deleted account is taken from every app that used it**, and no other one takes its place. When the release before deleted it, the choice is still there, and the row says **Account deleted**.
 - **A renewed account must still reach every app that uses it.** Else the old one stays ([GitHub credential health](GitHub%20credential%20health.md)).
-- **Only the login name leaves the server.** Ids, the names in the vault and keys go to an owner alone, from `/api/settings/forge`.
+- **Only the login name leaves the server.** Ids, the names in the vault and the last characters of a key go to an owner or an **Admin** key alone, from `/api/settings/forge`. The whole key goes to nobody.
 
 ## On a small screen
 
