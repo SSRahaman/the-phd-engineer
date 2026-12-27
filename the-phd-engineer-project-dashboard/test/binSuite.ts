@@ -234,6 +234,7 @@ test("no address stores anything for a project that was deleted for good", async
     "PUT features": [{ docs: { api: { purpose: "late" } } }, 200, 404],
     "POST folders": [{ path: "late" }, 201, 404],
     "POST git": [{ action: "late" }, 400, 404],
+    "PUT git/account": [{ app: null, repoUrl: "https://github.com/demo-work/late", forgeCredentialId: null }, 200, 404],
     "PUT git/snapshot": [{ deviceId: DEVICE, repos: [] }, 200, 404],
     "POST icons": [{ scope: "module", key: "late", assetId: "a1" }, 201, 404],
     "PUT index": [{ index: { dirTree: { name: "late", children: [] } } }, 200, 404],
