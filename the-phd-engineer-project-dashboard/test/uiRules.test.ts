@@ -49,7 +49,7 @@ test("the lists of exceptions match the code: no entry for a file that stopped n
 test("while a page is on its way the shell says so, and no page has a frame of its own", async () => {
   assert.deepEqual(FILES.filter((f) => /\/loading\.tsx$/.test(f)), [], "components/shell/PageWait.tsx says why there is no loading.tsx");
   /* Next finds the start of a navigation by the name of this file and of this function. */
-  const window = new EventTarget(), heard: string[] = [];
+  const window = Object.assign(new EventTarget(), { history: {} }), heard: string[] = [];
   window.dispatchEvent = (e) => { heard.push(e.type); return true; };
   Object.assign(globalThis, { window });
   try { (await import("../src/instrumentation-client")).onRouterTransitionStart("/projects", "push"); } finally { Reflect.deleteProperty(globalThis, "window"); }

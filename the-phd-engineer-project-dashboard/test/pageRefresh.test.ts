@@ -23,7 +23,7 @@ const page = { waiting: false, querySelector: (sel: string) => (sel === ".page-w
 const heard: string[] = [], named: unknown[][] = [], on: Record<string, (e: { state: unknown }) => void> = {};
 const window = {
   dispatchEvent: (e: Event) => heard.push(e.type), addEventListener: (type: string, fn: () => void) => { on[type] = fn; },
-  history: { replaceState: (...args: unknown[]) => { named.push(args); } },
+  history: { state: null as unknown, replaceState: (...args: unknown[]) => { named.push(args); } },
 };
 Object.assign(globalThis, { window, document: page, location: new URL(HERE) });
 const { onRouterTransitionStart } = await import("../src/instrumentation-client");
@@ -63,6 +63,16 @@ test("a link to a heading is followed by the browser alone, and Next is told of 
   assert.deepEqual(named, [[null, "", HERE]], "or the page is not read again, and Back to it opens no tab");
   on.popstate({ state: { __NA: true } });
   assert.equal(named.length, 1, "Back and Forward are Next's own");
+});
+
+test("a heading link while another page is on its way: that page still comes, and Back finds this one", () => {
+  const here = window.history.state = { __NA: true, tree: "the project" };
+  onRouterTransitionStart("/boards", "push");
+  window.history.state = null;
+  named.length = 0; page.waiting = true;
+  on.popstate({ state: null });
+  page.waiting = false;
+  assert.deepEqual(named, [[here, "", HERE]], "Next would write down the boards under the address of the project");
 });
 
 test("a page the browser had kept is known by what the server gave it", () => {
