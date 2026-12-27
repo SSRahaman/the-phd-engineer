@@ -49,6 +49,12 @@ export const assetFileName = (given: string): string => tidy(lastPart(given), OD
 /** One part of the path of an asset folder. What cannot stand in it is left out, and only then "..": "a. .b" would come out as "a..b". */
 export const assetFolderPart = (given: string): string => clean(given, ODD_IN_ASSETS, " ").replace(/ /g, "").replace(/\.\./g, "").normalize("NFC");
 
+/**
+ * A word that somebody looks for, and a name it may stand in. >>> WHY: a Bengali keyboard types "\u09df" as one sign, a stored
+ * name has two, and nobody sees that or a joiner. The file was not found under its own name.
+ */
+export const lookedFor = (text: string): string => text.toLowerCase().replace(/[\u200c\u200d]/g, "").normalize("NFC");
+
 /** What an upload does when the folder has a file of that name: it takes its place, and the older one goes to the Bin, or both stay. */
 export type WhenTaken = "replace" | "both";
 

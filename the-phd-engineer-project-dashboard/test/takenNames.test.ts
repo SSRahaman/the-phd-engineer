@@ -22,12 +22,13 @@ delete process.env.PHD_GCS_BUCKET;
 const { getStore, getObjectStore, resetStores } = await import("../src/lib/store");
 const { rowsInUse } = await import("./rowsInUse");
 const { deleteForGood } = await import("../src/lib/bin");
-const { listFileInfo } = await import("../src/lib/files");
+const { listFileInfo, listFiles } = await import("../src/lib/files");
 const { assetFileName, driveFileName, freeName } = await import("../src/lib/fileName");
 const { assetKey } = await import("../src/lib/storeFile");
 const { assetFolder } = await import("../src/lib/assetKey");
 const { isInvisible } = await import("../src/lib/docs/paths");
 const { subscribe } = await import("../src/lib/live");
+const search = await import("../src/app/api/drive/search/route");
 const upload = await import("../src/app/api/drive/upload/route");
 const docs = await import("../src/app/api/drive/doc/route");
 const node = await import("../src/app/api/drive/[id]/route");
@@ -297,6 +298,19 @@ test("the names a file gets", async () => {
   const free = (used: string[], name: string) => freeName(name, async (names) => names.filter((n) => used.includes(n)));
   assert.deepEqual(await Promise.all([free([], "plan.md"), free(["plan.md"], "plan.md"), free(["plan.md", "plan 2.md"], "plan.md"), free(["README"], "README"), free([".env"], ".env")]), ["plan.md", "plan 2.md", "plan 3.md", "README 2", ".env 2"]);
   assert.equal(await free(["a.txt", ...Array.from({ length: 40 }, (_, i) => `a ${i + 2}.txt`)], "a.txt"), "a 42.txt", "asked for twenty at a time");
+});
+
+// A Bengali keyboard types "\u09df" as one sign, and NFC stores it as two. A Mac can send "ö" as two, and NFC stores one.
+test("a file is found by its name, however the word is typed (#card1606)", async () => {
+  const drive = PLACES["the Drive"], inDrive = async (q: string) => ((await (await search.GET(request(`/api/drive/search?q=${encodeURIComponent(q)}`, "GET"))).json()) as { nodes: Array<{ name: string }> }).nodes.map((n) => n.name);
+  const onFiles = async (q: string) => (await listFiles({ q })).files.map((f) => f.name);
+  await drive.send("নি\u09dfম.txt", "rules"); await drive.send("Größe.txt", "size");
+  await drive.send("র\u200d্যাব.txt", "joined");
+  for (const [typed, name] of [["র্যাব", "র\u200d্যাব.txt"], ["নি\u09dfম", "নি\u09af\u09bcম.txt"], ["\u09df", "নি\u09af\u09bcম.txt"], ["Gro\u0308ße", "Größe.txt"], ["GRÖ", "Größe.txt"]]) {
+    assert.deepEqual(await inDrive(typed), [name], `the Drive, ${JSON.stringify(typed)}`);
+    assert.deepEqual(await onFiles(typed), [name], `Files, ${JSON.stringify(typed)}`);
+  }
+  await clear();
 });
 
 test("a file that is renamed is one name with the file that is uploaded later (#card1606)", async () => {
