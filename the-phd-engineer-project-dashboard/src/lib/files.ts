@@ -437,13 +437,18 @@ export async function listFileInfo(project?: string | null): Promise<FileInfoLis
 
 /**
  * File each paste that was made before the editor knew its project where its content lives.
- * >>> RULE: look at the file again first. The page shows it while the search runs, and a person may have chosen its project meanwhile (#card1368).
+ * >>> RULE: never over a person's choice (#card1368). The page shows the file while the search runs, so look at it again
+ * first. And finish before the answer goes out: what is left behind stands still on Cloud Run until the next request,
+ * which may be the one that moves this file.
  */
-function fileUnfiled(ids: readonly string[], places: Places): void {
-  for (const id of ids) {
+async function fileUnfiled(ids: readonly string[], places: Places): Promise<void> {
+  const file = async (id: string) => {
     const projectId = inferProject(places.get(id) ?? []);
-    if (projectId) void getAttachment(id).then((a) => a && !a.projectId && setAttachmentProject(id, projectId)).catch(() => {});
-  }
+    if (!projectId) return;
+    const a = await getAttachment(id);
+    if (a && !a.projectId) await setAttachmentProject(id, projectId);
+  };
+  await Promise.all(ids.map((id) => file(id).catch(() => {})));
 }
 
 /**
@@ -454,7 +459,7 @@ export async function filePlaces(pasted: boolean): Promise<FilePlaces> {
   const records = reconcileAttachments().catch(() => ({ added: 0, unfiled: [] }));
   const { places, titles } = pasted ? await usageIndex() : NO_USAGE;
   const { added, unfiled } = await records;
-  fileUnfiled(unfiled, places);
+  await fileUnfiled(unfiled, places);
   const sessions = new Set([...places.values()].flat().filter((u) => u.type === "session").map((u) => u.id));
   return { places: Object.fromEntries(places), titles: Object.fromEntries([...sessions].map((id) => [id, titles.get(id) ?? null])), added };
 }
@@ -481,7 +486,7 @@ export async function listFiles(query: FileQuery = {}): Promise<FileList> {
   const { files: found, projects } = await listed(project, query.kind);
   const pasted = found.filter((f) => f.kind === "attachment");
   const { places, titles } = pasted.length ? await usageIndex() : NO_USAGE;
-  fileUnfiled(pasted.filter((f) => !f.projectId).map((f) => f.id), places);
+  await fileUnfiled(pasted.filter((f) => !f.projectId).map((f) => f.id), places);
   const rows = withPlaces(found, (f) => places.get(f.id) ?? [], new Map(projects.map((p) => [p.id, p.name])), titles);
   const files = filterFiles(rows, { ...query, project });
   const all = sumOf(files), unused = sumOf(files.filter(isUnused));

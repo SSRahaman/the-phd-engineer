@@ -127,16 +127,19 @@ test("a paste is filed where it is used, unless a person chose its project while
   const store = await getStore(), [shop, other] = await store.listProjects();
   const pic = await image("filed by hand");
   await store.createNote({ projectId: shop.id, title: "Shows it", content: pic.md });
-  for (const answer of [() => places(), () => open("/api/files")]) for (const chosen of [null, other.id]) {
-    await setAttachmentProject(pic.id, null);
-    delete (globalThis as { __phdAttachReconciled?: number }).__phdAttachReconciled;   // an hour later: what is filed nowhere is read again
-    await reading<unknown>(async (read, table, ...rest) => {
-      if (table === "trash" && chosen) await setAttachmentProject(pic.id, chosen);   // the last thing that is read
-      return read(table, ...rest);
-    }, answer);
-    for (let i = 0; i < 20; i++) await tick();
-    assert.equal((await getAttachment(pic.id))?.projectId, chosen ?? shop.id);
-  }
+  const docs = await getDocStore(), patch = docs.patch.bind(docs);
+  docs.patch = async (...args) => { for (let i = 0; i < 20; i++) await tick(); return patch(...args); };   // a database needs a moment
+  try {
+    for (const answer of [() => places(), () => open("/api/files")]) for (const chosen of [null, other.id]) {
+      await setAttachmentProject(pic.id, null);
+      delete (globalThis as { __phdAttachReconciled?: number }).__phdAttachReconciled;   // an hour later: what is filed nowhere is read again
+      await reading<unknown>(async (read, table, ...rest) => {
+        if (table === "trash" && chosen) await setAttachmentProject(pic.id, chosen);   // the last thing that is read
+        return read(table, ...rest);
+      }, answer);
+      assert.equal((await getAttachment(pic.id))?.projectId, chosen ?? shop.id, "nothing is left to do after the answer");
+    }
+  } finally { delete (docs as Partial<typeof docs>).patch; }
 });
 
 test("without a pasted file nothing is searched, and a file without a record is reported", async () => {
