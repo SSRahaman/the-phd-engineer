@@ -56,8 +56,8 @@ const linked = (dir, project) => {
 const folder = (name, project) => { const dir = makeRepo(path.join(box.root, name), box.env, { "package.json": "{}", "src/index.js": "export const a = 1;\n", ".phd.json": linkFile(project) }); linked(dir, project); return dir; };
 
 const look = (root = bench, projectId = "p_bench", more = {}) => upkeep({ api: clientFor(cfg, box.env, { timeoutMs: 5000 }), cfg, env: box.env, root, projectId, ...more });
-/** What went up since the last question, in short: "facet" and "index". What an app offers goes along with each index of a bench: frappe-api.test.mjs. */
-const sent = () => { const out = fake.requests.filter((q) => q.method === "PUT").map((q) => q.path.split("/").slice(4).join("/")); fake.reset(); return out.includes("index") ? out.filter((p) => p !== "app-api") : out; };
+/** What went up since the last question, in short: "facets/frappe" and "index". What the apps offer (#card1670) goes with the index and has tests of its own. */
+const sent = () => { const out = fake.requests.filter((q) => q.method === "PUT").map((q) => q.path.split("/").slice(4).join("/")).filter((p) => p !== "app-api"); fake.reset(); return out; };
 const known = (id = "p_bench") => readState(box.env).projects[id] ?? {};
 const apps = () => fake.facets.get("p_bench:frappe").data.apps;
 const change = (id, fn) => updateState((s) => fn(projectState(s, id)), box.env);
