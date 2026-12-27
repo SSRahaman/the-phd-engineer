@@ -1,6 +1,7 @@
 import "server-only";
 import { nanoid } from "nanoid";
 import { getObjectStore, getStore } from "./store";
+import { isMissingRow, isStaleDoc } from "./store/rows";
 import type { DriveNode } from "./store/types";
 
 /*
@@ -20,11 +21,13 @@ export const assetKey = (projectId: string, name: string): string => `assets/${p
 export async function storeFile<T>(key: string, data: Buffer | string, contentType: string, save: () => Promise<T | null>): Promise<T | null> {
   const objects = getObjectStore();
   await objects.put(key, data, contentType);
-  let saved: T | null = null;
+  let saved: T | null = null, refused = true;
   try { return (saved = await save()); }
+  catch (e) { refused = isStaleDoc(e) || isMissingRow(e) || /FOREIGN KEY constraint failed/.test(String(e)); throw e; }
   finally {
-    // A row can be stored although an error came back, so the bytes go only when nothing names them.
-    if (saved === null) for (const spare of await (await getStore()).unreferenced([key]).catch(() => [])) await objects.delete(spare).catch(() => {});
+    // A row can be stored although an error came back, so the bytes go only when nothing names them. The Bin, with every file
+    // of the Drive in it, is read only when nobody knows what the database did.
+    if (saved === null) for (const spare of await (await getStore()).unreferenced([key], refused ? [] : undefined).catch(() => [])) await objects.delete(spare).catch(() => {});
   }
 }
 

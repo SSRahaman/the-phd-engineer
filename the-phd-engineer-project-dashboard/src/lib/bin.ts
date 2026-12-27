@@ -1,4 +1,5 @@
 import "server-only";
+import { nanoid } from "nanoid";
 import { listUsers } from "./auth/users";
 import { knownApps } from "./deviceData";
 import { forgetProjectPath } from "./devices";
@@ -135,13 +136,19 @@ async function forgetDrafts(projectId: string): Promise<void> {
 const isProjectId = (id: string) => /^[\w-]{1,200}$/.test(id);
 const noteOf = (projectId: string) => `purge-${projectId}`;
 
+/** Files in one note. The names of 2,000 take 800 KB at most, and Firestore stores no document over 1 MB. */
+const FILES_PER_NOTE = 2000;
+
 /**
- * Note that these projects are about to go. The note leaves when nothing of the project is left, so the
- * nightly run goes on after a failure or a restart.
- * >>> RULE: before the entries leave the Bin. After that nothing else says which projects they were.
+ * Note what is about to go: these projects, and the files that the entries name. A note leaves when nothing of it is left,
+ * so the nightly run goes on after a failure or a restart. Resolves the ids of the notes about files.
+ * >>> RULE: before the entries leave the Bin. After that nothing else says which projects and files they were.
  */
-async function noteProjects(projects: string[]): Promise<void> {
-  await setMany(await getDocStore(), SETTINGS, projects.filter(isProjectId).map((id) => ({ id: noteOf(id), data: { unfinishedPurge: id } })));
+async function noteUnfinished({ keys, projects }: Purged): Promise<string[]> {
+  const files = [...new Set(keys)], notes: Array<{ id: string; data: { unfinishedPurge: string; keys: string[] } }> = [];
+  for (let i = 0; i < files.length; i += FILES_PER_NOTE) notes.push({ id: `purge-files-${nanoid()}`, data: { unfinishedPurge: "files of the Bin", keys: files.slice(i, i + FILES_PER_NOTE) } });
+  await setMany(await getDocStore(), SETTINGS, [...projects.filter(isProjectId).map((id) => ({ id: noteOf(id), data: { unfinishedPurge: id } })), ...notes]);
+  return notes.map((n) => n.id);
 }
 
 /**
@@ -167,9 +174,13 @@ async function forgetProject(projectId: string): Promise<number> {
   return files;
 }
 
-/** A purge took entries out of the Bin: remove their files, and what the projects among them left behind. */
-async function finish({ keys, projects }: Purged): Promise<number> {
-  await deleteKeys(keys).catch((e) => console.error("[bin] files:", e instanceof Error ? e.message : e));
+/** A purge took entries out of the Bin: remove their files, and what the projects among them left behind. `notes` are the ones about these files. */
+async function finish({ keys, projects }: Purged, notes: string[]): Promise<number> {
+  try {
+    await deleteKeys(keys);
+    const docs = await getDocStore();
+    for (const id of notes) await docs.delete(SETTINGS, id);
+  } catch (e) { console.error("[bin] files:", e instanceof Error ? e.message : e); }
   let files = keys.length;
   for (const id of projects) {
     files += await forgetProject(id).catch((e) => { console.error("[bin] project:", e instanceof Error ? e.message : e); return 0; });
@@ -177,14 +188,34 @@ async function finish({ keys, projects }: Purged): Promise<number> {
   return files;
 }
 
+/** Let `purge` take entries out of the Bin, noted before, and do what is left to do after it. */
+async function removeForGood(purge: (before: (all: Purged) => Promise<void>) => Promise<Purged>): Promise<number> {
+  let notes: string[] = [];
+  return finish(await purge(async (all) => { notes = await noteUnfinished(all); }), notes);
+}
+
 /** Delete one entry of the Bin for good, or several at once. Resolves how many files went with them. */
 export async function deleteForGood(entries: string | string[]): Promise<number> {
-  return finish(await (await getStore()).purgeTrash(entries, noteProjects));
+  const store = await getStore();
+  return removeForGood((before) => store.purgeTrash(entries, before));
 }
 
 /** Delete everything in the Bin for good. Resolves how many files went with it. */
 export async function emptyBin(): Promise<number> {
-  return finish(await (await getStore()).emptyTrash(noteProjects));
+  const store = await getStore();
+  return removeForGood((before) => store.emptyTrash(before));
+}
+
+/** Do what an earlier purge could not. A file that a row or an entry names by now stays. One note that fails does not stop the others. */
+async function finishEarlier(): Promise<number> {
+  const store = await getStore();
+  const notes = await (await getDocStore()).query<{ unfinishedPurge: string; keys?: string[] }>(SETTINGS, { where: [["unfinishedPurge", ">", ""]] });
+  let files = 0;
+  for (const { id, unfinishedPurge, keys } of notes) {
+    try { files += await (keys ? finish({ keys: await store.unreferenced(keys), projects: [] }, [id]) : finish({ keys: [], projects: [unfinishedPurge] }, [])); }
+    catch (e) { console.error("[bin] an earlier purge:", e instanceof Error ? e.message : e); }
+  }
+  return files;
 }
 
 /** Entries read in the first step. A night with nothing to do reads no more than these. */
@@ -195,8 +226,9 @@ const NEXT_STEP = 100;
 const PER_NIGHT = 500;
 /**
  * Entries that name a file. Those of one step go together.
- * >>> WHY: to delete a file, every entry of its kind is asked whether it names it too (`unreferenced`). Every version that an
- * upload replaced is an entry (#card1581). One by one, 500 of 3,000 would be 3 million billed reads in one night.
+ * >>> WHY: to delete an asset, every other asset of its project in the Bin is asked whether it names the same file
+ * (`unreferenced`). Every version that an upload replaced is an entry (#card1581). One by one, 500 of 3,000 would be 3 million
+ * billed reads in one night.
  */
 const HAS_FILE: ReadonlySet<string> = new Set(["asset", "drive"]);
 
@@ -207,9 +239,7 @@ const HAS_FILE: ReadonlySet<string> = new Set(["asset", "drive"]);
  */
 export async function cleanBin(retentionDays: number): Promise<{ purged: number; objects: number }> {
   const store = await getStore();
-  const done = { purged: 0, objects: 0 };
-  const unfinished = await (await getDocStore()).query<{ unfinishedPurge: string }>(SETTINGS, { where: [["unfinishedPurge", ">", ""]] });
-  done.objects += await finish({ keys: [], projects: unfinished.map((u) => u.unfinishedPurge) });
+  const done = { purged: 0, objects: await finishEarlier() };
   if (!(retentionDays > 0)) return done;
   const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
   const stuck = new Set<string>();   // could not be removed tonight
@@ -220,7 +250,7 @@ export async function cleanBin(retentionDays: number): Promise<{ purged: number;
     let together = files.length > 1;
     if (together) {
       try { done.objects += await deleteForGood(files); done.purged += files.length; }
-      catch { together = false; }   // one of them cannot go: each on its own
+      catch (e) { together = false; console.error("[bin] entries:", e instanceof Error ? e.message : e); }   // one of them cannot go: each on its own
     }
     for (const entry of due) {
       if (together && HAS_FILE.has(entry.kind)) continue;

@@ -47,13 +47,15 @@ The bytes are stored first, under a name that nothing has: `drive/<random id>` f
 | A move to another folder, or a new name | only the row changes | stay |
 
 - **The new version and the entry in the Bin are one write** (`putFile` in `src/lib/store/rowStore.ts`). It counts only while the row is the one that was read. Otherwise the server looks again, up to five times: somebody has replaced, renamed, moved or deleted the file in that moment.
-- **Deleting works the same way.** A version that comes in while a file is deleted gets into the Bin too, and so does a file that comes into a folder while the folder is deleted.
+- **Deleting works the same way.** A version that comes in while a file is deleted gets into the Bin too, and so does a file that comes into a folder while the folder is deleted. On Firestore a folder with more than 400 files goes in several commits. When a later one is refused, the next try takes up what the first ones deleted, so the Bin has the folder once.
 - **What is put into a folder of the Drive writes the folder along.** A folder that is gone answers 404 with a sentence, and nothing is stored.
-- **When the row was not stored, the bytes go again,** but only when no row and no entry of the Bin names them. A row can be stored although its answer got lost.
+- **When the row was not stored, the bytes go again,** but only when no row and no entry of the Bin names them. A row can be stored although its answer got lost. After a refusal, a folder that is gone for example, only the rows are asked: nothing was stored, and the Bin would cost two reads for each file in it.
 - **A reader can hold an older row.** `readDriveFile` looks at the row again when the bytes it names are gone. The search for used pictures does so too: without the words of a text, a picture in it would count as unused.
+- **A text in the Bin still uses its pictures.** Restore brings it back, so the search reads the texts of the Drive that are in the Bin too, one read of the file store for each. Without that, a pasted picture that only the replaced version shows was deleted after 30 days.
 - **Restore** gives a file the next free name when its own is taken, and answers it (`as`). A file whose folder is in the Bin is refused with a sentence. A file whose folder was deleted for good comes back at the top of the Drive (`atTop`).
-- **Deleting for good** asks every row and every entry of the Bin of that kind who else names the bytes (`unreferenced`). The nightly run does this once for up to 100 files. One by one it would read the whole Bin for each.
+- **Deleting for good** asks who else names the bytes (`unreferenced`): every row, and the entries of the Bin that can. For an asset these are all of its project, so the nightly run asks once for up to 100 files. For a file of the Drive they are the ones about the same file or about a folder above it.
 - **Files from before keep their older storage names,** and everything reads them as before. The next version gets a new one.
+- **An asset deleted before 27 Dec 2026 can have lost its bytes already,** to a file that was uploaded under its name afterwards. Restore refuses it with a sentence. It would come back with the newer file in it.
 
 The question is asked by the page (`src/components/useUpload.tsx`), once for the whole selection and before the first file is sent. It reads the folder and compares the names that the server will give (`src/lib/fileName.ts`, the same code on both sides). When the folder cannot be read, nothing is uploaded. Every file is sent with `taken=both` unless the person chose to replace it, so a name that somebody takes in the meantime costs nobody a file.
 
@@ -64,6 +66,8 @@ A folder name goes through `assetFolder` in `src/lib/assetKey.ts`, wherever it c
 - The search runs when Files is opened, when the reader comes back to the open page (at most every 30 seconds), when a file has not been looked up yet, when the page learns that what it shows is out of date, and before a delete. The daily clean-up runs it when a pasted file is old enough to be removed. **No open page runs it on a timer.** Every time it reads all rows again.
 - It reads five tables and eight stored texts at a time (`READS_AT_ONCE`, `TEXTS_AT_ONCE`). What is read is in memory while it is searched, and the server has 512 MB. With pages of 20 KB it holds 17 MB at most, with pages of 100 KB 45 MB. One table after another it was 13 and 41 MB.
 - Without a pasted file in the list nothing is searched.
+- An upload costs 2 or 3 database reads and 1 or 2 writes, one that replaces a file 4 or 5 reads and 3 or 4 writes. Before #card1581 it was 1 or 2 reads and 1 write. More come from the look for a file of that name, the entry in the Bin and the folder, which is written along. An edit costs 2 reads and 1 write, as before.
+- Deleting a folder of the Drive reads each file twice: once to find it, and once because its row must still be the one that was found.
 
 ## Check it
 

@@ -147,6 +147,9 @@ class On implements Sql {
   async run(sql: string, ...params: SqlParam[]): Promise<number> { return (await this.q(sql, params)).rowCount ?? 0; }
 }
 
+/** How PostgreSQL says that it ended a transaction because two waited for each other. */
+const DEADLOCK = "40P01";
+
 export class PgDb implements Sql {
   /** The schema, quoted: the prefix of every table name. */
   readonly s: string;
@@ -177,8 +180,16 @@ export class PgDb implements Sql {
    * the pool go on. What must be atomic AGAINST them is a single statement (an upsert, an
    * `INSERT … ON CONFLICT DO NOTHING`) or takes a row lock; the transaction is what makes a batch
    * all or nothing.
+   * >>> WHY `fn` can run again: a file that is replaced writes its folder and then the file, and the deletion of that folder
+   * takes them the other way round. When each waits for the other, PostgreSQL ends one of the two, and nothing of it is stored.
    */
   async tx<T>(fn: (q: Sql) => Promise<T>): Promise<T> {
+    for (let left = 5; ; left--) {
+      try { return await this.once(fn); }
+      catch (err) { if (left === 1 || (err as { code?: string })?.code !== DEADLOCK) throw err; }
+    }
+  }
+  private async once<T>(fn: (q: Sql) => Promise<T>): Promise<T> {
     const client = await this.pool.connect().catch((err) => { throw reachable(err); });
     let broken = false;
     try {

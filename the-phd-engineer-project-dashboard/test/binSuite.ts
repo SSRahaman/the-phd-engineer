@@ -36,6 +36,7 @@ const { saveAttachment } = await import("../src/lib/attachments");
 const { imageKey } = await import("../src/lib/docs/projectSync");
 const { registerDevice, linkDevicePath, getDevice } = await import("../src/lib/devices");
 const { applySync } = await import("../src/lib/claude/sync");
+const { storeFile } = await import("../src/lib/storeFile");
 const { noteUsedSkills, usedSkills } = await import("../src/lib/skills/used");
 const { localPrincipal } = await import("../src/lib/auth/principal");
 const draftRoute = await import("../src/app/api/projects/[id]/template/draft/route");
@@ -44,6 +45,7 @@ const binRoute = await import("../src/app/api/trash/route");
 const templateRoute = await import("../src/app/api/projects/[id]/template/route");
 const featuresRoute = await import("../src/app/api/projects/[id]/features/route");
 const boardsRoute = await import("../src/app/api/boards/route");
+const lanesRoute = await import("../src/app/api/columns/route");
 
 after(() => { mock.restoreAll(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -67,6 +69,11 @@ async function deletedAt(at: string, ...entries: string[]) {
 /** So many deleted notes, written at once: deleted one by one they take half a minute on the stand-in. */
 const notesInBin = (count: number, at: string) => store.rawWrite("trash", Array.from({ length: count }, (_, i) =>
   ({ id: `bin-${++n}`, kind: "note", entity_id: `note-${n}`, project_id: null, label: `N${i}`, origin: null, snapshot: "{}", deleted_by: "you", deleted_at: at })));
+/** So many files of the Drive that were replaced, each in an entry of its own. */
+const driveInBin = (count: number, at: string) => store.rawWrite("trash", Array.from({ length: count }, () => {
+  const node = `older-${++n}`, file = { id: node, parent_id: null, kind: "file", name: "notes.md", object_key: `drive/${node}`, content_type: "text/plain", size: 5, created_at: at, updated_at: at };
+  return { id: `bin-${node}`, kind: "drive", entity_id: node, project_id: null, label: "notes.md", origin: "replaced by a newer file", snapshot: JSON.stringify({ drive_nodes: [file] }), deleted_by: "you", deleted_at: at };
+}));
 /** A session on the laptop, in which Claude loads a skill. */
 const loadSkill = (sessionId: string, projectId: string, skill: string, offset = 0) => applySync({
   deviceId: DEVICE, sessionId, projectId, offset,
@@ -254,15 +261,18 @@ test("no address stores anything for a project that was deleted for good", async
   };
   const board = (projectId: string) => boardsRoute.POST(new Request("http://localhost/api/boards", { method: "POST", headers: PAGE, body: JSON.stringify({ title: "Late", projectId }) }));
 
+  const lane = (boardId: string) => lanesRoute.POST(new Request("http://localhost/api/columns", { method: "POST", headers: PAGE, body: JSON.stringify({ title: "Late", boardId }) }));
+
   const there = await makeProject();
   for (const save of Object.keys(saves)) assert.equal((await send(save, there.id)).status, saves[save][1], save);
-  assert.equal((await board(there.id)).status, 201);
+  assert.deepEqual([(await board(there.id)).status, (await lane((await store.listBoards(there.id))[0].id)).status], [201, 201]);
 
-  const gone = await makeProject();
+  const gone = await makeProject(), boardOfGone = (await store.listBoards(gone.id))[0].id;
   await store.deleteProject(gone.id);
   assert.equal((await send("POST memory", gone.id)).status, 201, "in the Bin: the project can come back");
   await purge(await entryOf(gone.id));
   for (const save of Object.keys(saves)) assert.equal((await send(save, gone.id)).status, saves[save][2], save);
+  assert.deepEqual([(await lane(boardOfGone)).status, (await store.rawRead("board_columns", 0, 10_000)).filter((r) => r.board_id === boardOfGone)], [404, []], "a lane names its board only, so nothing would look for it");
   const refused = await board(gone.id);
   assert.deepEqual([refused.status, await refused.json()], [404, { error: "This project was deleted for good, so this was not saved. Copy what you still need from this page." }]);
   assert.deepEqual([...(await heldBy([gone.id])).keys()], []);
@@ -371,6 +381,60 @@ test("a server that stops as soon as the entries are out of the Bin: the next ni
   assert.deepEqual([...(await heldBy(ids)).keys()], []);
 });
 
+test("a purge that breaks off after the entries are out of the Bin: the next night removes the files, and no others (#card1581)", async () => {
+  await empty();
+  const { RowStore } = await import("../src/lib/store/rowStore");
+  const save = async (name: string) => { const key = `drive/cut-${++n}`; await objects.put(key, "bytes", "text/plain"); return store.upsertDriveFile({ parentId: null, name, key, contentType: "text/plain", size: 5 }); };
+  const left = async () => (await objects.list("drive/cut-")).length;
+  const cut = async (purge: () => Promise<unknown>) => {
+    const broken = mock.method(RowStore.prototype, "unreferenced", async () => { throw new Error("the database did not answer"); }), quiet = mock.method(console, "error", () => {});
+    await purge().catch(() => {});
+    broken.mock.restore(); quiet.mock.restore();
+    assert.ok(quiet.mock.callCount() > 0 || purge !== night, "the log says so");
+  };
+  const night = () => cleanBin(30);
+  for (let i = 0; i < 3; i++) await store.deleteDriveNode((await save(`cut ${i}.txt`)).id);
+  const live = await save("stays.txt");
+  await deletedAt(daysAgo(40), ...(await store.listTrash()).map((e) => e.id));
+  await cut(night);
+  assert.deepEqual([await store.listTrash(), await left()], [[], 4], "the entries are gone, and the files are still there");
+  assert.deepEqual([await cleanBin(0), await left()], [{ purged: 0, objects: 3 }, 1]);
+  // The same for one entry that a person deletes. Its file has come back under another row by the next night, for example with an imported workspace.
+  await store.deleteDriveNode(live.id);
+  const [entry] = await store.listTrash(), row = JSON.parse(String((await store.rawRead("trash", 0, 10))[0].snapshot)).drive_nodes[0] as Row;
+  await cut(() => purge(entry.id));
+  await store.rawWrite("drive_nodes", [row]);
+  assert.deepEqual([await cleanBin(0), await left()], [{ purged: 0, objects: 0 }, 1], "a file that a row names stays");
+  assert.deepEqual(await docs.query(registry.SETTINGS, { where: [["unfinishedPurge", ">", ""]] }), [], "and nothing is left to do");
+  await store.deleteDriveNode(live.id);
+  await empty();
+});
+
+test("a file that another entry can still bring back keeps its bytes, whichever of them is deleted for good first", async () => {
+  await empty();
+  const make = async () => {
+    const folder = await store.createDriveFolder({ parentId: null, name: `Plans ${++n}` }), key = `drive/twice-${n}`;
+    await objects.put(key, "bytes", "text/plain");
+    const file = await store.upsertDriveFile({ parentId: folder.id, name: "plan.txt", key, contentType: "text/plain", size: 5 });
+    await store.deleteDriveNode(folder.id);
+    const [first] = await store.listTrash(1), kept = (await store.rawRead("trash", 0, 100)).filter((r) => r.id === first.id);
+    // A restore that breaks off leaves its entry beside what came back.
+    await store.restoreTrash(first.id);
+    await store.rawWrite("trash", kept);
+    await store.deleteDriveNode(file.id);
+    return { key, folder: folder.id, entries: [first.id, (await store.listTrash(2)).find((e) => e.id !== first.id)!.id] };
+  };
+  for (const order of [[0, 1], [1, 0]]) {
+    const { key, folder, entries } = await make();
+    await purge(entries[order[0]]);
+    assert.ok(await objects.get(key), "the other entry can still bring it back");
+    await purge(entries[order[1]]);
+    assert.equal(await objects.get(key), null);
+    await store.deleteDriveNode(folder);
+    await empty();
+  }
+});
+
 test("removing one entry reads a few rows, however full the Bin is", async () => {
   await empty();
   const p = await makeProject();
@@ -389,13 +453,32 @@ test("removing one entry reads a few rows, however full the Bin is", async () =>
   const project = await entryOf(p.id);
   cost.project = await reads(() => purge(project));
   assert.equal((await store.listTrash(500)).some((e) => e.id === file), false, "an entry inside a project goes into the project's");
+  await driveInBin(300, daysAgo(1));
   const drive = await store.upsertDriveFile({ key: "drive/a.txt", parentId: null, name: "a.txt", contentType: "text/plain", size: 5 });
   await objects.put(drive.objectKey!, "bytes", "text/plain");
   await store.deleteDriveNode(drive.id);
   const [driveEntry] = await store.listTrash(1);
   cost.drive = await reads(() => purge(driveEntry.id));
   assert.equal(await objects.get(drive.objectKey!), null);
-  assert.ok(cost.note <= 5 && cost.drive <= 6 && cost.project <= 40, JSON.stringify(cost));
+  // An upload into a folder that is gone stores nothing, and takes its bytes away again.
+  cost.refused = await reads(() => assert.rejects(storeFile("drive/late", "bytes", "text/plain", () => store.upsertDriveFile({ key: "drive/late", parentId: "gone", name: "late.txt", contentType: "text/plain", size: 5 })), /FOREIGN KEY/));
+  assert.equal(await objects.get("drive/late"), null);
+  assert.ok(cost.note <= 5 && cost.drive <= 8 && cost.refused <= 3 && cost.project <= 40, JSON.stringify(cost));
+});
+
+test("a restore that broke off leaves its entry, and the bytes that the entry names stay, however deep in the folder they were (#card1581)", async () => {
+  const outer = await store.createDriveFolder({ parentId: null, name: "Outer" }), inner = await store.createDriveFolder({ parentId: outer.id, name: "Inner" });
+  const file = await store.upsertDriveFile({ key: "drive/deep", parentId: inner.id, name: "deep.txt", contentType: "text/plain", size: 5 });
+  await objects.put("drive/deep", "bytes", "text/plain");
+  await store.deleteDriveNode(outer.id);
+  const left = (await store.rawRead("trash", 0, 10_000)).find((r) => r.entity_id === outer.id)!;
+  await store.restoreTrash(String(left.id));
+  await store.rawWrite("trash", [left]);                                    // the last step, which takes the entry away, did not happen
+  await store.deleteDriveNode(file.id);
+  await purge((await store.listTrash(500)).find((e) => e.entityId === file.id)!.id);
+  assert.notEqual(await objects.get("drive/deep"), null);
+  await purge(String(left.id));
+  assert.equal(await objects.get("drive/deep"), null, "nothing names them any more");
 });
 
 test("a documentation picture deleted for good takes its file along, unless another page or entry has the same one", async () => {

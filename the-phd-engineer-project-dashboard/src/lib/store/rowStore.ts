@@ -18,7 +18,7 @@ import {
   toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
-import { RestoreBlocked, explainRestoreFailure, explainRetired } from "./trashErrors";
+import { RestoreBlocked, explainOverwritten, explainRestoreFailure, explainRetired } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
 import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -726,6 +726,8 @@ export class RowStore implements DataStore {
     const tables = restorableTables(snap).filter((table) => table !== "project_items");
     const ops: RowOp[] = [], inDrive = t.kind === "drive" ? snap.drive_nodes?.[0] : undefined, file = RowStore.fileIn(t, snap);
     let atTop: true | undefined;
+    // Before #card1581 a file uploaded again under its name had the storage name of the deleted one. This would come back with its bytes.
+    if (file?.project_id && (await this.d.find("project_assets", { object_key: str(file.object_key) })).some((r) => r.id !== file.id)) throw new RestoreBlocked(explainOverwritten(t));
     try {
       // The folder was deleted for good, so nothing can bring it back, and this could never leave the Bin.
       if (inDrive?.parent_id && (await this.folderGone(String(inDrive.parent_id)))) { inDrive.parent_id = null; atTop = true; }
@@ -773,7 +775,8 @@ export class RowStore implements DataStore {
   }
   /** Is this folder of the Drive neither there nor in the Bin, alone or inside another one? */
   private async folderGone(fid: string): Promise<boolean> {
-    if (await this.d.get("drive_nodes", fid)) return false;
+    if (await this.d.get("drive_nodes", fid) || (await this.d.find("trash", { entity_id: fid }, { limit: 1, omit: ["snapshot"] })).length) return false;
+    // Not in an entry of its own. It can be inside another folder's, and only the words of the entries say so.
     return !(await this.d.find("trash", { kind: "drive" })).some((t) => (JSON.parse(String(t.snapshot)) as Record<string, Row[]>).drive_nodes?.some((r) => r.id === fid));
   }
   /** The one asset or Drive file that this entry is about. A folder, and a project with its assets, have none. */
@@ -824,10 +827,11 @@ export class RowStore implements DataStore {
   }
   /** Object-store keys held by a snapshot (asset rows, drive files, documentation pictures) — deleted only on purge. */
   private static keysIn(snapshotJson: unknown): string[] {
-    try {
-      const snap = JSON.parse(String(snapshotJson)) as Record<string, Row[]>;
-      return Object.values(snap).flat().map((r) => (r?.object_key as string) || (r?.image_hash ? imageKey(String(r.project_id), String(r.image_hash)) : "")).filter(Boolean);
-    } catch { return []; }
+    return RowStore.rowsIn(snapshotJson).map((r) => (r.object_key as string) || (r.image_hash ? imageKey(String(r.project_id), String(r.image_hash)) : "")).filter(Boolean);
+  }
+  /** Every row a snapshot holds. None when it is broken. */
+  private static rowsIn(snapshotJson: unknown): Row[] {
+    try { return Object.values(JSON.parse(String(snapshotJson)) as Record<string, Row[]>).flat().filter(Boolean); } catch { return []; }
   }
   /*
     >>> A key may be SHARED with something still alive. Until 27 Dec 2026 an asset's key was made of its
@@ -836,44 +840,56 @@ export class RowStore implements DataStore {
     leaves its entry beside what came back. Anything another row — or another bin entry — still
     points at is therefore never handed back for deletion.
     The picture of a documentation page is named by its hash, so two pages can share one file.
-    >>> WHY only some entries are read: `assets/<project>/…` can be named only by its own project, and a
-    Drive file only by an entry of the Drive. Reading the whole bin made the removal of one file cost
-    a read for every entry in it (#card1563). For the same reason the nightly run asks for many at once.
+    >>> WHY only some entries are read: `assets/<project>/…` can be named only by its own project. A Drive file is named by an
+    entry of its own or of a folder above it, and `nodes` are the ids of all of them. Reading the whole bin made the removal
+    of one file cost a read for every entry in it (#card1563). Who does not know the ids leaves `nodes` out.
+    >>> RULE: every row is looked for before the bin is read. What is deleted in between has gone into it.
   */
-  async unreferenced(keys: string[]): Promise<string[]> {
-    const binned = new Map<string, string[]>();
-    const out: string[] = [];
-    for (const k of new Set(keys)) {
-      const [, folder, pid, name] = /^(assets|documentation)\/([^/]+)\/(.+)$/.exec(k) ?? [], picture = folder === "documentation";
+  async unreferenced(keys: string[], nodes?: string[]): Promise<string[]> {
+    const free: Array<{ key: string; where: RowWhere[]; named: string }> = [];
+    for (const key of new Set(keys)) {
+      const [, folder, pid, name] = /^(assets|documentation)\/([^/]+)\/(.+)$/.exec(key) ?? [], picture = folder === "documentation";
       const shown = picture ? this.d.find("project_docs", { project_id: pid, image_hash: name }, { limit: 1, only: ["id"] })
-        : this.d.find(folder ? "project_assets" : "drive_nodes", { object_key: k }, { limit: 1 });
+        : this.d.find(folder ? "project_assets" : "drive_nodes", { object_key: key }, { limit: 1 });
       if ((await shown).length) continue;
-      const at = folder ? `${folder}/${pid}` : "drive";
-      if (!binned.has(at)) {
-        const entries = folder ? [...(await this.d.find("trash", { project_id: pid, kind: picture ? "doc" : "asset" })), ...(await this.d.find("trash", { entity_id: pid }))]
-          : await this.d.find("trash", { kind: "drive" });
-        binned.set(at, entries.map((t) => String(t.snapshot ?? "")));
-      }
-      if (binned.get(at)!.some((s) => s.includes(JSON.stringify(picture ? name : k)))) continue;
-      out.push(k);
+      const where: RowWhere[] = folder ? [{ project_id: pid, kind: picture ? "doc" : "asset" }, { entity_id: pid }] : [nodes ? { entity_id: nodes } : { kind: "drive" }];
+      free.push({ key, where, named: JSON.stringify(picture ? name : key) });
     }
+    const binned = new Map<string, Promise<string[]>>();
+    const inBin = (where: RowWhere) => {
+      const at = JSON.stringify(where);
+      if (!binned.has(at)) binned.set(at, this.d.find("trash", where).then((rows) => rows.map((t) => String(t.snapshot ?? ""))));
+      return binned.get(at)!;
+    };
+    const out: string[] = [];
+    for (const { key, where, named } of free) if (!(await Promise.all(where.map(inBin))).flat().some((s) => s.includes(named))) out.push(key);
     return out;
   }
   /** Delete these entries, then say what is left to do. A project's own files are not looked up one by one: they go by folder. */
-  private async purge(entries: Row[], before?: (projects: string[]) => Promise<void>): Promise<Purged> {
+  private async purge(entries: Row[], before?: (all: Purged) => Promise<void>): Promise<Purged> {
     const own = entries.filter((t) => t.kind === "project"), others = entries.filter((t) => t.kind !== "project");
     const projects = own.map((t) => String(t.entity_id));
-    await before?.(projects);
+    const elsewhere = own.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
+    const all = { keys: [...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...elsewhere], projects };
+    await before?.(all);
     // Delete FIRST, then ask what is still referenced.
     await this.d.write(this.del("trash", entries));
-    const elsewhere = own.flatMap((t) => RowStore.keysIn(t.snapshot).filter((k) => !k.startsWith(`assets/${t.entity_id}/`) && !k.startsWith(imageKey(String(t.entity_id), ""))));
-    return { keys: await this.unreferenced([...others.flatMap((t) => RowStore.keysIn(t.snapshot)), ...elsewhere]), projects };
+    return { keys: await this.unreferenced(all.keys, await this.withFoldersAbove(others.flatMap((t) => (t.kind === "drive" ? RowStore.rowsIn(t.snapshot) : [])))), projects };
   }
-  async purgeTrash(ids: string | string[], before?: (projects: string[]) => Promise<void>) {
+  /** The ids of these files and folders of the Drive, and of every folder above them. One read for each folder that is not among them. */
+  private async withFoldersAbove(rows: Row[]): Promise<string[]> {
+    const ids = new Set(rows.map((r) => String(r.id))), above = new Set(rows.map((r) => r.parent_id).filter((p) => p != null && !ids.has(String(p))).map(String));
+    for (const folder of above) {                        // it comes by what is added on the way as well
+      const next = (await this.d.get("drive_nodes", folder))?.parent_id;
+      if (next != null) above.add(String(next));
+    }
+    return [...ids, ...above];
+  }
+  async purgeTrash(ids: string | string[], before?: (all: Purged) => Promise<void>) {
     const entries = await Promise.all([ids].flat().map((tid) => this.d.get("trash", tid)));
     return this.purge(entries.filter((t) => t !== null), before);
   }
-  async emptyTrash(before?: (projects: string[]) => Promise<void>) { return this.purge(await this.d.find("trash"), before); }
+  async emptyTrash(before?: (all: Purged) => Promise<void>) { return this.purge(await this.d.find("trash"), before); }
   /** One row for a project that is there, which nearly every caller asks about. */
   async projectGone(pid: string) {
     return !(await this.getProjectInfo(pid)) && !(await this.d.find("trash", { entity_id: pid }, { limit: 1, omit: ["snapshot"] })).length;
@@ -1017,8 +1033,14 @@ export class RowStore implements DataStore {
         ? [this.replacedOp(kind, there, by), { op: "update" as const, table, id: String(there.id), patch: { object_key, content_type, size, updated_at: ts }, expectedUpdatedAt: str(there.updated_at) }]
         : [{ op: "insert" as const, table, row: next }])]);
     } catch (e) {
+      const taken = /UNIQUE constraint failed/.test(String(e));
+      if (!taken && !isStaleDoc(e) && !isMissingRow(e)) throw e;
+      // The answer to a write can get lost. It is sent again then, and refused because it is stored. >>> RULE: without this look,
+      // the next try would put the new version itself into the Bin.
+      const [stored] = await this.filesNamed(row, String(row.name));
+      if (stored?.object_key === object_key) return { row: stored, replaced: !!there };
       // The file, or its folder, is replaced, renamed, moved or deleted in this moment. What is there now decides.
-      if ((isStaleDoc(e) || isMissingRow(e)) && tries > 1) return this.putFile(kind, row, more, by, tries - 1);
+      if (!taken && tries > 1) return this.putFile(kind, row, more, by, tries - 1);
       throw e;
     }
     return { row: next, replaced: !!there };
@@ -1246,7 +1268,8 @@ export class RowStore implements DataStore {
     const root = await this.d.get("drive_nodes", nid);
     if (!root) return [];
     const out: Row[] = [root];
-    for (let i = 0; i < out.length && out.length <= 5000; i++) out.push(...(await this.d.find("drive_nodes", { parent_id: out[i].id as string })));
+    // Nothing lies in a file, and a query costs one read also when it finds nothing.
+    for (let i = 0; i < out.length && out.length <= 5000; i++) if (out[i].kind !== "file") out.push(...(await this.d.find("drive_nodes", { parent_id: out[i].id as string })));
     return out;
   }
   async driveSubtree(nid: string) { return (await this.subtreeRows(nid)).map(toDrive); }
@@ -1288,24 +1311,38 @@ export class RowStore implements DataStore {
       throw e;
     }
   }
-  async deleteDriveNode(nid: string, tries = 5): Promise<void> {
+  /** `cut` is the entry of a try that was refused half way. */
+  async deleteDriveNode(nid: string, tries = 5, cut?: Row): Promise<void> {
     // Snapshot the WHOLE subtree and keep every file's bytes until purge.
-    const rows = await this.subtreeRows(nid);
-    if (!rows.length) return;
-    const root = rows[0];
+    const left = await this.subtreeRows(nid);
+    if (!left.length) return;
+    const root = left[0], gone = cut ? await this.goneWith(cut, left) : [], rows = [...left, ...gone];
+    const entry = this.trashOp("drive", nid, String(root.name || "Drive item"), null, root.kind === "folder" ? `folder · ${rows.length - 1} inside` : "file", { drive_nodes: rows });
     try {
       await this.d.write([
-        this.trashOp("drive", nid, String(root.name || "Drive item"), null, root.kind === "folder" ? `folder · ${rows.length - 1} inside` : "file", { drive_nodes: rows }),
-        ...[...rows].reverse().map((r) => (r.kind === "file" ? RowStore.delAsRead("drive_nodes", r) : this.del("drive_nodes", [r])[0])),       // deepest first
+        ...(gone.length ? this.del("trash", [cut!]) : []), entry,
+        ...[...left].reverse().map((r) => (r.kind === "file" ? RowStore.delAsRead("drive_nodes", r) : this.del("drive_nodes", [r])[0])),       // deepest first
       ]);
     } catch (e) {
-      if (isStaleDoc(e) && tries > 1) return this.deleteDriveNode(nid, tries - 1);
-      throw e;
+      if (!isStaleDoc(e) || tries <= 1) throw e;
+      const half = "row" in entry && (await this.d.get("trash", String(entry.row.id)));
+      return this.deleteDriveNode(nid, tries - 1, half || cut);
     }
     // What came into one of these folders after they were read would be on no page. It goes into the Bin too.
     const folders = rows.filter((r) => r.kind === "folder").map((r) => String(r.id));
     const late = folders.length ? await this.d.find("drive_nodes", { parent_id: folders }, { only: ["id"] }) : [];
     for (const { id: lateId } of late) await this.deleteDriveNode(String(lateId), tries - 1);
+  }
+
+  /**
+   * What only the entry `cut` still has. On Firestore more than 400 rows go in several commits. When a later one is refused, the
+   * first ones are stored: without this, one folder had two entries, and neither could come back while the other was there.
+   * A row that is somewhere else by now was moved there, and is not deleted.
+   */
+  private async goneWith(cut: Row, left: Row[]): Promise<Row[]> {
+    const here = new Set(left.map((r) => r.id)), gone = RowStore.rowsIn(cut.snapshot).filter((r) => !here.has(r.id));
+    const moved = new Set((await this.d.find("drive_nodes", { id: gone.map((r) => String(r.id)) }, { only: ["id"] })).map((r) => r.id));
+    return gone.filter((r) => !moved.has(r.id));
   }
 
   // ── boards ───────────────────────────────────────────────────────────────────
@@ -1372,6 +1409,8 @@ export class RowStore implements DataStore {
 
   // ── columns (lanes) ──────────────────────────────────────────────────────────
   async createColumn(input: { boardId: string; title: string; color?: string | null; kind?: string | null }): Promise<BoardColumn> {
+    // A lane names its board and nothing else. One for a board that is gone would be on no page, and stay when the project goes (#card1576).
+    if (!(await this.d.get("boards", input.boardId))) throw new Error("FOREIGN KEY constraint failed: board_columns.board_id");
     const row: Row = { id: id(), board_id: input.boardId, title: input.title, position: RowStore.nextPos(await this.d.find("board_columns", { board_id: input.boardId })), color: input.color ?? null, kind: input.kind ?? null };
     await this.d.write([{ op: "insert", table: "board_columns", row }]);
     return toColumn(row);

@@ -210,6 +210,66 @@ test("a save that is turned away again and again gives up and says so", async ()
   assert.deepEqual([now?.description, now?.fileCount], [`saved ${tries}`, null], "what the others saved is there, and nothing of the index");
 });
 
+test("a folder of 900 files, two of which are replaced or moved away while it is deleted: one entry brings all of the others back (#card1581)", async () => {
+  for (const what of ["replaced", "moved"]) {
+    const { db, driver, store } = await workspace(), at = "2026-01-05T10:00:00.000Z";
+    const [folder, other] = await Promise.all(["Plans", "Other"].map(async (name) => (await store.createDriveFolder({ parentId: null, name })).id));
+    await driver.writeAll("drive_nodes", Array.from({ length: 900 }, (_, i) => ({ id: `f${i}`, parent_id: folder, kind: "file", name: `f${i}.txt`, object_key: `drive/f${i}`, content_type: "text/plain", size: 5, color: null, added_by: "you", created_at: at, updated_at: at })));
+    const change = (id: string) => (what === "moved" ? store.updateDriveNode(id, { parentId: other }) : store.upsertDriveFile({ parentId: folder, name: `${id}.txt`, key: `drive/new-${id}`, contentType: "text/plain", size: 5 }));
+    // The rows go from the last id to the first, about 400 in a commit, so "f1" and "f10" are in the third one. It is refused when
+    // 800 rows are gone. The only commit of the next try is refused as well, and stores nothing.
+    const during = ["", "f1", "", "f10"];
+    let commits = 0, busy = false;
+    db.pause = async (step) => {
+      if (step !== "commit" || busy) return;
+      busy = true;
+      const id = during[commits++];
+      if (id) await change(id);
+      busy = false;
+    };
+    await store.deleteDriveNode(folder);
+    db.pause = async () => {};
+    assert.equal(commits, 5, "three of the first try, one of the second, one of the third");
+    const whole = (await store.listTrash()).filter((e) => e.label === "Plans"), count = what === "moved" ? 898 : 900;
+    assert.deepEqual(whole.map((e) => e.origin), [`folder · ${count} inside`], what);
+    await store.restoreTrash(whole[0].id);
+    const files = await Promise.all(["f1", "f10"].map((id) => store.getDriveNode(id)));
+    assert.equal((await store.listDrive(folder)).length, count);
+    assert.deepEqual(files.map((f) => [f?.parentId, f?.objectKey]), what === "moved" ? [[other, "drive/f1"], [other, "drive/f10"]] : [[folder, "drive/new-f1"], [folder, "drive/new-f10"]]);
+  }
+});
+
+test("a file that is deleted while the look for unused bytes runs keeps them: they are in the Bin by then (#card1581)", async () => {
+  const { driver, store } = await workspace(), find = driver.find.bind(driver);
+  const file = await store.upsertDriveFile({ parentId: null, name: "a.txt", key: "drive/a", contentType: "text/plain", size: 5 });
+  driver.find = async (table, ...how) => {
+    const rows = await find(table, ...how);
+    if (table === "trash") { driver.find = find; await store.deleteDriveNode(file.id); }
+    return rows;
+  };
+  assert.deepEqual(await store.unreferenced(["drive/nobody", "drive/a"]), ["drive/nobody"]);
+  assert.equal((await store.listTrash())[0].label, "a.txt");
+});
+
+test("a file whose answer gets lost is stored once, and the Bin has only what was there before (#card1581)", async () => {
+  const { db, store, project } = await workspace(), folder = (await store.createDriveFolder({ parentId: null, name: "Plans" })).id;
+  const send = { drive: (key: string) => store.upsertDriveFile({ parentId: folder, name: "plan.txt", key, contentType: "text/plain", size: 5 }),
+    asset: (key: string) => store.upsertAsset({ projectId: project, folder: "docs", name: "plan.txt", key, contentType: "text/plain", size: 5 }) };
+  for (const [kind, save] of Object.entries(send)) {
+    const kept: string[] = [];
+    for (const n of [1, 2, 3]) {
+      let lost = false;
+      db.loses = (paths) => !lost && (lost = paths.some((p) => /drive_nodes|project_assets/.test(p)));
+      const { replaced } = await save(`${kind}/${n}`);
+      assert.deepEqual([lost, replaced], [true, n > 1]);
+      if (n > 1) kept.push(`${kind}/${n - 1}`);
+    }
+    const [now] = kind === "drive" ? (await store.listDrive(folder)).map((f) => f.objectKey) : (await store.listAssets(project, "docs")).map((a) => a.key);
+    const inBin = (await store.rawRead("trash", 0, 10)).filter((t) => t.kind === kind).map((t) => (Object.values(JSON.parse(String(t.snapshot))) as Array<Array<{ object_key: string }>>)[0][0].object_key);
+    assert.deepEqual([now, inBin.sort()], [`${kind}/3`, kept]);
+  }
+});
+
 test("an ordinary save reads and writes a few rows and no list", async () => {
   const { db, store, project, lanes } = await workspace();
   const card = (await store.createCard({ columnId: lanes[0].id, title: "Login", body: "first" })).id;
@@ -222,4 +282,12 @@ test("an ordinary save reads and writes a few rows and no list", async () => {
   // Written as well: the lane it goes to, so that nothing is stored when the lane is deleted in that moment (#card1567).
   assert.deepEqual(await costs(() => store.moveCard(card, lanes[1].id, 0)), [4, 4]);
   assert.deepEqual(await costs(() => store.updateProject(project, { description: "words" })), [2, 1]);
+  // Files (#card1581). Read: what has the name. Then the older version is read once more, and written into the Bin in two parts.
+  const folder = (await store.createDriveFolder({ parentId: null, name: "Plans" })).id;
+  const send = (name: string, key: string) => store.upsertDriveFile({ parentId: folder, name, key, contentType: "text/plain", size: 5 });
+  assert.deepEqual(await costs(() => send("a.txt", "drive/a1")), [2, 2]);
+  assert.deepEqual(await costs(() => send("a.txt", "drive/a2")), [3, 4]);
+  for (const n of [1, 2, 3]) await send(`b${n}.txt`, `drive/b${n}`);
+  // The folder, its four files, each file once more by the driver, and a look for one that came in meanwhile. No query for each file.
+  assert.deepEqual(await costs(() => store.deleteDriveNode(folder)), [10, 7]);
 });
