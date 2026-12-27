@@ -214,8 +214,28 @@ test("a folder without an address: the name and the e-mail address are saved, an
   link(web, "p_app");
   fake.accounts.p_app.project.repository = "gitlab.com/demo-shop/app";
   r = await phd(web, "git", "account", "demo-shop");
-  assert.match(r.stdout, /To put it on gitlab\.com as demo-shop:\n\n[^\n]*signed in as demo-shop, make the repository demo-shop\/app, if it is not there yet\. Leave[\s\S]*git remote add gitlab https:\/\/demo-shop@gitlab\.com\/demo-shop\/app\.git\n/);
+  assert.match(r.stdout, /To put it on gitlab\.com as demo-shop:\n\n[^\n]*signed in as demo-shop, make the repository demo-shop\/app, if it is not there yet\.\n +Leave[\s\S]*git remote add gitlab https:\/\/demo-shop@gitlab\.com\/demo-shop\/app\.git\n/);
   assert.doesNotMatch(r.stdout, /github\.com\/new/);
+});
+
+test("a folder without a repository of its own: the one above is named when it holds this folder, and left alone when it does not", async () => {
+  // what `phd link --all` makes of a bench: a repository that leaves the apps out. This app came from `bench new-app --no-git`
+  repo(bench, null, "p_bench"); writeFileSync(path.join(bench, ".gitignore"), "/*\n!/.gitignore\n!/.phd.json\n");
+  const app = path.join(bench, "apps", "sales_app"), was = readFileSync(path.join(bench, ".git", "config"), "utf8");
+  mkdirSync(app, { recursive: true });
+  for (const args of [[], ["demo-work", "--name", "Sam Office"]]) {
+    const r = await phd(app, "git", "account", ...args);
+    assert.deepEqual([r.code, r.stdout], [1, ""]);
+    assert.match(r.stderr, /apps\/sales_app has no Git repository of its own/);
+  }
+  assert.equal(readFileSync(path.join(bench, ".git", "config"), "utf8"), was);
+
+  const src = path.join(backend(), "src", "api");
+  mkdirSync(src, { recursive: true });
+  const r = await phd(src, "git", "account", "demo-work", "--name", "Sam Office");
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /✓ Git now uses demo-work in backend {2}github\.com[\s\S]*Only backend was changed\. src\/api has no Git repository of its own and belongs to it\.\n/);
+  assert.doesNotMatch(r.stdout, /(?:in|Only) this folder (?: |was)/);
 });
 
 test("who keeps the password is said as it is on this computer: on Linux it is often nobody, and then Git asks at every push", async () => {

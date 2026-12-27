@@ -13,7 +13,7 @@ import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { repoRoot, repoState } from "../git.mjs";
-import { addressFor, appIn, askAccounts, chosenFor, fewAtATime, isLogin, keepsPasswords, knownAccounts, otherAccount, ownIdentity, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
+import { addressFor, appIn, askAccounts, chosenFor, fewAtATime, isLogin, keepsPasswords, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
 import { benchContext, scanBench } from "../index/frappe.mjs";
 import { IGNORE } from "../index/walk.mjs";
 import { ago, b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
@@ -34,9 +34,9 @@ export async function gitAccount(argv, ctx) {
     if (login || name || email) throw new Fail("--all only shows the accounts. Each folder gets its own", { fix: `Open the folder of one service or app, then: ${HOW}` });
     return showAll(ctx);
   }
-  const root = await repoRoot(ctx.cwd);
-  if (!root) throw new Fail(`${ctx.cwd} has no Git repository of its own`, { fix: "Open the folder of one service or app, then: phd git account\n       phd git account --all     shows every one of them, from the folder that holds them" });
-  if (login || name || email) await set(ctx, root, { login, name, email }); else await show(ctx, root);
+  const root = await repoRoot(ctx.cwd), inside = root && await placeIn(ctx.cwd);
+  if (inside === null) throw new Fail(`${ctx.cwd} has no Git repository of its own`, { fix: "Open the folder of one service or app, then: phd git account\n       phd git account --all     shows every one of them, from the folder that holds them" });
+  if (login || name || email) await set(ctx, root, inside, { login, name, email }); else await show(ctx, root);
 }
 
 /* ── what was typed ───────────────────────────────────────────────────────────────────── */
@@ -112,19 +112,21 @@ async function show(ctx, root) {
 
 /* ── phd git account <login> ──────────────────────────────────────────────────────────── */
 
-async function set(ctx, root, { login, name, email }) {
+/** `inside`: the folder of the repository that the person is in, "" in its top folder. What is changed is the repository, so it is named then. */
+async function set(ctx, root, inside, { login, name, email }) {
   const read = await readAccount(root), a = read.addresses[0];
   if (login && a?.kind === "key") throw new Fail(`${keyWords(read)}. phd did not change anything`, { fix: `${replaceKey(read, login)}\n       Then delete that key on ${a.host}, and run the command again` });
   if (login && interactive()) ({ name, email } = await missing(root, read, { name, email }));
   const { now, set: done } = await setAccount(root, { login, name, email });
   const own = await ownIdentity(root), general = dim("  (from the general settings of Git on this computer)");
 
-  if (done) say(`\n  ${ok("✓")} Git now uses ${b(now.login)} in this folder  ${dim(now.addresses[0].repository)}${which(now)}`);
-  else if (name || email) say(`\n  ${ok("✓")} Saved for the commits of this folder`);
+  const where = inside ? printable(path.basename(root)) : "this folder";
+  if (done) say(`\n  ${ok("✓")} Git now uses ${b(now.login)} in ${where}  ${dim(now.addresses[0].repository)}${which(now)}`);
+  else if (name || email) say(`\n  ${ok("✓")} Saved for the commits of ${where}`);
   say("");
   row("name", now.name ? `${printable(now.name)}${own.name ? "" : general}` : 'not set. Git needs one before the first commit: phd git account --name "Your Name"');
   row("e-mail", now.email ? `${printable(now.email)}${own.email ? "" : general}` : "not set. Git needs one before the first commit: phd git account --email you@example.com");
-  say(done || name || email ? "\n  Only this folder was changed." : "\n  Nothing was changed.");
+  say(done || name || email ? `\n  Only ${where} was changed.${inside ? ` ${printable(inside)} has no Git repository of its own and belongs to it.` : ""}` : "\n  Nothing was changed.");
   if (login && !done) return await notSet(ctx, root, login, read);
   if (!done) return say("");
   if (now.login !== read.login) say(`  Do the first push with this account yourself, in a terminal${now.guessed ? `: ${b(pushThere(now))}` : "."}\n${await aboutPassword(root, now.login, now.addresses[0])}`);
@@ -158,7 +160,7 @@ async function notSet(ctx, root, login, read) {
   // >>> RULE: the name of the branch is read, never assumed. An app from `bench new-app` can be on `version-16`
   const remote = ["origin", host.replace(/\.[^.]*$/, ""), "online"].find((n) => !read.remotes.includes(n)) ?? "online";
   say(`${why("no address on GitHub or GitLab yet")}.\n    To put it on ${site} as ${login}:\n`);
-  say(`    1. In the browser, signed in as ${login}, ${known ? `make the repository ${b(at)}, if it is not there yet.` : `open https://github.com/new\n       Make a repository with the name ${b(nameOnline(root))}.`} Leave it empty: no README and no other file.`);
+  say(`    1. In the browser, signed in as ${login}, ${known ? `make the repository ${b(at)}, if it is not there yet.\n      ` : `open https://github.com/new\n       Make a repository with the name ${b(nameOnline(root))}.`} Leave it empty: no README and no other file.`);
   say("       Choose Private, unless everybody may read the code.");
   say(`    2. In this folder: ${b(`git remote add ${remote} ${spoken(printable(`https://${login}@${own}.git`))}`)}`);
   say(`    3. ${lastCommit ? "Then" : "After the first commit"}, in a terminal: ${b(`git push -u ${remote} ${branch ? spoken(printable(branch)) : "<branch>"}`)}`);

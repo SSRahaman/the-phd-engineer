@@ -139,6 +139,16 @@ async function loginAt(dir, conf, a) {
 }
 
 /**
+ * Where `dir` lies in its repository: "" in the top folder, null when the repository leaves this folder out.
+ * >>> WHY that is asked: a bench and a master folder can have a repository for a few files of their own. An app in it without one
+ * of its own would put its account, and then its address, into the repository of the bench.
+ */
+export async function placeIn(dir) {
+  const inside = (await git(dir, ["rev-parse", "--show-prefix"]))?.trim().replace(/\/$/, "") ?? "";
+  return inside && await git(dir, ["check-ignore", "-q", "."]) !== null ? null : inside;
+}
+
+/**
  * Does a program of Git on this computer keep the password for this address? On a Mac it is Keychain. Git on Linux often has
  * none, and then it asks at every push. Only the name of the program is read, and it is not started.
  */
