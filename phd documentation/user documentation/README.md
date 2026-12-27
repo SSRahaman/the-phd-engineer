@@ -39,7 +39,6 @@ The examples use a practice workspace. Your dashboard has your own data, and som
 | Find a document or restore something | [09 · Files and recovery](09-files.md) | Drive, Files, Bin |
 | Upload files by dragging them into the window | [Upload by dragging a file](Drag%20and%20drop.md) | Drive, Files → Assets, Knowledge → Notes |
 | Check who can get in or remove a connection | [10 · Access and settings](10-access.md) | Access, Devices, Settings |
-| See when a GitHub token expires, and renew it | [Check a GitHub token and its expiry date](GitHub%20access.md) | Settings → Git credentials |
 | Find a page in its folder, or keep pages in folders | [08 · Knowledge](08-knowledge.md#find-a-page-in-its-folder) | Knowledge → Docs |
 | Read Markdown full screen or download a ZIP | [08 · Knowledge](08-knowledge.md) | Knowledge → Docs |
 | Share one folder with a Google account | [09 · Drive folders](09-files.md) | Drive → Share folder |
