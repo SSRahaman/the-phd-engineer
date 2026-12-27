@@ -9,6 +9,7 @@ import { scrollWithin } from "./ui/scrollWithin";
 export const DOC_AUDIENCES = [{ value: "dev", label: "For developers" }, { value: "user", label: "For users" }];
 
 type Page = TreePage & { updatedAt: string };
+const NONE: Page[] = [];
 
 /**
  * Both readers navigate their own already-authorized set of pages, in the folders they are kept in.
@@ -18,12 +19,14 @@ type Page = TreePage & { updatedAt: string };
  * Tab and a screen reader all work without knowing a tree's keys, and a project that keeps no
  * folders gets the plain list it always had.
  */
-export function DocPageList({ pages, selected, onSelect, children }: {
-  pages: Page[];
+export function DocPageList({ pages: known, selected, onSelect, children }: {
+  /** Undefined until an answer has named them: then nothing is counted, and nothing is "not there". */
+  pages: Page[] | undefined;
   selected?: string;
   onSelect: (id: string) => void;
   children?: ReactNode;
 }) {
+  const pages = known ?? NONE;
   const [query, setQuery] = useState("");
   const [chosen, setChosen] = useState<FolderChoices>(new Map());
   const nav = useRef<HTMLElement>(null);
@@ -80,13 +83,13 @@ export function DocPageList({ pages, selected, onSelect, children }: {
     <nav ref={nav} className="docs-pages stack-sm" aria-label="Documentation pages">
       <div className="cluster">
         <h2 className="section-title">Pages</h2>
-        <span className="meta push-end" role="status">{term ? `${matches.length} of ${pages.length}` : pages.length}</span>
+        <span className="meta push-end" role="status">{known && (term ? `${matches.length} of ${pages.length}` : pages.length)}</span>
         {folders.length > 1 && !term && (
           <button type="button" className="btn btn-sm" onClick={() => setChosen(chooseFolders(chosen, folders, !allOpen))}>{allOpen ? "Collapse all" : "Expand all"}</button>
         )}
       </div>
       {(pages.length > 1 || query) && <input type="search" className="input input-sm" aria-label="Search pages" placeholder="Search pages" value={query} onChange={e => setQuery(e.target.value)} />}
-      {!matches.length ? <p className="muted">{term ? "No matching pages." : "No pages yet."}</p>
+      {!known ? null : !matches.length ? <p className="muted">{term ? "No matching pages." : "No pages yet."}</p>
         : <ul className="list card">{term ? matches.map(p => row(p, folderTrail(p.path))) : branch(tree)}</ul>}
       {children}
     </nav>

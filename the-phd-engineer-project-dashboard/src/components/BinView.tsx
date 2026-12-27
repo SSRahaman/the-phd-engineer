@@ -1,15 +1,18 @@
 "use client";
-import { useCallback, useRef, useState } from "react";
+import { useState } from "react";
 import type { TrashEntry } from "@/lib/store/types";
 import { useLive } from "@/lib/useLive";
+import { usePageShown } from "@/lib/useRefresh";
 import { plural } from "@/lib/fmt";
 import { actorName } from "./board/model";
 import { ConfirmButton } from "./ConfirmButton";
 import { toast } from "./Toaster";
 import { Badge } from "./ui/Badge";
 import { EmptyState } from "./ui/EmptyState";
+import { LoadFailed } from "./ui/LoadFailed";
 import { PageHeader } from "./ui/PageHeader";
 import { RelativeTime } from "./ui/RelativeTime";
+import { useFetched } from "./ui/useFetched";
 
 /*
   The Bin — everything deleted, restorable.
@@ -32,19 +35,13 @@ const KIND: Record<string, string> = {
 };
 
 export function BinView({ initial }: { initial: Entry[] }) {
-  const [entries, setEntries] = useState<Entry[]>(initial);
+  const { data, failed, reload, setData } = useFetched<Entry[]>("/api/trash", initial);
+  const entries = data ?? [];
   const [busy, setBusy] = useState<string | null>(null);
-  const seq = useRef(0);
+  useLive({ areas: ["trash"] }, reload);
+  usePageShown(initial, (kept) => { if (kept) reload(); });
 
-  const load = useCallback(async () => {
-    const mine = ++seq.current;
-    const res = await fetch("/api/trash", { cache: "no-store" }).catch(() => null);
-    if (!res?.ok || mine !== seq.current) return;
-    setEntries((await res.json()) as Entry[]);
-  }, []);
-  useLive({ areas: ["trash"] }, () => void load());
-
-  const drop = (id: string) => setEntries((list) => list.filter((e) => e.id !== id));
+  const drop = (id: string) => setData((list) => (list ?? []).filter((e) => e.id !== id));
 
   async function restore(e: Entry) {
     setBusy(e.id);
@@ -64,7 +61,7 @@ export function BinView({ initial }: { initial: Entry[] }) {
   }
   async function empty() {
     const res = await fetch("/api/trash", { method: "DELETE" }).catch(() => null);
-    if (res?.ok) { setEntries([]); toast("The Bin was emptied.", "success"); }
+    if (res?.ok) { setData([]); toast("The Bin was emptied.", "success"); }
     else toast("The Bin was not emptied. Check the connection and try again.", "error");
   }
 
@@ -79,6 +76,7 @@ export function BinView({ initial }: { initial: Entry[] }) {
           </ConfirmButton>
         )}
       />
+      {failed && <LoadFailed what="The Bin" {...failed} />}
       {entries.length === 0 ? (
         <div className="panel"><EmptyState title="The Bin is empty." body="Deleted cards, projects and files are kept here until you delete them for good." /></div>
       ) : (

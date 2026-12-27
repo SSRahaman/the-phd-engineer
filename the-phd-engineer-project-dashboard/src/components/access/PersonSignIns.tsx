@@ -8,6 +8,7 @@ import { Drawer } from "../ui/Drawer";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Spinner } from "../ui/Spinner";
 import { explain, request } from "../auth/api";
+import { Unread } from "./Section";
 import type { AccessToken, BrowserSession, Person } from "./types";
 import { useAccessList } from "./useAccessList";
 
@@ -75,8 +76,9 @@ function Lists({ person, self }: { person: Person; self: boolean }) {
             {self ? "Sign out everywhere else" : "Sign out of every browser"}
           </ConfirmButton>
         </div>
+        {sessions.error && <Unread error={sessions.error} stale={browsers.length > 0} onRetry={sessions.reload} />}
         {!sessions.loaded ? <p className="cluster muted"><Spinner /> Loading</p>
-          : sessions.error && browsers.length === 0 ? <p className="error-text" role="alert">{sessions.error}</p>
+          : sessions.error && browsers.length === 0 ? null
           : browsers.length === 0 ? <p className="muted">Not signed in on any browser.</p>
           : (
             <ul className="list">
@@ -103,8 +105,9 @@ function Lists({ person, self }: { person: Person; self: boolean }) {
 
       <section className="stack-sm" aria-labelledby="person-devices">
         <h3 id="person-devices" className="section-title">Devices</h3>
+        {tokens.error && <Unread error={tokens.error} stale={devices.length > 0} onRetry={tokens.reload} />}
         {!tokens.loaded ? <p className="cluster muted"><Spinner /> Loading</p>
-          : tokens.error && devices.length === 0 ? <p className="error-text" role="alert">{tokens.error}</p>
+          : tokens.error && devices.length === 0 ? null
           : devices.length === 0 ? <p className="muted">No computer is signed in with <code className="code">phd login</code>.</p>
           : (
             <ul className="list">

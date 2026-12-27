@@ -20,8 +20,11 @@ import { OtherText, Unsaved } from "./Unsaved";
 import { failure, send } from "./board/api";
 import { EmptyState } from "./ui/EmptyState";
 import { Field } from "./ui/Field";
+import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
+import { Spinner } from "./ui/Spinner";
 import { useFetched } from "./ui/useFetched";
+import { useLive } from "@/lib/useLive";
 import { useDraft, useDraftOwner, useEdit, type Edit } from "./useDraft";
 
 /*
@@ -77,9 +80,9 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   /** The audience that was chosen, or "" until then. */
   const [audience, setAudience] = useState("");
   const [busy, setBusy] = useState(false);
-  const { data, reload, setData } = useFetched<Doc[]>(`/api/projects/${projectId}/docs?list=1${app ? `&app=${encodeURIComponent(app)}` : ""}`);
+  const { data, failed, reload, setData } = useFetched<Doc[]>(`/api/projects/${projectId}/docs?list=1${app ? `&app=${encodeURIComponent(app)}` : ""}`);
 
-  const stamp = data === undefined ? undefined : docsStamp(data ?? []);
+  const stamp = data ? docsStamp(data) : undefined;
   const pages = useMemo(() => (data ?? []).filter((d) => !d.imageHash).map((d) => ({ ...d, path: pagePath(d.syncPath) })), [data]);
   const open = pages.find((d) => d.id === id) ?? null;
   /** A page that was begun here and never saved, and the unsaved words of the open one. */
@@ -95,6 +98,8 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   const images = (data ?? []).filter(d=>d.imageHash);
   const imageUrl = (d:Doc) => "/api/projects/"+projectId+"/docs/sync?file="+encodeURIComponent(d.id)+"&version="+encodeURIComponent(d.updatedAt);
   const text = usePageText(open, `/api/docs/${open?.id}`);
+  // The connection is back: the list is read again by itself, and so is a page that could not be opened.
+  useLive({}, (ev) => { if (ev.lost && text.failed) text.retry(); });
 
   /** Close the page, and stay with its audience. */
   function close(next = kind) { setAudience(next); setEditing(null); setMade(""); opened.open(""); }
@@ -134,8 +139,9 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
         </span>
       </div>
 
+      {failed?.stale && <LoadFailed what="The list of pages" {...failed} />}
       <div className="two-pane docs-layout">
-        <DocPageList key={JSON.stringify([projectId, app, kind])} pages={docs} selected={open?.id}
+        <DocPageList key={JSON.stringify([projectId, app, kind])} pages={data ? docs : undefined} selected={open?.id}
           onSelect={id => { opened.open(id); setEditing(null); }}>
           {kind === "user" && <Screenshots images={images.map(img => ({ name: screenshotPath(img.syncPath), url: imageUrl(img) }))} />}
           {kind === "dev" && !app && docsIndex.files.length > 0 && (
@@ -174,6 +180,8 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
               </header>
               <PageText text={text} title={open.title} page={open} pages={pages} opened={opened} value={rewriteScreenshots({ ...open, content: text.copy?.content ?? "" }, images, imageUrl)} />
             </div>
+          ) : !data ? (
+            failed ? <LoadFailed what="The pages" line {...failed} /> : <Spinner label="Loading the pages" />
           ) : (
             <EmptyState title={docs.length === 0 ? "No pages yet." : "No page selected."}
               body={docs.length === 0 && !app && defaultApp ? "Pages written in the dashboard for one app are in the App menu." : undefined} />

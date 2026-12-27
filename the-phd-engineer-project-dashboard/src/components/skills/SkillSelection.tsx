@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { useRefresh } from "@/lib/useRefresh";
 import { failure, send } from "../board/api";
 import { toast } from "../Toaster";
 
@@ -16,7 +16,7 @@ export function SkillMark({ name }: { name: string }) {
 }
 
 export function SkillSelection({ names, children }: { names: string[]; children: ReactNode }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   if (!names.length) return children;
@@ -42,7 +42,7 @@ export function SkillSelection({ names, children }: { names: string[]; children:
     const message = `Auto-sync ${autoInstall ? "enabled" : "disabled"} for ${changed} skill${changed === 1 ? "" : "s"}.`;
     if (failed.length) toast(`${message} ${failed.length} could not be saved. Retry the remaining selection.`, "error");
     else toast(changed ? message : "All selected skills already had this setting.", "success");
-    router.refresh();
+    refresh();
   }
 
   return (

@@ -17,6 +17,7 @@ import { toast } from "./Toaster";
 import { failure, send } from "./board/api";
 import { Badge } from "./ui/Badge";
 import { EmptyState } from "./ui/EmptyState";
+import { LoadFailed } from "./ui/LoadFailed";
 import { MenuButton } from "./ui/Menu";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
@@ -72,7 +73,7 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
   const apps = useBenchApps(projectId);
   const [app, setApp] = useState(defaultApp ?? "");
   const url = `/api/projects/${projectId}/notes${app ? `?app=${encodeURIComponent(app)}` : ""}`;
-  const { data: notes, reload, setData } = useFetched<Note[]>(url);
+  const { data: notes, failed, reload, setData } = useFetched<Note[]>(url);
   /** The note in the editor. `note` is null for one that does not exist yet. */
   const [open, setOpen] = useState<{ format: Format; note: Note | null } | null>(null);
   const [q, setQ] = useState("");
@@ -132,7 +133,8 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
         </div>
       )}
 
-      {shown.length + begun.length === 0 ? (
+      {failed && <LoadFailed what="The notes" {...failed} />}
+      {!notes && begun.length === 0 ? null : shown.length + begun.length === 0 ? (
         <div className="panel"><EmptyState title={needle || tagFilter ? "No note matches." : "No notes yet."} /></div>
       ) : (
         <ul className="list card">

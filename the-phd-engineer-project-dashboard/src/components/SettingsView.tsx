@@ -1,5 +1,5 @@
 "use client";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import type { CloudStatus } from "@/lib/cloudStatus";
 import { humanBytes, plural } from "@/lib/fmt";
 import { AbbrManager } from "./AbbrManager";
@@ -10,12 +10,13 @@ import { useRuntime } from "./RuntimeProvider";
 import { ThemeToggle } from "./ThemeToggle";
 import { toast } from "./Toaster";
 import { Field } from "./ui/Field";
+import { LoadFailed } from "./ui/LoadFailed";
 import { PageHeader } from "./ui/PageHeader";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
 import { StatusDot } from "./ui/StatusDot";
 import { Tabs, useTabParam } from "./ui/Tabs";
-import { useFetched } from "./ui/useFetched";
+import { useFetched, type Failed } from "./ui/useFetched";
 
 /*
   Settings — one tab per topic.
@@ -36,8 +37,6 @@ const TABS = [
   { id: "abbreviations", label: "Abbreviations" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
-/** `undefined` while asking, "hidden" for a 403, `null` when the request failed. */
-type Cloud = CloudStatus | "hidden" | null | undefined;
 
 export function SettingsView() {
   // The tabs read the URL (useSearchParams), which needs a Suspense boundary.
@@ -47,17 +46,10 @@ export function SettingsView() {
 function Tabbed() {
   const { user, authRequired } = useRuntime();
   const owner = !authRequired || user?.role === "owner";
-  const [cloud, setCloud] = useState<Cloud>(undefined);
-  useEffect(() => {
-    let alive = true;
-    fetch("/api/cloud/status")
-      .then(async (r) => (r.status === 403 || r.status === 401 ? "hidden" : r.ok ? ((await r.json()) as CloudStatus) : null))
-      .then((next) => { if (alive) setCloud(next); })
-      .catch(() => { if (alive) setCloud(null); });
-    return () => { alive = false; };
-  }, []);
+  const cloud = useFetched<CloudStatus>("/api/cloud/status");
+  const hidden = !cloud.data && (cloud.failed?.status === 403 || cloud.failed?.status === 401);
 
-  const tabs = TABS.filter((t) => (t.id === "cloud" ? cloud !== "hidden" : t.id !== "backup" || owner));
+  const tabs = TABS.filter((t) => (t.id === "cloud" ? !hidden : t.id !== "backup" || owner));
   const [tab, setTab] = useTabParam<TabId>("tab", tabs, "general");
   return (
     <>
@@ -69,7 +61,7 @@ function Tabbed() {
         {tab === "git" && <ForgeVault />}
         {tab === "files" && <Retention />}
         {tab === "backup" && owner && <BackupTab />}
-        {tab === "cloud" && cloud !== "hidden" && <CloudPanel status={cloud} onStatus={setCloud} />}
+        {tab === "cloud" && !hidden && <CloudPanel status={cloud.data} failed={cloud.failed} onStatus={cloud.setData} />}
         {tab === "resources" && <ResourcesTab />}
         {tab === "abbreviations" && <AbbrManager />}
       </div>
@@ -98,12 +90,11 @@ interface FilesAnswer {
 }
 
 function Retention() {
-  const { data, reload } = useFetched<FilesAnswer>("/api/files/settings");
+  const { data, failed, reload } = useFetched<FilesAnswer>("/api/files/settings");
   const [draft, setDraft] = useState<{ attachments: string; bin: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (data === undefined) return <Spinner label="Loading file settings" />;
-  if (data === null) return <p className="error-text">The file settings could not be loaded. Reload the page to try again.</p>;
+  if (!data) return failed ? <LoadFailed what="The file settings" {...failed} /> : <Spinner label="Loading file settings" />;
   const shown = draft ?? { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays) };
 
   async function save() {
@@ -122,6 +113,7 @@ function Retention() {
   return (
     <section className="panel form-narrow" aria-labelledby="settings-retention">
       <header className="panel-header"><h2 id="settings-retention" className="section-title">Retention</h2></header>
+      {failed && <LoadFailed what="The file settings" {...failed} />}
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Unused attachments, days" hint="An attachment no card, note or doc refers to is removed after this long. 0 keeps them.">
           <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.attachments} onChange={(e) => setDraft({ ...shown, attachments: e.target.value })} />
@@ -153,7 +145,7 @@ function Retention() {
 const TONE = { ok: "ok", warn: "warn", fail: "danger" } as const;
 const STATE = { ok: "Working", warn: "Needs attention", fail: "Failing" } as const;
 
-function CloudPanel({ status, onStatus }: { status: CloudStatus | null | undefined; onStatus: (s: CloudStatus) => void }) {
+function CloudPanel({ status, failed, onStatus }: { status: CloudStatus | null | undefined; failed: Failed | null; onStatus: (s: CloudStatus) => void }) {
   const [busy, setBusy] = useState(false);
 
   async function setup() {
@@ -164,12 +156,12 @@ function CloudPanel({ status, onStatus }: { status: CloudStatus | null | undefin
     onStatus((await res.json()) as CloudStatus);
   }
 
-  if (status === undefined) return <Spinner label="Checking the cloud setup" />;
-  if (status === null) return <p className="error-text">The cloud setup could not be checked. Reload the page to try again.</p>;
+  if (!status) return failed ? <LoadFailed what="The cloud setup" {...failed} /> : <Spinner label="Checking the cloud setup" />;
   const missingFolders = status.bucket.folders.filter((f) => !f.present).length;
 
   return (
     <div className="stack">
+      {failed && <LoadFailed what="The cloud setup" {...failed} />}
       <section className="panel" aria-labelledby="cloud-checks">
         <header className="panel-header">
           <h2 id="cloud-checks" className="section-title">Checks</h2>

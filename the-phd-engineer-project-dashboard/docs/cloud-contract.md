@@ -339,7 +339,8 @@ export function subscribe(fn: (ev: LiveEvent) => void): () => void;
   HEAD would hold a stream open that nobody reads (`test/streamingHead.test.ts`).
 - Client: `src/lib/useLive.ts` → `useLive({ areas?, projectId? }, cb)`, on `src/lib/liveConnection.ts`. Off: nothing is
   held open, and `cb` gets one `resync` when the person comes back to the page (at most every 30 s). On: one
-  shared EventSource per tab.
+  shared EventSource per tab. Either way, after the browser's `online` or a request that reached nobody the client asks
+  again after 1, 2, 4, 8 and 15 s and then stops. The `resync` that follows carries `lost: true`.
 
 ## 5. Devices + Claude Code session sync
 

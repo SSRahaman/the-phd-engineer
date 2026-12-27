@@ -112,18 +112,143 @@ test("off: an open page asks for nothing, and coming back asks once", async (t) 
   assert.equal(FakeSource.made[1].readyState, FakeSource.CLOSED);
 });
 
-test("the browser's Back puts an old page on the screen: it asks at once, however short ago the last read was", async () => {
-  const { listen, readAgain } = await import("../src/lib/liveConnection");
+/* When the connection was gone (#card1370). The clock and the timers are the test's own. */
+const answers = (es: FakeSource) => { es.onopen!(); es.onerror!(); };   // live updates off: the server says its release and hangs up
+const silent = (es: FakeSource) => es.onerror!();
+const asked = () => FakeSource.made.length;
+
+test("the network is back: the page asks at once, however short ago it was read, and is told once", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 5_000_000 });
+  const { listen } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), false);
+  win.on.get("online")!();
+  assert.equal(asked(), 1);
+  assert.deepEqual(heard, [], "`online` says only that there is a network, not that the server can be reached");
+  answers(FakeSource.made[0]);
+  assert.deepEqual(heard, [true], "everything on the screen may be old");
+  t.mock.timers.tick(600_000);
+  assert.equal(asked(), 1, "and nothing goes on asking");
+  focus();
+  answers(FakeSource.made[1]);
+  assert.deepEqual(heard, [true, false], "an ordinary return says nothing of a lost connection");
+  leave();
+});
+
+test("the server cannot be reached: a few tries, further and further apart, and then none until the reader comes back", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000_000 });
+  const { listen, WAITS_S } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  const heard: string[] = [], leave = listen((ev) => heard.push(ev.action), false);
+  win.on.get("online")!();
+  silent(FakeSource.made[0]);
+  for (const [i, wait] of WAITS_S.entries()) {
+    t.mock.timers.tick(wait * 1000 - 1);
+    assert.equal(asked(), i + 1);
+    t.mock.timers.tick(1);
+    assert.equal(asked(), i + 2);
+    silent(FakeSource.made[i + 1]);
+  }
+  t.mock.timers.tick(3_600_000);
+  assert.equal(asked(), WAITS_S.length + 1, "never a timer that goes on");
+  assert.deepEqual(heard, []);
+  focus();
+  assert.equal(asked(), WAITS_S.length + 2);
+  silent(FakeSource.made.at(-1)!);
+  focus();
+  assert.equal(asked(), WAITS_S.length + 3, "a return that found nobody does not hold the next one back");
+  answers(FakeSource.made.at(-1)!);
+  assert.deepEqual(heard, ["resync"]);
+  t.mock.timers.tick(3_600_000);
+  assert.equal(asked(), WAITS_S.length + 3, "found: the tries end");
+  leave();
+});
+
+test("a tab nobody looks at does not ask when the network is back. It asks when it is shown", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 20_000_000 });
+  const { listen } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), false);
+  show(true);
+  win.on.get("online")!();
+  t.mock.timers.tick(60_000);
+  assert.equal(asked(), 0);
+  show(false);
+  assert.equal(asked(), 1);
+  answers(FakeSource.made[0]);
+  assert.deepEqual(heard, [true]);
+
+  // Hidden while the server is looked for: the look ends, and begins again with the next return, however soon.
+  const { noAnswer, WAITS_S } = await import("../src/lib/liveConnection");
+  noAnswer();
+  show(true);
+  t.mock.timers.tick(WAITS_S[0] * 1000);
+  assert.equal(asked(), 1);
+  show(false);
+  assert.equal(asked(), 2);
+  leave();
+});
+
+test("an ask that hangs from the time without a network does not stand in the way", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 25_000_000 });
+  const { listen } = await import("../src/lib/liveConnection");
   for (const live of [false, true]) {
     FakeSource.made.length = 0;
     const heard: string[] = [], leave = listen((ev) => heard.push(ev.action), live);
-    if (live) { FakeSource.made[0].onopen!(); assert.deepEqual(heard.splice(0), ["resync"]); }
-    readAgain();
-    assert.equal(FakeSource.made.length, 1, live ? "the line that stands is used" : "the server is asked first: without it, Next loads the whole page and shows an error");
-    if (!live) { assert.deepEqual(heard, []); FakeSource.made[0].onopen!(); FakeSource.made[0].onerror!(); }
-    assert.deepEqual(heard, ["resync"], "the page is told to read again, once");
+    if (!live) { t.mock.timers.tick(60_000); focus(); }
+    assert.equal(asked(), 1);
+    win.on.get("online")!();
+    assert.equal(asked(), 2);
+    assert.equal(FakeSource.made[0].readyState, FakeSource.CLOSED);
+    FakeSource.made[1].onopen!();
+    assert.deepEqual(heard, ["resync"]);
+    win.on.get("online")!();
+    assert.equal(asked(), 2, "a line that stands is left alone");
     leave();
   }
+});
+
+test("a request of the page that finds nobody has the server looked for, never without end", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 30_000_000 });
+  const { listen, noAnswer, WAITS_S } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  // One list that always fails, while the server itself answers: each answer has it read again, and it fails again.
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => { heard.push(ev.lost); setTimeout(noAnswer, 100); }, false);
+  noAnswer(); noAnswer();
+  t.mock.timers.tick(WAITS_S[0] * 1000);
+  assert.equal(asked(), 1, "two lists that fail ask once");
+  for (let i = 0; i < 100; i++) { const open = FakeSource.made.filter((es) => es.readyState !== FakeSource.CLOSED); for (const es of open) answers(es); t.mock.timers.tick(1000); }
+  assert.equal(asked(), WAITS_S.length);
+  assert.ok(heard.length === WAITS_S.length && heard.every(Boolean), "also when the first look finds the server: the list was not read");
+  leave();
+});
+
+test("the page says that the server is away: not in the first seconds, not for a sign-in that expired, and not after it is back", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 35_000_000 });
+  const { listen, watchLive, serverAway, noAnswer, lookAgain } = await import("../src/lib/liveConnection");
+  const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  let head: () => Promise<Response> = () => Promise.reject(new TypeError("Failed to fetch"));
+  t.mock.method(globalThis, "fetch", () => head());
+  const fails = async () => { const es = FakeSource.made.at(-1)!; es.readyState = FakeSource.CLOSED; es.onerror?.(); await settle(); };
+  let told = 0;
+  FakeSource.made.length = 0;
+  const leave = listen(() => {}, false), unwatch = watchLive(() => { told += 1; });
+  noAnswer();
+  t.mock.timers.tick(1000); await fails();
+  assert.equal(serverAway(), false, "a laptop that wakes up has no network for a moment");
+  t.mock.timers.tick(2000); told = 0; await fails();
+  assert.equal(serverAway(), true);
+  assert.ok(told > 0, "the line on the screen is told");
+  // The person asks. While it is looked for, and after it failed again, the line stays.
+  lookAgain(); assert.equal(serverAway(), true); await fails(); assert.equal(serverAway(), true);
+  lookAgain(); answers(FakeSource.made.at(-1)!); assert.equal(serverAway(), false, "the server is back");
+
+  // The feed is refused, and the server is there: every part of the page says that the sign-in has expired.
+  head = () => Promise.resolve(new Response(null, { status: 401 }));
+  noAnswer();
+  for (const s of [1, 2, 4]) { t.mock.timers.tick(s * 1000); await fails(); }
+  assert.equal(serverAway(), false);
+  leave(); unwatch();
 });
 
 test("on: the page connects at once, lets go while hidden and reconnects when shown", async () => {
@@ -139,4 +264,47 @@ test("on: the page connects at once, lets go while hidden and reconnects when sh
   assert.equal(FakeSource.made.length, 2);
   first(); second();
   assert.equal(FakeSource.made[1].readyState, FakeSource.CLOSED);
+});
+
+test("a laptop that wakes up comes back and finds a network at once: one read, not two", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 35_000_000 });
+  const { listen } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), false);
+  for (const n of [1, 2]) { t.mock.timers.tick(60_000); focus(); answers(FakeSource.made[n - 1]); }
+  t.mock.timers.tick(2_000);
+  win.on.get("online")!();
+  assert.equal(asked(), 2, "the server answered two seconds ago");
+  t.mock.timers.tick(20_000);
+  win.on.get("online")!();
+  answers(FakeSource.made[2]);
+  assert.deepEqual(heard.slice(1), [false, true]);
+  leave();
+});
+
+test("on: the server hangs up now and then, and that is no lost connection. Two errors in a row are one", async () => {
+  const { listen } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), true), [es] = FakeSource.made;
+  es.onopen!();
+  es.onerror!(); es.onopen!();
+  assert.deepEqual(heard, [false, false], "all lists on the screen would be read again every ten minutes");
+  es.onerror!(); es.onerror!(); es.onopen!();
+  assert.deepEqual(heard, [false, false, true]);
+  leave();
+});
+
+test("on: a line the browser has given up is opened again", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 40_000_000 });
+  const { listen, WAITS_S } = await import("../src/lib/liveConnection");
+  FakeSource.made.length = 0;
+  const heard: (boolean | undefined)[] = [], leave = listen((ev) => heard.push(ev.lost), true);
+  FakeSource.made[0].onopen!();
+  FakeSource.made[0].readyState = FakeSource.CLOSED;   // a proxy answered 502 while the server started again
+  FakeSource.made[0].onerror!();
+  t.mock.timers.tick(WAITS_S[0] * 1000);
+  assert.equal(asked(), 2);
+  FakeSource.made[1].onopen!();
+  assert.deepEqual(heard, [false, true]);
+  leave();
 });

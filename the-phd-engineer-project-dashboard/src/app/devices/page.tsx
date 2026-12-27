@@ -27,12 +27,12 @@ export default async function DevicesPage() {
   const [devices, projects, sessions, available] = await Promise.all([
     listDevices(),
     (await getStore()).listProjects(),
-    listSessions({ limit: SESSION_WINDOW }).catch(() => []),
+    listSessions({ limit: SESSION_WINDOW }).catch(() => null),   // the devices are still worth showing
     packagedVersion(),
   ]);
   const nameOf = new Map(projects.map((p) => [p.id, p.name]));
   const count = new Map<string, number>();
-  for (const s of sessions) {
+  for (const s of sessions ?? []) {
     for (const id of new Set([...(s.devices ?? []), ...(s.deviceId ? [s.deviceId] : [])])) count.set(id, (count.get(id) ?? 0) + 1);
   }
 
@@ -54,7 +54,7 @@ export default async function DevicesPage() {
               id: d.id, offline: d.offline, name: d.name, hostname: d.hostname, platform: d.platform, agentVersion: d.agentVersion, lastSeenAt: d.lastSeenAt,
               // whose it is: DeviceRow offers Rename / Remove only to its owner or a workspace owner (canManage.ts)
               userId: d.userId,
-              sessions: count.get(d.id) ?? 0,
+              sessions: sessions && (count.get(d.id) ?? 0),
               folders: Object.entries(d.paths)
                 .filter(([projectId]) => nameOf.has(projectId))
                 .map(([projectId, path]) => ({ projectId, projectName: nameOf.get(projectId) ?? "", path }))

@@ -13,11 +13,12 @@ export const metadata: Metadata = { title: "Files" };
   serves), so it is in the first paint and the list below does not repeat it.
 */
 export default async function FilesPage() {
-  const days = (await getFileSettings().catch(() => null))?.attachmentRetentionDays ?? 0;
+  const settings = await getFileSettings().catch(() => null);
+  const days = settings?.attachmentRetentionDays ?? 0;
   return (
     <div className="page">
       <PageHeader title="Files" meta={<>
-        <span>{days > 0 ? `Unused pasted files are removed after ${plural(days, "day")}.` : "Unused pasted files are kept until you delete them."}</span>
+        {settings && <span>{days > 0 ? `Unused pasted files are removed after ${plural(days, "day")}.` : "Unused pasted files are kept until you delete them."}</span>}
         <Link className="link" href="/settings?tab=files">Change retention</Link>
       </>} />
       <FilesList />

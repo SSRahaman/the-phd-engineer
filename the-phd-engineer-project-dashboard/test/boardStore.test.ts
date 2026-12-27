@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boardStore } from "../src/components/board/boardStore";
 import { laneCards, withMoves, type BoardData, type Move } from "../src/components/board/model";
+import { listen } from "../src/lib/liveConnection";
 import type { CardInfo } from "../src/lib/store/types";
 
 /*
@@ -21,7 +22,8 @@ globalThis.fetch = ((url: string, init?: RequestInit) => new Promise<Response>((
   });
 })) as typeof fetch;
 const page = new EventTarget();
-Object.assign(globalThis, { window: page });
+const looks: string[] = [];
+Object.assign(globalThis, { window: page, document: Object.assign(new EventTarget(), { hidden: false }), EventSource: class extends EventTarget { constructor(url: string) { super(); looks.push(url); } close() {} } });
 const lines = () => sent.map((r) => r.line.replace("/api/", "").replace("?list=1", ""));
 const last = () => sent[sent.length - 1];
 
@@ -43,6 +45,20 @@ function open(read = true) {
   const leave = read ? store.subscribe(() => { const now = lanes(store.state().board); if (now !== seen.at(-1)) seen.push(now); }) : () => {};
   return { store, seen, leave, now: () => lanes(store.state().board) };
 }
+
+test("a board that reached nobody has the server looked for, and one that was refused has not", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { store } = open(), leave = listen(() => {}, false);
+  void store.reload();
+  await last().answer(500);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual([store.state().failed, looks], [true, []]);
+  void store.reload();
+  await last().drop();
+  t.mock.timers.tick(1000);
+  assert.deepEqual([store.state().failed, looks], [true, ["/api/live"]]);
+  leave();
+});
 
 test("two quick moves: the answer to the first does not take the second back, and the board is asked for once", async () => {
   const { store, seen, now } = open();

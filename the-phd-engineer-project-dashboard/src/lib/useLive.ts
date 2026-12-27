@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useRuntime } from "@/components/RuntimeProvider";
-import { listen, liveRevision, liveStatus, watchLive, type LiveEvent, type LiveListener, type LiveStatus } from "./liveConnection";
+import { listen, liveRevision, liveStatus, serverAway, watchLive, type LiveEvent, type LiveListener, type LiveStatus } from "./liveConnection";
 
 /* The live feed for components. How a page is connected, and when it is not, is in lib/liveConnection.ts. */
 
@@ -32,13 +32,22 @@ export function useLive(filter: LiveFilter, onEvent: (ev: LiveEvent) => void): v
   }, [areas, projectId, live]);
 }
 
-/** Someone may have typed words here that are not saved. Loading the page again would lose them. */
+/**
+ * Someone may have typed words here that are not saved. Loading the page again would lose them.
+ * A form that is always on the page says itself when nothing is typed in it (`data-empty`). Without that, Memory
+ * and the SOP would never be read again by themselves (#card1370).
+ */
 export const mayBeWriting = (): boolean =>
-  !!document.querySelector('dialog[open], [role="dialog"], textarea, [contenteditable="true"], input:focus');
+  !!document.querySelector('dialog[open], [role="dialog"], textarea:not([data-empty] *), [contenteditable="true"], input:focus, textarea:focus');
 
 /** Latest release the server named on the shared connection. No second connection or polling. */
 export function useLiveRevision(): string | null {
   return useSyncExternalStore(watchLive, liveRevision, () => null);
+}
+
+/** The server cannot be reached: for the line in the shell. */
+export function useServerAway(): boolean {
+  return useSyncExternalStore(watchLive, serverAway, () => false);
 }
 
 /** "live" while the feed is connected: for the indicator in the shell. */

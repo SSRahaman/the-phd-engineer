@@ -13,6 +13,7 @@ import { OtherText, Unsaved } from "./Unsaved";
 import { failure, send } from "./board/api";
 import { useDraftOwner, useEdit } from "./useDraft";
 import { Badge } from "./ui/Badge";
+import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
 import { useFileDrop } from "./ui/useFileDrop";
 import { useFetched } from "./ui/useFetched";
@@ -29,10 +30,9 @@ import { useFetched } from "./ui/useFetched";
 interface Entry { code: string; name: string; origin: "gcp" | "custom"; set?: "unique" | "legacy"; hasDoc: boolean; updatedAt?: string }
 
 export function ResourcesTab() {
-  const { data, reload } = useFetched<{ items: Entry[]; counts: { total: number; documented: number } }>("/api/resources");
+  const { data, failed, reload } = useFetched<{ items: Entry[]; counts: { total: number; documented: number } }>("/api/resources");
   const items = useMemo(() => data?.items ?? [], [data]);
-  const counts = data?.counts ?? { total: 0, documented: 0 };
-  const loading = data === undefined;
+  const count = (n?: number) => (n === undefined ? "" : ` (${n})`);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "documented">("all");
   const [open, setOpen] = useState<Entry | null>(null);
@@ -62,13 +62,15 @@ export function ResourcesTab() {
       <div className="toolbar">
         <input className="input w-search" type="search" aria-label="Search products" placeholder="Search products" value={q} onChange={(e) => setQ(e.target.value)} />
         <Dropdown size="sm" width={200} ariaLabel="Which products" value={filter} onChange={(v) => setFilter(v === "documented" ? "documented" : "all")}
-          options={[{ value: "all", label: `All (${counts.total})` }, { value: "documented", label: `With notes (${counts.documented})` }]} />
+          options={[{ value: "all", label: `All${count(data?.counts.total)}` }, { value: "documented", label: `With notes${count(data?.counts.documented)}` }]} />
         <span className="push-end">
           <PromptButton className="btn btn-sm" label="Product name" placeholder="Product name" defaultValue={shown.length === 0 ? q : ""} submitLabel="Add" onSubmit={addProduct}><Plus size={14} aria-hidden /> Add product</PromptButton>
         </span>
       </div>
 
-      {loading ? <Spinner label="Loading products" /> : shown.length === 0 ? <p className="muted">No product matches.</p> : (
+      {data === undefined && <Spinner label="Loading products" />}
+      {failed && <LoadFailed what="The products" {...failed} />}
+      {data && (shown.length === 0 ? <p className="muted">No product matches.</p> : (
         <ul className="tile-grid">
           {shown.map((it) => (
             <li key={it.code}>
@@ -80,7 +82,7 @@ export function ResourcesTab() {
             </li>
           ))}
         </ul>
-      )}
+      ))}
     </div>
   );
 }
@@ -136,10 +138,14 @@ function IconArtwork({ code, name }: { code: string; name: string }) {
   );
 }
 
-/** One product's notes. What is typed stays in this browser until the server has it (docs/drafts.md). */
+/**
+ * One product's notes. What is typed stays in this browser until the server has it (docs/drafts.md).
+ * >>> RULE: no empty editor before the stored notes are here. The first words saved in it replaced everything
+ * that had been written (#card1370).
+ */
 function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
   const url = `/api/resources/${encodeURIComponent(entry.code)}`;
-  const { data, reload, setData } = useFetched<{ markdown: string }>(url);
+  const { data, failed, reload, setData } = useFetched<{ markdown: string }>(url);
   const edit = useEdit(`resource/${entry.code}`, data?.markdown ?? "", !!data);
   const owner = useDraftOwner();
   const [busy, setBusy] = useState(false);
@@ -179,7 +185,7 @@ function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
         </span>
       </div>
       {edit.changed && <OtherText what="the notes" onKeep={edit.keep} onUse={edit.discard}><MarkdownViewer value={data?.markdown ?? ""} /></OtherText>}
-      {data === null && <div className="cluster"><p role="alert">The notes could not be loaded.</p><button type="button" className="btn btn-sm" onClick={reload}>Try again</button></div>}
+      {failed && <LoadFailed what="The notes" {...failed} />}
       {data || edit.now ? <MarkdownEditor value={edit.value} onChange={edit.type} rows={20} placeholder="What it is. When to use it. When not to use it." />
         : data === undefined && <Spinner label="Loading the notes" />}
     </div>

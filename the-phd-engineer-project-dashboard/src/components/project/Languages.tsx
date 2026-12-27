@@ -4,6 +4,7 @@ import type { Project, LanguageStat } from "@/lib/store/types";
 import { languageShares } from "@/lib/codeReport";
 import { normalizeRepoUrl } from "@/lib/repoUrl";
 import { humanBytes, plural } from "@/lib/fmt";
+import { LoadFailed } from "../ui/LoadFailed";
 import { useFetched } from "../ui/useFetched";
 import { RelativeTime } from "../ui/RelativeTime";
 
@@ -16,7 +17,7 @@ export function Languages({ project: p, compact = false }: { project: Project; c
   const github = repo.host === "github" && !!repo.webUrl;
   const [preferRemote, setRemote] = useState(false);
   const remote = github && (!local?.length || preferRemote);
-  const { data, reload } = useFetched<Answer>(remote ? "/api/projects/" + p.id + "/git/report" : null);
+  const { data, failed, reload } = useFetched<Answer>(remote ? "/api/projects/" + p.id + "/git/report" : null);
   const { rows, total } = languageShares(remote ? data?.languages ?? [] : local ?? []);
   const totalFiles = rows.reduce((sum, d) => sum + (d.files ?? 0), 0);
   if (compact && !github && !local?.length) return null;
@@ -49,7 +50,8 @@ export function Languages({ project: p, compact = false }: { project: Project; c
           </ul>
           {rows.length > limit && <span className="meta">+ {rows.length - limit} more in the full report</span>}
           <p className="hint">Share of recognized source bytes. {remote ? "GitHub classifies the repository’s code." : "File extensions determine the language. Common build and dependency folders are skipped."}</p>
-        </> : <p className="muted" role="status">{remote ? data === undefined ? "Checking GitHub…" : data === null ? "Could not read GitHub. Check the repository and account permissions." : "GitHub reported no languages." : local ? "No recognized source files in this index." : "No language report yet."}</p>}
+        </> : failed?.status !== 0 && <p className="muted" role="status">{remote ? data === undefined ? "Checking GitHub…" : data === null ? "Could not read GitHub. Check the repository and account permissions." : "GitHub reported no languages." : local ? "No recognized source files in this index." : "No language report yet."}</p>}
+        {failed && (failed.stale || failed.status === 0) && <LoadFailed what="The languages" line {...failed} />}
         {!remote && p.dirTree?.languagesPartial && <p className="notice">Partial report. Some files or folders could not be counted.</p>}
         {!compact && <p className="hint">To refresh the device report, run <code className="code">phd index</code> in the linked folder.</p>}
       </div>

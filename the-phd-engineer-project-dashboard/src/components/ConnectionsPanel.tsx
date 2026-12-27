@@ -7,8 +7,9 @@ import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
 import { ConnectionRow, useProjectApps } from "./project/Connect";
 import { Field } from "./ui/Field";
+import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
-import { useFetched } from "./ui/useFetched";
+import { anyFailed, useFetched } from "./ui/useFetched";
 
 /*
   Connected projects — the other projects this one shares services with (a backend, a mobile app,
@@ -48,7 +49,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
   const [busy, setBusy] = useState(false);
 
   const picked = projects.data?.find((p) => p.id === form?.pick) ?? null;
-  const pickApps = useProjectApps(picked && hasFramework(picked.framework, "frappe") ? picked.id : null) ?? [];
+  const { apps: pickApps = [], failed: appsFailed } = useProjectApps(picked && hasFramework(picked.framework, "frappe") ? picked.id : null);
   const current = groups.data?.find((g) => g.id === project.groupId) ?? null;
   const siblings = current ? current.members.filter((m) => m.id !== project.id) : [];
   const connections = appConns.data?.connections ?? [];
@@ -106,20 +107,24 @@ export function ConnectionsPanel({ project, onUpdate }: {
     reloadAll();
   }
 
-  const loading = groups.data === undefined || projects.data === undefined;
+  const failed = anyFailed(groups, projects, appConns);
+  // >>> RULE: nothing can be connected before all three are here. The note is added to the group's description,
+  // and one that is not known would be written over.
+  const known = !!(groups.data && projects.data && appConns.data);
   return (
     <section className="panel" aria-labelledby="connections-title">
       <header className="panel-header">
         <h2 id="connections-title" className="section-title">Connected projects</h2>
         <span className="cluster">
           {current && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void leave()}>Leave group</button>}
-          {!form && !loading && <button type="button" className="btn btn-sm" onClick={() => setForm(EMPTY)}><Plus size={13} aria-hidden /> Connect a project</button>}
+          {!form && known && <button type="button" className="btn btn-sm" onClick={() => setForm(EMPTY)}><Plus size={13} aria-hidden /> Connect a project</button>}
         </span>
       </header>
       <div className="stack">
-        {loading && <Spinner label="Loading connections" />}
+        {!known && !failed && <Spinner label="Loading connections" />}
+        {failed && <LoadFailed what="The connected projects" line {...failed} />}
         {current && <p className="meta">Group {current.name} <span className="ref">#{current.ref}</span>{project.groupRole ? `, this project is the ${project.groupRole}` : ""}</p>}
-        {!loading && siblings.length === 0 && connections.length === 0 && !form && <p className="muted">Not connected to any other project.</p>}
+        {known && siblings.length === 0 && connections.length === 0 && !form && <p className="muted">Not connected to any other project.</p>}
 
         {siblings.length > 0 && (
           <ul className="list">
@@ -149,6 +154,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
                 <Dropdown value={form.pick} onChange={(pick) => setForm({ ...form, pick, apps: [] })} placeholder="Choose a project" options={connectable} width="100%" />
               )}
             </Field>
+            {appsFailed && <LoadFailed what="The apps of that bench" line {...appsFailed} />}
             {pickApps.length > 0 && (
               <Field label={`Apps of ${picked?.name ?? "the bench"}`} hint="Leave empty to connect the whole project.">
                 <MultiSelect values={form.apps} onChange={(apps) => setForm({ ...form, apps })} noun="apps" placeholder="The whole project" ariaLabel="Apps of the connected bench" options={pickApps.map((a) => ({ value: a, label: a }))} />
@@ -161,7 +167,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
               <input className="input" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
             </Field>
             <div className="cluster">
-              <button type="submit" className="btn btn-primary" disabled={busy || !form.pick}>Connect</button>
+              <button type="submit" className="btn btn-primary" disabled={busy || !form.pick || !!appsFailed}>Connect</button>
               <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
             </div>
           </form>

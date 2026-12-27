@@ -13,6 +13,7 @@ import { OtherText, Unsaved } from "../Unsaved";
 import { failure, send as request, type Reply } from "../board/api";
 import { addWords, useDraft, useDraftOwner, useEdit } from "../useDraft";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadFailed } from "../ui/LoadFailed";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
 
@@ -65,8 +66,8 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
   const apps = useBenchApps(projectId);
   const [app, setApp] = useState(defaultApp ?? "");
   const q = app ? `?app=${encodeURIComponent(app)}` : "";
-  const { data: steps, reload } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
-  const { data: shared } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
+  const { data: steps, failed, reload } = useFetched<SopStep[]>(`/api/projects/${projectId}/sop${q}`);
+  const { data: shared, failed: sharedFailed, reload: reloadShared } = useFetched<SopStep[]>(app ? `/api/projects/${projectId}/sop` : null);
   const words = useDraft<StepDraft>(`project/${projectId}/sop${q}`);
   const form = useRef<HTMLElement>(null);
   const owner = useDraftOwner();
@@ -105,6 +106,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
 
       <StandingRules rules={rules} />
 
+      {sharedFailed && !failed && <LoadFailed what="The steps of the bench" line {...sharedFailed} />}
       {app && shared && shared.length > 0 && (
         <details>
           <summary className="link">Steps of the bench, followed in every app ({shared.length})</summary>
@@ -119,9 +121,10 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
         </details>
       )}
 
+      {failed && <LoadFailed what="The SOP" {...failed} onRetry={() => { reload(); if (sharedFailed) reloadShared(); }} />}
       {steps && steps.length === 0 && (
         <div className="panel">
-          {app && shared && shared.length > 0
+          {app && shared?.length !== 0
             ? <EmptyState title="No extra steps for this app." body="Claude follows the steps of the bench here. Add a step below only if this app needs something more." />
             : <EmptyState title="No steps yet." body="Add the first thing Claude should do before it changes this code." />}
         </div>
@@ -132,7 +135,7 @@ export function SopTab({ projectId, defaultApp, rules }: { projectId: string; de
         </ol>
       )}
 
-      <section ref={form} className="panel stack-sm" aria-labelledby="sop-add">
+      <section ref={form} className="panel stack-sm" aria-labelledby="sop-add" data-empty={!words.now || undefined}>
         <h2 id="sop-add" className="section-title">New step</h2>
         <StepFields key={app} draft={words.now ?? EMPTY} onChange={(d) => words.set(d.text || d.dirRef || d.skillRef ? d : null)} projectId={projectId} />
         <div className="cluster">

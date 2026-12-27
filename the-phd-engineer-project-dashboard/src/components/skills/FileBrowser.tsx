@@ -4,9 +4,10 @@ import { Fragment, useMemo, useRef, useState, type CSSProperties, type KeyboardE
 import { ChevronDown, ChevronRight, Download, FileText } from "lucide-react";
 import { humanBytes, plural } from "@/lib/fmt";
 import type { SkillTextRead } from "@/lib/skills/contract";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { Spinner } from "@/components/ui/Spinner";
 import { SubTabs } from "@/components/ui/Tabs";
-import { useFetched } from "@/components/ui/useFetched";
+import { anyFailed, useFetched, type Failed } from "@/components/ui/useFetched";
 import {
   buildTree, CHANGE_WORD, diffCount, firstFile, gutter, joinText, lineDiff, openAtStart, readsAsText, revealHidden,
   textHref, treeKey, treeRows, type DiffLine, type FileChange, type FileChanges, type TreeFile, type TreeNode,
@@ -154,6 +155,9 @@ function HiddenNote({ count }: { count: number }) {
   );
 }
 
+/** Nobody answered, or the server had an error: trying again may help. Any other answer is about the file itself. */
+const passing = (f: Failed) => f.status === 0 || f.status >= 500;
+
 function TextBody({ name, path, seq }: { name: string; path: string; seq: number }) {
   const first = useFetched<SkillTextRead>(textHref(name, path, seq));
   const [more, setMore] = useState<SkillTextRead[]>([]);
@@ -162,6 +166,7 @@ function TextBody({ name, path, seq }: { name: string; path: string; seq: number
   const shown = useMemo(() => (joined ? revealHidden(joined.text) : null), [joined]);
 
   if (first.data === undefined) return <p className="meta cluster"><Spinner label="Reading the file" /> Reading the file</p>;
+  if (first.failed && !first.data && passing(first.failed)) return <LoadFailed what="This file" line {...first.failed} />;
   if (!joined || !shown) return <p className="notice">This file could not be read here. Download it instead.</p>;
   if (joined.endLine === 0) return <p className="notice">This file is empty.</p>;
 
@@ -214,6 +219,8 @@ function ChangesBody({ name, path, from, fromLabel, to, label }: { name: string;
   }, [before.data, after.data]);
 
   if (before.data === undefined || after.data === undefined) return <p className="meta cluster"><Spinner label="Comparing the two versions" /> Comparing {fromLabel} and {label}</p>;
+  const failed = anyFailed(before, after);
+  if (failed && !diff && passing(failed)) return <LoadFailed what="The two versions" line {...failed} />;
   if (!before.data || !after.data || !diff) return <p className="notice">The two versions of this file could not be read here. Download each to compare them.</p>;
   // Compared only when BOTH were read to their end: half a file compared would hide a change.
   if (before.data.nextOffset !== null || after.data.nextOffset !== null) {

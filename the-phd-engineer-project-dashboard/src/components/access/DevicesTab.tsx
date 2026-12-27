@@ -31,7 +31,7 @@ export function DevicesTab() {
   }
 
   return (
-    <Section title="Devices" action={<Link href="/devices">Open Devices</Link>} loaded={loaded} error={error} failure={failure} isEmpty={devices.length === 0}
+    <Section title="Devices" action={<Link href="/devices">Open Devices</Link>} loaded={loaded} error={error} onRetry={reload} failure={failure} isEmpty={devices.length === 0}
       empty={<EmptyState title="No device is signed in." body={<>Run <code className="code">phd login</code> on a computer to connect it.</>} />}>
       <ul className="list">
         {devices.map((t) => (

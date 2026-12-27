@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Fragment, useState } from "react";
 import { plural } from "@/lib/fmt";
+import { useRefresh } from "@/lib/useRefresh";
 import { failure, send } from "@/components/board/api";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { useRuntime } from "@/components/RuntimeProvider";
@@ -33,7 +33,8 @@ export interface DeviceRowData {
   update: string | null;
   lastSeenAt: string;
   /** Sessions this device wrote to, among the newest the page looked at. */
-  sessions: number;
+  /** null: they could not be counted */
+  sessions: number | null;
   folders: { projectId: string; projectName: string; path: string }[];
   /** The person the device belongs to; null = nobody (made on an open local dashboard). Left out → not known here, so the buttons are shown and the server decides. */
   userId?: string | null;
@@ -42,7 +43,7 @@ export interface DeviceRowData {
 const PLATFORM: Record<string, string> = { darwin: "macOS", linux: "Linux", win32: "Windows" };
 
 export function DeviceRow({ device: d }: { device: DeviceRowData }) {
-  const router = useRouter();
+  const refresh = useRefresh();
   const canManage = canManageDevice(useRuntime(), d.userId);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(d.name);
@@ -53,7 +54,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
     const reply = await send("PATCH", `/api/devices/${d.id}`, { offline: !d.offline });
     setBusy(false);
     if (!reply.ok) { toast(failure("Could not change device status.", reply), "error"); return; }
-    router.refresh();
+    refresh();
   }
 
   async function rename() {
@@ -64,7 +65,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
     setBusy(false);
     if (!reply.ok) { toast(failure("The device was not renamed.", reply), "error"); return; }
     setRenaming(false);
-    router.refresh();
+    refresh();
   }
   async function remove() {
     setBusy(true);
@@ -72,7 +73,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
     setBusy(false);
     if (!reply.ok) { toast(failure("The device was not removed.", reply), "error"); return; }
     toast(`${d.name} was removed and signed out.`, "success");
-    router.refresh();
+    refresh();
   }
 
   return (
@@ -82,7 +83,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
         <span className="row-meta">
           {d.platform && <span>{PLATFORM[d.platform] ?? d.platform}</span>}
           {d.hostname && d.hostname !== d.name && <span>{d.hostname}</span>}
-          <span>{plural(d.sessions, "session")}</span>
+          {d.sessions !== null && <span>{plural(d.sessions, "session")}</span>}
           {d.agentVersion && <span>Agent {d.agentVersion}</span>}
           {canManage && d.update && <Link href="/connect#agent" className="link">Update to {d.update} in Connect</Link>}
         </span>

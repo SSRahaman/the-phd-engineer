@@ -10,6 +10,7 @@ import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
 import { Dropdown } from "./Dropdown";
 import { toast } from "./Toaster";
 import { EmptyState } from "./ui/EmptyState";
+import { LoadFailed } from "./ui/LoadFailed";
 import { Field } from "./ui/Field";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
@@ -179,7 +180,7 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
   }
 
   if (git.data === undefined) return <Spinner label="Loading git" />;
-  const devices = git.data?.devices ?? [];
+  const devices = git.data?.devices;
   const webUrl = git.data?.repo.webUrl ?? null;
   const forge = pulls.data?.forge ?? null;
   const prs = pulls.data?.prs ?? [];
@@ -204,12 +205,13 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
     <div className="stack">
       {webUrl && <p><a className="link" href={webUrl} target="_blank" rel="noreferrer">{webUrl.replace(/^https?:\/\//, "")} <ExternalLink size={12} aria-label="opens in a new tab" /></a></p>}
 
-      {devices.length === 0 ? (
+      {git.failed && <LoadFailed what="The state of the repository" {...git.failed} />}
+      {devices?.length === 0 ? (
         <div className="panel">
           <EmptyState title="No device has reported this repository yet."
             body={<>Run <code className="code">{"phd\u00a0link"}</code> in the project folder, then <code className="code">{"phd\u00a0git"}</code>.</>} />
         </div>
-      ) : devices.map((d) => <Device key={[d.deviceId, d.at, app, repoShown, assigned?.id].join(":")} d={d} projectId={projectId} app={app} />)}
+      ) : devices?.map((d) => <Device key={[d.deviceId, d.at, app, repoShown, assigned?.id].join(":")} d={d} projectId={projectId} app={app} />)}
 
       <section className="panel" aria-labelledby="git-prs">
         <header className="panel-header">
@@ -218,6 +220,7 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
         </header>
         <div className="stack">
           {pulls.data === undefined && <Spinner label="Loading pull requests" />}
+          {pulls.failed && <LoadFailed what="The pull requests" line {...pulls.failed} />}
           {forge?.hint && <p className="muted">{forge.hint}</p>}
           {pulls.data?.error && <p className="error-text">The forge did not answer: {pulls.data.error}</p>}
           {forge?.githubClient && forge.webUrl && repoShown && !pin &&

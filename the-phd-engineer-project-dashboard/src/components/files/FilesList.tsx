@@ -3,19 +3,21 @@ import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Ellipsis, File as FileIcon, FileText, FolderInput, Search, Trash2, X } from "lucide-react";
 import type { DeleteResult } from "@/lib/files";
-import { filterFiles, isUnused, sumOf, type FileKind, type ShownFile, type UsedIn } from "@/lib/fileList";
+import { filterFiles, isUnused, sumOf, type FileInfoList, type FileKind, type ShownFile, type UsedIn } from "@/lib/fileList";
 import { humanBytes, plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
-import { failure, LIMIT_MS, send } from "@/components/board/api";
+import { failure, send } from "@/components/board/api";
 import { Dropdown } from "@/components/Dropdown";
 import { toast } from "@/components/Toaster";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { LoadFailed } from "@/components/ui/LoadFailed";
 import { MenuButton } from "@/components/ui/Menu";
 import { RelativeTime } from "@/components/ui/RelativeTime";
 import { Spinner } from "@/components/ui/Spinner";
 import { Swatch } from "@/components/ui/Swatch";
 import { SubTabs } from "@/components/ui/Tabs";
+import { getJson } from "@/components/ui/useFetched";
 import { filesFeed } from "./filesFeed";
 
 /*
@@ -97,7 +99,7 @@ async function answer<T>(url: string, limit: number): Promise<T | null> {
 
 function useFiles(projectId?: string) {
   const feed = useMemo(() => filesFeed({
-    list: () => answer(`/api/files?list=1${projectId ? `&project=${encodeURIComponent(projectId)}` : ""}`, LIMIT_MS),
+    list: () => getJson<FileInfoList>(`/api/files?list=1${projectId ? `&project=${encodeURIComponent(projectId)}` : ""}`, "no-store").then((r) => r.data),
     places: (pasted) => answer(`/api/files/places${pasted ? "" : "?pasted=0"}`, SEARCH_LIMIT_MS),
   }), [projectId]);
   useEffect(() => feed.open(), [feed]);
@@ -270,6 +272,7 @@ export function FilesList({ projectId }: { projectId?: string }) {
         </div>
       )}
 
+      {listFailed && all && <LoadFailed what="The files" stale status={0} busy={false} onRetry={() => void feed.read()} />}
       {!all ? (
         listFailed ? (
           <div className="panel">

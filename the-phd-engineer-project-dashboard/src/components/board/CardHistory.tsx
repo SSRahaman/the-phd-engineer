@@ -1,18 +1,21 @@
 import { MarkdownViewer } from "../MarkdownViewer";
 import { ArrowRight } from "lucide-react";
 import type { CardMove } from "@/lib/store/types";
+import { LoadFailed } from "../ui/LoadFailed";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Spinner } from "../ui/Spinner";
+import type { Failed } from "../ui/useFetched";
 import { actorName } from "./model";
 
 /**
  * A card's whole life, newest first: created, edited, moved (with the remark that came with the
  * move) and feedback — each with who did it and when. Claude's moves and yours are one list.
  *
- * `moves === null` means "not loaded yet".
+ * No `moves` means "not loaded": it is on its way, or it `failed`.
  */
-export function CardHistory({ moves }: { moves: CardMove[] | null }) {
-  if (moves === null) return <p className="muted row"><Spinner label="Loading history" /> Loading history</p>;
+export function CardHistory({ moves, failed }: { moves: CardMove[] | undefined; failed: Failed | null }) {
+  if (failed) return <><LoadFailed what="The history" line {...failed} />{moves && <CardHistory moves={moves} failed={null} />}</>;
+  if (!moves) return <p className="muted row"><Spinner label="Loading history" /> Loading history</p>;
   if (moves.length === 0) return <p className="muted">No history yet.</p>;
   return (
     <ol className="history">

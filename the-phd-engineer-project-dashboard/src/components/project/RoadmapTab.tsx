@@ -9,6 +9,7 @@ import { toast } from "../Toaster";
 import { Unsaved } from "../Unsaved";
 import { addWords, useDraft } from "../useDraft";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadFailed } from "../ui/LoadFailed";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
 
@@ -30,7 +31,7 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
   const apps = useBenchApps(projectId);
   const [app, setApp] = useState(defaultApp ?? "");
   const base = `/api/projects/${projectId}/roadmap`;
-  const { data, reload } = useFetched<RoadmapItem[]>(`${base}${app ? `?app=${encodeURIComponent(app)}` : ""}`);
+  const { data, failed, reload } = useFetched<RoadmapItem[]>(`${base}${app ? `?app=${encodeURIComponent(app)}` : ""}`);
   // A new item stays in this browser until it is added (docs/drafts.md).
   const words = useDraft<{ text: string }>(`project/${projectId}/roadmap${app && `?${app}`}`);
   const form = useRef<HTMLFormElement>(null);
@@ -58,7 +59,8 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
       {(words.waiting || !words.kept) && <div className="cluster"><Unsaved waiting={words.waiting} kept={words.kept} onDiscard={() => words.set(null)} /></div>}
 
       {data === undefined && <Spinner label="Loading the roadmap" />}
-      {data !== undefined && items.length === 0 && <div className="panel"><EmptyState title="Nothing on the roadmap yet." /></div>}
+      {failed && <LoadFailed what="The roadmap" {...failed} />}
+      {data?.length === 0 && <div className="panel"><EmptyState title="Nothing on the roadmap yet." /></div>}
 
       {STATUSES.map((s) => {
         const rows = items.filter((r) => r.status === s.value);

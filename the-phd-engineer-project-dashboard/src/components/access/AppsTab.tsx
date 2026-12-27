@@ -35,7 +35,7 @@ export function AppsTab() {
   }
 
   return (
-    <Section title="Connected apps" loaded={apps.loaded} error={apps.error} failure={failure} isEmpty={list.length === 0}
+    <Section title="Connected apps" loaded={apps.loaded} error={apps.error} onRetry={apps.reload} failure={failure} isEmpty={list.length === 0}
       empty={<EmptyState title="No app is connected." body="An app appears here after you allow it on the consent screen." />}>
       <ul className="list">
         {list.map((app) => {

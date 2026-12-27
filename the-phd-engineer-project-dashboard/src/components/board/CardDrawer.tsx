@@ -1,7 +1,7 @@
 "use client";
 import { MarkdownViewer } from "../MarkdownViewer";
 import { usePageText } from "../PageText";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BoardColumn, Card, CardInfo, CardMove } from "@/lib/store/types";
 import { ACCEPTED, doneLane, backlogLane } from "@/lib/boardLanes";
 import { fmtDateTime } from "@/lib/fmt";
@@ -15,6 +15,7 @@ import { useDraft, useDraftOwner, useEdit } from "../useDraft";
 import { CopyButton } from "../ui/CopyButton";
 import { Drawer } from "../ui/Drawer";
 import { Field } from "../ui/Field";
+import { useFetched } from "../ui/useFetched";
 import { clearDrafts } from "@/lib/drafts";
 import { CardField } from "./CardField";
 import { CardHistory } from "./CardHistory";
@@ -113,21 +114,15 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
   const owner = useDraftOwner();
 
   // ── history ──
-  const [moves, setMoves] = useState<CardMove[] | null>(null);
+  const history = useFetched<{ moves: CardMove[] }>(`/api/cards/${card.id}/history`);
+  const loadHistory = history.reload;
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const loadHistory = useCallback(() => {
-    fetch(`/api/cards/${card.id}/history`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { moves?: CardMove[] } | null) => { if (alive.current && d) setMoves(d.moves ?? []); })
-      .catch(() => { if (alive.current) setMoves((m) => m ?? []); });
-  }, [card.id]);
-  useEffect(() => { loadHistory(); }, [loadHistory]);
-  useLive({ areas: ["cards"], projectId }, loadHistory);
 
   // ── the description's text ──
   // The board brings no descriptions. This card's one is read when the panel opens, and again when the card has changed.
   const text = usePageText(card, `/api/cards/${card.id}/text`);
+  useLive({ areas: ["cards"], projectId }, (ev) => { loadHistory(); if (ev.lost && text.failed) text.retry(); });
   const body = text.copy?.content ?? "";
 
   // ── edits ──
@@ -324,7 +319,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
 
       <section className="stack-sm" aria-labelledby="card-history">
         <h3 id="card-history" className="section-title">History</h3>
-        <CardHistory moves={moves} />
+        <CardHistory moves={history.data?.moves} failed={history.failed} />
       </section>
 
       <hr className="divider" />

@@ -51,7 +51,7 @@ export function TokensTab({ canAdmin }: { canAdmin: boolean }) {
   const newButton = <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={14} aria-hidden /> New token</button>;
   return (
     <>
-      <Section title="API tokens" action={newButton} loaded={loaded} error={error} failure={failure} isEmpty={tokens.length === 0}
+      <Section title="API tokens" action={newButton} loaded={loaded} error={error} onRetry={reload} failure={failure} isEmpty={tokens.length === 0}
         empty={<EmptyState title="No tokens yet." body="A token lets a script or a CI job use this workspace without signing in." action={newButton} />}>
         <ul className="list">
           {tokens.map((t) => (

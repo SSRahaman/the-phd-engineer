@@ -5,6 +5,7 @@ import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
 import { toast } from "./Toaster";
 import { Dropdown } from "./Dropdown";
 import { Field } from "./ui/Field";
+import { LoadFailed } from "./ui/LoadFailed";
 import { useFetched } from "./ui/useFetched";
 
 interface Account { id: string; host: string; label: string; username: string | null; apiOrigin: string | null; tokenTail: string }
@@ -14,7 +15,7 @@ export function RepositoryAccount({ repo, value, onChange }: { repo: string; val
   const { host, webUrl } = normalizeRepoUrl(repo);
   const github = host === "github" && /^https:\/\/(?:(?:www|ssh)\.)?github\.com\//i.test(webUrl ?? "");
   const origin = github ? "https://api.github.com" : host === "gitlab" && webUrl ? new URL(webUrl).origin : null;
-  const { data, reload } = useFetched<{ githubClient?: GithubClient; credentials: Account[]; env: Record<string, boolean> }>(origin || value ? "/api/settings/forge" : null);
+  const { data, failed, reload } = useFetched<{ githubClient?: GithubClient; credentials: Account[]; env: Record<string, boolean> }>(origin || value ? "/api/settings/forge" : null);
   useEffect(() => {
     if (!origin) return;
     window.addEventListener("focus", reload);
@@ -22,13 +23,13 @@ export function RepositoryAccount({ repo, value, onChange }: { repo: string; val
   }, [origin, reload]);
 
   if (!origin && !value) return null;
-  if (data === undefined) return <p className="hint" role="status">Loading accounts…</p>;
-  if (!data) return <p className="hint">Could not load accounts. <button type="button" className="link" onClick={reload}>Try again</button></p>;
+  if (!data) return failed ? <LoadFailed what="The accounts" line {...failed} /> : <p className="hint" role="status">Loading accounts…</p>;
   const accounts = data.credentials.filter(c => c.host === host && !!origin && c.apiOrigin === origin);
   const provider = github ? "GitHub" : host === "gitlab" ? "GitLab" : "Git";
   const selected = accounts.find(c => c.id === value);
   return (
     <div className="repository-account">
+      {failed && <LoadFailed what="The accounts" line {...failed} />}
       <Field label={provider + " account"} hint={<>
         {value && !selected ? "Choose an account for this repository or clear the selection." :
          selected ? "Use this account for pull requests on " + webUrl + "." :

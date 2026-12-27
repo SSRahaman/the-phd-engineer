@@ -14,6 +14,10 @@
   Run connection open all day. Every (re)connect sends the same `resync`, because whatever happened
   while the tab was away was missed.
 
+  WHEN THE CONNECTION WAS GONE (#card1370), in both: the browser says that it found a network, or a request
+  of the page reached nobody. The server is looked for a few times, and the page is told once it answers.
+  `online` alone proves nothing, the server may still be out of reach.
+
   >>> An event says WHAT changed, never the new data: re-fetch through the normal API in the callback.
 
   >>> WHY this is not inside the hook's file: the rule that an open page asks for nothing is what
@@ -29,6 +33,8 @@ export interface LiveEvent {
   action: string;
   by: string | null;
   text?: string | null;
+  /** On a `resync`: the connection was gone, so everything on the screen may be old. */
+  lost?: boolean;
 }
 export type LiveStatus = "off" | "connecting" | "live";
 export type LiveListener = (ev: LiveEvent) => void;
@@ -40,6 +46,12 @@ export type LiveListener = (ev: LiveEvent) => void;
  */
 export const RETURN_GAP_MS = 30_000;
 
+/**
+ * The server could not be reached: the seconds before each new try.
+ * >>> RULE: then it stops, until the reader comes back or the browser finds a network. Never a timer that goes on.
+ */
+export const WAITS_S = [1, 2, 4, 8, 15];
+
 const listeners = new Set<LiveListener>();
 const watchers = new Set<() => void>();
 let source: EventSource | null = null;
@@ -47,7 +59,13 @@ let status: LiveStatus = "off";
 let revision: string | null = null;
 let standing = false;
 let lastRead = 0;
+let lastAnswer = 0;
 let wired = false;
+let lost = false;
+let away = false;
+let tries = 0;
+let triedAt = 0;
+let nextTry: ReturnType<typeof setTimeout> | undefined;
 
 const changed = () => { for (const fn of watchers) fn(); };
 
@@ -59,20 +77,29 @@ function setStatus(next: LiveStatus) {
 
 /** Tell every listener to read again what it shows. */
 function resync() {
-  const ev: LiveEvent = { id: `resync-${Date.now()}`, ts: new Date().toISOString(), area: "*", projectId: null, entityId: null, action: "resync", by: null };
+  const ev: LiveEvent = { id: `resync-${Date.now()}`, ts: new Date().toISOString(), area: "*", projectId: null, entityId: null, action: "resync", by: null, lost };
+  lost = false;
   for (const fn of [...listeners]) fn(ev);
 }
 
 function open() {
   if (source || typeof window === "undefined" || document.hidden || listeners.size === 0) return;
+  clearTimeout(nextTry); nextTry = undefined;
   setStatus("connecting");
   const es = new EventSource("/api/live");
   source = es;
-  es.onopen = () => { setStatus("live"); resync(); };
+  let answered = false;
+  es.onopen = () => { answered = true; away = false; lastAnswer = Date.now(); setStatus("live"); resync(); };
   es.onerror = () => {
+    if (es !== source) return;
+    const over = !standing || es.readyState === EventSource.CLOSED;
+    // On: the server hangs up now and then and the browser opens the line again. Two errors in a row mean nobody is there.
+    if (!answered || (standing && over)) lost = true;
+    answered = false;
+    if (!over) { setStatus("connecting"); return; }
     // Off: the server has answered and hung up. Closing here is what stops the browser's own retry.
-    if (!standing) { if (es === source) close(); return; }
-    setStatus(es.readyState === EventSource.CLOSED ? "off" : "connecting");   // the browser retries by itself
+    close();
+    if (lost) { tryLater(); void sayAway(); }
   };
   es.addEventListener("release", (event) => {
     const id = (event as MessageEvent<string>).data;
@@ -93,21 +120,44 @@ function close() {
   setStatus("off");
 }
 
-/** Off: the person is back at this page. Ask once, unless it was read a moment ago. */
-function comeBack() {
-  if (standing || document.hidden || Date.now() - lastRead < RETURN_GAP_MS) return;
-  lastRead = Date.now();
-  open();
+function tryLater() {
+  if (nextTry) return;
+  if (Date.now() - triedAt > 60_000) tries = 0;    // the last look ended long ago: this is another one
+  if (tries >= WAITS_S.length) return;
+  nextTry = setTimeout(() => {
+    nextTry = undefined; tries += 1; triedAt = Date.now();
+    lost = true;
+    if (!document.hidden) open();                  // nobody looks: comeBack() asks when somebody does
+  }, WAITS_S[tries] * 1000);
 }
 
+const ask = () => fetch("/api/live", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) });
+
 /**
- * The browser's Back put a page on the screen as it was on an earlier visit. Ask now, whenever the last read was: that
- * one was for another page. Listeners hear it only when the server answers, or at once over a line that stands.
+ * The feed did not open: is nobody there, or did the server refuse a sign-in that has expired? Only the first is said
+ * on the page, and not in the first seconds, because a laptop that wakes up has no network for a moment.
  */
-export function readAgain() {
-  if (status === "live") { resync(); return; }
-  lastRead = Date.now();
-  open();
+async function sayAway() {
+  if (away || tries < 2) return;
+  const there = await ask().then(() => true, () => false);
+  if (there || !lost) return;                      // not `lost` any more: it was found meanwhile
+  away = true;
+  changed();
+}
+
+/** A request of the page reached nobody. Look for the server, so that the page reads again when it is there. */
+export function noAnswer(): void { if (!source) tryLater(); }
+
+/** Ask now: there is a reason not to wait for the next return. */
+function askNow() { tries = 0; lastRead = Date.now(); open(); }
+
+/** The person asks whether the server is back. */
+export function lookAgain(): void { lost = true; askNow(); }
+
+/** Off: the person is back at this page. Ask once, unless it was read a moment ago. */
+function comeBack() {
+  if (standing || document.hidden || (!lost && Date.now() - lastRead < RETURN_GAP_MS)) return;
+  askNow();
 }
 
 function wire() {
@@ -121,6 +171,12 @@ function wire() {
   });
   // A window beside the terminal is never hidden, so coming back to it is only a focus.
   window.addEventListener("focus", comeBack);
+  window.addEventListener("online", () => {
+    if (status === "connecting") close();                 // begun without a network: it may hang for minutes
+    else if (Date.now() - lastAnswer < 10_000) return;    // a laptop that wakes up: the return was answered a moment ago
+    lost = true;
+    askNow();
+  });
 }
 
 /** Hear what the feed says. `live` is the server's setting (`useRuntime().live`). Returns the way out. */
@@ -131,15 +187,20 @@ export function listen(fn: LiveListener, live: boolean): () => void {
   if (standing) open();
   return () => {
     listeners.delete(fn);
-    if (listeners.size === 0) close();
+    if (listeners.size === 0) { close(); clearTimeout(nextTry); nextTry = undefined; }
   };
 }
 
-/** Be told when `liveStatus()` or `liveRevision()` changes. */
+/** Is the server there? It answers this without reading anything (HEAD in app/api/live/route.ts). */
+export const serverAnswers = (): Promise<boolean> => ask().then((r) => r.ok, () => false);
+
+/** Be told when `liveStatus()`, `liveRevision()` or `serverAway()` changes. */
 export function watchLive(fn: () => void): () => void {
   watchers.add(fn);
   return () => { watchers.delete(fn); };
 }
 export const liveStatus = (): LiveStatus => status;
+/** The server was looked for more than once and is not there. */
+export const serverAway = (): boolean => away;
 /** The latest release the server named, or null while it has not. */
 export const liveRevision = (): string | null => revision;

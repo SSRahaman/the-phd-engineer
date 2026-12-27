@@ -12,7 +12,8 @@ as a one-off inline style.
 | `PageHeader` | `title`, `meta?`, `back?: { href, label }`, `actions?`, `children?` (a tab bar). Server-safe. |
 | `Tabs`, `SubTabs` | `tabs: { id, label, count? }[]`, `value`, `onChange`, `param?` (mirror in `?param=`), `label?`, `idBase?` |
 | `useTabParam(param, tabs, fallback)` | `→ [value, set]` — the URL is the state |
-| `EmptyState` | `title`, `body?`, `icon?`, `action?` |
+| `EmptyState` | `title`, `body?`, `icon?`, `action?` — only where an answer said that there is nothing |
+| `LoadFailed` | `what` ("The memory"), `line?` (inside a panel), and `failed` of `useFetched` — what could not be loaded, why, and "Try again" |
 | `Badge` | `tone?: "neutral" \| "accent" \| "ok" \| "warn" \| "danger"`, `children` |
 | `StatusDot` | `tone: "ok" \| "warn" \| "danger" \| "muted"`, `label`, `hideLabel?` |
 | `Field` | `label`, `hint?`, `error?`, one child control (gets `id` and the aria wiring) |
@@ -22,12 +23,33 @@ as a one-off inline style.
 | `RelativeTime` | `iso`, `className?` — the one way a time is shown |
 | `CopyButton` | `text`, `label?` (text button when set, icon button otherwise), `name?` |
 | `Pager` | `page`, `pages`, `hrefFor(page)`. Server-safe. |
-| `LiveRefresh` | `areas`, `projectId?`, `afterBack?` (also after the browser’s Back) — reads a server-rendered page again when its reader comes back, and on each change with live updates on. Not while someone may be writing: then it is made as soon as they go to another tab or close the card |
+| `LiveRefresh` | `areas`, `projectId?` — reads a server-rendered page again when its reader comes back to the tab, or to the page with Back and Forward, and on each change with live updates on. Not while someone may be writing: then it is made as soon as they go to another tab or close the card |
 | `Swatch` | `color?` — a project's brand colour (the one inline colour) |
 | `Spinner` | `label?` |
 | `Kbd` | `children` |
 
-Hooks and constants: `useModal(ref, open, onClose)` (focus trap, Esc, scroll lock — used by
+`useFetched<T>(url)` `→ { data, failed, reload, setData }` reads a list. `data` is `undefined` while it loads
+and `null` when it could not be loaded. Show `failed`, or a request that failed looks like an empty list:
+
+```tsx
+const { data, failed } = useFetched<Note[]>(url);
+if (data === undefined) return <Spinner label="Loading notes" />;
+return <>
+  {failed && <LoadFailed what="The notes" {...failed} />}   {/* also when an older list stays on the screen */}
+  {data?.length === 0 && <EmptyState title="No notes yet." />}
+  …
+</>;
+```
+
+`useFetched(url, first)` shows `first`, which the server has rendered, and asks for nothing until `reload()`.
+`anyFailed(a, b)` makes one message of several lists that are one part of the page. A form that is always on the
+page sets `data-empty` on its section while nothing is typed in it (`mayBeWriting` in `lib/useLive.ts`).
+
+When the connection was gone it reads once more by itself ([lib/liveConnection.ts](../../lib/liveConnection.ts)).
+A list with a request of its own uses `getJson()`, which has the server looked for when nobody answered, and
+listens with `useLive`.
+
+Other hooks and constants: `useModal(ref, open, onClose)` (focus trap, Esc, scroll lock — used by
 `Dialog`, `Drawer` and the command palette; an element with `tabindex="-1"` is not a Tab stop
 for the trap), `useHydrated()`, `scrollWithin()` (brings an item into view in its own list, never moving the page), `tokens.ts` (`THEME_COLOR`, `THEME_KEY`).
 

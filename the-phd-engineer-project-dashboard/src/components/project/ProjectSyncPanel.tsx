@@ -8,6 +8,7 @@ import { canManageDevice } from "../devices/canManage";
 import { useRuntime } from "../RuntimeProvider";
 import { useLive } from "@/lib/useLive";
 import { toast } from "../Toaster";
+import { LoadFailed } from "../ui/LoadFailed";
 import { useFetched } from "../ui/useFetched";
 
 type DeviceReport = {
@@ -48,7 +49,7 @@ function Device({d, data, refresh}:{d:DeviceReport; data:Status; refresh:()=>voi
 }
 
 export function ProjectSyncPanel({id,shown,onRefresh}:{id:string;shown?:string;onRefresh:()=>void}) {
-  const {data,reload} = useFetched<Status>("/api/projects/"+id+"/docs/sync");
+  const {data,failed,reload} = useFetched<Status>("/api/projects/"+id+"/docs/sync");
   const { live } = useRuntime();
   // Set when a check should also bring the pages up to date: on the button, when the reader comes back
   // to the tab, and each minute where live updates are on.
@@ -86,11 +87,12 @@ export function ProjectSyncPanel({id,shown,onRefresh}:{id:string;shown?:string;o
       <h2 className="section-title">Project sync {data?.ref && <span className="meta">#{data.ref}</span>}</h2>
       <button type="button" className="btn btn-sm push-end" onClick={refresh}><RefreshCw size={14} aria-hidden/> Refresh status</button>
     </div>
+    {failed && <LoadFailed what="The status of the computers" line {...failed} onRetry={refresh}/>}
     {data ? <>
       <div className="cluster"><Cloud size={16} aria-hidden/> Cloud docs · {date(data.latest)} · {plural(data.files.length, "file")}</div>
       {data.devices.length ? <ul className="list">{data.devices.map(d=><Device key={d.id} d={d} data={data} refresh={reload}/>)}</ul>
         : <p className="muted">Open each Git checkout and run <code>phd link --project {data.ref}</code> to connect it here.</p>}
-    </> : <p role="status" className="hint">{data === null ? "Could not load device reports. Refresh to retry." : "Checking device reports…"}</p>}
+    </> : !failed && <p role="status" className="hint">Checking device reports…</p>}
     <details>
       <summary className="link">How to sync a computer</summary>
       <div className="stack-sm">

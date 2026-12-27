@@ -15,6 +15,7 @@ import { OtherText, Unsaved } from "./Unsaved";
 import { failure, send as request } from "./board/api";
 import { Dialog } from "./ui/Dialog";
 import { EmptyState } from "./ui/EmptyState";
+import { LoadFailed } from "./ui/LoadFailed";
 import { PageHeader } from "./ui/PageHeader";
 import { RelativeTime } from "./ui/RelativeTime";
 import { useFileDrop } from "./ui/useFileDrop";
@@ -96,13 +97,15 @@ export function DriveManager() {
   const folder = useFetched<Listing>(`/api/drive${parentId ? `?parent=${encodeURIComponent(parentId)}` : ""}`);
   const search = useFetched<{ nodes: Node[] }>(asked ? `/api/drive/search?q=${encodeURIComponent(asked)}` : null);
   const searching = asked.length > 0;
+  const list = searching ? search : folder;
   const path = folder.data?.path ?? [];
+  // The name comes with the folder. Until it is here nothing may say that this is "All files": an upload goes into the open folder.
+  const here = path.at(-1)?.name ?? (parentId ? "this folder" : "All files");
   const active = TYPES.filter((t) => types.includes(t.value));
   const shown = sortNodes(
-    ((searching ? search.data?.nodes : folder.data?.nodes) ?? []).filter((n) => active.length === 0 || active.some((t) => t.match(n))),
+    (list.data?.nodes ?? []).filter((n) => active.length === 0 || active.some((t) => t.match(n))),
     sortBy, sortDir,
   );
-  const loading = searching ? search.data === undefined : folder.data === undefined;
 
   function destination(element: EventTarget | null) {
     const id = element && element instanceof Element ? element.closest<HTMLElement>("[data-drive-folder]")?.dataset.driveFolder : null;
@@ -111,7 +114,7 @@ export function DriveManager() {
   // Resolve the actual drop independently of hover. A quick release can precede the next render.
   const { over, overTarget, handlers } = useFileDrop({ files: (files, element) => void upload(files, destination(element)) });
   const hovered = destination(overTarget);
-  const targetName = hovered?.name ?? path.at(-1)?.name ?? "All files";
+  const targetName = hovered?.name ?? here;
   const folderProps = (n: Node) => n.kind === "folder"
     ? { "data-drive-folder": n.id, "data-drop-active": hovered?.id === n.id || undefined } : {};
 
@@ -143,7 +146,7 @@ export function DriveManager() {
         toast(why || `${f.name} was not uploaded. Check the connection and try again.`, "error");
       }
     }
-    if (uploaded) setReceipt(`Uploaded ${plural(uploaded, "file")} to ${into?.name ?? path.at(-1)?.name ?? "All files"}.`);
+    if (uploaded) setReceipt(`Uploaded ${plural(uploaded, "file")} to ${into?.name ?? here}.`);
     reload();
   }
   async function addFolder(name: string) { if (await send("/api/drive/folder", { parentId, name })) reload(); }
@@ -194,7 +197,7 @@ export function DriveManager() {
       <PageHeader title="Drive"
         meta={
           <nav className="crumbs" aria-label="Folder path">
-            {path.length === 0 ? <span aria-current="page">All files</span> : <button type="button" className="link" onClick={() => go(null)}>All files</button>}
+            {parentId === null ? <span aria-current="page">All files</span> : <button type="button" className="link" onClick={() => go(null)}>All files</button>}
             {path.map((f, i) => (
               <span key={f.id} className="cluster">
                 <ChevronRight size={13} aria-hidden />
@@ -226,7 +229,7 @@ export function DriveManager() {
             <button type="button" className="icon-btn" aria-pressed={view === "list"} aria-label="Show as a list" onClick={() => pickView("list")}><List size={14} /></button>
           </span>
         </div>
-        {searching && !loading && <p className="meta">{plural(shown.length, "result")} in the whole drive</p>}
+        {searching && search.data && <p className="meta">{plural(shown.length, "result")} in the whole drive</p>}
 
         <div className={`dropzone dropzone-inline${over ? " is-over" : ""}`}>
           <Upload size={15} aria-hidden />
@@ -234,7 +237,8 @@ export function DriveManager() {
             `Drop files here to upload to ${targetName}${shown.some(n => n.kind === "folder") ? ", or drop them on a folder" : ""}.`}</span>
         </div>
         <div className="drop-area">
-          {loading ? null : shown.length === 0 ? (
+          {list.failed && <LoadFailed what={searching ? "The search results" : "This folder"} {...list.failed} />}
+          {!list.data ? null : shown.length === 0 ? (
             <EmptyState title={searching ? "No file matches the search." : types.length > 0 ? "Nothing of these types here." : "This folder is empty."} />
           ) : view === "grid" ? (
             <ul className="thumb-grid">

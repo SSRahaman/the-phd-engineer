@@ -10,6 +10,7 @@ import { OtherText, Unsaved } from "./Unsaved";
 import { failure, send } from "./board/api";
 import { NoIndex } from "./project/NoIndex";
 import { Badge } from "./ui/Badge";
+import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
 import { useFetched } from "./ui/useFetched";
 import { useEdit } from "./useDraft";
@@ -19,6 +20,8 @@ import { useEdit } from "./useDraft";
 
   >>> A cheatsheet written here overrides the bundled one for this project. It is tied to the
   version it was written for, because the advice that was right for v3 is often wrong for v4.
+  >>> RULE: no editor before the project's own cheatsheets are here. It would open with the bundled text, and
+  saving that would replace the stored one.
 */
 
 interface Library { name: string; version: string; kind: string; url: string | null; source: string; dev: boolean }
@@ -27,7 +30,7 @@ interface Tech { name: string; kind: string }
 
 export function StackTab({ projectId, libraries, tech = [] }: { projectId: string; libraries: Library[]; tech?: Tech[] }) {
   const skills = useMemo(() => recommendSkills([...tech.map((t) => t.name), ...libraries.map((l) => l.name)]), [tech, libraries]);
-  const { data: custom, reload, setData } = useFetched<Cheatsheet[]>(`/api/projects/${projectId}/cheatsheets`);
+  const { data: custom, failed, reload, setData } = useFetched<Cheatsheet[]>(`/api/projects/${projectId}/cheatsheets`);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<string | null>(null);
 
@@ -63,6 +66,7 @@ export function StackTab({ projectId, libraries, tech = [] }: { projectId: strin
             <input className="input w-search" type="search" aria-label="Filter dependencies" placeholder="Filter dependencies" value={query} onChange={(e) => setQuery(e.target.value)} />
             <span className="meta">{shown.length} of {libraries.length}</span>
           </div>
+          {failed && <LoadFailed what="The cheatsheets of this project" line {...failed} />}
           {groups.map(([label, libs]) => libs.length === 0 ? null : (
             <section key={label} className="stack-sm" aria-label={label}>
               <h2 className="section-title">{label} <span className="count">{libs.length}</span></h2>

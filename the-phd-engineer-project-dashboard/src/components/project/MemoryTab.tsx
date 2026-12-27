@@ -9,6 +9,7 @@ import { toast } from "../Toaster";
 import { Unsaved } from "../Unsaved";
 import { addWords, useDraft } from "../useDraft";
 import { EmptyState } from "../ui/EmptyState";
+import { LoadFailed } from "../ui/LoadFailed";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
@@ -31,13 +32,14 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
   const form = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
 
+  const reload = () => { kept.reload(); removed.reload(); };
+
   async function send(url: string, method: string, body?: unknown): Promise<boolean> {
     setBusy(true);
     const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
     setBusy(false);
     if (!res?.ok) { toast("That was not saved. Check the connection and try again.", "error"); return false; }
-    kept.reload();
-    removed.reload();
+    reload();
     return true;
   }
   const add = () => addWords(words, form.current, (sent) => send(base, "POST", { content: sent.text.trim(), app: app || undefined }));
@@ -48,7 +50,7 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
     <div className="stack">
       {apps.length > 0 && <div className="toolbar"><AppScopePicker apps={apps} value={app} onChange={setApp} noun="memory" /></div>}
 
-      <section ref={form} className="panel stack-sm" aria-labelledby="memory-add">
+      <section ref={form} className="panel stack-sm" aria-labelledby="memory-add" data-empty={!words.now?.text || undefined}>
         <h2 id="memory-add" className="section-title">New entry</h2>
         <MarkdownEditor key={app} value={words.now?.text ?? ""} onChange={(text) => words.set(text ? { text } : null)} rows={6} placeholder="A fact that is not obvious from the code" projectId={projectId} />
         <div className="cluster">
@@ -58,7 +60,8 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
       </section>
 
       {kept.data === undefined && <Spinner label="Loading memory" />}
-      {kept.data !== undefined && entries.length === 0 && <div className="panel"><EmptyState title="Nothing in memory yet." /></div>}
+      {kept.failed && <LoadFailed what="The memory" {...kept.failed} onRetry={reload} />}
+      {kept.data?.length === 0 && <div className="panel"><EmptyState title="Nothing in memory yet." /></div>}
       {entries.length > 0 && (
         <ul className="list card">
           {entries.map((m) => (
@@ -75,6 +78,7 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
         </ul>
       )}
 
+      {removed.failed && !kept.failed && <LoadFailed what="The removed entries" line {...removed.failed} />}
       {gone.length > 0 && (
         <details>
           <summary className="link">Removed ({gone.length})</summary>

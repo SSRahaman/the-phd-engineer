@@ -1,3 +1,4 @@
+import { noAnswer } from "@/lib/liveConnection";
 import { LIMIT_MS, send, type Reply } from "./api";
 import { withMoves, type BoardData, type Move } from "./model";
 
@@ -39,20 +40,14 @@ export function boardStore(initial: BoardData) {
     if (held) { wanted = true; return; }
     const mine = ++asked, known = moves.filter((m) => m.saved);
     set({ loading: true });
-    try {
-      const res = await fetch(`/api/boards/${initial.id}?list=1`, { cache: "no-store", signal: AbortSignal.timeout(LIMIT_MS) });
-      if (!res.ok) throw new Error("Board unavailable");
-      const next: BoardData = await res.json();
-      if (mine !== asked) return;
-      answer = next;
-      moves = moves.filter((m) => !known.includes(m));
-      set({ failed: false });
-      if (!held) draw();
-    } catch {
-      if (mine === asked) set({ failed: true });
-    } finally {
-      if (mine === asked) set({ loading: false });
-    }
+    const next = await fetch(`/api/boards/${initial.id}?list=1`, { cache: "no-store", signal: AbortSignal.timeout(LIMIT_MS) })
+      .then((r) => (r.ok ? (r.json() as Promise<BoardData>) : null), () => { noAnswer(); return null; }).catch(() => null);
+    if (mine !== asked) return;
+    set({ loading: false, failed: !next });
+    if (!next) return;
+    answer = next;
+    moves = moves.filter((m) => !known.includes(m));
+    if (!held) draw();
   }
 
   /** Ask soon: a burst of events (one move publishes two or three) becomes ONE request. A move on its way asks when it is saved. */

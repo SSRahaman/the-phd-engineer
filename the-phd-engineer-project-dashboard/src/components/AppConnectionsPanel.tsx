@@ -7,8 +7,9 @@ import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
 import { ConnectionRow, useProjectApps } from "./project/Connect";
 import { Field } from "./ui/Field";
+import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
-import { useFetched } from "./ui/useFetched";
+import { anyFailed, useFetched } from "./ui/useFetched";
 
 /*
   Connections of ONE app of a bench.
@@ -40,7 +41,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
 
   const picked = projects.data?.find((p) => p.id === form?.pick) ?? null;
   const toBench = !!picked && hasFramework(picked.framework, "frappe");
-  const farApps = useProjectApps(toBench && picked ? picked.id : null);
+  const { apps: farApps, failed: appsFailed } = useProjectApps(toBench && picked ? picked.id : null);
   // An app cannot connect to itself, so this bench's own app is never on offer.
   const offered = (farApps ?? []).filter((a) => !(picked?.id === projectId && a === app));
 
@@ -75,16 +76,18 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
   const all = conns.data?.connections ?? [];
   const outgoing = all.filter((c) => !c.inbound);
   const incoming = all.filter((c) => c.inbound);
+  const failed = anyFailed(conns, projects);
 
   return (
     <section className="panel" aria-labelledby="app-connections-title">
       <header className="panel-header">
         <h2 id="app-connections-title" className="section-title">Connections of {app}</h2>
-        {!form && <button type="button" className="btn btn-sm" onClick={() => setForm(EMPTY)}><Plus size={13} aria-hidden /> Connect a project</button>}
+        {!form && <button type="button" className="btn btn-sm" disabled={!projects.data} onClick={() => setForm(EMPTY)}><Plus size={13} aria-hidden /> Connect a project</button>}
       </header>
       <div className="stack">
         {conns.data === undefined && <Spinner label="Loading connections" />}
-        {conns.data !== undefined && all.length === 0 && !form && <p className="muted">Nothing is connected to this app.</p>}
+        {failed && <LoadFailed what="The connected projects" line {...failed} />}
+        {conns.data && all.length === 0 && !form && <p className="muted">Nothing is connected to this app.</p>}
 
         {outgoing.length > 0 && (
           <ul className="list">
@@ -111,7 +114,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
             </Field>
             {toBench && (
               <Field label={`Apps of ${picked?.name ?? "the bench"}`}>
-                {farApps === undefined ? <Spinner label="Reading its apps" />
+                {farApps === undefined ? (appsFailed ? <LoadFailed what="The apps of that bench" line {...appsFailed} /> : <Spinner label="Reading its apps" />)
                   : offered.length === 0 ? <p className="muted">No device has reported the apps of that bench.</p>
                   : <MultiSelect values={form.apps} onChange={(apps) => setForm({ ...form, apps })} noun="apps" placeholder="Choose apps" ariaLabel={`Apps of ${picked?.name ?? "the bench"}`} options={offered.map((a) => ({ value: a, label: a }))} />}
               </Field>
@@ -123,7 +126,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
               <input className="input" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
             </Field>
             <div className="cluster">
-              <button type="submit" className="btn btn-primary" disabled={busy || !form.pick}>Connect</button>
+              <button type="submit" className="btn btn-primary" disabled={busy || !form.pick || !!appsFailed}>Connect</button>
               <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
             </div>
           </form>
