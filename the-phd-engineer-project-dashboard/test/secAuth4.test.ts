@@ -294,6 +294,7 @@ const STUBS: Record<string, string> = {
   "next/navigation": "export function useRouter() { return { refresh() {} }; }",
   "next/link": "import { createElement } from 'react'; export default function Link(p) { return createElement('a', { href: p.href, className: p.className }, p.children); }",
   "@/components/ui/LiveRefresh": "export function LiveRefresh() { return null; }",
+  "../ui/Drawer": "export function Drawer(p) { return p.open ? p.children : null; }",
   "@/components/devices/DeviceRow": "export function DeviceRow() { return null; }",
   "@/lib/store": "export async function getStore() { return { listProjects: async () => globalThis.__a4Page.projects }; }",
   "@/lib/agentDownload": "export async function packagedVersion() { return '0.3.2'; }",
@@ -310,12 +311,14 @@ const ui = await (async () => {
         import { renderToStaticMarkup } from "react-dom/server";
         import { TokensTab } from "@/components/access/TokensTab";
         import { AppsTab } from "@/components/access/AppsTab";
+        import { PersonSignIns } from "@/components/access/PersonSignIns";
         export { default as DevicesPage } from "@/app/devices/page";
         export { DeviceRow } from "@/components/devices/DeviceRow";
         import { DeviceRow as RealRow } from "./src/components/devices/DeviceRow";
         export const deviceRow = (device) => renderToStaticMarkup(createElement(RealRow, { device }));
         export const tokensTab = () => renderToStaticMarkup(createElement(TokensTab, { canAdmin: false }));
-        export const appsTab = () => renderToStaticMarkup(createElement(AppsTab));`,
+        export const appsTab = () => renderToStaticMarkup(createElement(AppsTab));
+        export const signIns = (person) => renderToStaticMarkup(createElement(PersonSignIns, { person, self: false, onClose() {} }));`,
       resolveDir: root, loader: "tsx", sourcefile: "secAuth4-ui.tsx",
     },
     bundle: true, write: false, format: "cjs", platform: "node", jsx: "automatic", logLevel: "silent",
@@ -329,7 +332,7 @@ const ui = await (async () => {
   const file = path.join(DATA, "secAuth4-ui.cjs");
   writeFileSync(file, out.outputFiles[0].text);
   return createRequire(import.meta.url)(file) as {
-    tokensTab(): string; appsTab(): string; DevicesPage(): Promise<unknown>; DeviceRow: unknown; deviceRow(device: unknown): string;
+    tokensTab(): string; appsTab(): string; signIns(person: unknown): string; DevicesPage(): Promise<unknown>; DeviceRow: unknown; deviceRow(device: unknown): string;
   };
 })();
 const g = globalThis as unknown as { __a4Lists: Record<string, unknown>; __a4Page: { projects: unknown[]; devices: unknown[] } };
@@ -344,6 +347,17 @@ test("Access → Tokens and Connected apps say when the list was cut short, and 
   g.__a4Lists = { "/api/access/tokens": { tokens: [token], complete: true }, "/api/access/clients": { clients: [app], complete: true } };
   assert.doesNotMatch(ui.tokensTab(), /Not every token/);
   assert.doesNotMatch(ui.appsTab(), /Not every app/);
+});
+
+test("People → Sign-ins shows an owner the tokens of that person, with Revoke", () => {
+  // Nobody but the person saw a key of theirs, and an owner who removed their lost computer was sent to a list without it.
+  const token = (tid: string, kind: string, userId: string) => ({ tid, kind, name: `${kind} of ${userId}`, prefix: "phd_ab", scopes: ["read"], deviceId: null, clientId: null, userId, userName: userId, createdAt: nowIso, lastUsedAt: null, expiresAt: null });
+  g.__a4Lists = { "/api/access/sessions?user=sam": { sessions: [] }, "/api/access/tokens?all=1": { tokens: [token("a", "api", "sam"), token("b", "device", "sam"), token("c", "oauth_access", "sam"), token("d", "api", "kim")] } };
+  const shown = ui.signIns({ id: "sam", name: "Sam" });
+  const [devices, tokens] = shown.split('id="person-tokens"');
+  assert.deepEqual([...devices.matchAll(/row-title">([^<]+)/g)].map((m) => m[1]), ["device of sam"]);
+  assert.deepEqual([...(tokens ?? "").matchAll(/row-title">([^<]+)/g)].map((m) => m[1]), ["api of sam"]);
+  assert.match(tokens, />Revoke</);
 });
 
 test("the Devices page tells each row whose device it is, so a member is not offered Rename / Remove on someone else's", async () => {

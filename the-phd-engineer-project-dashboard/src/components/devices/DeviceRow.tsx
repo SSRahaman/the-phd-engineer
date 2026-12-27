@@ -52,7 +52,8 @@ interface Removed { openKey?: string | null; alsoOut?: string[] }
 
 export function DeviceRow({ device: d }: { device: DeviceRowData }) {
   const refresh = useRefresh();
-  const canManage = canManageDevice(useRuntime(), d.userId);
+  const viewer = useRuntime();
+  const canManage = canManageDevice(viewer, d.userId);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(d.name);
   const [busy, setBusy] = useState(false);
@@ -87,6 +88,8 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
   }
   const seen = () => { setRemoved(null); refresh(); };
   const openKey = removed?.openKey, alsoOut = removed?.alsoOut ?? [];
+  // Tokens lists one's own keys. An owner finds the key of somebody else beside that person.
+  const others = viewer.authRequired && !!d.userId && d.userId !== viewer.user?.id;
 
   return (
     <li className="row row-top">
@@ -124,11 +127,11 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
       </span>
       <Dialog open={removed !== null} onClose={seen} title={openKey ? `${d.name} is not signed out yet` : "Other computers are signed out too"}
         footer={<>
-          {openKey && <Link href="/access?tab=tokens" className="btn btn-primary">Open Tokens</Link>}
+          {openKey && <Link href={`/access?tab=${others ? "people" : "tokens"}`} className="btn btn-primary">{others ? "Open People" : "Open Tokens"}</Link>}
           <button type="button" className={openKey ? "btn" : "btn btn-primary"} onClick={seen}>Close</button>
         </>}>
         <div className="stack">
-          {openKey && <p>{d.name} is off the list of devices. It signed in with the access key “{openKey}”, and that key still works, because another computer can be using it. Whoever made the key revokes it under Access → Tokens. After that, every computer with this key has to sign in again.</p>}
+          {openKey && <p>{d.name} is off the list of devices. It signed in with the access key “{openKey}”, and that key still works, because another computer can be using it. Revoke it under {others ? "Access → People, with Sign-ins beside the person" : "Access → Tokens"}. After that, every computer with this key has to sign in again.</p>}
           {alsoOut.length > 0 && <p>{!openKey && `${d.name} was removed and signed out. `}An access key that belonged to it is revoked now. These computers used the same key: {alsoOut.join(", ")}. Run <code className="code">phd login</code> there to sign in again.</p>}
         </div>
       </Dialog>

@@ -100,8 +100,8 @@ in a Utho bucket too, is
 
 You cannot switch off the last way in that you use yourself, so you cannot lock yourself out.
 Switching a way off stops new sign-ins with it; browsers already signed in stay until you sign
-them out. **Access → People → Sign-ins** shows one person's browsers and computers and signs them
-out of one or all. Everyone sees their own under **Access → Browser sessions**. Computers signed in
+them out. **Access → People → Sign-ins** shows one person's browsers, computers and tokens and signs
+them out of one or all. Everyone sees their own under **Access → Browser sessions**. Computers signed in
 with `phd login` and API tokens have their own screens and are not touched by these limits.
 
 **Optional: your own web address.** See "Your own domain" in the same guide.

@@ -1354,7 +1354,7 @@ Open **Access** and choose the tab. On a phone, swipe the tabs sideways to see t
 
 | Tab in Access | What you can stop there |
 |---|---|
-| **People** | A person. **Sign-ins** shows their browsers and computers. **Turn off** signs them out everywhere, and they cannot sign in until you choose **Turn on**. **Remove** deletes the account |
+| **People** | A person. **Sign-ins** shows their browsers, computers and tokens. **Turn off** signs them out everywhere, and they cannot sign in until you choose **Turn on**. **Remove** deletes the account |
 | **Browser sessions** | A browser where you are signed in |
 | **Devices** | A computer that uses \`phd\` |
 | **Connected apps** | A program that signed in through the browser |

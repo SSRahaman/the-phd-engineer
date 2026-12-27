@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { fmtDate, plural } from "@/lib/fmt";
 import { ConfirmButton } from "../ConfirmButton";
 import { toast } from "../Toaster";
@@ -13,8 +13,8 @@ import type { AccessToken, BrowserSession, Person } from "./types";
 import { useAccessList } from "./useAccessList";
 
 /**
- * One person's sign-ins, for an owner (People → Sign-ins): the browsers they are signed in on and
- * the computers signed in with `phd login`, each with its way out.
+ * One person's sign-ins, for an owner (People → Sign-ins): the browsers they are signed in on, the
+ * computers signed in with `phd login` and the tokens they made, each with its way out.
  *
  * >>> The server decides who may see this (`/api/access/sessions?user=` and `tokens?all=1` need the
  * admin permission); the People tab, where this opens, is only offered to owners.
@@ -35,7 +35,7 @@ function Lists({ person, self }: { person: Person; self: boolean }) {
   const tokens = useAccessList<{ tokens: AccessToken[] }>("/api/access/tokens?all=1");
   const [failure, setFailure] = useState("");
   const browsers = sessions.data?.sessions ?? [];
-  const devices = (tokens.data?.tokens ?? []).filter((t) => t.kind === "device" && t.userId === person.id);
+  const theirs = (tokens.data?.tokens ?? []).filter((t) => t.userId === person.id);
   const others = browsers.filter((s) => !(self && s.current)).length + (sessions.data?.more ? 1 : 0);
 
   async function signOut(s: BrowserSession) {
@@ -61,7 +61,7 @@ function Lists({ person, self }: { person: Person; self: boolean }) {
     const r = await request("DELETE", `/api/access/tokens/${encodeURIComponent(t.tid)}`);
     if (!r.ok) { setFailure(explain(r, `${t.name} was not revoked.`)); return; }
     setFailure("");
-    toast(`Revoked ${t.name}. It has to sign in again.`, "success");
+    toast(`Revoked ${t.name}. ${t.kind === "device" ? "It" : "Whatever used it"} has to sign in again.`, "success");
     tokens.reload();
   }
 
@@ -105,29 +105,39 @@ function Lists({ person, self }: { person: Person; self: boolean }) {
 
       <section className="stack-sm" aria-labelledby="person-devices">
         <h3 id="person-devices" className="section-title">Devices</h3>
-        {tokens.failed && <LoadFailed what="The devices" line {...tokens.failed} />}
+        {tokens.failed && <LoadFailed what="The devices and tokens" line {...tokens.failed} />}
         {!tokens.loaded ? <p className="cluster muted"><Spinner /> Loading</p>
           : tokens.failed && !tokens.failed.stale ? null
-          : devices.length === 0 ? <p className="muted">No computer is signed in with <code className="code">phd login</code>.</p>
-          : (
-            <ul className="list">
-              {devices.map((t) => (
-                <li key={t.tid} className="row">
-                  <span className="row-main">
-                    <span className="row-title">{t.name}</span>
-                    <span className="row-meta">
-                      <span>Approved <RelativeTime iso={t.createdAt} /></span>
-                      <span>{t.lastUsedAt ? <>Last used <RelativeTime iso={t.lastUsedAt} /></> : "Never used"}</span>
-                    </span>
-                  </span>
-                  <span className="row-end">
-                    <ConfirmButton className="btn btn-sm btn-danger" question="Revoke this device?" confirmLabel="Revoke" onConfirm={() => void revoke(t)}>Revoke</ConfirmButton>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          : <Tokens rows={theirs.filter((t) => t.kind === "device")} since="Approved" question="Revoke this device?" onRevoke={revoke}
+              empty={<>No computer is signed in with <code className="code">phd login</code>.</>} />}
       </section>
+
+      {tokens.data && <section className="stack-sm" aria-labelledby="person-tokens">
+        <h3 id="person-tokens" className="section-title">Tokens</h3>
+        <Tokens rows={theirs.filter((t) => t.kind === "api")} since="Created" question="Revoke this token?" onRevoke={revoke} empty="No tokens." />
+      </section>}
     </div>
+  );
+}
+
+function Tokens({ rows, since, question, empty, onRevoke }: { rows: AccessToken[]; since: string; question: string; empty: ReactNode; onRevoke: (t: AccessToken) => Promise<void> }) {
+  if (rows.length === 0) return <p className="muted">{empty}</p>;
+  return (
+    <ul className="list">
+      {rows.map((t) => (
+        <li key={t.tid} className="row">
+          <span className="row-main">
+            <span className="row-title">{t.name}</span>
+            <span className="row-meta">
+              <span>{since} <RelativeTime iso={t.createdAt} /></span>
+              <span>{t.lastUsedAt ? <>Last used <RelativeTime iso={t.lastUsedAt} /></> : "Never used"}</span>
+            </span>
+          </span>
+          <span className="row-end">
+            <ConfirmButton className="btn btn-sm btn-danger" question={question} confirmLabel="Revoke" onConfirm={() => void onRevoke(t)}>Revoke</ConfirmButton>
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
