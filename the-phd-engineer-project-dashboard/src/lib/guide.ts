@@ -435,9 +435,9 @@ If a part could not be searched, the box says so.`,
 
 ### Use a skill
 
-Claude sees the list of published skills and opens the one a task needs. To ask for one by name, type \`//\` in the **Prompt** tab of a project and choose it.
+Claude sees the list of published skills and opens the one a task needs. To ask for one by name, open the **Prompt** tab of a project and scroll down to **2. Request**. Type \`//\` there and choose the skill.
 
-The skills Claude used in a project are listed in its **Prompt** tab, and the prompt tells Claude to read them before the next work. Choose **Remove** if one does not belong there. **Add back** brings it back.
+The skills Claude used in a project are listed in the same tab, under **Skills used in this project**, and the prompt tells Claude to read them before the next work. Choose **Remove** if one does not belong there. **Add back** brings it back.
 
 If a skill is missing, Claude says so and offers to write it.
 
@@ -458,7 +458,7 @@ A skill sent by Claude, by a computer or by a team member waits for the owner. N
 1. As the owner, open [Skills](/skills).
 2. Mark the skills.
 3. Choose **Enable auto-sync**.
-4. On each computer, open Terminal and run \`phd skills auto on\` in any folder.
+4. On each [connected computer](/guide?section=connect), open Terminal and run \`phd skills auto on\` in any folder.
 
 ![Two marked skills, with Enable auto-sync above the list](/guide/skills-auto-sync.webp)
 

@@ -6,7 +6,7 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 
 ## Keep a working rule
 
-1. Choose **SOP**. This stands for standard operating procedure. Read the starter steps already there.
+1. Choose **SOP**. This stands for standard operating procedure. A new project already has some rules, so your list is longer than the one in the picture.
 2. Scroll down to **New step**, below the last rule. Type a rule you can check, such as “Run the tests before you say it is finished.”
 3. Choose **Add step**. The two small boxes above it can stay empty, unless the rule is for one folder or needs a named skill.
 
@@ -20,15 +20,20 @@ Here is a request that you can adapt.
 
 > Look at the “Add a Contact button” card on the My website board. Tell me where the button should go and how you would test it on a phone and a laptop. Wait for my approval before editing any files.
 
-1. Choose **Prompt** and read **1. Before work starts**. Below it you see which projects are connected. A connection can bring another project’s context into your request.
+1. Choose **Prompt**. The parts **1. Before work starts** and **3. When work is done** are written for Claude. They are ready, and you can leave them as they are.
 2. Scroll down to **2. Request**. Write the result you want into the box.
-3. Below the box, read **3. When work is done**.
-4. Scroll up again and choose **Copy whole prompt** at the top. The button **Copy** above the box takes only your request, without parts 1 and 3.
-5. Start Claude Code in the [linked folder](05-connect-mac.md). Paste the prompt, review it and send it.
+3. Scroll up again and choose **Copy whole prompt** at the top. Each button named only **Copy** takes one part.
+4. Open Terminal in the [linked folder](05-connect-mac.md). On a Mac, type `cd` and a space, drag the folder from Finder into Terminal and press Return.
+5. Type `claude` and press Return. Claude Code starts.
+6. Paste the prompt, review it and send it.
+
+![The top of the Prompt tab, with Copy whole prompt above part 1](screen%20shots/prompt-copy.webp)
 
 ![The box 2. Request with a request in it, and the words Saved to dashboard above it](screen%20shots/prompt-request.webp)
 
 **You should see** the words **Saved to dashboard** above the box a moment after you stop typing. Your latest request is always kept there. Keep older versions in **Knowledge → Notes** if you want a history.
+
+If the project is connected to others, the prompt names them too. You see them under **Connected projects**.
 
 Copying by itself does not start a job. Claude begins when you send the prompt. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
 
@@ -41,7 +46,7 @@ You can move a card or rewrite its text at any time. Claude cannot undo it by ac
 | Move a card to **Done** | Moves it to **Testing** | The card stays in **Done**. Claude is told where it is and who moved it. |
 | Rewrite a description, or a step in **SOP** | Sends a text it began before yours | Your text stays. Claude is given it and asked to add its part. |
 
-This covers the lane, the description and the steps in **SOP**, and the description, the setup steps and the two texts for Claude under **Overview → Edit**. For the title, the tags and the priority, the last change counts.
+This covers the lane and the description of a card, the steps in **SOP**, and the project’s description, setup steps and two texts for Claude under **Overview → Edit**. For the title, the tags and the priority of a card, the last change counts.
 
 **If the connection drops** while Claude adds a card or a note, Claude may send it again. Within 10 minutes the dashboard keeps it once. To see what happened to a card, open it and read **History**.
 
@@ -63,9 +68,7 @@ To ask for one skill by name, type `//` in the request and choose it. When Claud
 
 You are on a train, or the dashboard is asleep. Claude Code starts all the same, after four seconds at most, and you see one line:
 
-```text
-PhD Engineer: the dashboard did not answer. Claude starts with the copy on this computer, from 3 h ago.
-```
+> PhD Engineer: the dashboard did not answer. Claude starts with the copy on this computer, from 3 h ago.
 
 - **Claude knows** the open cards, the notes on them, the memory and the last log entries, as they were at that time. It also knows that they may have changed, and is told to ask the dashboard once more before it begins.
 - **Until the dashboard answers**, Claude cannot move a card or write in the log. When you are online again, ask it to read the project again and to write down what it did.
@@ -79,7 +82,7 @@ No such line appears on a computer that has never synced this project. Claude th
 
 1. In **Prompt → 2. Request**, type your request. Leave out passwords and keys.
 2. Wait for **Saved to dashboard** above the box, as in the picture under [Prepare one request](#prepare-one-request).
-3. On the other computer, sign in with the same account. Open the same project and app, and choose **Prompt**.
+3. On the other computer, sign in with the same account. Open the same project and choose **Prompt**. On a Frappe bench, choose the same app too.
 
 **You should see** your last saved text. To start fresh, clear the box and wait for **Saved to dashboard** again.
 
@@ -166,7 +169,7 @@ The percentages measure the size of recognized source files in bytes. They say n
 
 ## Check whether a computer is up to date with GitHub
 
-First [save the repository address and account](03-github.md) in the dashboard. On the computer, use the [linked folder](05-connect-mac.md) for that same repository. Your Git branch must track a branch on GitHub.
+First [save the repository address and account](03-github.md) in the dashboard. On the computer, use the [linked folder](05-connect-mac.md) for that same repository. Its Git branch must track a branch on GitHub. In a folder that came from GitHub with `git clone`, it does.
 
 1. In Terminal inside that folder, run `phd status`. Check the project before continuing.
 2. Run `phd git --fetch`. This gets the latest Git history and reports the state of this computer. It leaves your working files in place.
@@ -193,11 +196,11 @@ In **Committed differences**, **A** means added on the device, **M** means modif
 
 ## Ask Claude to keep the instructions current
 
-The standing SOP, project prompts and fetch reminders ask Claude to maintain both kinds of documentation. Try this after a feature change.
+At every start, Claude is told to keep two sets of pages up to date: one for developers and one for the people who use your product. After a change you can also ask for it, for example like this.
 
 > Update the developer page with the change, setup steps and tests. Update the user page with the exact steps and a current screenshot. Review outdated pages. Run phd docs sync and tell me about any conflicts.
 
-Check both audiences in [Knowledge → Docs](08-knowledge.md). A sync confirms that the files agree. Read the pages to check that the instructions still match what the product does.
+Look at both sets in [Knowledge → Docs](08-knowledge.md), under **For developers** and **For users**. A sync confirms only that the files agree. Read the pages to check that they still match what the product does.
 
 ---
 
