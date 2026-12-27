@@ -148,7 +148,10 @@ test("a bench without a project app says so in the table of a group, and names t
   await store.updateProject(p.id, { framework: "frappe", groupId: group.id });
   await store.updateProject(site.id, { groupId: group.id });
   const row = async () => only((await read(site.id)).rows.find((r) => r.projectId === p.id)!, "needsApp", "reported", "webUrl", "account");
-  assert.deepEqual(await row(), { needsApp: false, reported: null, webUrl: null, account: { state: "none", login: null } }, "no computer has sent it");
+  const nothing = { needsApp: false, reported: null, webUrl: null, account: { state: "none", login: null } };
+  assert.deepEqual(await row(), nothing, "no computer has sent it");
+  await report(p.id, "Laptop", "2026-12-27T09:00:00.000Z", []);
+  assert.deepEqual(await row(), nothing, "a report without any app is no reason to choose one");
   const at = "2026-12-27T10:00:00.000Z", sales = "https://github.com/demo-work/sales_app";
   await report(p.id, "Laptop", at, [{ app: "sales_app", root: "/bench/apps/sales_app", branch: "main", remoteUrl: sales }, { app: "school_app", root: "/bench/apps/school_app", branch: "main", remoteUrl: "https://github.com/demo-school/school_app" }]);
   assert.deepEqual(await row(), { needsApp: true, reported: { by: "Laptop", at }, webUrl: null, account: { state: "none", login: null } });

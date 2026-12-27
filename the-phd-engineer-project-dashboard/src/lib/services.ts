@@ -99,7 +99,7 @@ const reportsOf = (p: Pick<Project, "frappeApp">, app: string | null, snaps: Git
 
 /** The computers sent the apps of a bench, and nobody has chosen which of them is the project's. So nothing is known of "the" repository. */
 export const needsApp = (p: Pick<Project, "frappeApp">, app: string | null, snaps: GitSnapshot[]): boolean =>
-  !app && !p.frappeApp && snaps.length > 0 && !reportsOf(p, app, snaps).length;
+  !app && !p.frappeApp && snaps.some((s) => s.repos.some((r) => r.app)) && !reportsOf(p, app, snaps).length;
 
 /**
  * The repository and the branch of a project, or of one app of a bench, as its computers sent them. For `forgeRepo`.
