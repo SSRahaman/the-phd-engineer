@@ -958,27 +958,25 @@ export class RowStore implements DataStore {
     ── the marks a person put on a Claude session (the transcript itself is read-only) ──
     >>> A row lives while ANY mark is set. Clearing the last one deletes it, so an untouched
     session leaves no trace — `mark()` is the single place that rule is enforced.
+    >>> WHY a write counts only while the row is the one that was read, and a new row has the session's id: a name and a
+    star can be set in the same moment. The first two became two rows, of which one hid the other, two cleared at once
+    left an empty row, and a star was lost with the name that was cleared (#card1566).
   */
   async listClaudeSessionMarks() { return sortRows(await this.d.find("claude_session_names"), ["updated_at", "desc"]).map(toSessionMark); }
-  private async mark(sid: string, patch: { name?: string | null; starred?: boolean }): Promise<ClaudeSessionMark | null> {
-    const cur = (await this.d.find("claude_session_names", { session_id: sid }, { limit: 1 }))[0];
+  private async mark(sid: string, patch: { name?: string | null; starred?: boolean }, tries = 5): Promise<ClaudeSessionMark | null> {
+    const table = "claude_session_names", cur = (await this.d.find(table, { session_id: sid }, { limit: 1 }))[0];
     const name = patch.name !== undefined ? (patch.name?.trim() || "") : ((cur?.name as string) ?? "");
     const starred = patch.starred !== undefined ? patch.starred : !!Number(cur?.starred ?? 0);
-    if (!name && !starred) {
-      if (cur) await this.d.write([{ op: "delete", table: "claude_session_names", id: cur.id as string }]);
-      return null;
+    const row: Row = { id: cur?.id ?? sid, session_id: sid, name, starred: starred ? 1 : 0, updated_at: now() };
+    const was = { table, id: String(row.id), expectedUpdatedAt: str(cur?.updated_at) ?? undefined };
+    try {
+      if (name || starred) await this.d.write([cur ? { op: "update", ...was, patch: row } : { op: "insert", table, row }]);
+      else if (cur) await this.d.write([{ op: "delete", ...was }]);
+    } catch (e) {
+      if (tries > 1 && (isStaleDoc(e) || isMissingRow(e) || /UNIQUE constraint failed/.test(String(e)))) return this.mark(sid, patch, tries - 1);
+      throw e;
     }
-    if (cur) {
-      // Only the mark that was set. The other one may have changed since the row was read.
-      const set: Row = { updated_at: now() };
-      if (patch.name !== undefined) set.name = name;
-      if (patch.starred !== undefined) set.starred = starred ? 1 : 0;
-      await this.d.write([{ op: "update", table: "claude_session_names", id: cur.id as string, patch: set }]);
-      return toSessionMark({ ...cur, ...set });
-    }
-    const row: Row = { id: id(), session_id: sid, name, starred: starred ? 1 : 0, updated_at: now() };
-    await this.d.write([{ op: "insert", table: "claude_session_names", row }]);
-    return toSessionMark(row);
+    return name || starred ? toSessionMark(row) : null;
   }
   async setClaudeSessionName(sid: string, name: string | null) { return this.mark(sid, { name }); }
   async setClaudeSessionStar(sid: string, starred: boolean) { return this.mark(sid, { starred }); }

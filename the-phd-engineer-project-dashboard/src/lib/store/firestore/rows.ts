@@ -346,10 +346,11 @@ export class FirestoreRows implements RowDriver {
    * An ordinary update carries no condition: it sends the fields it names and no others.
    */
   private async pack(ops: RowOp[]): Promise<Prim[]> {
-    // What is already stored as blobs matters for an update or a delete of a row that may have any.
+    // What is already stored as blobs matters for an update or a delete of a row that may have any, and a condition
+    // is held against the row as it is.
     const touched = new Map<string, DocumentReference>();
     for (const op of ops) {
-      if (op.op !== "insert" && BLOB_TABLES.has(op.table)) { const ref = this.coll(op.table).doc(assertKey(op.table, op.id)); touched.set(ref.path, ref); }
+      if (op.op !== "insert" && (BLOB_TABLES.has(op.table) || op.expectedUpdatedAt !== undefined)) { const ref = this.coll(op.table).doc(assertKey(op.table, op.id)); touched.set(ref.path, ref); }
     }
     const stored = new Map<string, DocumentData | null>();
     const stamps = new Map<string, Timestamp>();

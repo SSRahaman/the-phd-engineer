@@ -300,6 +300,19 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual((await store.listClaudeSessionMarks()).map((m) => [m.name, m.starred]), [["Login again", false]]);
   });
 
+  t("a session's name and its star, set or cleared in the same moment, are both what was asked for, in every order", async (store, driver) => {
+    let n = 0;
+    for (const was of [[null, false], ["Login", false], [null, true], ["Login", true]] as const) for (const name of ["Sign in", null]) for (const starred of [true, false]) for (const turns of orders(2, 2)) {
+      const sid = `session-${++n}`;
+      await store.setClaudeSessionName(sid, was[0]);
+      await store.setClaudeSessionStar(sid, was[1]);
+      const { answers, order } = await takingTurns(driver, turns, (s) => s.setClaudeSessionName(sid, name), (s) => s.setClaudeSessionStar(sid, starred));
+      const told = `${JSON.stringify(was)} to ${JSON.stringify([name, starred])}: ${order.join(", ")}`;
+      assert.deepEqual(answers.map((a) => a.status), ["fulfilled", "fulfilled"], told);
+      assert.deepEqual((await driver.find("claude_session_names", { session_id: sid })).map((m) => [m.name || null, !!m.starred]), name || starred ? [[name, starred]] : [], told);
+    }
+  });
+
   t("a change of something that is deleted in the same moment finds nothing, and nothing of it is stored", async (store, driver) => {
     const p = await store.createProject({ name: "Atlas", slug: "atlas" }), projectId = p.id;
     const [board] = await store.listBoards(projectId), lanes = await store.listColumns(board.id);
