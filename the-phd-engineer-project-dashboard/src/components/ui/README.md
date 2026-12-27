@@ -53,6 +53,9 @@ listens with `useLive`.
 `useFocusBack()` `→ [section, button, closing]` gives the focus back to the button that opened an editor. Both refs go on the
 elements, and `closing()` is called as the editor closes.
 
+`useEarlyWords(form)` `→ ready` is for a form that the server sends with its fields, such as the sign-in: words that were typed
+before the page's script was there are kept. Put `ref={form}` on the form and `disabled={busy || !ready}` on its button.
+
 Other hooks and constants: `useModal(ref, open, onClose)` (focus trap, Esc, scroll lock — used by
 `Dialog`, `Drawer` and the command palette; an element with `tabindex="-1"` is not a Tab stop
 for the trap), `useHydrated()`, `scrollWithin()` (brings an item into view in its own list, never moving the page), `tokens.ts` (`THEME_COLOR`, `THEME_KEY`).

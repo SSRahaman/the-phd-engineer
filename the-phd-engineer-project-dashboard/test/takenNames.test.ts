@@ -22,13 +22,19 @@ delete process.env.PHD_GCS_BUCKET;
 const { getStore, getObjectStore, resetStores } = await import("../src/lib/store");
 const { rowsInUse } = await import("./rowsInUse");
 const { deleteForGood } = await import("../src/lib/bin");
-const { listFileInfo } = await import("../src/lib/files");
+const { listFileInfo, listFiles } = await import("../src/lib/files");
 const { assetFileName, driveFileName, freeName } = await import("../src/lib/fileName");
+const { assetKey } = await import("../src/lib/storeFile");
+const { assetFolder } = await import("../src/lib/assetKey");
+const { isInvisible } = await import("../src/lib/docs/paths");
+const { subscribe } = await import("../src/lib/live");
+const search = await import("../src/app/api/drive/search/route");
 const upload = await import("../src/app/api/drive/upload/route");
 const docs = await import("../src/app/api/drive/doc/route");
 const node = await import("../src/app/api/drive/[id]/route");
 const raw = await import("../src/app/api/drive/[id]/raw/route");
 const newFolder = await import("../src/app/api/drive/folder/route");
+const assetFolders = await import("../src/app/api/projects/[id]/folders/route");
 const uploadAsset = await import("../src/app/api/projects/[id]/assets/route");
 const asset = await import("../src/app/api/assets/[id]/route");
 const trash = await import("../src/app/api/trash/[id]/route");
@@ -259,13 +265,103 @@ test("the older version of an asset waits for its project, and the sentence says
   await send("one"); await send("two");
   const [older] = await store.listTrash();
   await store.deleteProject(id);
-  assert.match((await restore(older)).error ?? "", /^“plan\.txt” can't come back yet\. Its project is in the Bin too\. Restore the project first, then try again\.$/);
+  assert.match((await restore(older)).error ?? "", /^“plan\.txt” can't come back yet\. Its project “Harbour” is in the Bin too\. Restore the project first, then try again\.$/);
+  await clear();
+});
+
+test("a file keeps its name in every script, wherever it comes from (#card1606)", async () => {
+  const drive = PLACES["the Drive"], given = "প্রতিবেদন ১.pdf", file = await read(await drive.send(given, "one"));
+  assert.equal(file.name, given);
+  const header = (await raw.GET(request("/raw?download=1", "GET"), ctx(file.id))).headers.get("content-disposition") ?? "";
+  assert.equal(decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(header)?.[1] ?? ""), given, "the download has it too");
+  assert.equal((await read(await drive.send("Größe.txt", "x"))).id, (await read(await drive.send("Gro\u0308ße.txt", "x"))).id, "written in two ways, it is one name");
+  assert.equal((await read(await drive.send(given, "two", "&taken=both"))).name, "প্রতিবেদন ১ 2.pdf");
+  assert.equal((await read(await docs.POST(request("/api/drive/doc", "POST", JSON.stringify({ name: "নোট ১/২", content: "x" }))))).name, "নোট ১_২.md");
+
+  await assetFolders.POST(request("/folders", "POST", JSON.stringify({ path: "ছবি/লোগো" })), ctx(projectId));
+  assert.ok((await store.listFolders(projectId)).some((f) => f.path === "ছবি/লোগো"), "a folder of assets keeps its letters too");
+  const logo = await (await uploadAsset.POST(request(`/x?folder=${encodeURIComponent("ছবি/লোগো")}&name=${encodeURIComponent("লোগো ১.png")}`, "POST", "png"), ctx(projectId))).json() as { folder: string; name: string };
+  assert.deepEqual([logo.folder, logo.name], ["ছবি/লোগো", "লোগো_১.png"]);
   await clear();
 });
 
 test("the names a file gets", async () => {
-  assert.deepEqual([driveFileName("C:\\Users\\me\\Größe 1.pdf"), driveFileName("a/b/c.txt"), driveFileName(""), assetFileName("my logo.png")], ["Gr__e 1.pdf", "c.txt", "file", "my_logo.png"]);
+  const drive: Array<[string, string]> = [
+    ["C:\\Users\\me\\Größe 1.pdf", "Größe 1.pdf"], ["Gro\u0308ße.pdf", "Größe.pdf"], ["প্রতিবেদন র\u200d্যাব.pdf", "প্রতিবেদন র\u200d্যাব.pdf"], ["تقرير 2.pdf", "تقرير 2.pdf"],
+    ["a/b/c.txt", "c.txt"], ["", "file"], ["..", "file"], ['a:b?"x"*.txt', "a_b__x__.txt"], ["photo\u202egnp.exe", "photognp.exe"], [" Screenshot 4.15\u202fPM.png", "Screenshot 4.15 PM.png"], ["a\ud800b.txt", "a_b.txt"],
+  ];
+  for (const [given, name] of drive) assert.equal(driveFileName(given), name, JSON.stringify(given));
+  assert.deepEqual(["my logo.png", "লোগো (২).png", "../x&y.svg"].map(assetFileName), ["my_logo.png", "লোগো__২_.png", "x_y.svg"], "no sign that means something in an address");
+  assert.deepEqual([[..."ক".repeat(300) + ".pdf"].join(""), "x".repeat(300)].map((n) => [...driveFileName(n)].length), [160, 160]);
+  assert.match(driveFileName(`${"ক".repeat(300)}.pdf`), /ক\.pdf$/, "a long name keeps its ending");
+  assert.match(assetKey("p1", "লোগো ২.png"), /^assets\/p1\/[\w-]+\/[_.\w-]+\.png$/, "the storage name stays plain: some disks take 255 bytes");
   const free = (used: string[], name: string) => freeName(name, async (names) => names.filter((n) => used.includes(n)));
   assert.deepEqual(await Promise.all([free([], "plan.md"), free(["plan.md"], "plan.md"), free(["plan.md", "plan 2.md"], "plan.md"), free(["README"], "README"), free([".env"], ".env")]), ["plan.md", "plan 2.md", "plan 3.md", "README 2", ".env 2"]);
   assert.equal(await free(["a.txt", ...Array.from({ length: 40 }, (_, i) => `a ${i + 2}.txt`)], "a.txt"), "a 42.txt", "asked for twenty at a time");
+});
+
+// A Bengali keyboard types "\u09df" as one sign, and NFC stores it as two. A Mac can send "ö" as two, and NFC stores one.
+test("a file is found by its name, however the word is typed (#card1606)", async () => {
+  const drive = PLACES["the Drive"], inDrive = async (q: string) => ((await (await search.GET(request(`/api/drive/search?q=${encodeURIComponent(q)}`, "GET"))).json()) as { nodes: Array<{ name: string }> }).nodes.map((n) => n.name);
+  const onFiles = async (q: string) => (await listFiles({ q })).files.map((f) => f.name);
+  await drive.send("নি\u09dfম.txt", "rules"); await drive.send("Größe.txt", "size");
+  await drive.send("র\u200d্যাব.txt", "joined");
+  for (const [typed, name] of [["র্যাব", "র\u200d্যাব.txt"], ["নি\u09dfম", "নি\u09af\u09bcম.txt"], ["\u09df", "নি\u09af\u09bcম.txt"], ["Gro\u0308ße", "Größe.txt"], ["GRÖ", "Größe.txt"]]) {
+    assert.deepEqual(await inDrive(typed), [name], `the Drive, ${JSON.stringify(typed)}`);
+    assert.deepEqual(await onFiles(typed), [name], `Files, ${JSON.stringify(typed)}`);
+  }
+  await clear();
+});
+
+test("a file that is renamed is one name with the file that is uploaded later (#card1606)", async () => {
+  const drive = PLACES["the Drive"], { id } = await read(await drive.send("a.txt", "one"));
+  await node.PATCH(request("/x", "PATCH", JSON.stringify({ name: "নি\u09dfম.txt" })), ctx(id));
+  const again = await read(await drive.send("নি\u09dfম.txt", "two"));
+  assert.deepEqual([again.id, again.replaced], [id, true]);
+  // The box for the new name begins with the old one. Emoji count twice in JavaScript, and an upload counts letters.
+  const long = `${"👩".repeat(100)}.pdf`, photo = await read(await drive.send(long, "three"));
+  assert.equal((await read(await node.PATCH(request("/x", "PATCH", JSON.stringify({ name: long })), ctx(photo.id)))).name, long, "the ending is still there");
+  assert.equal((await read(await node.PATCH(request("/x", "PATCH", JSON.stringify({ name: "\u200b" })), ctx(photo.id)))).name, long, "a name that nobody sees is none");
+  assert.equal((await newFolder.POST(request("/api/drive/folder", "POST", JSON.stringify({ name: "\u200b" })))).status, 400, "of a folder too");
+  await clear();
+});
+
+test("a folder of assets has a name that can be seen, and no folder looks like another one (#card1606)", async () => {
+  const made = async (path: string) => { const r = await assetFolders.POST(request("/folders", "POST", JSON.stringify({ path })), ctx(projectId)); return r.ok ? ((await r.json()) as { path: string }).path : r.status; };
+  assert.equal(await made("👨\u200d👩\u200d👧"), 400, "nothing of it is left");
+  for (const same of ["icons", "icons\u3164", "🖼\ufe0ficons", "icons\u200d", "\u200bicons"]) assert.equal(await made(same), "icons", JSON.stringify(same));
+  // Claude asks for the files of a folder by the name a person typed, and the page asks which names are taken where its files will go.
+  const listed = async (folder: string) => ((await (await uploadAsset.GET(request(`/x?folder=${encodeURIComponent(folder)}`, "GET"), ctx(projectId))).json()) as Array<{ name: string }>).map((a) => a.name);
+  await uploadAsset.POST(request(`/x?folder=${encodeURIComponent("নি\u09dfম")}&name=a.png`, "POST", "png"), ctx(projectId));
+  assert.deepEqual([await listed("নি\u09dfম"), await listed("নি\u09af\u09bcম"), await listed("???")], [["a.png"], ["a.png"], []]);
+  await clear();
+});
+
+test("the name of a document stays the same when it is saved under it again (#card1606)", async () => {
+  const save = async (name: string) => read(await docs.POST(request("/api/drive/doc", "POST", JSON.stringify({ name, content: "x" }))));
+  const first = await save("x".repeat(170)), again = await save(first.name);
+  assert.deepEqual([again.id, again.name, [...first.name].length], [first.id, first.name, 160]);
+  await clear();
+});
+
+// Half of an emoji is no valid text: a database can refuse it, and the file could not be deleted.
+test("the Bin and the message to other pages say the whole name of a file (#card1606)", async () => {
+  const drive = PLACES["the Drive"], told: string[] = [], stop = subscribe((e) => { if (e.text) told.push(e.text); });
+  const { id, name } = await read(await drive.send(`a${"🎉".repeat(159)}`, "x")); stop();
+  await drive.remove(id);
+  assert.deepEqual([(await store.listTrash(1))[0].label, told], [name, [`uploaded ${name} to Drive`]]);
+  await clear();
+});
+
+// Page and server give a name one after the other, and Claude saves under the name it was told.
+test("a name that was given once stays as it is, and nothing hides in it (#card1606)", () => {
+  const signs = ["a", "é", "e", "\u0301", "\u0308", "ক", "\u09df", "\u09bc", "\u200d", "\u200c", "\u200b", "\u00ad", "\ufeff", "\u202e", "\u3164", "\u034f", "\ufe0f", "\u{e0100}", "👩", "🖼", ".", ".", "/", " ", "\t", "\u202f", ":", "%", "_", "\ud800", "\u0085"];
+  let seed = 7; const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  for (const [what, rule] of Object.entries({ driveFileName, assetFileName, assetFolder })) for (let i = 0; i < 20000; i++) {
+    const given = Array.from({ length: next(9) + (i % 50 ? 0 : 155) }, () => signs[next(signs.length)]).join(""), name = rule(given), said = `${what} ${JSON.stringify(given)} -> ${JSON.stringify(name)}`;
+    assert.equal(rule(name), name, `${said}, and then another one`);
+    assert.equal(name, name.normalize("NFC"), said);
+    assert.equal(name, name.trim(), said);
+    assert.ok(![...name].some((c) => c !== "\u200d" && c !== "\u200c" && isInvisible(c.codePointAt(0)!)) && !/(^|[ -~])[\u200c\u200d\ufe0f]/.test(name), `${said} hides a sign`);
+  }
 });

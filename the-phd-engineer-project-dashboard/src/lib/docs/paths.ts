@@ -150,6 +150,8 @@ const INVISIBLE: readonly (readonly [number, number])[] = [
   [0xe0000, 0xe007f], // tag characters
 ];
 
+export const isInvisible = (cp: number): boolean => INVISIBLE.some(([lo, hi]) => cp >= lo && cp <= hi);
+
 const FORBIDDEN = new Set(["<", ">", ":", '"', "|", "?", "*"]);
 const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
@@ -162,7 +164,7 @@ function segmentProblem(seg: string): string | null {
     // garble a log line or the screen.
     if (cp <= 0x1f || cp === 0x7f) return "Names cannot contain control characters (tabs, line breaks and the like).";
     if (cp >= 0xd800 && cp <= 0xdfff) return "Names must be valid text (this one holds a broken character).";
-    if (INVISIBLE.some(([lo, hi]) => cp >= lo && cp <= hi)) {
+    if (isInvisible(cp)) {
       return "Names cannot contain invisible characters (zero-width spaces and joiners, direction marks, soft hyphens and the like).";
     }
     if (FORBIDDEN.has(ch)) return 'Names cannot contain any of < > : " | ? *';

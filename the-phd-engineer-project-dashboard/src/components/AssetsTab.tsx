@@ -2,9 +2,10 @@
 import { useRef, useState } from "react";
 import { FileText, FolderInput, FolderPlus, Plus, Star, Trash2, Upload, X } from "lucide-react";
 import { assetFolder } from "@/lib/assetKey";
-import { assetFileName } from "@/lib/fileName";
+import { assetFileName, lookedFor } from "@/lib/fileName";
 import { humanBytes } from "@/lib/fmt";
 import { AppScopePicker, useBenchApps } from "./AppScope";
+import { failure, send as request } from "./board/api";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { PromptButton } from "./PromptButton";
@@ -92,8 +93,8 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
   const failed = anyFailed(folders, assets);
   const folderList = folders.data ?? [];
   const all = assets.data ?? [];
-  const q = query.trim().toLowerCase();
-  const shown = all.filter((a) => a.folder === folder && (!q || a.name.toLowerCase().includes(q) || a.tags.some((t) => t.includes(q))));
+  const q = lookedFor(query.trim());
+  const shown = all.filter((a) => a.folder === folder && (!q || [a.name, ...a.tags].some((t) => lookedFor(t).includes(q))));
   const iconAssets = all.filter((a) => a.folder === "icons" && isImage(a));
   const iconFor = (scope: string, key: string) => icons.data?.find((i) => i.scope === scope && i.key === key)?.assetId ?? "";
 
@@ -174,8 +175,8 @@ function PaletteEditor({ projectId, palette, onSaved }: { projectId: string; pal
   // >>> The starting value of the browser's colour well; the user picks the real one.
   const [color, setColor] = useState("#808080");
   async function save(next: PaletteColor[]) {
-    const res = await fetch(`/api/projects/${projectId}/palette`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ palette: next }) }).catch(() => null);
-    if (!res?.ok) { toast("The palette was not saved. Check the connection and try again.", "error"); return; }
+    const reply = await request("POST", `/api/projects/${projectId}/palette`, { palette: next });
+    if (!reply.ok) { toast(failure("The palette was not saved.", reply), "error"); return; }
     setName("");
     onSaved();
   }

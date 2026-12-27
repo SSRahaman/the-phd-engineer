@@ -1,0 +1,107 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { ReactElement, ReactNode } from "react";
+
+/*
+  The page of the Bin (components/BinView.tsx) shows what is in the Bin, also after its own buttons (#card1605).
+  It runs in the real React, in a component that draws nothing, and asks the real routes. What they do is in binSuite.ts.
+*/
+process.env.PHD_DB_BACKEND = "memory";
+process.env.PHD_MODE = "local";
+delete process.env.PHD_AUTH;
+const { getStore } = await import("../src/lib/store");
+const one = await import("../src/app/api/trash/[id]/route");
+
+// ── a stand-in for the page ──
+class Ports { port1: { onmessage?: () => void } = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage?.()) }; }
+const nothing = { addEventListener() {}, removeEventListener() {} }, told: string[] = [];
+const page = { ...nothing, nodeType: 9, hidden: false, activeElement: null, defaultView: null, querySelector: () => null };
+const box = { ...nothing, nodeType: 1, nodeName: "DIV", tagName: "DIV", textContent: "", ownerDocument: page };
+Object.assign(globalThis, {
+  ...nothing, document: page, location: new URL("http://localhost/"), window: globalThis, MessageChannel: Ports, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true,
+  dispatchEvent: (e: CustomEvent<{ msg: string }>) => told.push(e.detail.msg),
+  fetch: (url: string, init: RequestInit) => {
+    const id = url.split("/").at(-1)!, method = init.method as "POST" | "DELETE";
+    return one[method](new Request(`http://localhost${url}`, { method, headers: { "sec-fetch-site": "same-origin" } }), { params: Promise.resolve({ id }) });
+  },
+});
+
+type Row = { label: string; press(button: "Restore" | "Delete forever"): Promise<void> };
+type Tree = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
+const ui = await (async () => {
+  const { build } = await import("esbuild");
+  const out = await build({
+    stdin: {
+      contents: `
+        import { act, createElement } from "react";
+        import { createRoot } from "react-dom/client";
+        import { BinView } from "@/components/BinView";
+        export { act };
+        export async function show(box, props, onDrawn) {
+          await act(async () => createRoot(box).render(createElement(() => { onDrawn(BinView(props)); return null; })));
+        }`,
+      resolveDir: path.resolve(import.meta.dirname, ".."), loader: "tsx",
+    },
+    bundle: true, write: false, format: "cjs", platform: "node", jsx: "automatic", logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
+  });
+  const dir = mkdtempSync(path.join(os.tmpdir(), "phd-bin-page-")), file = path.join(dir, "ui.cjs");
+  try {
+    writeFileSync(file, out.outputFiles[0].text);
+    return createRequire(import.meta.url)(file) as { act(fn: () => unknown): Promise<void>; show(box: object, props: object, onDrawn: (tree: Tree) => void): Promise<void> };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+})();
+
+const store = await getStore(), inBin = async () => (await store.listTrash(500)).map((e) => e.label);
+/** Every element in the tree that `is` says yes to. */
+function find(node: ReactNode, is: (e: Tree) => boolean): Tree[] {
+  if (Array.isArray(node)) return node.flatMap((n) => find(n, is));
+  if (!node || typeof node !== "object" || !("props" in node)) return [];
+  const e = node as Tree;
+  return [...(is(e) ? [e] : []), ...find(e.props.children, is)];
+}
+/** Opens the page as the server gives it. `rows()` is what it shows now. */
+async function open(): Promise<() => Row[]> {
+  let tree!: Tree;
+  told.length = 0;
+  await ui.show({ ...box }, { initial: await store.listTrash(500), most: 500 }, (drawn) => { tree = drawn; });
+  return () => find(tree, (e) => e.type === "li").map((li) => ({
+    label: find(li, (e) => e.props.className === "row-title")[0].props.children as string,
+    press: (name) => ui.act(async () => {
+      const button = find(li, (e) => e.props.children === name)[0].props, before = told.length;
+      (button.onConfirm as () => void ?? button.onClick as () => void)();
+      // The page tells every end of it. How long that takes depends on the database the tests run on.
+      for (let i = 0; i < 1000 && told.length === before; i++) await new Promise((r) => setTimeout(r, 5));
+    }),
+  }));
+}
+/** A project with a card that was deleted before it. */
+async function deleted(name: string, card: string) {
+  const { id } = await store.createProject({ name, slug: name.toLowerCase() });
+  const [lane] = (await store.getBoard((await store.listBoards(id))[0].id))!.columns;
+  await store.deleteCard((await store.createCard({ columnId: lane.id, title: card })).id);
+  await store.deleteProject(id);
+}
+
+test("what goes with a project that is deleted for good leaves the page too", async () => {
+  await deleted("Atlas", "Buy the domain");
+  await deleted("Borealis", "Draw the logo");
+  const rows = await open(), labels = () => rows().map((r) => r.label);
+  assert.deepEqual(labels().sort(), ["Atlas", "Borealis", "Buy the domain", "Draw the logo"]);
+  assert.equal((await store.listTrash(500)).find((e) => e.label === "Atlas")!.origin, "1 board · 0 cards · 0 notes");
+  await rows().find((r) => r.label === "Atlas")!.press("Delete forever");
+  assert.deepEqual(labels(), await inBin(), "the page offers to restore what is no longer there");
+  assert.deepEqual(labels().sort(), ["Borealis", "Draw the logo"]);
+  assert.deepEqual(told, ["Atlas was deleted for good, with 1 item that you deleted in it before."]);
+});
+
+test("Restore of something that has left the Bin says so, and the row goes", async () => {
+  const rows = await open();
+  await store.purgeTrash((await store.listTrash(500)).filter((e) => e.label === "Draw the logo").map((e) => e.id));   // another window
+  await rows().find((r) => r.label === "Draw the logo")!.press("Restore");
+  assert.deepEqual(told, ["Draw the logo is no longer in the Bin. It was restored or deleted for good meanwhile."]);
+  assert.deepEqual(rows().map((r) => r.label), await inBin());
+});

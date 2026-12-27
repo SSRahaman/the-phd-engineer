@@ -166,7 +166,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
           {inEditor ? (
             <PageEditor key={editorKey} projectId={projectId} app={app} id={id} there={wordsOf(kind, text.copy)} version={text.latest ? text.copy?.updatedAt : undefined}
               preview={(content) => rewriteScreenshots({ kind, content, syncPath: open?.syncPath }, images, imageUrl)}
-              busy={busy} setBusy={setBusy} onSaved={saved} onStale={reload} onClose={() => { if (id) leaving(); else newButton.current?.focus(); setEditing(null); }}
+              busy={busy} setBusy={setBusy} onSaved={saved} onStale={reload} onClose={() => { if (open) leaving(); else newButton.current?.focus(); setEditing(null); }}
               onTyped={() => setEditing((now) => (now?.id === id && now.app === app ? now : { key: editorKey, app, id }))}>
               {id && data && !open ? <p role="alert">This page was deleted. Copy your text into a new page.</p>
                 : id && (data === null || text.failed) && <div className="stack-sm"><p role="alert">The page could not be read, so your text cannot be saved yet.</p><div><button type="button" className="btn btn-sm" onClick={data ? text.retry : reload}>Try again</button></div></div>}

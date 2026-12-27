@@ -5,11 +5,13 @@ definition of how the dashboard looks and reads. Every screen — existing and n
 If a screen needs something this file does not provide, ADD IT TO THE SYSTEM (globals.css +
 `src/components/ui/`), never as a one-off inline style.
 
-**Held by a test.** Six of this file's rules can be checked by reading the source, and
+**Held by a test.** Seven of this file's rules can be checked by reading the source, and
 `test/uiRules.test.ts` checks them over every `.tsx` under `src/` on each `npm test`: no inline
 `style={{ }}`, no native `<select>`, no native `alert` / `confirm` / `prompt`, no hex colour, no
-key drawn as a glyph, and `method="post"` on a form that takes a password, an address or a code
-(sent before the page's script runs, it would put them into the web address). The check and its two short lists of exceptions live in
+key drawn as a glyph, `method="post"` on a form that takes a password, an address or a code (sent
+before the page's script runs, it would put them into the web address), and a button on such a form
+that waits for the script (`ui/useEarlyWords.ts`: on a slow line the words are typed before it is
+there, and were lost). The check and its three short lists of exceptions live in
 `src/lib/ui/rules.ts`. An exception is allowed for one of two reasons only:
 
 - **A value known only while the page runs:** where a menu opens (the pointer or the caret), the
@@ -394,6 +396,7 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   owed, and made when the editor is closed. A form that is always on the page marks itself with `data-empty`
   while nothing is typed in it, or the page around it would never be read again.
 - When the sign-in has ended, the same place says that, with **Sign in again** (`shell/SignedOut`). Never both lines.
+  Both stay in view while the page is scrolled (`.shell-line`).
 - A press never looks lost. When the next page takes longer than 0.2 seconds, a line runs along the top
   of the window and the old page fades until the new one is there (`shell/PageWait.tsx`). That covers
   the menu, links, the search palette and Back. No page has a `loading.tsx`: React keeps such a frame for

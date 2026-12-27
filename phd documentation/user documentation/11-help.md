@@ -15,6 +15,7 @@ Start with the row that matches what you see. For a Terminal problem, use the sa
 | “… could not be read again” | You see what was loaded before, so it may be old. Choose **Try again**. |
 | **The server cannot be reached** at the top of the page | Leave the page open. It reads again by itself: at once when your internet connection returns, and within about 15 seconds when it was the server that was away. If the server was away for longer than half a minute, choose **Try again**. |
 | **Your sign-in has ended** at the top of the page | Choose **Sign in again**. You come back to the same page, and a longer text you had begun is still there. A sign-in ends after some days, or when someone ends it under **Access → Browser sessions**. |
+| **Sign in** is pale and does not react | The page is still loading. On a slow line this takes some seconds. What you have typed stays there. When the button is dark, choose it |
 | No projects yet | Check the name in the sidebar. If this is a new workspace, [create a project](01-start.md). A GitHub connection alone does not create a project. |
 | “Agent … available” but no update button | On the computer named in the notice, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent) and copy the first grey command. Paste it into Terminal in any folder and press Return. |
 | Devices still shows an older version after an update | On that computer, check `phd --version`. If it matches Connect, restart Claude Code online in a linked project. Devices updates when the computer reports its version. |

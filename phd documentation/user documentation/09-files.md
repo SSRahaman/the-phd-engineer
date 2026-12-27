@@ -18,7 +18,7 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 2. Type `Website handover` in **Folder name** and choose **Create**.
 3. Open **Website handover**. Check the folder path at the top before you upload.
 4. Drag files onto the empty space in the open folder, or onto a folder tile or list row. Check the highlighted destination before releasing. You can also choose **Upload**. While your files are sent, the line above the list says **Uploading files**. You can add more meanwhile. They follow after the first ones. Wait for the confirmation in the same place.
-5. If the folder already has a file with the same name, you are asked once, before anything is sent. **Replace** puts the older file into the Bin. **Keep both** adds a number to the name of the new file, such as `plan 2.md`. **Cancel** uploads nothing. The dashboard writes names only with the letters a to z, numbers, spaces, dots and dashes, and puts `_` in the place of everything else. When your file has another name here because of that, the question shows both.
+5. If the folder already has a file with the same name, you are asked once, before anything is sent. **Replace** puts the older file into the Bin. **Keep both** adds a number to the name of the new file, such as `plan 2.md`. **Cancel** uploads nothing. A file keeps its name in every language. Only signs that a computer cannot have in a file name, such as `:` or `?`, become `_`, and a name of more than 160 characters is made shorter. When your file has another name here because of that, the question shows both. A file that you uploaded earlier can still have `_` in place of its letters. Choose the pencil beside it and type its own name.
 6. Open the file to check it. Keep the original until you have checked the uploaded copy.
 
 ![The question before a file takes the place of another one](screen%20shots/upload-question.png)
@@ -52,7 +52,7 @@ If the page says **Where the files are used could not be looked up**, choose **T
 ## Recover something you deleted
 
 1. Open [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin). Find the correct name and check which project it belongs to.
-2. Choose **Restore**. Return to the original project or folder and check that the item is back. If its project or folder is in the Bin too, a message says so. Restore that first, then the item.
+2. Choose **Restore**. Return to the original project or folder and check that the item is back. If its project or folder is in the Bin too, a message says so and names the project. Restore that first, then the item.
 3. A file that another one replaced is there too. Below its name stands **replaced by a newer file**. This also holds for a document that Claude saved again under the same name. If the name is taken when you restore it, it comes back with a number, and a message tells you the new name. A file whose folder was deleted forever comes back at the top of the Drive.
 4. The page shows the newest 500 items. When there can be older ones, it says so at the top. To see them, delete some of the newer ones for good and load the page again.
 5. If the item is missing, check the original page, search filters and your local copies. Pasted files never go to the Bin. They are deleted for good, by a person or by the daily clean-up of unused ones.
@@ -61,13 +61,13 @@ The Bin is part of the dashboard. For a copy outside of it, [download a backup](
 
 **Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin. Avoid both while trying to recover work.
 
-A project that is deleted forever takes everything that was kept for it along: its files, its prompt, requests nobody sent yet and the access you gave to guests. Two things stay. Conversations with Claude stay under [Sessions](07-sessions.md) until you remove them there. Pictures that were pasted into cards and notes are cleaned up separately, as **Unused attachments** below.
+A project that is deleted forever takes everything that was kept for it along: its files, its prompt, requests nobody sent yet, the access you gave to guests, and what was deleted in it before and is still in the Bin. Two things stay. Conversations with Claude stay under [Sessions](07-sessions.md) until you remove them there. Pictures that were pasted into cards and notes are cleaned up separately, as **Unused attachments** below.
 
 ## Decide how long to keep deleted items
 
 Open [Settings → Files](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=files). Write down the current values before changing them.
 
-- **Unused attachments, days** controls how long to keep attachments no card, note or document uses. Enter `0` to keep them.
+- **Unused attachments, days** controls how long to keep pasted files [that nothing uses](#delete-pasted-files-that-nothing-uses). Enter `0` to keep them.
 - **Bin, days** controls how long deleted items stay available to restore. Enter `0` to keep them until you empty the Bin.
 
 Choose **Save** only after checking both values. Shortening either period can affect older items at the next cleanup. Keeping more files uses storage. These settings cannot recover files that were already removed.

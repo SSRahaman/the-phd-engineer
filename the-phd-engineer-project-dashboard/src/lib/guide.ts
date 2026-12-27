@@ -727,7 +727,7 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. You can put it back where it was. After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
 
-A project that is removed for good takes everything that was kept for it along: its files, its prompt, requests nobody sent yet and the access you gave to guests. Conversations with Claude stay under **Sessions** until you remove them there.
+A project that is removed for good takes everything that was kept for it along: its files, its prompt, requests nobody sent yet, the access you gave to guests, and what was deleted in it before and is still in the Bin. Conversations with Claude stay under **Sessions** until you remove them there.
 
 ### Download a backup
 
@@ -751,7 +751,7 @@ A backup can start the dashboard on your own Mac mini, or take the place of one 
 2. Open **Setup PhD Engineer** there. How you get it is in \`deploy/macmini/README.md\`.
 3. On the first page, choose **With a backup that I downloaded**. Type the names of the two files and the passphrase. Go through the other pages and choose **Install**.
 4. When it has finished, open the address it shows and sign in with your old password. Without the credentials file, the last lines say how you get in.
-5. Open [Access](/access). Everybody who had access on the day of the backup has it again. If you removed somebody since, remove them once more.
+5. Open [Access → People](/access?tab=people) and [Guest Portal](/access?tab=guest). Everybody who had access on the day of the backup has it again. If you removed somebody since, remove them once more.
 6. On each computer that uses \`phd\`, run \`phd login --url <address>\` with the new address. Then run \`phd link\` in the folder of each project.
 7. Open [Settings → Cloud](/settings?tab=cloud) in the new dashboard. It shows whether everything works.
 

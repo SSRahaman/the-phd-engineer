@@ -2,7 +2,8 @@ import { hasFramework } from "../frameworks";
 import "server-only";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
-import { freeName } from "../fileName";
+import { freeName, lookedFor, short } from "../fileName";
+import { plural } from "../fmt";
 import { stripTags, withoutEndSlashes } from "../longText";
 import { imageKey } from "./bucketLayout";
 import { DEFAULT_FOLDERS, isDefaultFolder } from "./defaults";
@@ -18,7 +19,7 @@ import {
   toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
   toSessionMark, toApiKey, toForge, toAbbr, toCardKind,
 } from "./rowMap";
-import { RestoreBlocked, explainOverwritten, explainRestoreFailure, explainRetired } from "./trashErrors";
+import { RestoreBlocked, explainLeadsNowhere, explainOverwritten, explainRestoreFailure, explainRetired, isRestoreBlocked } from "./trashErrors";
 import { restorableTables, retiredFeatureOf, withoutRetiredColumns } from "./rawRows";
 import { compareCells, isMissingRow, isStaleDoc, pkOf, rowMatches, sortRows, StaleDoc, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
@@ -429,7 +430,7 @@ export class RowStore implements DataStore {
     const snapshot: Record<string, Row[]> = { projects: [project], boards, board_columns: cols, cards, card_moves: moves, ...owned, app_connections: [...conns.values()] };
     const members = await this.d.find("project_group_members", { project_id: pid });
     await this.d.write([
-      this.trashOp("project", pid, String(project.name || "Project"), null, `${boards.length} boards · ${cards.length} cards · ${owned.project_notes.length} notes`, snapshot),
+      this.trashOp("project", pid, String(project.name || "Project"), null, `${plural(boards.length, "board")} · ${plural(cards.length, "card")} · ${plural(owned.project_notes.length, "note")}`, snapshot),
       ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), ...this.del("boards", boards),
       ...PROJECT_OWNED.flatMap((t) => this.del(t, owned[t])),
       ...this.del("app_connections", [...conns.values()]), ...this.del("project_group_members", members),
@@ -692,7 +693,7 @@ export class RowStore implements DataStore {
      Deleting SNAPSHOTS the entity's raw rows; restore re-inserts them with their original ids,
      so the thing reappears exactly where it was (same lane + position, same parent). */
   private trashOp(kind: TrashEntry["kind"], entityId: string, label: string, projectId: string | null, origin: string | null, snapshot: Record<string, Row[]>, by = "you"): RowOp {
-    return { op: "insert", table: "trash", row: { id: id(), kind, entity_id: entityId, project_id: projectId, label: label.slice(0, 300), origin, snapshot: JSON.stringify(snapshot), deleted_by: by, deleted_at: now() } };
+    return { op: "insert", table: "trash", row: { id: id(), kind, entity_id: entityId, project_id: projectId, label: short(label, 300), origin, snapshot: JSON.stringify(snapshot), deleted_by: by, deleted_at: now() } };
   }
   /**
    * What a file held before another one of its name took its place: in the Bin, as a file of its own (#card1581). The file
@@ -723,13 +724,15 @@ export class RowStore implements DataStore {
     if (retired) throw new RestoreBlocked(explainRetired(retired, t));
     const tables = restorableTables(snap).filter((table) => table !== "project_items");
     const ops: RowOp[] = [], inDrive = t.kind === "drive" ? snap.drive_nodes?.[0] : undefined, file = RowStore.fileIn(t, snap);
-    let atTop: true | undefined;
+    let atTop: true | undefined, connectedTo: string | undefined;
     // Before #card1581 a file uploaded again under its name had the storage name of the deleted one. This would come back with its bytes.
     if (file?.project_id && (await this.d.find("project_assets", { object_key: str(file.object_key) })).some((r) => r.id !== file.id)) throw new RestoreBlocked(explainOverwritten(t));
     try {
       // The folder was deleted for good, so nothing can bring it back, and this could never leave the Bin.
       if (inDrive?.parent_id && (await this.folderGone(String(inDrive.parent_id)))) { inDrive.parent_id = null; atTop = true; }
       if (file) file.name = await this.freeFileName(file);
+      // >>> WHY: no page shows or changes a slug. A newer project keeps it also after it was renamed, as the refusal asks, and this one could never come back.
+      for (const p of snap.projects ?? []) p.slug = await freeName(String(p.slug), async (slugs) => (await this.d.find("projects", { slug: slugs }, { only: ["slug"] })).map((r) => String(r.slug)), "-");
       const inSnap = (table: string, key: unknown) => (snap[table] ?? []).some((r) => r[pkOf(table)] === key);
       const exists = new Map<string, boolean>();
       const present = async (table: string, key: string) => {
@@ -738,14 +741,23 @@ export class RowStore implements DataStore {
         return exists.get(k)!;
       };
       for (const [n, table] of tables.entries()) {
-        for (const row of snap[table] ?? []) {
+        rows: for (const row of snap[table] ?? []) {
           // The entity itself (first table) must not already be back; its children carry ids
           // that can only exist if it is.
           if (n === 0 && (await present(table, String(row[pkOf(table)])))) throw uniqueErr(table, [pkOf(table)]);
           for (const [col, parent] of PARENTS[table] ?? []) {
             const key = row[col];
             if (key == null || inSnap(parent, key)) continue;
-            if (!(await present(parent, String(key)))) throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
+            if (!(await present(parent, String(key)))) {
+              // >>> RULE: a connection to a project that was deleted for good is left out. It leads nowhere, and with it the
+              // project that it comes along with could never leave the Bin, until the nightly run deleted that one too.
+              if (table === "app_connections" && (await this.projectGone(String(key)))) {
+                if (n > 0) continue rows;
+                throw new RestoreBlocked(explainLeadsNowhere(t));
+              }
+              if (parent === "projects") connectedTo = String(key);
+              throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
+            }
             // What the entity itself comes back to is written along, before it, for the reason `laneStays` gives.
             if (n === 0) ops.push({ op: "update", table: parent, id: String(key), patch: { [pkOf(parent)]: key } });
           }
@@ -760,9 +772,13 @@ export class RowStore implements DataStore {
       // good, and what comes back would lose its files, its prompt and its guests (#card1563).
       await this.d.write([{ op: "update", table: "trash", id: tid, patch: { kind: t.kind }, expectedUpdatedAt: null }, ...ops]);
     } catch (e) {
+      if (isRestoreBlocked(e)) throw e;
       // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
       const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
-      throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t, t.project_id != null && !(await this.getProjectInfo(String(t.project_id)))));
+      const own = t.project_id != null && !(await this.getProjectInfo(String(t.project_id))), first = own ? String(t.project_id) : connectedTo;
+      // By its name: the Bin can hold several projects, and its page does not say to which of them an entry belongs.
+      const [project] = first ? await this.d.find("trash", { entity_id: first }, { limit: 1, omit: ["snapshot"] }) : [];
+      throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t, project && { name: String(project.label), own }));
     }
     // Everything is back. An entry that stayed could not take any of it along (`forgetProject`, `unreferenced`).
     await this.d.write([{ op: "delete", table: "trash", id: tid }]);
@@ -1240,8 +1256,8 @@ export class RowStore implements DataStore {
   async listDrive(parentId: string | null) { return RowStore.driveOrder(await this.d.find("drive_nodes", { parent_id: parentId })).map(toDrive); }
   async listDriveFiles(limit: number) { return (await this.d.find("drive_nodes", { kind: "file" }, { limit })).map(toDrive); }
   async searchDrive(query: string, limit = 200) {
-    const q = query.toLowerCase();
-    return RowStore.driveOrder((await this.d.find("drive_nodes")).filter((r) => String(r.name ?? "").toLowerCase().includes(q))).slice(0, limit).map(toDrive);
+    const q = lookedFor(query);
+    return RowStore.driveOrder((await this.d.find("drive_nodes")).filter((r) => lookedFor(String(r.name ?? "")).includes(q))).slice(0, limit).map(toDrive);
   }
   async getDriveNode(nid: string) { const r = await this.d.get("drive_nodes", nid); return r ? toDrive(r) : null; }
   async findDriveFile(parentId: string | null, name: string) { const [r] = await this.filesNamed({ parent_id: parentId }, name); return r ? toDrive(r) : null; }
@@ -1399,7 +1415,7 @@ export class RowStore implements DataStore {
     if (!board) return;
     const { cols, cards, moves } = await this.boardContents([bid]);
     await this.d.write([
-      this.trashOp("board", bid, String(board.title || "Board"), str(board.project_id), `${cols.length} lanes · ${cards.length} cards`, { boards: [board], board_columns: cols, cards, card_moves: moves }),
+      this.trashOp("board", bid, String(board.title || "Board"), str(board.project_id), `${plural(cols.length, "lane")} · ${plural(cards.length, "card")}`, { boards: [board], board_columns: cols, cards, card_moves: moves }),
       ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), { op: "delete", table: "boards", id: bid },
     ]);
     await this.placeLate(cols);
@@ -1432,7 +1448,7 @@ export class RowStore implements DataStore {
     const held = tries > 1 && cards.length + moves.length <= 380;
     try {
       await this.d.write([
-        this.trashOp("column", cid, String(col.title || "Lane"), str(board?.project_id), `${(board?.title as string) ?? "Board"} · ${cards.length} cards`, { board_columns: [col], cards, card_moves: moves }),
+        this.trashOp("column", cid, String(col.title || "Lane"), str(board?.project_id), `${(board?.title as string) ?? "Board"} · ${plural(cards.length, "card")}`, { board_columns: [col], cards, card_moves: moves }),
         ...this.del("card_moves", moves),
         ...cards.map((c): RowOp => ({ op: "delete", table: "cards", id: c.id as string, expectedUpdatedAt: held ? str(c.updated_at) ?? undefined : undefined })),
         { op: "delete", table: "board_columns", id: cid },

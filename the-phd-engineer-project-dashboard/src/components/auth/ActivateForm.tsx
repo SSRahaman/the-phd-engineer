@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Field } from "../ui/Field";
+import { useEarlyWords } from "../ui/useEarlyWords";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Spinner } from "../ui/Spinner";
 import { explain, request } from "./api";
@@ -32,6 +33,7 @@ export function ActivateForm({ initialCode, who, mine, role }: { initialCode: st
   const [busy, setBusy] = useState<"" | "lookup" | "approve" | "deny">(first.length === 9 ? "lookup" : "");
   const [error, setError] = useState("");
   const [deviceName, setDeviceName] = useState("");
+  const form = useRef<HTMLFormElement>(null), ready = useEarlyWords(form);
   // Asked once on arrival: a repeated look-up of a wrong code would count twice.
   const asked = useRef(false);
 
@@ -109,13 +111,13 @@ export function ActivateForm({ initialCode, who, mine, role }: { initialCode: st
   }
 
   return (
-    <form className="stack" method="post" onSubmit={submitCode} noValidate>
+    <form ref={form} className="stack" method="post" onSubmit={submitCode} noValidate>
       <Field label="Code" hint="The code your terminal shows after phd login, like BCDF-GHJK." error={error ? <Told text={error} /> : undefined}>
         <input className="input input-code" name="code" autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoFocus
           maxLength={12} placeholder="BCDF-GHJK" value={code} onChange={(e) => { setCode(formatCode(e.target.value)); setError(""); }} />
       </Field>
       <div className="cluster">
-        <button type="submit" className="btn btn-primary" disabled={Boolean(busy)}>Continue</button>
+        <button type="submit" className="btn btn-primary" disabled={Boolean(busy) || !ready}>Continue</button>
         {busy === "lookup" && <Spinner label="Checking the code" />}
       </div>
     </form>

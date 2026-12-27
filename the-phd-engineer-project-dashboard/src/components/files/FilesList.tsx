@@ -294,7 +294,7 @@ export function FilesList({ projectId }: { projectId?: string }) {
           <EmptyState
             title={mayGrow ? (unused ? "It is not known yet which files are unused." : "No files found so far.") : filtered ? "No files match these filters." : "No files yet."}
             body={looking && mayGrow ? "Where each file is used is still being looked up."
-              : mayGrow || filtered ? undefined : "Images pasted into a card, a note or Claude Code are listed here, with project assets and Drive files."}
+              : mayGrow || filtered ? undefined : `Images pasted into a card, a note or Claude Code are listed here, with ${projectId ? "the project’s assets" : "project assets and Drive files"}.`}
             action={filtered ? <button type="button" className="btn" onClick={clearFilters}>Clear filters</button> : undefined} />
         </div>
       ) : (

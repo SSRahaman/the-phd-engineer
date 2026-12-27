@@ -3,6 +3,7 @@
   answer (lib/files.ts), and the page for its own (components/files): there the names come first and
   where each file is used comes later (#card1368), so the page puts the two together itself.
 */
+import { lookedFor } from "./fileName";
 
 export type FileKind = "attachment" | "asset" | "drive";
 
@@ -103,13 +104,13 @@ export interface FileFilter {
 }
 
 export function filterFiles<F extends ShownFile>(files: readonly F[], { project, kind, q, unused }: FileFilter): F[] {
-  const needle = (q ?? "").trim().toLowerCase();
+  const needle = lookedFor((q ?? "").trim());
   return files.filter((f) => {
     if (kind && f.kind !== kind) return false;
     // The Drive belongs to no project, not even to "no project".
     if (project !== undefined && (f.kind === "drive" || f.projectId !== project)) return false;
     if (unused && !isUnused(f)) return false;
-    return !needle || [f.name, f.projectName, f.sessionTitle, f.source].some((v) => v?.toLowerCase().includes(needle));
+    return !needle || [f.name, f.projectName, f.sessionTitle, f.source].some((v) => v && lookedFor(v).includes(needle));
   });
 }
 

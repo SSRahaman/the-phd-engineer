@@ -1,6 +1,7 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { json, fail, guard, intoFolder, readJson } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
+import { asSeen, short } from "@/lib/fileName";
 import { readDriveFile } from "@/lib/storeFile";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -28,7 +29,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const b = await readJson<{ name?: string; color?: string | null; parentId?: string | null }>(req);
   const patch: { name?: string; color?: string | null; parentId?: string | null } = {};
-  if (b.name !== undefined) patch.name = b.name.trim().slice(0, 160);
+  // Every sign may stand in it, but in the form that an upload stores (#card1606). Under a name that only looks the same, the
+  // next upload of that file would be a second one, and nobody is asked.
+  const name = short(asSeen(b.name ?? ""), 160);
+  if (name) patch.name = name;
   if (b.color !== undefined) patch.color = b.color && HEX.test(b.color) ? b.color : null;
   const store = await getStore();
   if (b.parentId !== undefined) {

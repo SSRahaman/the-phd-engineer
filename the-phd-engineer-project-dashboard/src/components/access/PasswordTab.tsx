@@ -1,8 +1,9 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { plural } from "@/lib/fmt";
 import { toast } from "../Toaster";
 import { Field } from "../ui/Field";
+import { useEarlyWords } from "../ui/useEarlyWords";
 import { explain, request } from "../auth/api";
 
 /**
@@ -19,6 +20,7 @@ export function PasswordTab({ email, minPassword, providers }: { email: string |
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ field: "current" | "next" | "form"; text: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null), ready = useEarlyWords(form);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -39,7 +41,7 @@ export function PasswordTab({ email, minPassword, providers }: { email: string |
 
   const err = (field: "current" | "next") => (problem?.field === field ? problem.text : undefined);
   return (
-    <form className="card form-card" method="post" onSubmit={submit} noValidate>
+    <form ref={form} className="card form-card" method="post" onSubmit={submit} noValidate>
       <h2 className="section-title">Password</h2>
       {email && <input className="sr-only" type="email" name="email" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden />}
       <Field label="Current password" error={err("current")} hint={providers ? "Leave it empty if you only sign in with Google or GitHub and have not set one." : undefined}>
@@ -52,7 +54,7 @@ export function PasswordTab({ email, minPassword, providers }: { email: string |
       </Field>
       {problem?.field === "form" && <p className="error-text" role="alert">{problem.text}</p>}
       <div className="cluster">
-        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Changing" : "Change password"}</button>
+        <button type="submit" className="btn btn-primary" disabled={busy || !ready}>{busy ? "Changing" : "Change password"}</button>
       </div>
     </form>
   );

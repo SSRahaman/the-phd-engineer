@@ -6,6 +6,7 @@ import { explain, request } from "./auth/api";
 import { useRuntime } from "./RuntimeProvider";
 import { CopyButton } from "./ui/CopyButton";
 import { Field } from "./ui/Field";
+import { useEarlyWords } from "./ui/useEarlyWords";
 
 /*
   Settings → Backup, for the owner (#card1351, #card1352): everything in one file, and the credentials in a
@@ -93,6 +94,7 @@ function Credentials() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ field: "first" | "again" | "form"; text: string } | null>(null);
   const [saved, setSaved] = useState<Omit<Made, "file"> | null>(null);
+  const form = useRef<HTMLFormElement>(null), ready = useEarlyWords(form);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -120,7 +122,7 @@ function Credentials() {
           <dt>Keep it safe</dt>
           <dd>The file is locked with your passphrase. Without the passphrase nobody can open it, and nobody can find the passphrase for you. Keep the two in different places.</dd>
         </dl>
-        <form className="stack form-narrow" method="post" onSubmit={submit} noValidate>
+        <form ref={form} className="stack form-narrow" method="post" onSubmit={submit} noValidate>
           <Field label="Passphrase" error={err("first")} hint="At least 10 characters. Several words are hard to guess and easy to remember.">
             <input className="input" type="password" name="passphrase" autoComplete="off"
               value={passphrase} onChange={(e) => { setPassphrase(e.target.value); setProblem(null); }} />
@@ -131,7 +133,7 @@ function Credentials() {
           </Field>
           {problem?.field === "form" && <p className="error-text" role="alert">{problem.text}</p>}
           <div className="cluster">
-            <button type="submit" className="btn" disabled={busy || !passphrase}>{busy ? "Making the file" : "Download credentials file"}</button>
+            <button type="submit" className="btn" disabled={busy || !ready || !passphrase}>{busy ? "Making the file" : "Download credentials file"}</button>
           </div>
         </form>
         {saved && (

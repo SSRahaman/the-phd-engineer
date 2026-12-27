@@ -18,7 +18,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `store/` | the storage seam — [README](store/README.md) |
 | `host/` | the machine this dashboard runs on, when it is hosted on the owner's own: load, memory, disk, busiest programs, listening ports, running Claude Code programs. No package; a program's arguments are never shown — [README](host/README.md) |
 | `live.ts` · `liveConnection.ts`, `useLive.ts` (client) | the change feed: "something changed, re-read it", across instances. Open pages follow it only with `PHD_LIVE_UPDATES=1`. Otherwise they are told once, when the reader comes back |
-| `pageRefresh.ts` · `useRefresh.ts` (client) | reading a server-drawn page again: after a change, after Back, and what is owed when it could not be done. `useAskAgain` is "Try again" for what such a page could not read. The one way: nobody calls `router.refresh()` |
+| `pageRefresh.ts` · `useRefresh.ts` (client) | reading a server-drawn page again: after a change, after Back, and what is owed when it could not be done. `useAskAgain` is "Try again" for what such a page could not read, `useAskFirst` the same for a button that loads another page. The one way: nobody calls `router.refresh()` |
 | `secret.ts` | AES-256-GCM for secrets that must be recovered (stored git credentials); the key is `PHD_SECRET` |
 | `ui/rules.ts` (pure) | the UI spec's five mechanical rules as a check (inline style, native select, native dialog, hex colour, key glyph) and its two lists of exceptions; `test/uiRules.test.ts` runs it over every screen |
 | `sanitize.ts` | allowlist HTML sanitizer for rich text; SVG scrubber for uploads |
@@ -54,7 +54,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `changedFields.ts` (pure) | what a person changed in a form: the only fields its save sends |
 | `drafts.ts` · `promptDraft.ts` (browser) | words a person typed that the server does not have yet · the request of the Prompt tab, which saves itself. [Drafts](../../docs/drafts.md) |
 | `boardLanes.ts` (pure) · `boardWork.ts` | lane rules; the one definition of "what is on this board". `currentWork` leaves out finished cards, `projectWork` reads everything |
-| `storeFile.ts` · `fileName.ts` | how a file of the Drive or of a project gets its bytes and its name: each version under a storage name of its own, and the next free name (ADR-023) |
+| `storeFile.ts` · `fileName.ts` | how a file of the Drive or of a project gets its bytes and its name: each version under a storage name of its own, the next free name (ADR-023), and how a typed word is compared with a name |
 | `files.ts` · `attachments.ts` · `assetKey.ts` | the Files list, where each upload is used, deleting, retention and the nightly clean-up. Its rules: `Files.md` in `phd documentation/dev documentation` |
 | `fileList.ts` (shared) | a file as the list shows it, when it counts as unused, and the filters. The server's whole answer and the page are built from the same functions |
 | `bin.ts` | deleting for good, by hand and at night. Lists every table, collection and folder with what happens to it when a project goes: a new one gets its line here |

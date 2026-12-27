@@ -14,15 +14,19 @@ export function useRefresh(): () => void {
 }
 
 /**
- * "Try again" for what a page of the server could not read: `busy` and `onRetry` go into `LoadFailed`. `reset` is run with the new page.
- * >>> RULE: it asks first whether anybody is there. When nobody answers, Next loads the whole page in its place, and
- * the browser shows its error page. So the server is looked for, and the page is read when it is back.
+ * Does `go`, which brings another page, and asks first whether anybody is there. `busy` is true while it asks.
+ * >>> RULE: when nobody answers, the browser would show its error page in place of this one. So the server is looked for instead.
  */
+export function useAskFirst(go: () => void): { busy: boolean; onRetry: () => void } {
+  const [busy, start] = useTransition();
+  const ask = async () => { if (await anybodyThere()) start(go); else noAnswer(); };
+  return { busy, onRetry: () => start(ask) };
+}
+
+/** "Try again" for what a page of the server could not read: `busy` and `onRetry` go into `LoadFailed`. `reset` is run with the new page. */
 export function useAskAgain(reset?: () => void): { busy: boolean; onRetry: () => void } {
   const refresh = useRefresh();
-  const [busy, start] = useTransition();
-  const again = async () => { if (await anybodyThere()) start(() => { refresh(); reset?.(); }); else noAnswer(); };
-  return { busy, onRetry: () => start(again) };
+  return useAskFirst(() => { refresh(); reset?.(); });
 }
 
 /**

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HEX_ALLOWED, INLINE_STYLE_ALLOWED, RULE_HELP, countsOf, findBreaks, staleAllowances, stripComments, type UiRule } from "../src/lib/ui/rules";
+import { HEX_ALLOWED, INLINE_STYLE_ALLOWED, NEVER_EARLY, RULE_HELP, countsOf, findBreaks, staleAllowances, stripComments, type UiRule } from "../src/lib/ui/rules";
 
 /*
   The UI spec's mechanical rules, held over every screen.
@@ -67,7 +67,7 @@ test("the project form sends what the person changed and nothing else", async ()
   const form = readFileSync(join(ROOT, "src/components/project/ProjectForm.tsx"), "utf8");
   assert.match(form, /changedFields\(sent\.was as Form, sent\.value as Form\)/, "compared with what each field was when the person began with it");
   assert.match(form, /\{ \.\.\.body, was: sent!\.was \}/, "and the server is told, so that it can refuse");
-  assert.match(form, /status === 401 \? plain/, "the answer to a sign-in that ended is written for programs");
+  assert.match(form, /status === 401 \|\| status === 404 \? plain/, "the answers to a sign-in that ended and to a deleted project are written for programs");
   assert.match(form, /: answer\?\.error \|\| plain\)/, "why only an admin may change this is said in the server's words");
   // Two forms hold only the fields that were touched. With all of them, an old number undid another owner's after the page had read again (#card1566).
   for (const f of ["SettingsView.tsx", "access/SignInTab.tsx"]) assert.doesNotMatch(readFileSync(join(ROOT, "src/components", f), "utf8"), /setDraft\(\{ \.\.\.shown/, f);
@@ -124,13 +124,24 @@ test("a key drawn as a glyph is caught; the same key in words is not", () => {
 });
 
 test("a form that would put a password, an address or a code into the web address is caught (#card1604)", () => {
-  const form = (more: string, field: string) => rulesOf("src/components/New.tsx", `<div>\n<form className="stack"${more} onSubmit={(e) => { e.preventDefault(); void save(); }}>\n<Field label="It"><input className="input" ${field} onChange={(e) => set(e.target.value)} /></Field></form></div>`);
+  const form = (more: string, field: string) => rulesOf("src/components/New.tsx", `<div>\n<form className="stack"${more} onSubmit={(e) => { e.preventDefault(); void save(); }}>\n<Field label="It"><input className="input" ${field} onChange={(e) => set(e.target.value)} /></Field><button type="submit" className="btn" disabled={busy || !ready}>Go</button></form></div>`);
   for (const field of [`type="password" name="password"`, `name="email" type="email"`, `name="code" autoComplete="one-time-code"`]) {
     assert.deepEqual(form("", field), ["form-in-address"], field);
     assert.deepEqual(form(` method="post"`, field), [], field);
   }
   assert.deepEqual(form("", `type="password"`), [], "a field without a name is not sent");
   assert.deepEqual(form("", `name="title"`), []);
+});
+
+test("a form whose button does not wait for the page's script is caught (#card1613)", () => {
+  const form = (button: string, file = "src/components/New.tsx") => rulesOf(file, `<form ref={form} method="post" onSubmit={submit}><input type="password" name="password" value={password} /><button type="submit" className="btn btn-primary"${button}>Go</button></form>`);
+  assert.deepEqual(form(""), ["early-words"]);
+  assert.deepEqual(form(` disabled={busy}`), ["early-words"]);
+  assert.deepEqual(form(` disabled={busy || !ready}`), []);
+  for (const file of Object.keys(NEVER_EARLY)) {
+    assert.deepEqual(form("", file), []);
+    assert.match(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"), /name="[^"]+"/, `${file}: has no field any more, so its line in NEVER_EARLY can go`);
+  }
 });
 
 test("a rule may be discussed in a comment, and line numbers survive the comments", () => {
