@@ -13,7 +13,7 @@
  */
 import { constants } from "node:os";
 import path from "node:path";
-import { explain, isPaused } from "../api.mjs";
+import { explain, hopeless } from "../api.mjs";
 import { cachedAt, LOST_AFTER, passing, syncDocs } from "../documentation.mjs";
 import { leftOutAmong, remoteOf } from "../git.mjs";
 import { benchContext, isBench } from "../index/frappe.mjs";
@@ -321,8 +321,6 @@ async function chooseApp(names) {
   }
 }
 
-/** With one of these there is no use in trying the next folder. */
-const hopeless = (e) => e?.status === 401 || isPaused(e) || e?.neverLeft === true;
 const said = (e) => (e instanceof Fail ? `${e.message}${e.fix ? `. ${e.fix[0].toUpperCase()}${e.fix.slice(1)}` : ""}` : printable(explain(e)));
 
 async function carryOut(seen, plan, app, ctx, cfg0, api) {
@@ -341,7 +339,7 @@ async function carryOut(seen, plan, app, ctx, cfg0, api) {
   process.once("SIGINT", stop);
   // The master folder has its turn last. Forgotten here, a run that is cut off before that still gives it its place back the next time.
   const [{ dir, project }] = plan.folders;
-  if (plan.astray.length && project) updateState((s) => { if (s.links?.[dir]) s.links[dir].posted = false; for (const sent of ["gitPushedAt", "indexedAt"]) delete projectState(s, project.id)[sent]; }, env);
+  if (plan.astray.length && project) updateState((s) => { if (s.links?.[dir]) s.links[dir].posted = false; for (const sent of ["gitPushedAt", "indexedAt", "told"]) delete projectState(s, project.id)[sent]; }, env);
   say("");
   try {
     for (const f of order) {

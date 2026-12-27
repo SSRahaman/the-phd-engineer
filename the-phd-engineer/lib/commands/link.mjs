@@ -134,7 +134,7 @@ export async function link(argv, ctx) {
     removeLink(root); removeImport(root); forgetLink(env, root);
     if (home) {
       removeSop(root);
-      updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about this folder
+      updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt", "told"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about this folder
       const [here, there, report] = await isBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
       return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this ${here} is gone, and the ${there} has its place back\n  Now run phd link --all in ${printable(home)}. It sends ${report} again`);
     }
