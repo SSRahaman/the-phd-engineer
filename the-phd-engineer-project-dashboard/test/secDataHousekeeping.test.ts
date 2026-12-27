@@ -28,7 +28,7 @@ delete process.env.PHD_GCS_BUCKET;
 (globalThis as unknown as { __phdHousekeptDay?: string }).__phdHousekeptDay = new Date().toISOString().slice(0, 10);
 
 const { getStore, getDocStore, getObjectStore, resetStores } = await import("../src/lib/store");
-const { CLAUDE_SESSIONS, claudeParts } = await import("../src/lib/store/collections");
+const { CLAUDE_SESSIONS, PROMPT_DRAFTS, claudeParts } = await import("../src/lib/store/collections");
 const { signPrincipal, PRINCIPAL_HEADER, localPrincipal } = await import("../src/lib/auth/principal");
 const { saveAttachment, attachmentUrl, getAttachment } = await import("../src/lib/attachments");
 const { registerDevice } = await import("../src/lib/devices");
@@ -212,6 +212,16 @@ test("if any part of the workspace cannot be read, nothing is deleted", async ()
     assert.ok(await getAttachment(victim));
   } finally {
     objects.list = list;
+  }
+
+  // And for the requests that nobody has sent yet (#card1571).
+  const docs = await getDocStore(), query = docs.query;
+  docs.query = async function (coll, q) { if (coll === PROMPT_DRAFTS) throw new Error("deadline exceeded"); return query.call(this, coll, q) as never; };
+  try {
+    await assert.rejects(cleanAttachments({ olderThanDays: 0 }), /the unsent requests failed \(deadline exceeded\)/);
+    assert.ok(await getAttachment(shown.request));
+  } finally {
+    docs.query = query;
   }
   assert.equal((await cleanAttachments({ olderThanDays: 0 })).deleted, 1, "with everything readable again, only the unused one goes");
   assert.equal(await getObjectStore().get(`rich/${victim}`), null);
