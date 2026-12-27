@@ -53,8 +53,9 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
         {apps.length > 0 && <AppScopePicker apps={apps} value={app} onChange={setApp} noun="roadmap" />}
         <input className="input grow form-narrow" aria-label="New roadmap item" placeholder="A feature or milestone" value={words.now?.text ?? ""} onChange={(e) => words.set(e.target.value ? { text: e.target.value } : null)} />
         <button type="submit" className="btn btn-primary" disabled={busy || !words.now?.text.trim()}><Plus size={14} aria-hidden /> Add item</button>
-        <Unsaved waiting={words.waiting} kept={words.kept} onDiscard={() => words.set(null)} />
       </form>
+      {/* Its own row: beside the field it leaves a phone no room for the words. */}
+      {(words.waiting || !words.kept) && <div className="cluster"><Unsaved waiting={words.waiting} kept={words.kept} onDiscard={() => words.set(null)} /></div>}
 
       {data === undefined && <Spinner label="Loading the roadmap" />}
       {data !== undefined && items.length === 0 && <div className="panel"><EmptyState title="Nothing on the roadmap yet." /></div>}

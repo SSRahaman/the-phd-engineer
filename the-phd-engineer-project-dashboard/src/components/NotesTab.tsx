@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FileDown, Pin, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, FileDown, Pin, Plus, Trash2, X } from "lucide-react";
 import { clearDrafts } from "@/lib/drafts";
 import { plural } from "@/lib/fmt";
 import {
@@ -280,7 +280,7 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose }: 
     onSaved(reply.data, null);
     if (!edit.saved(sent, wordsOf(reply.data, format), `note/${reply.data.id}`)) setTyped((n) => n + 1);
   }
-  /** Closing on text that was not saved would hide it: stay open instead. */
+  /** Saves and goes back. A refused save stays here, where the reason is seen. */
   async function done() {
     setBusy(true);
     const ok = await save(true);
@@ -295,11 +295,13 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose }: 
   return (
     <section className="panel stack" aria-label={note ? "Note editor" : "New note"}>
       <div className="toolbar">
-        <input className="input grow" autoFocus aria-label="Note title" placeholder="Title" value={d.title} onChange={(e) => update((w) => ({ ...w, title: e.target.value }))} />
+        {/* A way back that decides nothing: what is not saved stays, and the list says so. */}
+        <button type="button" className="btn btn-sm" onClick={onClose}><ArrowLeft size={14} aria-hidden /> All notes</button>
         <Badge tone="neutral">{FORMATS[format]}</Badge>
         {edit.changed ? null : edit.waiting || !edit.kept ? <Unsaved waiting={edit.waiting} kept={edit.kept} />
           : note && <span className="meta" aria-live="polite">{saving ? "Saving" : sentAs && !edit.now ? "Saved" : "Saves as you type"}</span>}
       </div>
+      <input className="input" autoFocus aria-label="Note title" placeholder="Title" value={d.title} onChange={(e) => update((w) => ({ ...w, title: e.target.value }))} />
       {edit.changed && (
         <OtherText what="the note" onKeep={() => { edit.keep(); setTyped((n) => n + 1); }} onUse={discard}>
           <p><strong>{there.title}</strong></p>
