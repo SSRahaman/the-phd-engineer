@@ -33,7 +33,7 @@ const memoryApp = (p: RuledProject, app?: string | null): string | null =>
 
 /**
  * Where Claude keeps what it learns on a Frappe bench. Null for any other project. `inApp`: the app somebody works in, when
- * that is known. `.phd/SOP.md` is one file for all apps, so it never names one of them.
+ * that is known. `.phd/SOP.md` is one file for all apps, so it only says which one is the project app.
  *
  * >>> WHY Claude creates the folder and `phd` does not: an app is its own Git repository.
  * `bench update` stops on any uncommitted file in it, and a starter written on two computers makes
