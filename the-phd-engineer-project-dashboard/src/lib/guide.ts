@@ -403,7 +403,7 @@ A skill sent by Claude, by a computer or by a team member waits for the owner. N
 
 ### Good to know
 
-- Every version is kept. Open an older one and publish it to go back.
+- Every version is kept. To go back, open the skill, scroll down to **Versions** and choose **Go back to this** beside the older one.
 - A deleted skill can be restored for 30 days under **Deleted**.
 - A large skill needs an \`index.md\` that lists its topics, so Claude opens only the pages it needs.
 - \`phd skills install <name>\` puts one skill on one computer. \`phd skills push <folder>\` sends a folder from your computer to this page for review.
