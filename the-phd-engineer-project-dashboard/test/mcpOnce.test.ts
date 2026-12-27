@@ -307,15 +307,23 @@ test("the tool Claude is told to look with shows what was added, however large t
   assert.deepEqual(hidden, []);
 });
 
-test("firestore: a card that was stored by a call that broke is found by the search Claude is told to look with", async () => {
+test("firestore: a card that was stored by a call that broke is found by the search Claude is told to look with, on every server", async () => {
   const { db, project, cards, claude } = await dashboard("firestore"), args = { projectId: project.id, title: "Round the totals" };
   const search = async () => (await claude("phd_search", { query: args.title })).text;
-  assert.match(await search(), /^No results/); // what it read is held for two minutes
+  // A second server on the same database, with stores, a live feed and a search of its own.
+  const here = globalThis as unknown as Record<string, unknown>, second: Record<string, unknown> = {};
+  const change = () => { for (const k of ["__phdStores", "__phdLive", "__phdSearch"]) { const v = here[k]; here[k] = second[k]; second[k] = v; } };
+  const there = async <T>(f: () => Promise<T>) => { change(); try { return await f(); } finally { change(); } };
+  const ofFirst = new Set(db!.live);
+  for (const at of [search, () => there(search)]) assert.match(await at(), /^No results/); // what it read is held for two minutes
+  for (const look of [...db!.live]) if (!ofFirst.has(look)) { db!.live.delete(look); db!.live.add(() => { change(); try { look(); } finally { change(); } }); }
+
   db!.loses = (paths) => paths.some((p) => p.includes("_cards/"));
   const broken = await outside(() => claude("phd_add_card", args)) as Awaited<ReturnType<typeof claude>>;
   assert.match(broken.text, /may have been carried out or not\. Look with phd_search before you send it again\.$/);
   assert.deepEqual(await cards(), [args.title], "the write arrived, only its answer did not");
-  assert.match(await search(), /^1 result .*\n\n- #card\d+ card: Round the totals/);
+  await new Promise((r) => setImmediate(r)); // the news travels through the database
+  for (const at of [search, () => there(search)]) assert.match(await at(), /^1 result .*\n\n- #card\d+ card: Round the totals/);
 });
 
 test("what is kept for a call says nothing about it in its name, goes away by itself, and costs two writes and a read", async () => {

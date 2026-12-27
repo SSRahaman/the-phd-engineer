@@ -120,7 +120,7 @@ function drop(h: Held, names: readonly SourceName[]): void {
   }
 }
 
-/** Forget everything held (tests; the store factory being reset; an adding call of Claude's that broke, see `mcp/once.ts`). */
+/** Forget everything held (tests; and the store factory being reset). */
 export function resetSearchCorpus(): void {
   const h = held();
   h.unsubscribe?.();

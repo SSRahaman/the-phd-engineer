@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
-import { resetSearchCorpus } from "../search/corpus";
+import { publish, type LiveArea } from "../live";
 import { getDocStore, getStore } from "../store";
 import { MCP_CALLS } from "../store/collections";
 import type { AddedKind } from "../store/types";
@@ -59,6 +59,12 @@ function madeId(result: unknown): string | null {
   return typeof id === "string" ? id : null;
 }
 
+/** What changes for the dashboard's readers when a thing of each kind is added (lib/live.ts). */
+const AREA_OF: Record<AddedKind, LiveArea> = {
+  project: "projects", board: "boards", card: "cards", feedback: "cards", log: "log", sop: "sop", memory: "memory",
+  roadmap: "roadmap", doc: "docs", folder: "assets", drive: "drive", connection: "projects",
+};
+
 function ago(ms: number): string {
   const s = Math.round(ms / 1000);
   return s < 2 ? "a moment ago" : s < 120 ? `${s} seconds ago` : `${Math.round(s / 60)} minutes ago`;
@@ -84,8 +90,9 @@ export function onceFor(signIn: string): NonNullable<McpDeps["once"]> {
         return { text };
       } catch (e) {
         await docs.patch(MCP_CALLS, id, { state: "free" }, me).catch(() => {});
-        // It can be stored all the same, and then no event said so. Claude is sent to look: search must read afresh.
-        if (!(e instanceof ToolError)) resetSearchCorpus();
+        // It can be stored all the same, and only a write that worked says so. Claude is sent to look, and every
+        // server answers a search from what it holds until it hears of a change.
+        if (!(e instanceof ToolError)) publish({ area: AREA_OF[kind], action: "create", projectId: null, entityId: null, by: null });
         throw e;
       }
     };
