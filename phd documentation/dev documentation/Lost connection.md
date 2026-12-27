@@ -41,7 +41,7 @@ With live updates on (`PHD_LIVE_UPDATES=1`) the page holds a line, and the brows
 A page that is only read makes no request that could be refused, so it looked current until the next click. Now it finds out in two ways:
 
 1. **The person comes back to the page.** The page asks `/api/live` as always, and the browser does not say why that failed. So the page asks once more with `HEAD`, which does say: 401. That is one request more, only when the first one failed.
-2. **A request of the page is refused.** `getJson` (every list), `send` and `sendFile` (every button and upload) and the board call `refused()`. A screen has no `fetch` of its own: until 27 December 2026 about thirty buttons did, and said "try again", which could not help. The rule `own-fetch` in `src/lib/ui/rules.ts` refuses a new one, and names the few that have a reason.
+2. **A request of the page is refused.** `getJson` (every list), `send` and `sendFile` (every button and upload), `request` (the pages about access) and the board call `refused()`. A screen has no `fetch` of its own: until 27 December 2026 about thirty buttons did, and said "try again", which could not help. The rule `own-fetch` in `src/lib/ui/rules.ts` refuses a new one, and names the few that have a reason.
 
 The line comes at once, and the page stops looking: asking again signs nobody in. It asks again at the next return, because the person may have signed in in another tab. Then the line goes and everything on the screen is read again. With live updates on, a page that is refused also closes its connection. Otherwise the next return would ask nothing.
 

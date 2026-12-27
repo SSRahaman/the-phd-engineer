@@ -145,6 +145,10 @@ export function sizeLabel(bytes: number): string {
   return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
 }
 
+/** What a person reads below the name of a file that was not uploaded, or beside a button. The browser says it too, before it sends. */
+export const tooLargeText = (max: number, sent?: number): string =>
+  `This is too large${sent ? ` (${sizeLabel(sent)})` : ""}. At most ${sizeLabel(max)} can be sent at once. Nothing was saved.`;
+
 /**
  * Cross-site request forgery check for a COOKIE-authenticated, state-changing request.
  *

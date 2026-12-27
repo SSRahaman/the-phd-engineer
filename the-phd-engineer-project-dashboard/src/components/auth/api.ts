@@ -4,6 +4,8 @@
   is decided in one place.
 */
 
+import { refused } from "@/lib/liveConnection";
+
 export interface Reply<T = unknown> {
   ok: boolean;
   /** 0 = the server was not reached */
@@ -26,12 +28,14 @@ export async function request<T = unknown>(method: "GET" | "POST" | "PUT" | "PAT
     });
     const data = (await res.json().catch(() => null)) as (T & { error?: unknown; code?: unknown }) | null;
     const wait = Number(res.headers.get("retry-after"));
+    const code = !res.ok && typeof data?.code === "string" ? data.code : null;
+    if (code === "unauthorized") refused();   // by the code, not by the 401: a wrong password is one too
     return {
       ok: res.ok,
       status: res.status,
       data: res.ok ? data : null,
       error: !res.ok && typeof data?.error === "string" ? data.error : null,
-      code: !res.ok && typeof data?.code === "string" ? data.code : null,
+      code,
       retryAfter: res.status === 429 && Number.isFinite(wait) && wait > 0 ? wait : null,
     };
   } catch {

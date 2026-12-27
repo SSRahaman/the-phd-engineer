@@ -162,7 +162,7 @@ test("a move that is saved after its board was left is told to the page that is 
   leave();
   await sent[0].answer(200);
   assert.deepEqual(heard, [], "one more is on its way");
-  await sent[1].answer(500);
+  await sent[1].answer(404);
   assert.deepEqual(heard, ["cards p update"], "the second was refused, and the first is saved");
   // The count on Home was read by the server before the move was saved, and the page came on the screen after it.
   const second = open(), go = second.store.move(to("a3", "work"));
@@ -178,6 +178,36 @@ test("a move that is saved after its board was left is told to the page that is 
   third.leave();
   await wait();
   assert.equal(heard.length, 2, "saved before the next page was asked for: that one knows it, and a read costs money");
+  home();
+});
+
+test("the page that is open now reads again only for a move it cannot know, and never into a dead line (#card1655)", async (t) => {
+  const heard: string[] = [], home = listen((ev) => { heard.push(ev.action); }, false);
+  const go = () => window.dispatchEvent(new Event("phd-page-start"));
+  const { store, leave } = open();
+  void store.move(to("a1", "work"));
+  await sent[0].answer(200);
+  void store.move(to("a2", "work"));
+  go(); leave();
+  await last().answer(404);
+  assert.deepEqual(heard, [], "the first was saved before that page was asked for, and the second is not saved");
+  const back = store.subscribe(() => {});
+  void store.move(to("a2", "test"));
+  go(); back();
+  await last().answer(404);
+  assert.deepEqual(heard, [], "what an earlier visit saved is no news either");
+
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  looks.length = 0;
+  const again = store.subscribe(() => {});
+  void store.move(to("a1", "test")); void store.move(to("a3", "work"));
+  const [first] = sent.slice(-1);
+  go(); again();
+  await first.answer(200);
+  await last().drop();
+  assert.deepEqual([heard, looks], [[], []], "nobody is there: Next would load the whole page, and the browser shows its error page in its place");
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(looks, ["/api/live"], "the server is looked for, and the page reads again when it answers");
   home();
 });
 

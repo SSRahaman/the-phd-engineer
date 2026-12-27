@@ -1,4 +1,4 @@
-import { noAnswer, refused, savedHere } from "@/lib/liveConnection";
+import { isAnswer, noAnswer, refused, savedHere } from "@/lib/liveConnection";
 import { LIMIT_MS, send, type Reply } from "./api";
 import { withMoves, type BoardData, type Move } from "./model";
 
@@ -76,6 +76,8 @@ export function boardStore(initial: BoardData) {
    * it: sent side by side, a card put under another one came to lie one place too low, and of two moves of one card the
    * first could win. A page that is closed sends what still waits at once, because a move that is lost is worse.
    * >>> RULE: the page that is open when the last one is saved is told (`savedHere`). Its counts were read before.
+   * Not when the last one found nobody: the page would read into a dead line, and the browser would show its own error
+   * page in its place. Then the server is looked for, and the page reads when it answers (#card1655).
    */
   async function move(m: Move, note?: string): Promise<Reply> {
     clearTimeout(timer);
@@ -94,7 +96,7 @@ export function boardStore(initial: BoardData) {
     if (reply.ok) { mine.saved = true; savedAt = performance.now(); }
     else { moves = moves.filter((x) => x !== mine); draw(); }
     if (readers.size && moves.every((x) => x.saved)) void reload();
-    else if (!readers.size && savedAt && !onTheWay.has(initial.id)) tellNextPage();
+    else if (!readers.size && savedAt > nextPageAt && !onTheWay.has(initial.id)) { if (isAnswer(reply.status)) tellNextPage(); else noAnswer(); }
     return reply;
   }
   const tellNextPage = () => { savedAt = 0; savedHere("cards", initial.projectId); };
