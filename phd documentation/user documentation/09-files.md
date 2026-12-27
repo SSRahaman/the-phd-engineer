@@ -25,10 +25,6 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 
 ![Example Drive with folders and the controls to add a file](screen%20shots/drive.png)
 
-This is the question of step 5:
-
-![The question before a file with a taken name is uploaded, in an example folder](screen%20shots/taken-name.png)
-
 To write a file here, choose **New markdown file**, enter `Contact instructions.md` and choose **Create**. Open the file, write the instructions and choose **Save**. If you close it before, your words are there when you open it again in this browser. If the folder already has a file with that name, choose another one. A file with more than 500,000 characters shows only its beginning. Download it to change it. A Markdown file is a plain text document that can include headings, links and lists.
 
 ## Find an uploaded file
@@ -56,7 +52,7 @@ If the page says **Where the files are used could not be looked up**, choose **T
 ## Recover something you deleted
 
 1. Open [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin). Find the correct name and check which project it belongs to.
-2. Choose **Restore**. Return to the original project or folder and check that the item is back.
+2. Choose **Restore**. Return to the original project or folder and check that the item is back. If its project or folder is in the Bin too, a message says so. Restore that first, then the item.
 3. A file that another one replaced is there too. Below its name stands **replaced by a newer file**. This also holds for a document that Claude saved again under the same name. If the name is taken when you restore it, it comes back with a number, and a message tells you the new name. A file whose folder was deleted forever comes back at the top of the Drive.
 4. The page shows the newest 500 items. When there can be older ones, it says so at the top. To see them, delete some of the newer ones for good and load the page again.
 5. If the item is missing, check the original page, search filters and your local copies. Pasted files never go to the Bin. They are deleted for good, by a person or by the daily clean-up of unused ones.

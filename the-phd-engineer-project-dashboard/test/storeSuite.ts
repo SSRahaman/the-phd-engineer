@@ -651,6 +651,27 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual(await store.listTrash(), [], "a restored entry leaves the bin");
   });
 
+  t("what was deleted before its project stays in the Bin, waits for the project and comes back after it", async (store, driver) => {
+    const project = await store.createProject({ name: "Harbour", slug: "harbour" }), other = await store.createProject({ name: "Atlas", slug: "atlas" });
+    const [board] = await store.listBoards(project.id), lane = (await store.getBoard(board.id))!.columns[0];
+    const card = await store.createCard({ columnId: lane.id, title: "Login" }), note = await store.createNote({ projectId: project.id, title: "Why", content: "Because." });
+    const link = await store.addAppConnection({ projectId: other.id, appRef: "shop", connectedId: project.id });
+    await store.deleteCard(card.id); await store.deleteNote(note.id); await store.deleteAppConnection(link.id);
+    await store.deleteProject(project.id);
+    const entries = new Map((await store.listTrash()).map((e) => [e.kind, e]));
+    assert.deepEqual([...entries.keys()].sort(), ["card", "connection", "note", "project"]);
+    for (const [kind, says] of [["card", "Its project"], ["note", "Its project"], ["connection", "The project it leads to"]] as const) {
+      await assert.rejects(store.restoreTrash(entries.get(kind)!.id), (e: unknown) => e instanceof RestoreBlocked && e.message.includes(`can't come back yet. ${says} is in the Bin too.`), kind);
+    }
+    for (const kind of ["project", "card", "note", "connection"] as const) assert.ok(await store.restoreTrash(entries.get(kind)!.id), kind);
+    assert.deepEqual([(await store.getBoard(board.id))!.cards.map((c) => [c.title, c.columnId]), (await store.listNotes(project.id)).map((n) => n.title), await store.listTrash()], [[["Login", lane.id]], ["Why"], []]);
+
+    await store.deleteCard(card.id); await store.deleteProject(project.id);
+    const whole = (await store.listTrash()).find((e) => e.kind === "project")!;
+    await store.purgeTrash(whole.id); await store.forgetProject(project.id);
+    assert.equal(await driver.count("trash"), 0, "deleted for good, it takes them along");
+  });
+
   t("a project binned BEFORE mind-maps were removed still restores", async (store, driver) => {
     const project = await store.createProject({ name: "Legacy", slug: "legacy" });
     await store.deleteProject(project.id);

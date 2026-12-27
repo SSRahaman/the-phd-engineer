@@ -31,12 +31,16 @@ export function explainOverwritten(trashRow: { label?: unknown }): string {
   return `“${String(trashRow.label ?? "This item")}” can't come back. A newer file was stored over it under the same name before 27 Dec 2026, so nothing of it is left. Delete it from the bin instead.`;
 }
 
-export function explainRestoreFailure(e: unknown, trashRow: { kind?: unknown; label?: unknown; origin?: unknown }): string {
+/** `projectGone`: the project of this entry is not there. It is in the Bin, because its entries go with it when it is deleted for good. */
+export function explainRestoreFailure(e: unknown, trashRow: { kind?: unknown; label?: unknown; origin?: unknown }, projectGone = false): string {
   const raw = e instanceof Error ? e.message : String(e);
   const what = `“${String(trashRow.label ?? "This item")}”`;
   if (isStaleDoc(e)) return `${what} is no longer in the bin. It was restored or deleted for good a moment ago.`;
   if (/FOREIGN KEY/i.test(raw)) {
-    if (trashRow.kind === "drive") return `${what} can't come back yet. Its folder in the Drive is in the Bin too. Restore the folder first, then try again.`;
+    const first = projectGone ? "Its project is in the Bin too. Restore the project first"
+      : trashRow.kind === "drive" ? "Its folder in the Drive is in the Bin too. Restore the folder first"
+      : trashRow.kind === "connection" ? "The project it leads to is in the Bin too. Restore that project first" : "";
+    if (first) return `${what} can't come back yet. ${first}, then try again.`;
     const where = trashRow.origin ? ` It used to live in ${String(trashRow.origin)}.` : "";
     return `${what} can't come back yet — what it belonged to is gone.${where} Restore that first, then try again.`;
   }

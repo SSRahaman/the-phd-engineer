@@ -409,8 +409,10 @@ export class RowStore implements DataStore {
     return next ? toProject(next) : null;
   }
   /*
-    A deleted project goes to the bin as ONE entry holding every row it owned, and its older bin
-    entries are folded into it so nothing is left pointing at a ghost.
+    A deleted project goes to the bin as ONE entry holding every row it owned.
+    >>> RULE: its older entries stay as they are. What was deleted before is not among these rows, and it was in no
+    entry any more when the project came back: a card, or the older version of a file. While the project is in the bin, a
+    restore of one says to restore the project first. They go when the project is deleted for good (`forgetProject`).
   */
   async deleteProject(pid: string) {
     const project = await this.d.get("projects", pid);
@@ -426,12 +428,8 @@ export class RowStore implements DataStore {
     // >>> NOT drive_nodes: the Drive is GLOBAL — a project owns its assets, not the Drive.
     const snapshot: Record<string, Row[]> = { projects: [project], boards, board_columns: cols, cards, card_moves: moves, ...owned, app_connections: [...conns.values()] };
     const members = await this.d.find("project_group_members", { project_id: pid });
-    const staleBin = (await this.d.find("trash", { project_id: pid }, { omit: ["snapshot"] })).filter((t) => t.entity_id !== pid);
     await this.d.write([
       this.trashOp("project", pid, String(project.name || "Project"), null, `${boards.length} boards · ${cards.length} cards · ${owned.project_notes.length} notes`, snapshot),
-      // Older bin entries for things inside this project can never be restored on their own now —
-      // they are part of this snapshot. Drop them rather than leave un-restorable rows in the bin.
-      ...this.del("trash", staleBin),
       ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), ...this.del("boards", boards),
       ...PROJECT_OWNED.flatMap((t) => this.del(t, owned[t])),
       ...this.del("app_connections", [...conns.values()]), ...this.del("project_group_members", members),
@@ -764,7 +762,7 @@ export class RowStore implements DataStore {
     } catch (e) {
       // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
       const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
-      throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t));
+      throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t, t.project_id != null && !(await this.getProjectInfo(String(t.project_id)))));
     }
     // Everything is back. An entry that stayed could not take any of it along (`forgetProject`, `unreferenced`).
     await this.d.write([{ op: "delete", table: "trash", id: tid }]);

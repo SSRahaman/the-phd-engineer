@@ -254,6 +254,15 @@ test("a file comes back to its folder, and to the top of the Drive when the fold
   await clear();
 });
 
+test("the older version of an asset waits for its project, and the sentence says so", async () => {
+  const { id } = await store.createProject({ name: "Harbour", slug: "harbour" }), send = (words: string) => uploadAsset.POST(request(`/api/projects/${id}/assets?folder=docs&name=plan.txt`, "POST", words), ctx(id));
+  await send("one"); await send("two");
+  const [older] = await store.listTrash();
+  await store.deleteProject(id);
+  assert.match((await restore(older)).error ?? "", /^“plan\.txt” can't come back yet\. Its project is in the Bin too\. Restore the project first, then try again\.$/);
+  await clear();
+});
+
 test("the names a file gets", async () => {
   assert.deepEqual([driveFileName("C:\\Users\\me\\Größe 1.pdf"), driveFileName("a/b/c.txt"), driveFileName(""), assetFileName("my logo.png")], ["Gr__e 1.pdf", "c.txt", "file", "my_logo.png"]);
   const free = (used: string[], name: string) => freeName(name, async (names) => names.filter((n) => used.includes(n)));
