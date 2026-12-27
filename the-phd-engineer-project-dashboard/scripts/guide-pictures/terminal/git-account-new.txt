@@ -1,4 +1,4 @@
-[3] $ phd git account demo-work
+[4] $ phd git account demo-work
 
   Every commit from this folder carries a name and an e-mail address. Return keeps what stands in brackets.
 
@@ -11,12 +11,12 @@
   Nothing was changed.
 
   ! The account was not set, because this folder has no address on GitHub or GitLab yet.
-[5]     To put it on GitHub as demo-work:
+    To put it on GitHub as demo-work:
 
-    1. In the browser, signed in as demo-work, open https://github.com/new
+[6]     1. In the browser, signed in as demo-work, open https://github.com/new
        Make a repository with the name desktop-app. Leave it empty: no README and no other file.
        Choose Private, unless everybody may read the code.
-    2. In this folder: git remote add origin https://demo-work@github.com/demo-work/desktop-app.git
+[8]     2. In this folder: git remote add origin https://demo-work@github.com/demo-work/desktop-app.git
     3. After the first commit, in a terminal: git push -u origin main
 
   When Git asks for a password, put in a personal access token of demo-work, not the password of the website.

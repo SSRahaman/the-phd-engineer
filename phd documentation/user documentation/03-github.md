@@ -25,7 +25,7 @@ Do this once for each account.
 2. Open [Fine-grained tokens](https://github.com/settings/personal-access-tokens) there and choose **Generate new token**.
 3. Write a name and choose the day when the token ends.
 4. Under **Resource owner**, choose who the repositories belong to.
-5. Under **Repository access**, choose **Only select repositories** and then the repositories you need.
+5. Under **Repository access**, choose **Only select repositories** and then the repositories you need. You can add more of them later.
 6. Under **Permissions**, add **Contents** and **Pull requests** and give both **Read and write**.
 7. Choose **Generate token** and copy it. GitHub shows it only once, so keep that page open until you have pasted it everywhere.
 
@@ -101,6 +101,19 @@ If your dashboard is set up for it, the button **Connect GitHub** does the work 
 5. Check the login name, then choose **Save**.
 
 **You should see** the account in **Settings → Git credentials** too, so you can choose it in other projects. The button also stands in **Code → Git**. There, **Use it** saves the account and the address together.
+
+## Let a token open one more repository
+
+A token opens only the repositories that you chose for it. One that you make later is not among them, and Git then says `Repository not found` or `403`.
+
+1. Sign in to GitHub with the account of the token.
+2. Open [Fine-grained tokens](https://github.com/settings/personal-access-tokens) there and choose the name of the token.
+3. Choose **Edit**.
+4. Under **Repository access**, choose **Only select repositories**. GitHub may have put the choice on **All repositories**.
+5. Choose the new repository, and check that the old ones are still in the list.
+6. Choose **Update token**.
+
+**You should see** that `git push` works for the new repository too. The token itself stays the same, so you do not have to paste it again, neither here nor on your computer. A classic token opens all repositories of its account and needs none of this.
 
 ## Renew a token
 
