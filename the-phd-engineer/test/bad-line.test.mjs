@@ -321,6 +321,18 @@ test("the copies go with the sign-in: after `phd logout`, and when the dashboard
   await refused("a tool of Claude's", () => handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_health", arguments: {} } }, { env: box.env, cwd: repo }));
 });
 
+test("a sync that is still running when somebody signs out leaves no copy behind", async () => {
+  const key = "phd_" + "0a1b2c3d".repeat(6);             // the dashboard goes on accepting an access key, so no refusal deletes the copy
+  fake.tokens.add(key);
+  saveConfig({ token: key }, box.env);
+  fake.slowPaths.set("/api/projects/p_shop/docs/sync", 1500);
+  const running = phd(["context", "sync"]);
+  assert.ok(await until(() => fake.requests.some((q) => q.query.manifest)));
+  assert.equal((await phd(["logout"])).code, 0);
+  await running;
+  assert.deepEqual(copies(), []);
+});
+
 test("a file that macOS leaves beside the copies stops neither the sign-in nor the sign-out", async () => {
   assert.equal((await phd(["context", "sync"])).code, 0);
   writeFileSync(path.join(box.configDir, "documentation", ".DS_Store"), "Finder was here");

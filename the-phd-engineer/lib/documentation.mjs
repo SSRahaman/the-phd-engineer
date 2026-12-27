@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { readJsonFile, writeJsonFile } from "./config.mjs";
+import { readConfigFile, readJsonFile, writeJsonFile } from "./config.mjs";
 import { documentationGit } from "./git.mjs";
 import { lockDir, configDir } from "./paths.mjs";
 import { applySop } from "./sop.mjs";
@@ -364,6 +364,8 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
         throw new Error("Project context verification failed");
       if (summary.context || priorVersion === "new") {
         writeJsonFile(contextPath,context,0o600);
+        // Somebody signed out while this ran, and `phd logout` was done with the copies before this one was there.
+        if (cfg.sources?.token === "config" && readConfigFile(env).token !== cfg.token) fs.rmSync(contextPath,{force:true});
         state.contextAt = now();
       } else {
         try { fs.utimesSync(contextPath,new Date(),new Date()); }                // the same as ever, and that is known again now
