@@ -391,6 +391,7 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   owed, and made when the editor is closed. A form that is always on the page marks itself with `data-empty`
   while nothing is typed in it, or the page around it would never be read again.
 - When the sign-in has ended, the same place says that, with **Sign in again** (`shell/SignedOut`). Never both lines.
+  Both stay in view while the page is scrolled (`.shell-line`).
 - A press never looks lost. When the next page takes longer than 0.2 seconds, a line runs along the top
   of the window and the old page fades until the new one is there (`shell/PageWait.tsx`). That covers
   the menu, links, the search palette and Back. No page has a `loading.tsx`: React keeps such a frame for

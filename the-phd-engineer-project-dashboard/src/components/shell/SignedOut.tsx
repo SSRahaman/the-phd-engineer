@@ -16,7 +16,7 @@ export function SignedOut() {
   const { busy, onRetry } = useAskFirst(() => window.location.reload());
   if (!ended || !authRequired) return null;
   return (
-    <div className="page">
+    <div className="page shell-line">
       <div className="notice notice-action">
         <p role="status"><strong>Your sign-in has ended.</strong> What you see here may be old.</p>
         <button type="button" className="btn btn-sm" aria-disabled={busy || undefined} onClick={busy ? undefined : onRetry}>Sign in again</button>

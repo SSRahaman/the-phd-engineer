@@ -13,6 +13,8 @@ A list that could not be loaded says so and offers **Try again**. Nothing on a p
 | The sign-in has ended | One line at the top of every page: "Your sign-in has ended. What you see here may be old." with **Sign in again**. It comes as soon as the person comes back to the page, and when a list or a save is refused. The list or the save says it too: "Your sign-in has ended. Sign in again.", or in the server's own words "Your sign-in has ended. Reload the page and sign in again." (`src/proxy.ts`) |
 | This person may not do this (403) | "You do not have permission for this." |
 
+Both lines at the top stay in view while the page is scrolled (`.shell-line` in `src/app/globals.css`). Whoever comes back to a long page has it scrolled down.
+
 ## The parts
 
 | File in the dashboard | What it does |

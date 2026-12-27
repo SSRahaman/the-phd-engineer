@@ -576,6 +576,14 @@ button.row-title { text-align: left; }
 .page-wait::before { content: ""; display: block; width: 40%; height: 100%; background: var(--accent); animation: phd-run 1.2s ease-in-out infinite; }
 .shell:has(> .page-wait) > .shell-main { opacity: .6; transition: opacity .15s linear .2s; }
 
+/*
+  A line of the shell: "What you see here may be old" (shell/ServerAway, shell/SignedOut).
+  >>> WHY it stays in view: whoever comes back to a long page has it scrolled down, and saw nothing of a line above it
+  (#card1582). Presses go through the empty space beside it.
+*/
+.page.shell-line { position: sticky; top: var(--topbar-h); z-index: 3; margin-top: var(--s-4); padding-top: 0; pointer-events: none; }
+.shell-line > .notice { border: 1px solid var(--line); pointer-events: auto; }
+
 .skip-link { position: absolute; left: var(--s-2); top: -100px; z-index: var(--z-toast); }
 .skip-link:focus { top: var(--s-2); }
 
