@@ -71,9 +71,10 @@ async function open(): Promise<() => Row[]> {
   return () => find(tree, (e) => e.type === "li").map((li) => ({
     label: find(li, (e) => e.props.className === "row-title")[0].props.children as string,
     press: (name) => ui.act(async () => {
-      const button = find(li, (e) => e.props.children === name)[0].props;
+      const button = find(li, (e) => e.props.children === name)[0].props, before = told.length;
       (button.onConfirm as () => void ?? button.onClick as () => void)();
-      for (let i = 0; i < 50; i++) await new Promise((r) => setImmediate(r));
+      // The page tells every end of it. How long that takes depends on the database the tests run on.
+      for (let i = 0; i < 1000 && told.length === before; i++) await new Promise((r) => setTimeout(r, 5));
     }),
   }));
 }
