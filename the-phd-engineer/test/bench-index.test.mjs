@@ -1,0 +1,109 @@
+/** What `phd index` and `phd git` tell of a Frappe bench with several apps of one's own (#card1657, #card1659). */
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { scanBench } from "../lib/index/frappe.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
+
+let fake;
+before(async () => { fake = await startFakeDashboard(); });
+after(async () => { await fake.close(); cleanup(); });
+
+/** A bench after some weeks: an app of Frappe, two of one's own, a site, and what `bench` keeps beside them. */
+function makeBench(box) {
+  const bench = writeTree(path.join(box.root, "frappe-bench"), {
+    Procfile: "web: bench serve\n",
+    "sites/apps.txt": "frappe\nhr_tools\nsales_app\n", "sites/assets/app.js": "",
+    "sites/shop.localhost/site_config.json": "{}", "sites/flow-server/flows.json": "{}",
+    "archived/apps/old_app-2026-12-20/old_app/hooks.py": "x = 1\n".repeat(400),
+    "flow-server/index.js": "run()\n", "env/bin/tool.py": "x = 1\n", "config/redis.py": "x = 1\n", "logs/web.py": "x = 1\n",
+    "apps/sales_app.old/sales_app/hooks.py": "x = 1\n",
+  });
+  git(bench, box.env, "init", "-q");
+  makeRepo(path.join(bench, "apps", "frappe"), box.env, { "frappe/hooks.py": "x = 1\n".repeat(900) });
+  makeRepo(path.join(bench, "apps", "sales_app"), box.env, { "sales_app/hooks.py": "app_name = 'sales_app'\n", "sales_app/api/orders.py": "import frappe\n", "README.md": "# Sales\n" });
+  makeRepo(path.join(bench, "apps", "hr_tools"), box.env, { "hr_tools/hooks.py": "app_name = 'hr_tools'\n" });
+  return bench;
+}
+
+/** The bench linked to a project of its own on a computer of its own. */
+async function linkedBench(name) {
+  const box = sandbox(), bench = makeBench(box), env = { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN };
+  const run = async (...args) => { const r = await runCli(args, { env, cwd: bench }); assert.equal(r.code, 0, r.stdout + r.stderr); return r.stdout; };
+  await run("link", "--create", name);
+  const project = fake.projects.find((p) => p.name === name);
+  return { bench, env, project, run, index: () => fake.index.get(project.id), facet: () => fake.facets.get(`${project.id}:frappe`).data };
+}
+
+test("a site is a folder that holds a site_config.json: that is how bench itself knows its sites", async () => {
+  const { sites } = await scanBench(makeBench(sandbox()));
+  assert.deepEqual(sites, ["shop.localhost"]);
+});
+
+test("without a project app the index holds the apps of one's own, and nothing else of the bench", async () => {
+  const { bench, run, index } = await linkedBench("Several apps");
+  await run("index");
+  const { root, index: sent } = index();
+  assert.equal(root, bench);
+  assert.deepEqual(sent.dirTree.children.map((c) => c.path).sort(), ["apps/hr_tools", "apps/sales_app"], "Code → Directory begins with the apps");
+  assert.equal(sent.dirTree.name, "frappe-bench");
+  assert.equal(sent.fileCount, 4);
+  assert.deepEqual(sent.features.map((f) => [f.name, f.dirs]).sort(), [["hr_tools", ["apps/hr_tools"]], ["sales_app", ["apps/sales_app"]]], "each app is a feature");
+  assert.deepEqual(sent.docs.files, ["apps/sales_app/README.md"], "paths begin at the bench, where Claude works");
+});
+
+test("the next phd index and phd git follow the project app that was chosen in the dashboard, without phd link and without one request more", async () => {
+  const { bench, project, run, index } = await linkedBench("Follows the choice");
+  const app = (name) => path.join(bench, "apps", name);
+  const asked = async (...args) => { const from = fake.requests.length; await run(...args); return fake.requests.slice(from).map((r) => `${r.method} ${r.path.replace(project.id, "ID")}`).sort(); };
+  const whole = await asked("index");
+  assert.equal(index().root, bench);
+
+  project.frappeApp = "sales_app";                                   // a person clicks Set as project app
+  assert.deepEqual(await asked("index"), whole, "no request more than before");
+  assert.equal(index().root, app("sales_app"), "the very next index");
+  assert.deepEqual(index().index.dirTree.children.map((c) => c.path), ["sales_app"]);
+
+  project.frappeApp = "hr_tools";
+  await run("git");                                                  // the hooks send this after each turn
+  await run("git");
+  assert.equal(fake.git.get(project.id).at(-1).repos[0].app, "hr_tools", "the project app comes first: a bench can have more apps than one report holds");
+  await run("index");
+  assert.equal(index().root, app("hr_tools"));
+
+  project.frappeApp = null;
+  await run("index");
+  assert.equal(index().root, bench, "no app is the project app again");
+});
+
+test("a dashboard from before that does not name the project app changes nothing: the choice counts from the next phd link", async () => {
+  const { bench, project, run, index } = await linkedBench("Older dashboard");
+  fake.tellsApp = false;
+  try {
+    project.frappeApp = "sales_app";
+    await run("index");
+    assert.equal(index().root, bench);
+    await run("link");
+    for (const _ of [1, 2]) { await run("index"); assert.equal(index().root, path.join(bench, "apps", "sales_app"), "and an answer without a word about it takes nothing back"); }
+  } finally { fake.tellsApp = true; }
+});
+
+test("an app that phd linked to the project of its bench says where the whole bench reports from", async () => {
+  // `phd` up to 0.3.6 wrote such a `.phd.json`: from then on this folder stood for the whole bench (#card1657)
+  const { bench, env, project, run } = await linkedBench("Whole bench");
+  const app = path.join(bench, "apps", "hr_tools"), before = () => fake.git.get(project.id)?.length;
+  await run("git");
+  writeTree(app, { ".phd.json": JSON.stringify({ project: project.id, url: fake.url }) });
+  const was = before(), r = await runCli(["git"], { env, cwd: app });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(before(), was);
+  assert.match(r.stdout, new RegExp(`The dashboard keeps its report of the whole bench\\. Run phd git in ${bench}\\n`));
+  assert.doesNotMatch(r.stdout, /sent 1 repo/);
+});
+
+test("phd index --app says that it was asked for in the bench", async () => {
+  const { bench, run, index } = await linkedBench("Asked for");
+  await run("index", "--app", "hr_tools");
+  assert.deepEqual([index().root, index().bench], [path.join(bench, "apps", "hr_tools"), bench]);
+});

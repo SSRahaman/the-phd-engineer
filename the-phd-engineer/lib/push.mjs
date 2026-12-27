@@ -7,6 +7,7 @@
  * with the device's id and name, so it can say "as of 3 min ago, from Work laptop".
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { projectRepos } from "./git.mjs";
@@ -20,43 +21,64 @@ import { projectState, readState, updateState } from "./state.mjs";
 const who = (cfg) => ({ deviceId: cfg.deviceId, deviceName: cfg.deviceName });
 const stamp = (env, projectId, key) => updateState((s) => { projectState(s, projectId)[key] = new Date().toISOString(); }, env);
 
-/** `PUT /api/projects/{id}/git/snapshot` — one repo, or one per app when `root` is a bench. */
+/** The project app of a bench, as this computer last heard of it. */
+const projectApp = (env, projectId) => readState(env).projects[projectId]?.frappeApp ?? null;
+/**
+ * A person chooses the project app in the dashboard, and `phd` learns it from the answer to a report it sends anyway (#card1659).
+ * >>> RULE: a dashboard from before that does not name it. Then the choice of the last `phd link` stays.
+ */
+function heardApp(env, projectId, answer) {
+  if (answer && "frappeApp" in answer) updateState((s) => { projectState(s, projectId).frappeApp = answer.frappeApp ?? null; }, env);
+}
+
+/**
+ * `PUT /api/projects/{id}/git/snapshot` — one repo, or one per app when `root` is a bench.
+ * `kept`: why nothing changed there, for the person. `root` is one app of the bench that this project is (#card1657).
+ */
 export async function pushGit({ api, cfg, env = process.env, root, projectId, fetch = false, timeoutMs }) {
   const ctx = await benchContext(root);
   const bench = ctx && ctx.app === null ? ctx.bench : null;
-  const frappeApp = readState(env).projects[projectId]?.frappeApp ?? null;
+  const frappeApp = projectApp(env, projectId);
   const repos = await projectRepos({ root, bench, frappeApp, fetch });
   await fewAtATime(repos.filter((r) => r.isRepo), async (r) => { r.account = await reportedLogin(r); });
   const at = new Date().toISOString();
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
-  await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: repos.map(({ fetchError: _e, ...r }) => r) }, { timeoutMs });
+  const answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: repos.map(({ fetchError: _e, ...r }) => r) }, { timeoutMs });
+  heardApp(env, projectId, answer);
   stamp(env, projectId, "gitPushedAt");
-  return { at, repos };
+  return { at, repos, kept: answer?.kept ? `The dashboard keeps its report of the whole bench. Run phd git in ${ctx?.bench ?? "the folder of the bench"}` : null };
 }
 
-/** Which folder `phd index` walks: the project folder, or — in a bench — the app that IS the project. */
-async function indexTarget(root, { app, frappeApp }) {
-  const ctx = await benchContext(root);
-  if (!ctx || ctx.app !== null) return { target: root, bench: null, skipDirs: [] };
-  const facet = await scanBench(root);
+/** Which folder `phd index` walks: the project folder, or — in a bench (`facet`) — the app that IS the project. */
+async function indexTarget(root, { facet, app, frappeApp }) {
+  if (!facet) return { target: root, bench: null, skipDirs: [] };
   const own = facet.apps.filter((a) => !a.core).map((a) => a.name);
   const pick = [app, frappeApp].find((n) => n && facet.apps.some((a) => a.name === n)) ?? (own.length === 1 ? own[0] : null);
-  if (pick) return { target: path.join(root, "apps", pick), bench: root, facet, app: pick, skipDirs: [] };
-  // >>> a bench with several of the team's apps and none chosen: index the bench, but never the
-  // framework's own apps (read-only to the AI, and hundreds of thousands of files) or runtime folders.
-  return { target: root, bench: root, facet, app: null, skipDirs: [...facet.apps.filter((a) => a.core).map((a) => `apps/${a.name}`), "sites", "env", "logs", "config"] };
+  if (pick) return { target: path.join(root, "apps", pick), bench: root, app: pick, skipDirs: [] };
+  // >>> RULE (#card1659): a bench with several of the team's apps and none chosen is the sum of those apps. Never the
+  // framework's own (read-only to the AI, and hundreds of thousands of files), and nothing beside `apps/`: `archived`
+  // holds every app and site that was ever removed, and tools leave folders such as `flow-server`.
+  const inApps = await readdir(path.join(root, "apps"), { withFileTypes: true }).catch(() => []);
+  return { target: root, bench: root, app: null, from: "apps", skipDirs: inApps.filter((d) => d.isDirectory() && !own.includes(d.name)).map((d) => `apps/${d.name}`) };
 }
 
 /**
- * Walk the project and `PUT /api/projects/{id}/index`; then the facets that apply
- * (`facets/rust` when there are Cargo manifests, `facets/frappe` when `root` is a bench).
+ * Walk the project and `PUT /api/projects/{id}/index`, with the facets that apply
+ * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests).
  */
 export async function pushIndex({ api, cfg, env = process.env, root, projectId, app = null, onPhase = () => {}, timeoutMs = 120_000 }) {
-  const state = readState(env), frappeApp = state.projects[projectId]?.frappeApp ?? null;
-  const t = await indexTarget(root, { app, frappeApp });
+  const id = encodeURIComponent(projectId), sent = [];
+  const facet = await scanBench(root);
+  if (facet) {
+    // The bench goes first: the answer names the project app of now, and that app is what is walked.
+    heardApp(env, projectId, await api.put(`/api/projects/${id}/facets/frappe`, { ...who(cfg), data: facet }, { timeoutMs }));
+    sent.push("facets/frappe");
+  }
+  const frappeApp = projectApp(env, projectId);
+  const t = await indexTarget(root, { facet, app, frappeApp });
   // >>> RULE (#card1610): a folder inside with a project of its own is in that project's index. A master folder would
   // otherwise hold the code of all its services a second time. A folder without a link of its own stays in this one.
-  for (const link of knownLinks(state, cfg)) {
+  for (const link of knownLinks(readState(env), cfg)) {
     const rel = path.relative(t.target, link.root).split(path.sep).join("/");
     if (link.projectId === projectId || !rel || rel === ".." || rel.startsWith("../") || path.isAbsolute(rel)) continue;
     t.skipDirs.push(rel, rel.normalize("NFC"), rel.normalize("NFD"));      // Git and the disk of a Mac can write one name in two ways
@@ -66,21 +88,20 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   const cacheFile = path.join(cacheDir(env), `imports-${createHash("sha256").update(`${projectId}\0${t.target}`).digest("hex").slice(0, 24)}.json`);
   let cache = {};
   try { cache = JSON.parse(readFileSync(cacheFile, "utf8")); } catch { /* first run */ }
-  const built = await buildProjectIndex(t.target, { cache, skipDirs: t.skipDirs, onPhase });
+  const built = await buildProjectIndex(t.target, { cache, skipDirs: t.skipDirs, from: t.from, onPhase });
   try { mkdirSync(path.dirname(cacheFile), { recursive: true }); writeFileSync(cacheFile, JSON.stringify(built.cache)); } catch { /* a cache is optional */ }
 
   onPhase("sending");
-  const id = encodeURIComponent(projectId);
   let index = built.index;
   // The server takes JSON bodies up to 8 MB. An index that big is all tree: keep two levels.
   if (Buffer.byteLength(JSON.stringify(index)) > 7_000_000) {
     const shallow = (n, d) => ({ ...n, children: d >= 2 ? [] : n.children.map((c) => shallow(c, d + 1)) });
     index = { ...index, dirTree: shallow(index.dirTree, 0), docs: { files: index.docs.files.slice(0, 500), undocumentedDirs: index.docs.undocumentedDirs.slice(0, 200) } };
   }
-  await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target }, { timeoutMs });
-  const sent = ["index"];
+  // `bench`: asked for in the bench, so an app in `root` is what the person wants to see. Without it the dashboard keeps what it has.
+  await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target, ...(t.bench && { bench: t.bench }) }, { timeoutMs });
+  sent.push("index");
   if (built.rust) { await api.put(`/api/projects/${id}/facets/rust`, { ...who(cfg), data: built.rust }, { timeoutMs }); sent.push("facets/rust"); }
-  if (t.facet) { await api.put(`/api/projects/${id}/facets/frappe`, { ...who(cfg), data: t.facet }, { timeoutMs }); sent.push("facets/frappe"); }
   stamp(env, projectId, "indexedAt");
-  return { target: t.target, app: t.app ?? null, sent, index, rust: built.rust, frappe: t.facet ?? null, stats: built.stats };
+  return { target: t.target, app: t.app ?? null, sent, index, rust: built.rust, frappe: facet, stats: built.stats };
 }

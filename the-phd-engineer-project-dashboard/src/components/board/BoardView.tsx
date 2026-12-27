@@ -9,7 +9,7 @@ import { RefreshCw, Search, X } from "lucide-react";
 import type { CardInfo, CardKind } from "@/lib/store/types";
 import { plural } from "@/lib/fmt";
 import { PageHeader } from "../ui/PageHeader";
-import { useBenchApps } from "../AppScope";
+import { appOptions, useBenchApps } from "../AppScope";
 import { Dropdown } from "../Dropdown";
 import { toast } from "../Toaster";
 import { EmptyState } from "../ui/EmptyState";
@@ -315,7 +315,7 @@ function Board({ state, isBench = false }: BoardProps) {
         <SubTabs tabs={tabs} value={kind} onChange={(id) => setKind(id as KindFilter)} label="Show" />
         {isBench && apps.length > 0 && (
           <Dropdown value={app} onChange={setApp} size="sm" width={180} ariaLabel="App"
-            options={[{ value: "", label: "All apps" }, ...apps.map((a) => ({ value: a, label: a })), { value: NO_APP, label: "No app" }]} />
+            options={[{ value: "", label: "All apps" }, ...appOptions(apps, NO_APP)]} />
         )}
         <span className="compact-only">
           <Dropdown value={atLane ?? lanes[0].id} onChange={jumpTo} size="sm" width={168} ariaLabel="Jump to lane"
@@ -349,7 +349,7 @@ function Board({ state, isBench = false }: BoardProps) {
               onMore={(all) => showUpTo(lane.id, all ? Infinity : limitOf(lane.id) + LANE_STEP)}
               total={board.cards.filter((c) => c.columnId === lane.id).length}
               filtered={filtered} dropTarget={inHand?.laneId === lane.id}
-              selectedId={selected?.id ?? null} defaultKind={addKind} app={addApp}
+              selectedId={selected?.id ?? null} defaultKind={addKind} app={addApp} apps={isBench ? apps : []}
               onOpen={open} onMove={sendTo} onChanged={() => void reload()}
             />
           ))}

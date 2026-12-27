@@ -35,7 +35,7 @@ Then just work in Claude Code. Useful by hand:
 |---|---|
 | `phd status` | who am I, which project is this folder, when things last synced |
 | `phd doctor` | checks URL, token, hooks, skill version, MCP, Node — prints the exact fix for each problem |
-| `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets) |
+| `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets). On a bench: the project app chosen in the dashboard, else your only own app, else all your own apps |
 | `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
 | `phd git account` · `<login name> [--name "…"] [--email "…"]` · `--all` | which GitHub or GitLab account Git uses in this folder and which one the project uses; with a login name, use that one in this folder and nowhere else; every service or app at once — see below |
 | `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |

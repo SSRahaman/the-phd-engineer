@@ -34,7 +34,8 @@ export async function deriveFeatures(root, tree, rustFeats = []) {
       .map((f) => ({ name: String(f.name), tag: String(f.tag || f.name).toLowerCase(), dirs: f.dirs.map(String) }));
   } catch { /* derive heuristically */ }
 
-  const srcName = ["src", "app", "lib", "packages"].find((s) => tree.children.some((c) => c.name === s));
+  // a tree that begins at the `apps` of a bench: each of its folders is an app, whatever its name (#card1659)
+  const srcName = tree.path ? null : ["src", "app", "lib", "packages"].find((s) => tree.children.some((c) => c.name === s));
   const base = srcName ? tree.children.find((c) => c.name === srcName) : tree;
   let generic = base.children
     .filter((c) => c.files > 0)

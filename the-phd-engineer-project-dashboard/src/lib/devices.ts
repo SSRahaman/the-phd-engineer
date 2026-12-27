@@ -237,6 +237,8 @@ export async function removeDevice(id: string): Promise<boolean> {
 /* ── which project is this folder? ────────────────────────────────────────────────────── */
 
 const norm = (p: string) => withoutEndSlashes(p.replace(/\\/g, "/")).toLowerCase();
+/** Do two paths of one computer name the same folder? */
+export const samePath = (a: string, b: string): boolean => norm(a) === norm(b);
 /** Is `inner` the same folder as `outer`, or somewhere inside it? */
 function within(inner: string, outer: string): boolean {
   const a = norm(inner), b = norm(outer);

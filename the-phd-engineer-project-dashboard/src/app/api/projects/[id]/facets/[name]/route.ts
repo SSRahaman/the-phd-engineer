@@ -22,6 +22,7 @@ export async function GET(_req: Request, ctx: Ctx) {
  * A device reports a facet. Body: `{ deviceId?, data }` — `data` is the facet
  * (shapes in `lib/deviceData`). The last report wins; it is stored with who sent it and when.
  * For a Rust facet the project's framework is set to "rust" if it had none.
+ * The answer names the project app of now: `phd` learns from it which app of a bench to index (#card1659).
  * >>> A `deviceId` must be a device the caller speaks for; the name stored is its registered one
  * (`reportingDevice`). A `deviceName` in the body is ignored.
  */
@@ -40,6 +41,6 @@ export async function PUT(req: Request, ctx: Ctx) {
     const facet = await saveFacet(id, name, { ...device, data: b.data });
     if (!project.framework) await store.updateProject(id, { framework: name });
     publish({ area: "index", projectId: id, entityId: name, action: "sync", by: facet.deviceName });
-    return json({ ok: true, facet });
+    return json({ ok: true, facet, frappeApp: project.frappeApp });
   });
 }

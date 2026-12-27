@@ -38,6 +38,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `mcp/uris.ts` | the `phd://` addresses of what a person can attach, built and taken apart in one place |
 | `mcp/summary.ts` | the tools counted for a person (reads, adds, can replace or remove, reaches the git host), from the same hints `tools/list` sends; the Connect screen shows it |
 | `devices.ts` · `deviceData.ts` | registered computers; what each pushed: git state, framework facets (Rust, Frappe) |
+| `benchReports.ts` | what a computer sends from the folder of one app never takes the place of the whole bench: its folder in Devices, its Git report, its index |
 | `claude/` | session sync (`sync.ts`), transcript parsing (`transcript.ts`), the session list (`sessions.ts`) |
 | `projectIndex.ts` | accepting a code index pushed by the agent |
 | `projectSop.ts` | the SOP steps in force in one place: the bench's, then what one app adds. Everything that instructs Claude reads them here; `.phd/SOP.md` holds the bench's part only |
@@ -53,7 +54,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `search/` | one search across the workspace, the pure half: folding and plain text, the query, the ranking, the excerpt (its own README; design `docs/designs/search.md`). Nothing reads the store yet |
 | `changedFields.ts` (pure) | what a person changed in a form: the only fields its save sends |
 | `drafts.ts` · `promptDraft.ts` (browser) | words a person typed that the server does not have yet · the request of the Prompt tab, which saves itself. [Drafts](../../docs/drafts.md) |
-| `boardLanes.ts` (pure) · `boardWork.ts` | lane rules; the one definition of "what is on this board". `currentWork` leaves out finished cards, `projectWork` reads everything |
+| `boardLanes.ts` (pure) · `boardWork.ts` | lane rules; the one definition of "what is on this board". `currentWork` leaves out finished cards, `projectWork` reads everything. With an app, `noApp` has the open cards that name none, and `noAppLine` says them to Claude |
 | `storeFile.ts` · `fileName.ts` | how a file of the Drive or of a project gets its bytes and its name: each version under a storage name of its own, the next free name (ADR-023), and how a typed word is compared with a name |
 | `files.ts` · `attachments.ts` · `assetKey.ts` | the Files list, where each upload is used, deleting, retention and the nightly clean-up. Its rules: `Files.md` in `phd documentation/dev documentation` |
 | `fileList.ts` (shared) | a file as the list shows it, when it counts as unused, and the filters. The server's whole answer and the page are built from the same functions |

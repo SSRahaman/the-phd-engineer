@@ -16,7 +16,16 @@ const line = (s, max) => {
 const rank = (lane) => (/work|progress|doing/i.test(lane) ? 0 : /test|review|uat/i.test(lane) ? 1 : 2);
 /** Room for an app's own rules together. All of them are named, each cut to its share: a missing one reads as "no such rule". */
 const RULES_ROOM = 2400;
-const section = (title, list, max, show) => (list?.length ? `\n## ${title}\n${list.slice(0, max).map((x) => `- ${show(x)}`).join("\n")}${list.length > max ? `\n- … ${list.length - max} more` : ""}` : null);
+/** `last`: a line of its own at the end, also when the list is empty. */
+const section = (title, list, max, show, last = null) => (list?.length || last
+  ? [`\n## ${title}`, ...(list ?? []).slice(0, max).map((x) => `- ${show(x)}`), ...(list?.length > max ? [`- … ${list.length - max} more`] : []), ...(last ? [`- ${last}`] : [])].join("\n")
+  : null);
+/** For a session in an app: the open cards that name none. The words of `noAppLine` in the dashboard's boardWork.ts, without its tools (#card1658). */
+function noAppLine(cards) {
+  if (!cards.length) return null;
+  const [be, whose] = cards.length === 1 ? ["card is", "its"] : ["cards are", "their"], more = cards.length - 8;
+  return `${cards.length} open ${be} about the bench itself, or nobody chose ${whose} app yet: ${cards.slice(0, 8).map((c) => `#${c.ref}`).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
 
 /**
  * @param {string | null} app   on a bench: the app the session is in. Its rules are not in `.phd/SOP.md`, which every app shares
@@ -26,7 +35,8 @@ export function offlineBrief({ cfg, projectId, root, env, app }) {
   const saved = cachedContext(cfg, projectId, root, env);
   if (saved?.project?.id !== projectId) return null;
   const at = cachedAt(cfg, projectId, root, env), from = ago(at);
-  const cards = (saved.openWork ?? []).filter((c) => !app || c.appRef === app).sort((a, b) => rank(a.lane) - rank(b.lane));
+  const open = [...(saved.openWork ?? [])].sort((a, b) => rank(a.lane) - rank(b.lane));
+  const cards = open.filter((c) => !app || c.appRef === app), noApp = app ? open.filter((c) => !c.appRef) : [];
   const inApp = saved.apps?.find((a) => a.name === app), own = inApp?.memory ?? [], bench = saved.memory ?? [];
   const rules = (inApp?.sop ?? []).filter((s) => !saved.sop?.some((x) => x.id === s.id));
   const memory = [...own.slice(0, 1), ...bench.slice(0, 4), ...own.slice(1), ...bench.slice(4)];      // `notesInOrder` in the dashboard's projectMemory.ts
@@ -36,7 +46,7 @@ export function offlineBrief({ cfg, projectId, root, env, app }) {
     `\n# ${line(saved.project.name, 120)} (#${saved.project.ref})\nThe project's rules are in .phd/SOP.md. They hold now too. The whole copy: phd context show`,
     section(`Rules of ${app} only, beside those in .phd/SOP.md`, rules, rules.length, (s) => line(s.text, Math.max(60, Math.floor(RULES_ROOM / rules.length)))),
     section("What the person wrote on cards", saved.humanFeedback, 5, (f) => `on "${line(f.cardTitle, 60)}": ${line(f.note, 300)}`),
-    section("Open cards", cards, 12, (c) => `#${c.ref} [${c.kind ?? "card"}${c.priority ? `, ${c.priority}` : ""}] (${line(c.lane, 40)}) ${line(c.title, 100)}`),
+    section("Open cards", cards, 12, (c) => `#${c.ref} [${c.kind ?? "card"}${c.priority ? `, ${c.priority}` : ""}] (${line(c.lane, 40)}) ${line(c.title, 100)}`, noAppLine(noApp)),
     section("Memory (what earlier sessions recorded)", memory, 8, (m) => line(m.content, 240)),
     section("Last entries in the log", saved.recentLog, 5, (l) => `${String(l.createdAt ?? "").slice(0, 10)} ${line(l.action, 160)}`),
   ].filter(Boolean).join("\n");

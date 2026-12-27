@@ -454,8 +454,10 @@ button.row-title { text-align: left; }
 .toolbar > .app-scope { margin-bottom: 0; }
 .phd-select-trigger { display: flex; align-items: center; gap: .4rem; text-align: left; cursor: pointer; }
 .phd-select-trigger[aria-expanded="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
-/* Open above the last field so the project form footer cannot cover the accounts. */
-.repository-account .phd-menu { top: auto; bottom: calc(100% + 4px); max-height: min(12rem, 38vh); width: 100%; overflow-y: auto; }
+/* Above the field where it is the last thing in its box: the footer of the project form covered the accounts, and the end of
+   the board cut off the menus of a new card. */
+:is(.repository-account, .add-card) .phd-menu { top: auto; bottom: calc(100% + 4px); max-height: min(12rem, 38vh); overflow-y: auto; }
+.repository-account .phd-menu { width: 100%; }
 .repository-account .phd-menu-item { overflow-wrap: anywhere; white-space: normal; }
 .phd-menu { position: absolute; z-index: var(--z-menu); top: calc(100% + 4px); left: 0; min-width: 100%; }
 .phd-menu.align-right { left: auto; right: 0; }
@@ -660,6 +662,8 @@ button.row-title { text-align: left; }
 .add-card-open { justify-content: flex-start; color: var(--muted); }
 .card-meta .mono { font-size: var(--text-xs); }
 .add-card { display: grid; gap: var(--s-2); padding: var(--s-2); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+/* Kind and App share a line where the lane is wide enough. In a narrow lane each fills its own. */
+.add-card-bench > .phd-select { flex-grow: 1; }
 
 .history { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
 .history > li { padding: var(--s-3) 0; }

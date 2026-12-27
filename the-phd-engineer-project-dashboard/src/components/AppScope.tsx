@@ -24,6 +24,14 @@ export function useBenchApps(projectId: string | null): string[] {
   return useMemo(() => (data?.facet?.apps ?? []).map((a) => a.name).filter(Boolean), [data]);
 }
 
+/**
+ * The bench and its apps, for every menu that asks which of them something belongs to.
+ * >>> RULE: "The bench itself" is the one name of what belongs to no app. The menu of the board had another one (#card1658).
+ * `none` is its value: "", and another one on the board, where "" shows all apps.
+ */
+export const appOptions = (apps: readonly string[], none = "") =>
+  [{ value: none, label: "The bench itself" }, ...apps.map((a) => ({ value: a, label: a }))];
+
 /** Renders nothing when the project has no bench — so a caller can drop it in unconditionally. */
 export function AppScopePicker({ apps, value, onChange, noun }: {
   apps: string[];
@@ -37,7 +45,7 @@ export function AppScopePicker({ apps, value, onChange, noun }: {
     <div className="cluster app-scope">
       <span className="label">App</span>
       <Dropdown value={value} onChange={onChange} size="sm" width={200} ariaLabel={`Show the ${noun} of`}
-        options={[{ value: "", label: "The bench itself" }, ...apps.map((a) => ({ value: a, label: a }))]} />
+        options={appOptions(apps)} />
     </div>
   );
 }

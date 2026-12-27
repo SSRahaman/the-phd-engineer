@@ -40,6 +40,17 @@ The title, the tags, the description, the note under **Review** and a new card s
 
 **Escape** in a longer text leaves the editor, and the next one closes the panel (`src/components/ui/useModal.ts`). A menu or a question that is open takes a press of its own. **Edit** puts the cursor into the editor, and **Save** and **Cancel** give the focus back to **Edit**.
 
+## Which app of a bench a card is for
+
+One board serves every app. A card names its app (`appRef`), or none, and then it is about the bench itself. Until #card1658 nothing asked for it: with all apps on the board a new card belonged to none, and no session in an app heard of it.
+
+- **Add card** has a menu **App** beside **Kind**, only on a bench. It begins with the app that the board shows, and with **The bench itself** while the board shows all apps. What somebody chose or typed for holds until the board shows another app. It is kept with the title, so a reload does not lose it (`NewCard` in `AddCard.tsx`).
+- **The bench itself** is the one name for no app: here, in the open card, in the menu above the board and on every tab (`appOptions` in `AppScope.tsx`).
+- **Claude in an app** gets the cards of that app, and one line with the open cards that name none: “2 open cards are about the bench itself, or nobody chose their app yet: #card12, #card15”. The brief has it under the open cards, `phd_project_context` in `cardsWithoutApp`, and the copy for a session without a connection too (`noAppLine` in `boardWork.ts`, and in the agent’s `offlineBrief.mjs`). The boards are read already, so it costs nothing.
+- **Without an app nothing is added.** The copy on a computer is loaded again as soon as one character in it is another one.
+
+To test, open the board of a bench, choose one app in the menu above it and press **Add card**: **App** names that app. Choose **The bench itself** and add the card. Then start Claude Code in the folder of an app: the brief names the card.
+
 ## Two people write one description
 
 An edit remembers the text it began with and sends it along (`titleWas`, `bodyWas`, `tagsWas`). When the card holds another text by then, usually Claude’s, the answer is 409 and nothing is saved. The panel shows the other text, and the person keeps theirs or takes the other. A move of the card in the meantime does not matter. `phd_update_card` is held to the same: Claude names the version of the text it began with (see [Claude’s calls](../../phd%20documentation/dev%20documentation/Claude%20calls.md)). A caller that sends no older text replaces it as before.

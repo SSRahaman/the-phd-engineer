@@ -173,9 +173,10 @@ export async function scanBench(root) {
   }
   apps.sort((a, b) => (a.name === "frappe" ? -1 : b.name === "frappe" ? 1 : a.name.localeCompare(b.name)));
 
-  const sites = (await readdir(path.join(root, "sites"), { withFileTypes: true }).catch(() => []))
-    .filter((d) => d.isDirectory() && d.name !== "assets" && !d.name.startsWith("."))
-    .map((d) => d.name).slice(0, 100).sort();
+  // As bench itself tells them: `sites/` also holds `assets` and what other tools keep there, such as `flow-server` (#card1659).
+  const folders = (await readdir(path.join(root, "sites"), { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+  const sites = [];
+  for (const name of folders) if (sites.length < 100 && await exists(path.join(root, "sites", name, "site_config.json"))) sites.push(name);
 
   return { bench: root, apps, sites };
 }

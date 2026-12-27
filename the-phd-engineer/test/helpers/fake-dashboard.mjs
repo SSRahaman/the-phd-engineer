@@ -55,6 +55,7 @@ export async function startFakeDashboard(opts = {}) {
     /** behaviour knobs a test can turn */
     delayMs: 0,              // added to every answer
     slowPaths: new Map(),    // path → ms: ONE route answers late while the others are quick
+    tellsApp: true,          // the answer to the Git state and to a facet names the project app; `false`: a dashboard from before #card1659
     down: false,             // answer nothing at all (socket left hanging) — "the server is unreachable"
     failNext: [],            // [{ match: RegExp, status, body, times, skip? }]; `text` instead of `body` is sent as it is
     cutNext: [],             // [{ match: RegExp, times }]: the request IS carried out, and its answer breaks off half way
@@ -381,7 +382,9 @@ export async function startFakeDashboard(opts = {}) {
     const proj = /^\/api\/projects\/([^/]+)\/(index|git\/snapshot|facets\/(?:frappe|rust))$/.exec(path);
     if (proj && req.method === "PUT") {
       const [, id, what] = proj;
-      if (!fake.projects.some((p) => p.id === id)) return fail(res, 404, "project not found");
+      const project = fake.projects.find((p) => p.id === id);
+      if (!project) return fail(res, 404, "project not found");
+      const own = fake.tellsApp ? { frappeApp: project.frappeApp } : {};
       if (what === "index") {
         if (!body?.index || typeof body.index !== "object") return fail(res, 400, "index (an object) is required");
         fake.index.set(id, body);
@@ -390,12 +393,15 @@ export async function startFakeDashboard(opts = {}) {
       if (what === "git/snapshot") {
         if (!DEVICE_ID.test(String(body?.deviceId ?? ""))) return fail(res, 400, "deviceId is required");
         if (!Array.isArray(body.repos)) return fail(res, 400, "repos (an array) is required");
+        // one app of the bench that this computer linked: the report of the whole bench stays (dashboard: src/lib/benchReports.ts)
+        const [only] = body.repos, folder = fake.devices.get(body.deviceId)?.paths[id];
+        if (project.framework === "frappe" && body.repos.length === 1 && !only.app && only.root?.startsWith(`${folder}/apps/`)) return send(res, 200, { ok: true, at: body.at, repos: 0, kept: true, ...own });
         fake.git.set(id, [...(fake.git.get(id) ?? []), body]);
-        return send(res, 200, { ok: true, at: body.at ?? new Date().toISOString(), repos: body.repos.length });
+        return send(res, 200, { ok: true, at: body.at ?? new Date().toISOString(), repos: body.repos.length, ...own });
       }
       if (!body?.data || typeof body.data !== "object") return fail(res, 400, "data (an object) is required");
       fake.facets.set(`${id}:${what.slice(7)}`, body);
-      return send(res, 200, { ok: true });
+      return send(res, 200, { ok: true, ...own });
     }
 
     if (path === "/api/claude/sync" && req.method === "POST") {

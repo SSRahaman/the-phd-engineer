@@ -16,11 +16,11 @@ import { rustContext, rustFeatures, scanRust } from "./rust.mjs";
 
 /**
  * @param {string} rootAbs
- * @param {{ cache?: object, skipDirs?: string[], onPhase?: (phase: string) => void }} [opts]
+ * @param {{ cache?: object, skipDirs?: string[], from?: string, onPhase?: (phase: string) => void }} [opts]  `skipDirs`, `from`: see `walkProject`
  */
-export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], onPhase = () => {} } = {}) {
+export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], from = "", onPhase = () => {} } = {}) {
   onPhase("walking files");
-  const { dirTree, fullTree, sourceFiles, docs, cargoManifests, manifests, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs, wantManifest: manifestWanted() });
+  const { dirTree, fullTree, sourceFiles, docs, cargoManifests, manifests, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs, from, wantManifest: manifestWanted() });
 
   onPhase("reading manifests");
   const rust = scanRust(rootAbs, cargoManifests);

@@ -10,7 +10,7 @@ import { usedSkills } from "./skills/used";
 import { getDocStore, getStore } from "./store";
 import { AGENT_STATE } from "./store/collections";
 import { ACCEPTED } from "./boardLanes";
-import { projectWork } from "./boardWork";
+import { inHandFirst, noAppLine, projectWork } from "./boardWork";
 import { connectedRefs } from "./connections";
 import { memoryInForce, newestNotes } from "./projectMemory";
 import { sopInForce } from "./projectSop";
@@ -277,7 +277,7 @@ function newsBlocks(news: News, max: number, chars: number, heading: string): st
 }
 
 /** What every prompt gets: the steps as one-liners, and what the person wrote since the last one. */
-function digestOf(project: Project, steps: SopStep[], news: News): string {
+function digestOf(project: Project, app: string | null, steps: SopStep[], news: News): string {
   let digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
   // A note counts as shown, so all of them have to fit: long ones are shortened, and the end is never cut off.
   let digestTail = "", sopRoom = 0;
@@ -287,7 +287,7 @@ function digestOf(project: Project, steps: SopStep[], news: News): string {
     if (sopRoom >= LEAST_SOP) break;
   }
   // The reminder gives way to the steps and to what the person just wrote: `.phd/SOP.md` holds the full rule.
-  const reminder = benchReminder(project);
+  const reminder = benchReminder(project, app);
   if (reminder && sopRoom - reminder.length - 1 >= steps.length * (MIN_STEP + STEP_FRAME)) {
     digestHead += `\n${reminder}`;
     sopRoom -= reminder.length + 1;
@@ -307,12 +307,13 @@ export async function promptDigest(projectId: string, opts: Briefed & { app?: st
   const store = await getStore();
   const project = await store.getProjectInfo(projectId);
   if (!project) return null;
+  const app = opts.app?.trim() || null;
   const [sop, news] = await Promise.all([
-    sopInForce(store, projectId, opts.app?.trim() || null),
+    sopInForce(store, projectId, app),
     newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, ALL_NOTES)),
   ]);
   await news.told(DIGEST_NOTES);
-  return digestOf(project, sop.all, news);
+  return digestOf(project, app, sop.all, news);
 }
 
 /** Who is told, and in which session. */
@@ -355,7 +356,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   // The file is one per checkout and a bench has many apps, so both follow the shared part only.
   const sopHash = sopHashOf(sop.shared, project);
 
-  const digest = digestOf(project, steps, news);
+  const digest = digestOf(project, app, steps, news);
 
   /* ── text: session start / resume / after compaction ── */
   const parts: string[] = [];
@@ -370,7 +371,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
     `Track every piece of work as a board card tagged task or bug (phd_add_card, phd_move_card: Working on it → Testing → UAT; the person moves it to Done). Log what you do and why (phd_log). Record what a future session must know (phd_add_memory).`,
   );
 
-  parts.push(...standingRules(project), "Use phd context show to read the project snapshot. Refresh it with phd context sync.");
+  parts.push(...standingRules(project, app), "Use phd context show to read the project snapshot. Refresh it with phd context sync.");
   if (steps.length) parts.push(`\n## SOP — follow every step, for every change\n${sopBlock(steps, 5200)}`);
   else parts.push(`\n## SOP\nNo SOP steps are set for this project yet.`);
 
@@ -378,15 +379,14 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   if (newest.length) parts.push(...newest.map((b) => `\n${b}`));
   else if (feedback.length) parts.push(`\n## Recent feedback from the person\n${acceptedTogether(feedback).slice(0, BRIEF_NOTES).map((f) => feedbackLine(f, 300)).join("\n")}`);
 
-  if (work?.open.length) {
-    // In-progress lanes first: what is being worked on matters more than the backlog.
-    const rank = (lane: string) => (/work|progress|doing/i.test(lane) ? 0 : /test|review|uat/i.test(lane) ? 1 : 2);
-    const cards = [...work.open].sort((a, b) => rank(a.lane) - rank(b.lane)).slice(0, 15);
-    parts.push(
-      `\n## Open cards (${work.open.length}: ${work.bugs} bug${work.bugs === 1 ? "" : "s"}, ${work.tasks} task${work.tasks === 1 ? "" : "s"})\n` +
-      cards.map((c) => `- #${c.ref ?? c.id} [${c.kind ?? "card"}${c.priority ? `, ${c.priority}` : ""}] (${c.lane}) ${oneLine(c.title, 100)}`).join("\n") +
-      (work.open.length > cards.length ? `\n- … ${work.open.length - cards.length} more — phd_get_board` : ""),
-    );
+  if (work?.open.length || work?.noApp.length) {
+    const cards = inHandFirst(work.open).slice(0, 15), others = noAppLine(work.noApp);
+    parts.push([
+      `\n## Open cards (${work.open.length}: ${work.bugs} bug${work.bugs === 1 ? "" : "s"}, ${work.tasks} task${work.tasks === 1 ? "" : "s"})`,
+      ...cards.map((c) => `- #${c.ref ?? c.id} [${c.kind ?? "card"}${c.priority ? `, ${c.priority}` : ""}] (${c.lane}) ${oneLine(c.title, 100)}`),
+      ...(work.open.length > cards.length ? [`- … ${work.open.length - cards.length} more — phd_get_board`] : []),
+      ...(others ? [`- ${others}`] : []),
+    ].join("\n"));
   }
 
   const memoryBlock = (max: number): string => {

@@ -19,7 +19,7 @@ import { LANE_STEP } from "./model";
  * offered: "open work" everywhere means "not in the LAST lane" (lib/boardLanes), and the API can
  * only append a lane — so a new one would silently become "done" and re-open nothing.
  */
-export function Lane({ lane, lanes, cards, matching, total, filtered, dropTarget, selectedId, defaultKind, app, onOpen, onMove, onChanged, onMore }: {
+export function Lane({ lane, lanes, cards, matching, total, filtered, dropTarget, selectedId, defaultKind, app, apps, onOpen, onMove, onChanged, onMore }: {
   lane: BoardColumn;
   lanes: BoardColumn[];
   /** The cards to draw (already filtered, ordered and cut to the first ones). */
@@ -34,6 +34,7 @@ export function Lane({ lane, lanes, cards, matching, total, filtered, dropTarget
   selectedId: string | null;
   defaultKind: CardKind | null;
   app: string;
+  apps: string[];
   onOpen: (card: CardInfo) => void;
   onMove: (card: CardInfo, toLaneId: string) => void;
   onChanged: () => void;
@@ -89,7 +90,7 @@ export function Lane({ lane, lanes, cards, matching, total, filtered, dropTarget
         {cards.length === 0 && <p className="lane-empty">{filtered && total > 0 ? "Nothing matches." : "No cards."}</p>}
       </div>
       <div className="lane-foot">
-        <AddCard laneId={lane.id} laneTitle={lane.title} defaultKind={defaultKind} app={app} onAdded={() => { onMore(true); onChanged(); }} />
+        <AddCard laneId={lane.id} laneTitle={lane.title} defaultKind={defaultKind} app={app} apps={apps} onAdded={() => { onMore(true); onChanged(); }} />
       </div>
     </section>
   );
