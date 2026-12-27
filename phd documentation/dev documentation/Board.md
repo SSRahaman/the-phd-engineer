@@ -32,7 +32,7 @@ To test, use a board with more than 50 cards in one lane. Drag a card below the 
 
 The title, the tags, the description, the note under **Review** and a new card stay in the browser until the server has them. Closing the panel in any way, a reload, a lost connection and a refused save do not touch them. [Drafts](Drafts.md) explains how, and what a new field has to do.
 
-**Escape** closes the panel, also from an editor. The words are there when the card is opened again. An open menu or an open question takes the first press. **Edit** puts the cursor into the editor, and **Save** and **Cancel** give the focus back to **Edit**.
+**Escape** in a longer text leaves the editor, and the next one closes the panel (`src/components/ui/useModal.ts`). A menu or a question that is open takes a press of its own. **Edit** puts the cursor into the editor, and **Save** and **Cancel** give the focus back to **Edit**.
 
 ## Two people write one description
 

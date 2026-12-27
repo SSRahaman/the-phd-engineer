@@ -55,4 +55,4 @@ Use the hooks in `src/components/useDraft.ts`, never `localStorage` itself:
 
 ## Tests
 
-`test/drafts.test.ts` holds the store and the hooks, `test/promptDraftPage.test.ts` the request in the browser, `test/promptDraft.test.ts` its route, `test/staleSaves.test.ts` and `test/notes.test.ts` the refusals. By hand, for a field you add: type, then press **Escape**, reload, and open it again. Switch the network off in the browser’s tools and save. Type on while a slow save is under way. Change the text on another computer before you save. Sign in as somebody else.
+`test/drafts.test.ts` holds the store and the hooks, `test/promptDraftPage.test.ts` the request in the browser, `test/promptDraft.test.ts` its route, `test/staleSaves.test.ts` and `test/notes.test.ts` the refusals. By hand, for a field you add: type, close the editor in every way there is, reload, and open it again. Switch the network off in the browser’s tools and save. Type on while a slow save is under way. Change the text on another computer before you save. Sign in as somebody else.
