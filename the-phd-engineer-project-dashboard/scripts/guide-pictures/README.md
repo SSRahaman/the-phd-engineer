@@ -25,7 +25,8 @@ It needs Chrome, Chromium, Edge or Brave on the computer (`PHD_BROWSER` names an
 
 1. Describe it in the file of its group in `shots/`: the page, what is done there, which buttons get a number, what is cut out.
 2. Name it in the text. In the Guide (`src/lib/guide.ts`): `![What the picture shows](/guide/NAME.webp)`. On a user page:
-   `![What the picture shows](screen%20shots/NAME.webp)`. The same picture can be in both.
+   `![What the picture shows](screen%20shots/NAME.webp)`. The same picture can be in both. `GUIDE.md` is a user page too, and names it as
+   `phd%20documentation/user%20documentation/screen%20shots/NAME.webp`.
 3. Run the command with its name, and look at both looks.
 
 Three things that save time:

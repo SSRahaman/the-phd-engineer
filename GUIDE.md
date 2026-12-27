@@ -61,10 +61,19 @@ the app. It never deletes your data.
 ## 3. Make it yours
 
 1. Open the address in your browser.
-2. Type the setup code, your name, your email and a password, and choose **Create owner account**.
-   You are now the **owner**.
-   The code then stops working, so nobody else can use it.
-3. To let someone in: open **Access → People**, choose **Invite person**, enter the email address and choose **Create invitation**. Then **Copy link** and send it to them.
+2. Type the setup code, your name, your email and a new password.
+3. Choose **Create owner account**.
+
+![The page Set up this workspace, filled in, with the button Create owner account](phd%20documentation/user%20documentation/screen%20shots/first-sign-in.webp)
+
+You should see the empty dashboard. You are now the **owner**. The code stops working, so nobody else can use it.
+
+To let someone in:
+
+1. Open **Access → People** and choose **Invite person**.
+2. Type the person's email address.
+3. Choose **Create invitation**.
+4. Choose **Copy link** and send the link to the person yourself. It works once.
 
 **Optional: sign in with Google or GitHub.** Email and password works without this. If you
 want the Google or GitHub button, follow "Sign in with Google or GitHub" in the
@@ -327,6 +336,10 @@ gcloud storage buckets update gs://YOUR-PROJECT-phd-files --versioning
   "Updates on each computer"). If you installed from your own copy of this repository, pull the
   latest copy, then run `npm install -g ./the-phd-engineer && phd setup --update`. The second half on its
   own does not update `phd`. If Terminal answers **unknown option**, `phd` is still the older one.
+
+**Settings → Cloud** looks like this. **Working** needs nothing. **Needs attention** says below the name what to do.
+
+![Settings with the tab Cloud, where each part says Working or Needs attention](phd%20documentation/user%20documentation/screen%20shots/cloud-checks.webp)
 
 ### Cleaning up after trying it on a Mac
 
