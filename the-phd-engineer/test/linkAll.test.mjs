@@ -636,7 +636,8 @@ test("another copy of a repository is left out: a worktree, a second clone, a co
 
 test("names with spaces, quotes, Bengali letters, a leading dash and signs of .gitignore", async () => {
   const pc = await computer([{ id: "p_x", ref: "proj1", name: "Evil\u001b]0;owned\u0007 name", repoUrl: "https://github.com/demo-work/evil" }]), { service, at, run, env, fake } = pc;
-  const names = ["মোবাইল অ্যাপ", "-rf", "it's \"new\"", "a*b [1]", "#1 !", "back\\slash"], top = at("আমার পণ্য");
+  // the Finder of a Mac stores "ো" and "é" as two signs, and Git reads them as one
+  const names = ["মোবাইল অ্যাপ", "-rf", "it's \"new\"", "a*b [1]", "#1 !", "back\\slash", "দোকান".normalize("NFD"), "Café".normalize("NFD"), " a space at both ends "], top = at("আমার পণ্য");
   for (const name of names) service(`আমার পণ্য/${name}`);
   service("আমার পণ্য/evil", { address: "https://github.com/demo-work/evil" });
   service("আমার পণ্য/one/api"); service("আমার পণ্য/two/api");
@@ -645,9 +646,29 @@ test("names with spaces, quotes, Bengali letters, a leading dash and signs of .g
   const r = await run(["--all", "--yes"], top);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /[\u0000-\u0009\u000b-\u001f]/, "nothing that a terminal would act on");
-  assert.deepEqual(fake.projects.map((p) => p.name).slice(1).sort(), ["আমার পণ্য", ...names.map((n) => `আমার পণ্য ${n}`), "আমার পণ্য one api", "আমার পণ্য two api"].sort());
+  assert.deepEqual(fake.projects.map((p) => p.name).slice(1).sort(), ["আমার পণ্য", ...names.map((n) => `আমার পণ্য ${n.normalize("NFC").trim()}`), "আমার পণ্য one api", "আমার পণ্য two api"].sort());
   assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md", "aXb 1/kept.txt"], "a sign in a name is a letter, not a pattern");
   assert.match((await run(["--all", "--yes"], top)).stdout, /Everything (else )?is linked already/);
+});
+
+test("what lies more than three folders below is named, and stays out of the new repository", async () => {
+  const pc = await computer(), { service, at, run, env, fake } = pc, top = at("Shop"), backup = "sites/shop.test/private/backups/1-shop_test-database.sql.gz";
+  service("Shop/web"); service("Shop/one/two/three/api");
+  writeTree(bench(pc, ["sales_app"], "Shop/server/home/demo/bench"), { [backup]: "everything" });
+  let r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /Shop holds 1 service\n/);
+  for (const rel of ["one/two/three/api", "server/home/demo/bench"]) assert.ok(r.stdout.includes(`${rel}: more than three folders below this one. Run phd link in that folder`), rel);
+  assert.deepEqual(wouldAdd(top, env), [".gitignore", ".ignore", ".phd.json", ".phd/SOP.md", "CLAUDE.md"]);
+  assert.deepEqual(fake.projects.map((p) => p.name), ["Shop web", "Shop"]);
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything else is linked already/);
+  // a copy of a database stays out even where the bench was not seen
+  writeTree(top, { [`old server/${backup}`]: "everything" });
+  assert.deepEqual(wouldAdd(top, env).filter((f) => /old server/.test(f)), []);
+
+  service("Clients/acme/2026/shop/api");
+  r = await run(["--all"], at("Clients"));
+  assert.match(r.stderr, /No service with a Git repository of its own is in this folder\n +fix: run phd link --all in the folder that holds all services of your product, such as acme\/2026\/shop\. For this folder alone: phd link/);
 });
 
 test("it refuses where no product can be, and asks the dashboard nothing", async () => {

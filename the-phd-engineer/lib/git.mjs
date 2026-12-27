@@ -131,7 +131,7 @@ export function parseLog(out) {
  * own (folder or file) is not taken.
  */
 export async function repoRoot(dir) {
-  const top = await git(dir, ["rev-parse", "--show-toplevel"]);
+  const top = (await git(dir, ["rev-parse", "--show-toplevel"], { raw: true }))?.replace(/\r?\n$/, "");      // not trimmed: the name of a folder can end with a space
   if (!top) return null;
   if (existsSync(path.join(top, ".git"))) return top;
   let real = top;
@@ -238,7 +238,11 @@ export async function commonGitDir(root) {
   try { return dir ? realpathSync(path.resolve(root, dir)) : null; } catch { return null; }
 }
 
-// A Mac keeps the name of a folder as it was typed, and Git answers with the composed letters: "é" can be one sign or two.
+/**
+ * A name as Git compares it. "é" and the Bengali "ো" can be one sign or two. The Finder of a Mac stores two, and Git there reads every
+ * name as one (`core.precomposeUnicode`), except a name it gets through a pipe.
+ */
+export const asGitReads = (name) => (process.platform === "darwin" ? name.normalize("NFC") : name);
 const among = (paths, found) => { const names = new Set(found.map((p) => p.normalize("NFC"))); return paths.filter((p) => names.has(p.normalize("NFC"))); };
 
 /** What the repository at `root` holds at or below these paths. `mode`: only entries of this kind. */
@@ -254,7 +258,7 @@ export const submodulesAmong = async (root, folders) => among(folders, await tra
 export async function leftOutAmong(root, paths) {
   if (!paths.length) return [];
   // "./" in front: a name can begin with ":", which means something else to Git
-  const out = await git(root, ["check-ignore", "--no-index", "--stdin", "-z"], { raw: true, emptyOn: [1], input: paths.map((p) => `./${p}\0`).join("") });
+  const out = await git(root, ["check-ignore", "--no-index", "--stdin", "-z"], { raw: true, emptyOn: [1], input: paths.map((p) => `./${asGitReads(p)}\0`).join("") });
   return out === null ? null : among(paths, out.split("\0").map((p) => p.slice(2)));
 }
 
