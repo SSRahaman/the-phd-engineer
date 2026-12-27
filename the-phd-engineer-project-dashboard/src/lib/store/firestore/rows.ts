@@ -341,7 +341,7 @@ export class FirestoreRows implements RowDriver {
   }
   /**
    * The parts of an index that was stored after the deletion of its project (`prims`) had read the row. The deletion
-   * does not know them, and nobody would look for them again (#card1570). It costs one read for each deleted project.
+   * does not know them, and nobody would look for them again (#card1566). It costs one read for each deleted project.
    * >>> RULE: a part that the deletion names is not touched here. The project may be restored by now, with that part.
    */
   private async dropLate(project: string, prims: readonly Prim[]): Promise<void> {

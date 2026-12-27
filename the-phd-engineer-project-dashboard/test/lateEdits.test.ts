@@ -128,7 +128,7 @@ test("a card added to a lane that is deleted, before or in that moment, is refus
   assert.equal(await count("cards"), before);
 });
 
-test("a card for a board or a project that is deleted, before or in that moment, is refused with a sentence (#card1570)", async () => {
+test("a card for a board or a project that is deleted, before or in that moment, is refused with a sentence (#card1566)", async () => {
   const rows = rowsInUse(), write = rows.write;
   for (const whole of [false, true]) for (const where of ["columnId", "boardId", "projectId"] as const) {
     const p = await other(), [board] = await store.listBoards(p.id), [lane] = await store.listColumns(board.id), before = await count("cards");
@@ -160,7 +160,7 @@ test("the message of a database that fails is for the log, and our own reasons a
   assert.deepEqual(await answer(send(resources.POST, "POST", "", { name: "Pigeon Post" })), [400, '"Pigeon Post" has already been added']);
 });
 
-test("a SOP step that is saved with nothing in it stays as it is, and one without words is refused (#card1570)", async () => {
+test("a SOP step that is saved with nothing in it stays as it is, and one without words is refused (#card1566)", async () => {
   const { id } = await store.addSopStep({ projectId, text: "Read first" });
   assert.equal((await (await send(sop.PATCH, "PATCH", id, {})).json()).text, "Read first");
   for (const text of ["", "  ", null, 5]) {

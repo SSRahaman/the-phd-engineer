@@ -61,7 +61,7 @@ test("a project deleted while its index is on the way stays deleted, and nothing
   assert.deepEqual([...db.docs.keys()].filter((path) => path.startsWith("phd_projects/")), []);
 });
 
-test("a larger index stored while its project is being deleted leaves no part of its file tree (#card1570)", async () => {
+test("a larger index stored while its project is being deleted leaves no part of its file tree (#card1566)", async () => {
   const { db, store, project } = await workspace();
   await store.saveProjectIndex(project, indexOf(9_000));
   // The deletion has read the project and knows one part of the tree. The next index has more of them.
