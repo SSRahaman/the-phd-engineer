@@ -2,6 +2,10 @@
 import type { ShippedPicture } from "../../MarkdownViewer";
 import addCard from "./add-card.webp";
 import addCardDark from "./add-card.dark.webp";
+import backupDownload from "./backup-download.webp";
+import backupDownloadDark from "./backup-download.dark.webp";
+import binRestore from "./bin-restore.webp";
+import binRestoreDark from "./bin-restore.dark.webp";
 import board from "./board.webp";
 import boardDark from "./board.dark.webp";
 import boardWords from "./board-words.webp";
@@ -12,16 +16,40 @@ import checkCard from "./check-card.webp";
 import checkCardDark from "./check-card.dark.webp";
 import claudeLog from "./claude-log.webp";
 import claudeLogDark from "./claude-log.dark.webp";
+import docsRead from "./docs-read.webp";
+import docsReadDark from "./docs-read.dark.webp";
+import driveUpload from "./drive-upload.webp";
+import driveUploadDark from "./drive-upload.dark.webp";
+import filesUnused from "./files-unused.webp";
+import filesUnusedDark from "./files-unused.dark.webp";
 import home from "./home.webp";
 import homeDark from "./home.dark.webp";
+import macSetupBackup from "./mac-setup-backup.webp";
+import macSetupBackupDark from "./mac-setup-backup.dark.webp";
 import newProject from "./new-project.webp";
 import newProjectDark from "./new-project.dark.webp";
+  "/guide/add-card.webp": { light: addCard, dark: addCardDark },
+  "/guide/backup-download.webp": { light: backupDownload, dark: backupDownloadDark },
+  "/guide/bin-restore.webp": { light: binRestore, dark: binRestoreDark },
+  "/guide/board-words.webp": { light: boardWords, dark: boardWordsDark },
+  "/guide/board.webp": { light: board, dark: boardDark },
+  "/guide/card-form.webp": { light: cardForm, dark: cardFormDark },
+  "/guide/check-card.webp": { light: checkCard, dark: checkCardDark },
+  "/guide/claude-log.webp": { light: claudeLog, dark: claudeLogDark },
+  "/guide/docs-read.webp": { light: docsRead, dark: docsReadDark },
+  "/guide/drive-upload.webp": { light: driveUpload, dark: driveUploadDark },
+  "/guide/files-unused.webp": { light: filesUnused, dark: filesUnusedDark },
+export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
 import phdPull from "./phd-pull.webp";
 import phdPullDark from "./phd-pull.dark.webp";
+import searchBox from "./search-box.webp";
+import searchBoxDark from "./search-box.dark.webp";
 import sessionRename from "./session-rename.webp";
 import sessionRenameDark from "./session-rename.dark.webp";
 import sessionsFind from "./sessions-find.webp";
 import sessionsFindDark from "./sessions-find.dark.webp";
+import shareDocs from "./share-docs.webp";
+import shareDocsDark from "./share-docs.dark.webp";
 import skillAdd from "./skill-add.webp";
 import skillAddDark from "./skill-add.dark.webp";
 import skillPublish from "./skill-publish.webp";
@@ -32,19 +60,14 @@ import sopAddStep from "./sop-add-step.webp";
 import sopAddStepDark from "./sop-add-step.dark.webp";
 import sopEditStep from "./sop-edit-step.webp";
 import sopEditStepDark from "./sop-edit-step.dark.webp";
-
-export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
-  "/guide/add-card.webp": { light: addCard, dark: addCardDark },
-  "/guide/board-words.webp": { light: boardWords, dark: boardWordsDark },
-  "/guide/board.webp": { light: board, dark: boardDark },
-  "/guide/card-form.webp": { light: cardForm, dark: cardFormDark },
-  "/guide/check-card.webp": { light: checkCard, dark: checkCardDark },
-  "/guide/claude-log.webp": { light: claudeLog, dark: claudeLogDark },
   "/guide/home.webp": { light: home, dark: homeDark },
+  "/guide/mac-setup-backup.webp": { light: macSetupBackup, dark: macSetupBackupDark },
   "/guide/new-project.webp": { light: newProject, dark: newProjectDark },
   "/guide/phd-pull.webp": { light: phdPull, dark: phdPullDark },
+  "/guide/search-box.webp": { light: searchBox, dark: searchBoxDark },
   "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
   "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
+  "/guide/share-docs.webp": { light: shareDocs, dark: shareDocsDark },
   "/guide/skill-add.webp": { light: skillAdd, dark: skillAddDark },
   "/guide/skill-publish.webp": { light: skillPublish, dark: skillPublishDark },
   "/guide/skills-auto-sync.webp": { light: skillsAutoSync, dark: skillsAutoSyncDark },

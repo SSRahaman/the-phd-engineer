@@ -1,0 +1,12 @@
+[3] $ npm run backup:check -- /Users/alex/Downloads/phd-backup-2026-12-27.tar.gz
+
+> the-phd-engineer-project-dashboard@0.1.0 backup:check
+> node --no-warnings --import ./test/resolve-ts.mjs scripts/backup-check.mjs /Users/alex/Downloads/phd-backup-2026-12-27.tar.gz
+
+Reading phd-backup-2026-12-27.tar.gz (18 KB). A large backup takes some minutes.
+
+This backup is complete.
+
+  Made   27 Dec 2026, 19:04, from https://your-dashboard.example.com
+  Holds  3 projects, 5 cards, 10 documentation pages, 2 Claude sessions, 0 skills, 1 person
+  Files  11 (9.6 KB)

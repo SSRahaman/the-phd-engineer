@@ -15,8 +15,6 @@ const sections = GUIDE.map((s) => ({ name: s.id, text: shown(s.body) })), pages 
 
 /** Sections and pages that are still to get their pictures. The list only gets shorter: one that has a picture has to leave it. */
 const WITHOUT = new Set([
-  // files and documents
-  "files", "sharing", "search", "data",
   // computers and people
   "connect", "sync", "commands", "first-run", "deploy", "help", "11-help.md",
   // code and services
@@ -25,8 +23,6 @@ const WITHOUT = new Set([
 
 /** Pictures made by hand before the command was there. It cannot take them again, so each one is replaced. This list only gets shorter too. */
 const BY_HAND = new Set([
-  // files and documents
-  "memory.png", "docs-folders.png", "markdown-reader.png", "share-access.png", "docs-sync.png", "upload-question.png", "drive.png", "files.png", "retention.png", "backup.png", "mac-setup-backup.png", "guest-docs.png",
   // computers and people
   "laptop-setup.png", "connect.png", "dashboard-update.png", "device-update.png", "connect-update.png", "sync-control.png", "guest-portal.png", "guest-links.png",
   // code and services

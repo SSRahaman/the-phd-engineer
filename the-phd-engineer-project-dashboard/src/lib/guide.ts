@@ -326,18 +326,31 @@ A conversation holds everything Claude read, including parts of your files. Give
 
 ### Add files
 
-Drag files from your computer into an open **Drive** folder or into **Assets**. The place that will receive them is highlighted. You can also use the upload button. If a file with the same name is already there, you choose **Replace**, **Keep both** or **Cancel** before anything is sent. A replaced file goes to the **Bin**.
+1. Open [Drive](/drive).
+2. Select the folder that should hold the files. **New folder** makes a new one.
+3. Choose **Upload** and pick the files. Or drag them from your computer onto the page.
+4. If a file with the same name is there already, choose **Replace**, **Keep both** or **Cancel**. Nothing is sent before you answer.
+
+![An open folder in the Drive with three files and the button Upload](/guide/drive-upload.webp)
+
+**You should see** "Uploaded 1 file to", then the name of the folder. A file that you replaced is in the **Bin**.
+
+A logo or an icon goes to its project: open the project, choose **Files → Assets**, then **Choose files**.
 
 To put a picture in a text, drop it into the editor, paste it or choose **Insert image**. Save the page after the picture appears.
 
-### See and tidy everything
+### Remove pictures that nothing uses
 
-[Files](/files) lists every upload in one place, with its size, who added it and where it is used. The names are there at once. Where each file is used can take some seconds more, because the dashboard looks through everything ever written.
+1. Open [Files](/files). It lists every upload with its size, who added it and where it is used.
+2. Tick **Unused only**. This takes some seconds, because the dashboard looks through everything ever written.
+3. Tick each file that you do not need.
+4. Choose **Delete 1 file**. The button counts the files you ticked. Then confirm.
 
-- Filter by project or kind, or show only files that nothing uses. That filter fills once every file has been looked up.
-- Select one or several files to delete them. If a card or note still shows a file, you see where before you confirm. If you go on, the picture is missing there.
-- Pasted pictures that nothing uses are removed after a while. Choose how long under **Settings → Files**.
-- Assets and Drive files go to the **Bin** first, so you can bring them back. Pasted pictures do not. They are deleted for good.`,
+![The list of files that nothing uses, with one ticked and the button Delete 1 file](/guide/files-unused.webp)
+
+- If a card or note still shows a file, you see where before you confirm. If you go on, the picture is missing there.
+- Assets and Drive files go to the **Bin** first, so you can bring them back. Pasted pictures do not. They are deleted for good.
+- Pasted pictures that nothing uses are also removed by themselves after a while. Choose how long under **Settings → Files**.`,
   },
   {
     id: "sharing",
@@ -345,11 +358,14 @@ To put a picture in a text, drop it into the editor, paste it or choose **Insert
     title: "Read, download and share documents",
     body: `### Read a document
 
-1. Open a project and choose **Knowledge → Docs**.
-2. Select a folder to open or close it, then select a page. **Expand all** opens every folder.
-3. To find a page, type part of its title or folder in **Search pages**.
+1. Open a project and choose **Knowledge → Docs**. The pages are below the box **Project sync**.
+2. Choose **For users** or **For developers**.
+3. Select a folder to open it, then select a page. **Expand all** opens every folder.
+4. To find a page, type part of its title or folder in **Search pages**.
 
-The expand button beside a text shows it on the full screen, in a narrow column that is easier to read. Press Escape to go back.
+![The user pages of a project, with the folder Orders open and one of its pages shown](/guide/docs-read.webp)
+
+The button with two arrows beside a text shows it on the full screen, in a narrow column that is easier to read. Press Escape to go back.
 
 The list follows the folders in \`phd documentation\` on your computer. \`README.md\` comes first. Start file names with \`01-\`, \`02-\` to choose the order. On a Frappe bench, keep one folder for each app.
 
@@ -364,11 +380,14 @@ A guest can read what you share and nothing else. Only the owner can share.
 1. Choose **Share docs** or **Share project** in the project, or **Share folder** in an open **Drive** folder.
 2. Type the exact email address of the person's Google account.
 3. For documents, choose one page, the user pages, the developer pages or both. Pages you add later to a shared group are included.
-4. Choose **Grant view access**, then **Copy link**. Send the link yourself.
+4. Choose **Grant view access**. The person now stands below, under **People with access**.
+5. Choose **Copy link** beside the person, and send the link yourself.
+
+![The window Share docs with an email address, the pages to share and Grant view access](/guide/share-docs.webp)
 
 The guest opens the link, or chooses **Open Guest Portal** on the sign-in page, and signs in with that Google account.
 
-To stop sharing, open **Access → Guest Portal** and choose **Revoke**. The guest cannot open that link any more, but may have kept a copy of what they already saw. Each link is separate, so revoke every link this person has, also one for a folder above. A member of the workspace keeps their own access.
+To stop sharing, open **Access → Guest Portal**, choose **Revoke** beside the link and confirm with **Revoke**. The guest cannot open that link any more, but may have kept a copy of what they already saw. Each link is separate, so revoke every link this person has, also one for a folder above. A member of the workspace keeps their own access.
 
 A shared project shows its name, description, columns and card titles. A shared folder includes everything inside it, also what you add later.`,
   },
@@ -376,10 +395,16 @@ A shared project shows its name, description, columns and card titles. A shared 
     id: "search",
     group: "Every day",
     title: "Find anything",
-    body: `Press **Cmd K** on a Mac or **Ctrl K** on another computer. On a phone, use the magnifier at the top. One box searches projects, boards, cards, notes, documents, rules, memory, conversations, computers, skills and the names of files in **Drive**.
+    body: `One box searches projects, boards, cards, notes, documents, rules, memory, conversations, computers, skills and the names of files in **Drive**.
 
-- **Type a few words.** Each word you add makes the list shorter. Capital letters do not matter, but spelling does.
-- **Open a result** with the arrow keys and Return, or select it. A document opens at once, a note opens the list of notes. Esc closes the box.
+1. Choose **Search** at the top of the menu, or press **Cmd K** on a Mac and **Ctrl K** on another computer. On a phone, use the magnifier at the top.
+2. Type a few words. Each word you add makes the list shorter. Capital letters do not matter, but spelling does.
+3. Select a result to open it, or use the arrow keys and Enter. Esc closes the box.
+
+![The search box with the word opening, and the document, file, card and conversation it found](/guide/search-box.webp)
+
+A document opens at once, a note opens the list of notes.
+
 - **Type a short name** such as \`#card12\` to go straight to that card.
 - **Leave the box empty** to see what you opened lately and every page of the app.
 
@@ -806,7 +831,16 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 ### If you delete something
 
-Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. You can put it back where it was. After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
+Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. To bring something back:
+
+1. Open the [Bin](/bin).
+2. Choose **Restore** beside it.
+
+![The Bin with a deleted card and a deleted file, each with its button Restore](/guide/bin-restore.webp)
+
+**You should see** a message that it was restored to where it was.
+
+After 30 days the Bin removes it for good. The owner can change the number of days under **Settings → Files**. Pasted pictures and conversations are deleted at once.
 
 A project that is removed for good takes everything that was kept for it along: its files, its prompt, requests nobody sent yet, the access you gave to guests, and what was deleted in it before and is still in the Bin. Conversations with Claude stay under **Sessions** until you remove them there.
 
@@ -814,9 +848,12 @@ A project that is removed for good takes everything that was kept for it along: 
 
 The Bin does not help if the dashboard itself is lost. An owner can download everything as one file and keep it somewhere else.
 
-1. Open [Settings → Backup](/settings?tab=backup) and choose **Download backup**.
-2. Leave the browser open until its list of downloads says that the file is finished. A large dashboard takes some minutes.
-3. Check the file with the command on that page.
+1. Open [Settings → Backup](/settings?tab=backup).
+2. Choose **Download backup**.
+3. Leave the browser open until its list of downloads says that the file is finished. A large dashboard takes some minutes.
+4. Check the file with the command on that page. The lines above the command say how.
+
+![The button Download backup, and below it the command that checks the file](/guide/backup-download.webp)
 
 **You should see** "This backup is complete", and how many projects, cards and files it holds.
 
@@ -830,15 +867,22 @@ A backup can start the dashboard on your own Mac mini, or take the place of one 
 
 1. Copy the backup and the credentials file into **Downloads** on the Mac mini.
 2. Open **Setup PhD Engineer** there. How you get it is in \`deploy/macmini/README.md\`.
-3. On the first page, choose **With a backup that I downloaded**. Type the names of the two files and the passphrase. Go through the other pages and choose **Install**.
-4. When it has finished, open the address it shows and sign in with your old password. Without the credentials file, the last lines say how you get in.
-5. Open [Access → People](/access?tab=people) and [Guest Portal](/access?tab=guest). Everybody who had access on the day of the backup has it again. If you removed somebody since, remove them once more.
-6. On each computer that uses \`phd\`, run \`phd login --url <address>\` with the new address. Then run \`phd link\` in the folder of each project.
-7. Open [Settings → Cloud](/settings?tab=cloud) in the new dashboard. It shows whether everything works.
+3. On the first page, choose **With a backup that I downloaded**.
+4. Type the names of the two files and the passphrase.
+5. Go through the other pages. On the last one, choose **Install**.
+
+![The first page of the setup on a Mac, with the names of the backup and the credentials file](/guide/mac-setup-backup.webp)
 
 **You should see** "The backup is loaded" and a list that shows the same numbers for the file and for the Mac.
 
 The whole file is checked before anything changes. If the Mac has a dashboard already, you type the word **replace** first. The backup then takes the place of all its data. Nothing is merged, and the old data is kept on the Mac.
+
+Then make the new dashboard yours:
+
+1. Open the address that the setup shows and sign in with your old password. Without the credentials file, the last lines say how you get in.
+2. Open [Access → People](/access?tab=people) and [Guest Portal](/access?tab=guest). Everybody who had access on the day of the backup has it again. If you removed somebody since, remove them once more.
+3. On each computer that uses \`phd\`, run \`phd login --url <address>\` with the new address. Then run \`phd link\` in the folder of each project.
+4. Open [Settings → Cloud](/settings?tab=cloud) in the new dashboard. It shows whether everything works.
 
 ### Automatic backups by Google Cloud
 
