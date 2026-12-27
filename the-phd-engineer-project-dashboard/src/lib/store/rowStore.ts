@@ -694,8 +694,6 @@ export class RowStore implements DataStore {
     if (retired) throw new RestoreBlocked(explainRetired(retired, t));
     const tables = restorableTables(snap).filter((table) => table !== "project_items");
     const ops: RowOp[] = [];
-    // The rows it comes back to are written along with nothing new in them, for the reason `laneStays` gives.
-    const parents = new Map<string, RowOp>();
     try {
       const inSnap = (table: string, key: unknown) => (snap[table] ?? []).some((r) => r[pkOf(table)] === key);
       const exists = new Map<string, boolean>();
@@ -713,7 +711,8 @@ export class RowStore implements DataStore {
             const key = row[col];
             if (key == null || inSnap(parent, key)) continue;
             if (!(await present(parent, String(key)))) throw new Error(`FOREIGN KEY constraint failed: ${table}.${col}`);
-            parents.set(`${parent}:${key}`, { op: "update", table: parent, id: String(key), patch: { [pkOf(parent)]: key } });
+            // What the entity itself comes back to is written along, before it, for the reason `laneStays` gives.
+            if (n === 0) ops.push({ op: "update", table: parent, id: String(key), patch: { [pkOf(parent)]: key } });
           }
           // A unique slot can only have been retaken if the row's owner stayed alive meanwhile.
           const owned = (PARENTS[table] ?? []).some(([col, parent]) => inSnap(parent, row[col]));
@@ -723,9 +722,11 @@ export class RowStore implements DataStore {
       }
       ops.push(...(await this.restoredItemOps(snap)));
       ops.push({ op: "delete", table: "trash", id: tid });
-      await this.d.write([...parents.values(), ...ops]);
+      await this.d.write(ops);
     } catch (e) {
-      throw new RestoreBlocked(explainRestoreFailure(e, t));
+      // A row was gone when the restore was stored. If the entry is still here, it was the one that this belongs to.
+      const alone = (isMissingRow(e) || isStaleDoc(e)) && (await this.d.get("trash", tid));
+      throw new RestoreBlocked(explainRestoreFailure(alone ? new Error("FOREIGN KEY constraint failed") : e, t));
     }
     await this.rejoinGroups(snap.projects ?? []);
     // Last, and never an error: everything is back, and a second try would find no bin entry.

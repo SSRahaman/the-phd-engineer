@@ -27,7 +27,7 @@ export function explainRetired(feature: string, trashRow: { label?: unknown }): 
 export function explainRestoreFailure(e: unknown, trashRow: { kind?: unknown; label?: unknown; origin?: unknown }): string {
   const raw = e instanceof Error ? e.message : String(e);
   const what = `“${String(trashRow.label ?? "This item")}”`;
-  if (/FOREIGN KEY|missing row/i.test(raw)) {
+  if (/FOREIGN KEY/i.test(raw)) {
     const where = trashRow.origin ? ` It used to live in ${String(trashRow.origin)}.` : "";
     return `${what} can't come back yet — what it belonged to is gone.${where} Restore that first, then try again.`;
   }

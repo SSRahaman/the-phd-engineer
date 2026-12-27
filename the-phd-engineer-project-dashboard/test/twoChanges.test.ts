@@ -57,6 +57,14 @@ for (const backend of BACKENDS) {
     assert.deepEqual(await paths(), { two: "/moved/two", four: "/work/four" });
   });
 
+  test(`${backend}: twelve sessions report one computer at once and link a folder each, and none is refused`, async () => {
+    await dashboard(backend);
+    const all = Array.from({ length: 12 }, (_, i) => String(i));
+    assert.deepEqual((await Promise.all(all.map(() => report()))).filter((answer) => "error" in answer), []);
+    await Promise.all(all.map((i) => linkDevicePath(MAC, i, `/work/${i}`)));
+    assert.equal(Object.keys((await paths())!).length, 12);
+  });
+
   test(`${backend}: a computer that is removed while it reports itself stays removed`, async () => {
     await dashboard(backend);
     await report();

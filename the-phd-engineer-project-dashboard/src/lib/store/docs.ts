@@ -263,8 +263,8 @@ export async function setMany(docs: DocStore, coll: string, rows: Array<{ id: st
   }
 }
 
-/** Two changes rarely meet in one moment. A few tries settle it. */
-const TRIES = 5;
+/** Each refused try means that somebody else's change was stored. */
+const TRIES = 10;
 
 /**
  * Change a document that is worked out from what it holds: read, change, write, and again when somebody else wrote
@@ -274,9 +274,12 @@ const TRIES = 5;
  * >>> WHY: written back as a whole, the later of two changes takes the earlier one away. A computer lost the link
  * of a folder in this way (#card1566). A field that does not depend on what is stored needs only `patch`.
  * >>> RULE: every change that another one builds on comes through here. Only a new `revision` tells the others of it.
+ * >>> WHY it waits a moment before the next try: after an update of `phd` every open session reports the computer at
+ * once. Of eight that began together, three were refused, and their conversations were not sent.
  */
 export async function changeDoc<T extends object>(docs: DocStore, coll: string, id: string, next: (now: DocRow<T> | null) => Partial<T> | null): Promise<DocRow<T> | null> {
   for (let i = 0, was = false; i < TRIES; i++) {
+    if (i) await new Promise((r) => setTimeout(r, Math.random() * 50 * i));
     const row = await docs.get<T & { revision?: string }>(coll, id);
     if (!row && was) return null;
     was = Boolean(row);
