@@ -153,7 +153,7 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
   ]);
   if (!ctx) return null;
   const own = (facet?.apps ?? []).filter((a) => !a.core && /^[a-z][a-z0-9_]*$/i.test(a.name));
-  const bench = {...ctx.project,forgeCredentialId:null};
+  const bench = {...ctx.project,forgeCredentialId:null,appAccounts:{}};
   // Read once for every app, and only when there is one.
   const [skills, peers] = own.length ? [promptSkills(bench), groupPeers(bench)] : [];
   // >>> WHY side by side: one after the other, five apps were most of the wait for a sync check (#card1369).

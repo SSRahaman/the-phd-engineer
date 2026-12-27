@@ -46,6 +46,8 @@ export interface GitRepoState {
   host: RepoHost | null;
   /** Browsable URL, rebuilt from host + path so a credential in the remote can never be stored. */
   webUrl: string | null;
+  /** The login name this folder asks its Git provider for, or null when it names none. Missing in the report of an older agent. */
+  account?: string | null;
   /** Commits not on the remote yet. */
   ahead: number;
   /** Commits to pull — as of the device's last `git fetch`, which `fetchedAt` dates. */
@@ -112,6 +114,17 @@ function cleanCommit(v: unknown): GitCommit | null {
   };
 }
 
+/*
+  >>> RESTRICTION: a login name, and nothing that can be a key. In an address the key can stand where the name belongs
+  (`https://ghp_…@github.com`), and everybody who can open the project reads this. So a text that begins like a key, forty
+  hexadecimal digits (an old GitHub key), the names that go with a key, and anything a login name cannot hold are dropped whole.
+*/
+const KEY_LIKE = /^(?:gh[a-z]_|github_pat_|gl[a-z]{2,}-)|^[0-9a-f]{40}$|^(?:x-access-token|x-oauth-basic|x-token-auth|oauth2|token)$/i;
+const loginName = (v: unknown): string | null => {
+  const s = typeof v === "string" ? v.trim() : "";
+  return /^[a-z0-9][a-z0-9._-]{0,99}$/i.test(s) && !KEY_LIKE.test(s) ? s : null;
+};
+
 function cleanRepo(v: unknown): GitRepoState {
   const r = rec(v);
   const remote = normalizeRepoUrl(clip(r.remoteUrl, 600) ?? clip(r.webUrl, 600));
@@ -136,6 +149,7 @@ function cleanRepo(v: unknown): GitRepoState {
     upstream: clip(r.upstream, 250),
     host: remote.host,
     webUrl: remote.webUrl,
+    account: loginName(r.account),
     ahead: num(r.ahead),
     behind: num(r.behind),
     fetchedAt: notAfterNow(isoOrNull(r.fetchedAt)),

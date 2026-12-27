@@ -1,8 +1,8 @@
 import { getStore } from "@/lib/store";
 import { guard, json, fail } from "@/lib/api";
-import { normalizeRepoUrl, repoSlug } from "@/lib/repoUrl";
+import { repoSlug } from "@/lib/repoUrl";
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
-import { tokenForProject } from "@/lib/forgeAuth";
+import { forgeRepo, tokenForProject } from "@/lib/forgeAuth";
 import { githubReport, repoApiOrigin } from "@/lib/forge";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -12,10 +12,11 @@ export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const p = await (await getStore()).getProjectInfo(id);
   if (!p) return fail("Project not found.", 404);
-  const { host, webUrl } = normalizeRepoUrl(p.repoUrl);
+  const params = new URL(req.url).searchParams;
+  // Never what a computer reported: the repository is the one saved for this app, or else for the project.
+  const { host, webUrl, forgeCredentialId } = forgeRepo(p, null, params.get("app"));
   const target = repoApiOrigin(host, webUrl);
   if (!webUrl || host !== "github" || !target) return fail("Set a GitHub repository under Overview → Edit.");
-  const params = new URL(req.url).searchParams;
   const device = params.get("device");
   let branch: string | undefined;
   if (device !== null) {
@@ -32,7 +33,7 @@ export async function GET(req: Request, ctx: Ctx) {
   }
 
   // No repository URL, token or branch is accepted from the request.
-  const credentials = p.forgeCredentialId ? await tokenForProject(p.forgeCredentialId, host, target) : null;
+  const credentials = forgeCredentialId ? await tokenForProject(forgeCredentialId, host, target) : null;
   if (credentials && !credentials.auth) return fail("Reconnect the project's GitHub account.", 403);
   const result = await githubReport(webUrl, credentials?.auth ?? null, branch).catch(() => null);
   if (!result?.ok || !result.data || typeof result.data !== "object") {

@@ -30,6 +30,7 @@ const EVENT: Record<string, string> = {
   "oauth.consent": "Connected an app",
   "oauth.disconnect": "Disconnected an app",
   "oauth.refresh_reuse": "Revoked an app's grant",
+  "git.account": "Changed a Git account",
   "backup.download": "Started a backup download",
   "backup.done": "Finished a backup download",
   "backup.broken": "A backup download broke off",

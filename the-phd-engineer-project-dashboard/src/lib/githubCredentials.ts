@@ -1,5 +1,6 @@
 import "server-only";
 import { fail, json } from "./api";
+import { accountsInUse } from "./appAccounts";
 import { firebaseGithubClient } from "./auth/providers";
 import { detectedRepository } from "./autoRepository";
 import { canReadGithubPulls, forgeUser, githubGrantError, PUBLIC_API_ORIGIN } from "./forge";
@@ -54,10 +55,12 @@ export async function saveGithubCredential({ id, token: raw, method, label, chec
     }
     if (current) {
       const checked = new Set<string>();
-      for (const project of await store.listProjects()) {
-        if (project.forgeCredentialId !== current.id) continue;
-        const slug = githubSlug(project.repoUrl || project.githubUrl);
-        if (!slug) return fail(`Check the repository address for ${project.name} before updating access.`, 409);
+      // The repositories of single apps count too: the new token takes the place of the old one everywhere.
+      const uses = (await store.listProjects()).flatMap(project => accountsInUse(project).map(use => ({ ...use, name: use.app ? `${project.name}, ${use.app}` : project.name })));
+      for (const { repoUrl, forgeCredentialId, name } of uses) {
+        if (forgeCredentialId !== current.id) continue;
+        const slug = githubSlug(repoUrl);
+        if (!slug) return fail(`Check the repository address for ${name} before updating access.`, 409);
         if (checked.has(slug)) continue;
         if ((method === "oauth" && await githubGrantError(slug, token)) || !await canReadGithubPulls(slug, token))
           return fail(`GitHub could not read pull requests for ${slug}. Check repository permissions. Saved access is unchanged.`, 403);

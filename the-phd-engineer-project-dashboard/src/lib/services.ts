@@ -1,0 +1,178 @@
+import "server-only";
+import { appAccount } from "./appAccounts";
+import { currentWork, openWork } from "./boardWork";
+import { getFrappeFacet, listGitSnapshots, repoIn, type FrappeFacet, type GitRepoState, type GitSnapshot } from "./deviceData";
+import { forgeRepo } from "./forgeAuth";
+import { hasFramework } from "./frameworks";
+import { appCodeRoot } from "./projectPaths";
+import { normalizeRepoUrl } from "./repoUrl";
+import { getStore } from "./store";
+import type { Project } from "./store/types";
+
+/*
+  The services of one product, side by side (#card1611): the projects of a group, or the apps of a bench. Where each one
+  lives, which account works on it, and what its computers last said.
+
+  >>> RESTRICTION: everybody who can open the project gets these answers, and so do computers. Of an account they hold the
+  LOGIN NAME, which GitHub shows on every commit. Its id, its name in the vault and its key are an owner's. An owner's page
+  asks /api/settings/forge for the accounts to choose from.
+  >>> Which repository and which account: `forgeRepo` decides, as for a pull request. This file only adds what a list needs.
+*/
+
+/** `gone`: the account was deleted in Settings, and the choice still names it. `login` can be missing on an account saved long ago. */
+export interface ChosenAccount { state: "none" | "chosen" | "gone"; login: string | null }
+
+export interface ServiceRow {
+  projectId: string;
+  /** The app of a bench this row is about. Null for a whole project. */
+  app: string | null;
+  name: string;
+  /** Short name of the project. An app has none. */
+  ref: string | null;
+  role: string | null;
+  /** The project this table was asked for, or the project app of the bench. */
+  own: boolean;
+  /** An app of Frappe itself. It is read and never changed, so it has no account. */
+  stock: boolean;
+  version: string | null;
+  folder: string | null;
+  webUrl: string | null;
+  account: ChosenAccount;
+  /** False when the folder on the computer is no Git repository. */
+  isRepo: boolean;
+  branch: string | null;
+  /** Files changed and not committed. Null when nobody knows. */
+  changed: number | null;
+  /** Active cards outside UAT and Done. Null for a stock app. */
+  openCards: number | null;
+  /** Which computer said so, and when. Null when none has. */
+  reported: { by: string | null; at: string } | null;
+  /** Computers whose folder asks for another account than the chosen one. */
+  others: { computer: string; login: string }[];
+}
+export interface Services { of: "group" | "apps"; rows: ServiceRow[] }
+
+/** Where a service lives, and the account an owner chose for it. `seen` is what a computer reported of it. */
+function placeOf(p: Project, app: string | null, seen: Pick<GitRepoState, "host" | "webUrl"> | null): { webUrl: string | null; accountId: string | null } {
+  const mine = !app || app === p.frappeApp;
+  // An app no computer has sent is in no known repository. A call for it goes to the project's, but a list must not say so.
+  if (!mine && !seen?.webUrl && !appAccount(p, app)) return { webUrl: null, accountId: null };
+  const pair = forgeRepo(p, seen, app);
+  if (pair.forgeCredentialId && !pair.refused) return { webUrl: pair.webUrl, accountId: pair.forgeCredentialId };
+  const saved = mine ? normalizeRepoUrl(p.repoUrl).webUrl : null, found = seen?.webUrl ?? null;
+  // A bench can have a repository of its own. Its app is in the one its computer reported.
+  return { webUrl: (p.frappeApp ? found ?? saved : saved ?? found), accountId: null };
+}
+
+/** Says what may be told of these accounts. Each one is read once. */
+async function readAccounts(ids: (string | null)[]): Promise<(id: string | null) => ChosenAccount> {
+  const store = await getStore(), wanted = [...new Set(ids)].filter((id): id is string => id !== null);
+  const found = new Map(await Promise.all(wanted.map(async (id) => [id, await store.getForgeCredential(id)] as const)));
+  return (id) => (id === null ? { state: "none", login: null } : found.get(id) ? { state: "chosen", login: found.get(id)!.username } : { state: "gone", login: null });
+}
+
+export interface BenchApp { name: string; stock: boolean; version: string | null; branch: string | null; webUrl: string | null }
+
+/**
+ * The apps of a bench, from what its computers sent. An app with a saved account stays, also when no computer has it any more.
+ * Stock apps come last. Without the list of the bench, the address says which those are, as it does on the computer.
+ */
+export function benchApps(p: Pick<Project, "frappeApp" | "appAccounts">, facet: FrappeFacet | null, snaps: GitSnapshot[]): BenchApp[] {
+  const apps = new Map<string, BenchApp>(facet?.apps.map((a) => [a.name, { name: a.name, stock: a.core, version: a.version, branch: a.branch, webUrl: a.webUrl }]));
+  for (const { app, branch, webUrl } of snaps.flatMap((s) => s.repos)) {
+    if (app && !apps.has(app)) apps.set(app, { name: app, stock: /^https:\/\/github\.com\/frappe\//i.test(webUrl ?? ""), version: null, branch, webUrl });
+  }
+  for (const name of Object.keys(p.appAccounts)) if (!apps.has(name)) apps.set(name, { name, stock: false, version: null, branch: null, webUrl: null });
+  const rank = (a: BenchApp) => (a.name === p.frappeApp ? 0 : a.stock ? 2 : 1);
+  return [...apps.values()].sort((a, b) => rank(a) - rank(b) || (a.name < b.name ? -1 : 1));
+}
+const isBench = (p: Project) => hasFramework(p.framework, "frappe");
+
+/** Each computer that has this service, newest report first. */
+const reportsOf = (p: Project, app: string | null, snaps: GitSnapshot[]) =>
+  snaps.flatMap((s) => { const repo = repoIn(s, app, p.frappeApp); return repo ? [{ by: s.deviceName, at: s.at, repo }] : []; });
+
+type Draft = Omit<ServiceRow, "account"> & { accountId: string | null; asked: { computer: string; login: string }[] };
+
+function draftOf(p: Project, app: string | null, snaps: GitSnapshot[], known: BenchApp | null, more: Pick<ServiceRow, "name" | "ref" | "role" | "own" | "openCards">): Draft {
+  const reports = reportsOf(p, app, snaps), latest = reports[0] ?? null, repo = latest?.repo ?? null;
+  const { webUrl, accountId } = placeOf(p, app, repo ?? (known?.webUrl ? normalizeRepoUrl(known.webUrl) : null));
+  return {
+    projectId: p.id, app, stock: known?.stock ?? false, version: known?.version ?? null, ...more,
+    folder: repo?.root ?? appCodeRoot(p, app), webUrl, accountId: known?.stock ? null : accountId,
+    isRepo: repo?.isRepo ?? true, branch: repo ? repo.branch : known?.branch ?? null,
+    changed: repo && (repo.statusKnown || repo.changedCount > 0) ? repo.changedCount : null,
+    reported: latest && { by: latest.by, at: latest.at }, others: [],
+    asked: reports.flatMap(({ by, repo: r }) => (r.account ? [{ computer: by ?? "A computer", login: r.account }] : [])),
+  };
+}
+
+/**
+ * One row for each project of the group, this one included (`of` = "group"), or for each app of the bench ("apps").
+ * Without `of` it is the group if the project is in one, then the bench, then the project alone.
+ * >>> RULE: open cards come from the list the server keeps (`currentWork`), once for each project and not once for each app.
+ */
+export async function projectServices(id: string, of?: string | null): Promise<Services | null> {
+  const store = await getStore(), p = await store.getProjectInfo(id);
+  if (!p) return null;
+  const apps = of === "apps" || (of !== "group" && !p.groupId && isBench(p));
+  const drafts = apps ? await appDrafts(p) : await memberDrafts(p);
+  const tell = await readAccounts(drafts.map((d) => d.accountId));
+  return {
+    of: apps ? "apps" : "group",
+    rows: drafts.map(({ accountId, asked, ...row }): ServiceRow => {
+      const account = tell(accountId), chosen = account.login?.toLowerCase();
+      return { ...row, account, others: chosen ? asked.filter((o) => o.login.toLowerCase() !== chosen) : [] };
+    }),
+  };
+}
+
+async function appDrafts(p: Project): Promise<Draft[]> {
+  const [facet, snaps, work] = await Promise.all([getFrappeFacet(p.id), listGitSnapshots(p.id), currentWork(await getStore(), p.id)]);
+  return benchApps(p, facet, snaps).map((a) => {
+    const draft = draftOf(p, a.name, snaps, a, { name: a.name, ref: null, role: null, own: a.name === p.frappeApp, openCards: a.stock ? null : openWork(work.boards, a.name).open.length });
+    // The list of a bench is older than the state of Git, or newer. Without a report of its repository, the list is what a computer said.
+    return draft.reported || !facet?.apps.some((x) => x.name === a.name) ? draft : { ...draft, reported: { by: facet.deviceName, at: facet.at } };
+  });
+}
+
+async function memberDrafts(p: Project): Promise<Draft[]> {
+  const store = await getStore();
+  const members = (p.groupId ? await store.getGroup(p.groupId) : null)?.members ?? [{ id: p.id, name: p.name, ref: p.ref, role: null, framework: p.framework, app: null }];
+  const rows = await Promise.all(members.map(async (m): Promise<Draft[]> => {
+    const project = m.id === p.id ? p : await store.getProjectInfo(m.id);
+    if (!project) return [];   // deleted while the others were read
+    const [snaps, work] = await Promise.all([listGitSnapshots(m.id), currentWork(store, m.id, m.app)]);
+    return [draftOf(project, m.app, snaps, null, { name: m.name, ref: m.ref || null, role: m.role, own: m.id === p.id, openCards: work.open.length })];
+  }));
+  return rows.flat();
+}
+
+/* ── for a computer ───────────────────────────────────────────────────────────────────────────── */
+
+/** `account` is a login name, or null when none is chosen. The repository is written without `https://`. */
+export interface GitAccount { repository: string | null; account: string | null }
+const bare = (webUrl: string | null) => webUrl?.replace(/^https?:\/\//, "") ?? null;
+
+/** What `phd git account` compares a folder with: the project, and each app of a bench that is not Frappe's own. */
+export async function agentAccounts(projectId: string): Promise<{ project: GitAccount; apps: Record<string, GitAccount> } | null> {
+  const p = await (await getStore()).getProjectInfo(projectId);
+  if (!p) return null;
+  const [facet, snaps] = await Promise.all([isBench(p) ? getFrappeFacet(p.id) : null, listGitSnapshots(p.id)]);
+  const seen = (app: string | null) => reportsOf(p, app, snaps)[0]?.repo ?? null;
+  const own = placeOf(p, null, seen(null));
+  const apps = benchApps(p, facet, snaps).filter((a) => !a.stock).map((a) => ({ name: a.name, ...placeOf(p, a.name, seen(a.name) ?? (a.webUrl ? normalizeRepoUrl(a.webUrl) : null)) }));
+  const tell = await readAccounts([own.accountId, ...apps.map((a) => a.accountId)]);
+  const say = (x: { webUrl: string | null; accountId: string | null }): GitAccount => ({ repository: bare(x.webUrl), account: tell(x.accountId).login });
+  return { project: say(own), apps: Object.fromEntries(apps.map((a) => [a.name, say(a)])) };
+}
+
+/**
+ * The same for the brief of a session, from the project it has read already: one read, and only when an account is chosen.
+ * >>> WHY nothing is said of an app without an account of its own: only the reports say whether it is in the project's
+ * repository, and "this folder uses another account" is worse when it is wrong than when it is missing.
+ */
+export async function chosenAccount(p: Project, app: string | null): Promise<GitAccount> {
+  const { webUrl, accountId } = placeOf(p, app, null);
+  return accountId ? { repository: bare(webUrl), account: (await readAccounts([accountId]))(accountId).login } : { repository: null, account: null };
+}

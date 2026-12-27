@@ -221,7 +221,8 @@ test("the edit form still saves for a member when the repository is unchanged; a
   assert.equal((await (await getStore()).getProject(p.id))?.forgeCredentialId, cred.id);
 });
 
-test("a read caller learns the name of the assigned credential, never the ids of the vault", async () => {
+// The login name is new since #card1611. Before, everybody read the name that the owner gave the credential in the vault.
+test("a read caller learns the login name of the assigned credential, never its name in the vault or an id", async () => {
   const a = await legacyCredential("github", "ghp_OWNER_SECRET_0009");
   const b = await legacyCredential("github", "ghp_OWNER_SECRET_0010");
   const p = await project("https://github.com/owner/app", a.id);
@@ -230,7 +231,8 @@ test("a read caller learns the name of the assigned credential, never the ids of
   type F = { forge: { assigned: Record<string, unknown> | null; availableCredentials: { id: string }[] } };
   const asReader = (await (await listPrs(p.id, READ)).json()) as F;
   assert.deepEqual(asReader.forge.availableCredentials, []);
-  assert.equal(asReader.forge.assigned?.label, a.label);
+  assert.equal(asReader.forge.assigned?.label, "owner");
+  assert.ok(!JSON.stringify(asReader).includes(a.label), "not its name in the vault");
   assert.equal(asReader.forge.assigned?.id, undefined);
   assert.ok(!JSON.stringify(asReader).includes(b.id), "no other credential's id");
 

@@ -18,7 +18,7 @@ const AREAS: Record<string, LiveArea> = {
   createProject: "projects", updateProject: "projects", deleteProject: "projects", saveProjectIndex: "index",
   createGroup: "projects", updateGroup: "projects", deleteGroup: "projects",
   addAppConnection: "projects", updateAppConnection: "projects", deleteAppConnection: "projects",
-  setProjectLogo: "projects", setProjectPalette: "projects",
+  setProjectLogo: "projects", setProjectPalette: "projects", setAppAccount: "projects",
   addMemory: "memory", deleteMemory: "memory", reviveMemory: "memory",
   addRoadmapItem: "roadmap", setRoadmapStatus: "roadmap", deleteRoadmapItem: "roadmap",
   addLog: "log",
@@ -66,7 +66,7 @@ export function withLive(store: DataStore): DataStore {
       return async (...args: unknown[]) => {
         const result = await fn.apply(target, args);
         const first = args[0];
-        const projectMethod = /Project(Index|Logo|Palette)?$/.test(prop);
+        const projectMethod = /Project(Index|Logo|Palette)?$|^setAppAccount$/.test(prop);
         publish({
           area,
           action: actionOf(prop),
