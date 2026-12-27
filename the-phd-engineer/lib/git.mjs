@@ -239,6 +239,17 @@ export async function commonGitDir(root) {
 }
 
 /**
+ * Is there a repository in this very folder, whether Git opens it or not? Git refuses one that belongs to another user of this computer, as
+ * often in Docker, and one with a broken file.
+ * >>> RULE: ask this before a person is told to make a repository, or phd makes one.
+ * A `git init` that was cut off has not all of these, and the next one repairs it.
+ */
+export function holdsRepository(dir) {
+  const at = path.join(dir, ".git");
+  try { return !statSync(at).isDirectory() || ["HEAD", "objects", "refs"].every((name) => existsSync(path.join(at, name))); } catch { return false; }
+}
+
+/**
  * A name as Git compares it. "é" and the Bengali "ো" can be one sign or two. The Finder of a Mac stores two, and Git there reads every
  * name as one (`core.precomposeUnicode`), except a name it gets through a pipe.
  */

@@ -19,7 +19,7 @@ import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config.mjs";
-import { gitEnv, SAFE_CONFIG } from "./git.mjs";
+import { gitEnv, holdsRepository, SAFE_CONFIG } from "./git.mjs";
 import { isAppName } from "./index/frappe.mjs";
 import { Fail, printable } from "./log.mjs";
 import { home } from "./paths.mjs";
@@ -153,14 +153,10 @@ export async function placeIn(dir) {
   return inside && await git(dir, ["check-ignore", "-q", "."]) !== null ? null : inside;
 }
 
-/**
- * Git found no repository for `dir`. Is one there that it does not open? It belongs to another user of this computer, as often in
- * Docker, or a file in .git is broken. >>> RULE: never tell a person to make one then.
- */
+/** Git found no repository for `dir`. Is one there, or around it, that Git does not open (`holdsRepository`)? */
 export function closedRepository(dir) {
-  const isOne = (at) => { try { return statSync(at).isFile() || existsSync(path.join(at, "HEAD")); } catch { return false; } };
   for (let cur = dir; ; cur = path.dirname(cur)) {
-    if (isOne(path.join(cur, ".git"))) return true;
+    if (holdsRepository(cur)) return true;
     if (path.dirname(cur) === cur) return false;
   }
 }

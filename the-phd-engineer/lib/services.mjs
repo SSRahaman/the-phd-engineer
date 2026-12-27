@@ -1,5 +1,6 @@
 /**
  * One product, several services: what a master folder or a bench holds, and what `phd link --all` makes of each folder.
+ * `phd git account --all` finds its folders here too, so both commands speak of the same ones.
  *
  * >>> RULE: nothing here writes, on this computer or in the dashboard. A person sees the plan first and says yes to it
  * (lib/commands/linkAll.mjs).
@@ -10,7 +11,7 @@
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { commonGitDir, documentationGit, remoteOf, repoRoot } from "./git.mjs";
+import { commonGitDir, documentationGit, holdsRepository, remoteOf, repoRoot } from "./git.mjs";
 import { isBench, isCoreApp, scanBench } from "./index/frappe.mjs";
 import { IGNORE } from "./index/walk.mjs";
 import { Fail, printable } from "./log.mjs";
@@ -27,7 +28,9 @@ const MOST_FOLDERS = 4000;    // looked into, for the same reason
 const AT_ONCE = 6;            // repositories that Git is asked about at the same time
 
 const ONE_PRODUCT = "This is meant for the folder of one product";
-const RUN_THERE = "open the folder that holds the services of one product, and run phd link --all there";
+const runThere = (command) => `open the folder that holds the services of one product, and run ${command} there`;
+/** Why a folder is left out. What to do then is for the command to say. */
+export const LEFT = { none: "it has no Git repository of its own", bench: "a Frappe bench", link: "a link to a folder somewhere else", deep: "more than three folders below this one" };
 
 const isDir = (p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
 /** Is `dir` the folder `inner`, or one above it? Compared on the disk. */
@@ -51,28 +54,24 @@ async function benchAround(dir) {
   }
 }
 
-/** The folder that the command is about: the bench around `cwd`, or `cwd` itself. → `{ root, bench, repository }` */
-export async function masterFolder(cwd, env) {
+/** The folder that `command` is about: the bench around `cwd`, or `cwd` itself. → `{ root, bench, repository, command }` */
+export async function masterFolder(cwd, env, command = "phd link --all") {
   const here = path.resolve(cwd);
   let house = home(env);
   try { house = realpathSync(house); } catch { /* no such folder: nothing holds it */ }
   const tooWide = (dir) => holds(dir, house);
   const bench = await benchAround(here);
-  if (bench && !tooWide(bench)) return { root: bench, bench: true, repository: await isRepository(bench) || notClosed(bench) };
-  if (tooWide(here)) throw new Fail(`${ONE_PRODUCT}, and this is ${sameFolder(here, house) ? "your home folder" : "a folder around your home folder"}`, { fix: RUN_THERE });
+  if (bench && !tooWide(bench)) return { root: bench, bench: true, repository: await isRepository(bench) || notClosed(bench), command };
+  if (tooWide(here)) throw new Fail(`${ONE_PRODUCT}, and this is ${sameFolder(here, house) ? "your home folder" : "a folder around your home folder"}`, { fix: runThere(command) });
   const top = await repoRoot(here);
   // A home folder kept in Git (its settings files) is around everything, and says nothing about this folder.
-  if (!top || tooWide(top)) return { root: here, bench: false, repository: notClosed(here) };
-  if (!sameFolder(top, here)) throw new Fail(`This folder is a part of the repository ${printable(top)}`, { fix: `run phd link --all in that folder, or in the one around it that holds all services` });
-  return { root: top, bench: false, repository: true };
+  if (!top || tooWide(top)) return { root: here, bench: false, repository: notClosed(here), command };
+  if (!sameFolder(top, here)) throw new Fail(`This folder is a part of the repository ${printable(top)}`, { fix: `run ${command} in that folder, or in the one around it that holds all services` });
+  return { root: top, bench: false, repository: true, command };
 }
-/**
- * Stops at a repository that is there and that Git does not open, mostly because it belongs to another user of this computer. Taken for
- * "none", it would be made a second time. A `git init` that was cut off has not all of these, and the next one repairs it. → false: no repository
- */
+/** Stops at a repository that is there and that Git does not open. Taken for "none", it would be made a second time. → false: no repository */
 function notClosed(dir) {
-  const at = path.join(dir, ".git"), there = (name) => existsSync(path.join(at, name));
-  if (isDir(at) ? !["HEAD", "objects", "refs"].every(there) : !existsSync(at)) return false;
+  if (!holdsRepository(dir)) return false;
   throw new Fail("Git does not open the repository of this folder", { fix: "run git status here. It says why" });
 }
 async function isRepository(dir) {
@@ -88,13 +87,13 @@ const isProgram = (e, rel) => e.name !== "index.html" && program(e.name, rel ? `
 export const hasNoBranch = async (dir) => !(await documentationGit(dir))?.branch;
 
 /** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a repository, which are only named. */
-async function walk(root) {
+async function walk(root, command) {
   const repositories = [], programs = [], benches = [], links = [], deep = [];
   const queue = [{ dir: root, rel: "", depth: 0, inProgram: false }];
   for (let opened = 0; queue.length; opened++) {
     const { dir, rel, depth, inProgram } = queue.shift(), far = depth > DEPTH;
     if (opened > MOST_FOLDERS && far) break;
-    if (opened > MOST_FOLDERS) throw new Fail(`More than ${MOST_FOLDERS.toLocaleString("en-US")} folders are in this one. ${ONE_PRODUCT}`, { fix: RUN_THERE });
+    if (opened > MOST_FOLDERS) throw new Fail(`More than ${MOST_FOLDERS.toLocaleString("en-US")} folders are in this one. ${ONE_PRODUCT}`, { fix: runThere(command) });
     let entries;
     try { entries = await readdir(dir, { withFileTypes: true }); } catch { continue; }      // not ours to read
     let here = inProgram;
@@ -102,7 +101,7 @@ async function walk(root) {
       if (entries.some((e) => e.name === ".git")) {
         if (far) { deep.push(rel); continue; }
         repositories.push(rel);
-        if (repositories.length > MOST) throw new Fail(`More than ${MOST} repositories are in this folder. ${ONE_PRODUCT}`, { fix: RUN_THERE });
+        if (repositories.length > MOST) throw new Fail(`More than ${MOST} repositories are in this folder. ${ONE_PRODUCT}`, { fix: runThere(command) });
         continue;
       }
       if (await realBench(dir)) { (far ? deep : benches).push(rel); continue; }
@@ -123,8 +122,8 @@ async function walk(root) {
  *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else), "deep" (a repository or a bench
  *   below the third folder) or "closed" (Git does not open it).
  */
-export async function findServices({ root, repository }) {
-  const { repositories, programs, benches, links, deep } = await walk(root);
+export async function findServices({ root, repository, command }) {
+  const { repositories, programs, benches, links, deep } = await walk(root, command);
   const looked = [];
   for (let i = 0; i < repositories.length; i += AT_ONCE) {
     looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
@@ -181,7 +180,7 @@ export async function holdsProgram(dir) {
   try { return (await readdir(dir, { withFileTypes: true })).some((e) => isProgram(e, "")); } catch { return false; }
 }
 
-/** Is `phd link --all` the command for this folder? For `phd link` in a folder without a repository. Never throws. */
+/** Does this folder hold services, or is it a bench or an app in one? Never throws. */
 export async function holdsServices(cwd, env) {
   try {
     const master = await masterFolder(cwd, env);

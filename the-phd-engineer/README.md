@@ -281,6 +281,7 @@ phd git account --all                                 # each service of a master
   it took: the one Git pushes to, else `origin`, `upstream` or the first.
 - **A folder without an address** gets the name and the e-mail address, and the steps to GitHub: make an empty repository,
   add its address with this account in it, and push the branch that is checked out. `phd` makes no repository itself.
+- **`--all` finds the same folders as `phd link --all`**, changes nothing, and says why a folder is left out.
 - **`phd` never sees a key.** The first push with a new account is yours: Git asks for a password in your terminal, and
   that is a personal access token of the account. A Mac keeps it in Keychain. Git on Linux often keeps nothing and asks at
   every push. The command looks, and then shows how Git can keep it in memory. An address that holds a key is not shown and

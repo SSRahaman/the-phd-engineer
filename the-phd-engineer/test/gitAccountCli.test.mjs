@@ -5,7 +5,7 @@
  */
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { installHooks } from "../lib/settings.mjs";
@@ -366,7 +366,7 @@ test("phd git account --all: one line for each service, one for each own app of 
   repo(path.join(top, "node_modules", "x")); mkdirSync(path.join(top, "docs"));
   let r = await phd(top, "git", "account", "--all");
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /My product holds 3 folders with a Git repository\n\n +! backend +sam-private +github\.com\/demo-work\/backend\n +the project uses demo-work\. To use it there: cd backend && phd git account demo-work\n +– libs\/deep\/tools +no address *\n +✓ mobile app +demo-shop +github\.com\/demo-shop\/app\n/);
+  assert.match(r.stdout, /My product holds 3 services with a Git repository\n\n +! backend +sam-private +github\.com\/demo-work\/backend\n +the project uses demo-work\. To use it there: cd backend && phd git account demo-work\n +✓ mobile app +demo-shop +github\.com\/demo-shop\/app\n +– libs\/deep\/tools +no address *\n/);
 
   // a master folder can be a repository of its own, without an address
   assert.match((await phd(repo(top), "git", "account")).stdout, /account +none yet[\s\S]*The services or apps in this folder have accounts of their own: phd git account --all/);
@@ -388,6 +388,38 @@ test("phd git account --all: one line for each service, one for each own app of 
   r = await phd(path.join(box.root, "home"), "git", "account", "--all");
   assert.equal(r.code, 1);
   assert.match(r.stderr, /meant for the folder of one product/);
+});
+
+test("phd git account --all speaks of the same folders as phd link --all, and says why one is left out", async () => {
+  repo(top, "https://demo-work@github.com/demo-work/everything.git");
+  const dir = backend(), at = (...rel) => path.join(top, ...rel);
+  repo(at("vendor"), "https://demo-shop@github.com/demo-shop/vendor.git");      // the index leaves this name out. With a repository of its own it is a service
+  git(dir, box.env, "worktree", "add", "-q", "-b", "try", at("backend copy"));
+  repo(at("one", "two", "three", "api"));
+  symlinkSync(repo(path.join(box.root, "other")), at("linked"));
+  mkdirSync(at("desktop app")); writeFileSync(at("desktop app", "package.json"), "{}");
+  mkdirSync(at("server", "sites"), { recursive: true }); writeFileSync(at("server", "sites", "apps.txt"), "frappe\n"); repo(at("server", "apps", "frappe"));
+
+  const r = await phd(top, "git", "account", "--all"), plan = await phd(top, "link", "--all", "--check");
+  assert.deepEqual([r.code, plan.code], [0, 0], r.stderr + plan.stderr);
+  assert.match(r.stdout, /My product holds 2 services with a Git repository\n\n +– this folder +demo-work +github\.com\/demo-work\/everything\n +! backend [\s\S]*– vendor +demo-shop /);
+  const left = r.stdout.split("Left out\n")[1].split("\n\n")[0].split("\n").map((l) => l.trim());
+  assert.deepEqual(left.sort(), [
+    "backend copy: another copy of backend, with the same account", "desktop app: it has no Git repository of its own", "linked: a link to a folder somewhere else",
+    "one/two/three/api: more than three folders below this one", "server: a Frappe bench. Run phd git account --all in it",
+  ]);
+  for (const name of ["backend", "vendor", ...left.map((l) => l.split(":")[0])]) assert.match(plan.stdout, new RegExp(`^ +(\\d {2})?${name} {3,}`, "m"), `${name}, in the plan`);
+
+  // the words name the command that was typed
+  for (const [cwd, says] of [[path.join(box.root, "home"), /and this is your home folder\n +fix: open the folder that holds the services of one product, and run phd git account --all there/], [at("docs"), /is a part of the repository .*\n +fix: run phd git account --all in that folder/]]) {
+    mkdirSync(cwd, { recursive: true });
+    const no = await phd(cwd, "git", "account", "--all");
+    assert.equal(no.code, 1);
+    assert.match(no.stderr, says);
+  }
+  // one repository for everything has one account
+  const one = repo(path.join(box.root, "home", "handbook"), "https://sam-private@github.com/sam-private/handbook.git");
+  assert.match((await phd(one, "git", "account", "--all")).stdout, /handbook is one Git repository for everything\n\n +– this folder +sam-private +github\.com\/sam-private\/handbook\n/);
 });
 
 // ---------------------------------------------------------------- status, doctor, the snapshot

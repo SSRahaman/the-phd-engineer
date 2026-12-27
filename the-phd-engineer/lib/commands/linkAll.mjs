@@ -25,7 +25,7 @@ import { liveLine, plural } from "../progress.mjs";
 import { knownLinks } from "../project.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { appLinks, findApps, findServices, hasNoBranch, holds, holdsProgram, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
+import { appLinks, findApps, findServices, hasNoBranch, holds, holdsProgram, LEFT, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, realBench, shortAddress } from "../services.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
@@ -178,11 +178,11 @@ const WHY = {
   elsewhere: (f) => `${shown(f.project)} is linked to ${printable(f.at)} on this computer`,
   gone: () => "its .phd.json names a project that is not in this dashboard",
   dashboard: () => "its .phd.json names another dashboard",
-  none: () => "it has no Git repository of its own",
-  bench: () => "a Frappe bench. Run phd link --all in it first, then here again",
+  none: () => LEFT.none,
+  bench: () => `${LEFT.bench}. Run phd link --all in it first, then here again`,
   closed: () => "Git does not open its repository. git status in that folder says why",
-  link: () => "a link to a folder somewhere else. Run phd link in that folder",
-  deep: () => "more than three folders below this one. Run phd link in that folder",
+  link: () => `${LEFT.link}. Run phd link in that folder`,
+  deep: () => `${LEFT.deep}. Run phd link in that folder`,
 };
 const leftOut = (f) => `left out: ${WHY[f.why](f)}`;
 const leftOutOf = (seen, plan) => [...plan.folders.filter((f) => f.does === "out"), ...seen.left.filter((l) => !l.part)];
@@ -233,7 +233,7 @@ function show(seen, plan) {
 
   const where = (address) => shortAddress(address) ?? "no address on GitHub yet";
   const rows = services.map((f, i) => ({ no: i + 1, name: nameOf(f), text: becomes(f, plan), where: where(f.address) }));
-  for (const l of left) rows.push({ name: nameOf(l), text: l.part ? "a part of this folder: it has no Git repository of its own" : leftOut(l) });
+  for (const l of left) rows.push({ name: nameOf(l), text: l.part ? `a part of this folder: ${LEFT.none}` : leftOut(l) });
   for (const a of own ?? []) {
     const project = seen.projects.find((p) => p.id === a.project);
     rows.push({ name: printable(a.name), text: a.project && !plan.leftover.includes(a.name) ? (project ? `has a project of its own, ${shown(project)}` : WHY.gone()) : "a part of this bench's project", where: where(a.address) });

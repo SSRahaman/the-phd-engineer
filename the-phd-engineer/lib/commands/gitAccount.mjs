@@ -7,7 +7,6 @@
  * >>> RESTRICTION: what was typed is repeated only once it is a login name (`isLogin`). A key that was pasted here by mistake
  * must not stand in the output too, and phd never asks for one.
  */
-import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
@@ -15,16 +14,15 @@ import { loadConfig } from "../config.mjs";
 import { repoRoot, repoState } from "../git.mjs";
 import { addressFor, appIn, askAccounts, chosenFor, closedRepository, fewAtATime, isLogin, keepsPasswords, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken } from "../gitAccount.mjs";
 import { benchContext, scanBench } from "../index/frappe.mjs";
-import { IGNORE } from "../index/walk.mjs";
 import { findOnPath } from "../install.mjs";
-import { ago, b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
-import { home } from "../paths.mjs";
-import { liveLine } from "../progress.mjs";
+import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
+import { liveLine, plural } from "../progress.mjs";
 import { activeLink } from "../project.mjs";
+import { appLinks, findServices, holdsServices, LEFT, masterFolder } from "../services.mjs";
 import { readState } from "../state.mjs";
 import { ask, interactive } from "./context.mjs";
 
-const MOST_FOLDERS = 30, DEEP = 3;
+const ALL = "phd git account --all";
 const HOW = 'phd git account <login name> --name "Your Name" --email you@example.com';
 const row = (label, value) => say(`    ${label.padEnd(13)}${value}`);
 const command = (login) => b(`phd git account ${login}`);
@@ -111,9 +109,9 @@ function accountWords(a) {
 
 /** With several addresses: the one that was taken. */
 const which = (read) => (read.remotes.length > 1 && read.remote ? dim(`  (the address called ${printable(read.remote)}, one of ${read.remotes.length})`) : "");
-/** The services or apps that a master folder or a bench holds. An app lies in a bench too, and holds none. */
-const holdsOthers = async (root) => (await benchContext(root))?.app === null || repositoriesBelow(root).length > 0;
-const OTHERS = `The services or apps in this folder have accounts of their own: ${b("phd git account --all")}`;
+/** Is this a bench or a master folder? An app lies in a bench too, and holds no other one. */
+const holdsOthers = async (root, env) => !(await benchContext(root))?.app && await holdsServices(root, env);
+const OTHERS = `The services or apps in this folder have accounts of their own: ${b(ALL)}`;
 
 /** What Git does in this folder. A busy computer or a network disk can take longer than phd waits. */
 async function readHere(root) {
@@ -132,7 +130,7 @@ async function show(ctx, root) {
   row("name", read.name ? printable(read.name) : "not set");
   row("e-mail", read.email ? printable(read.email) : "not set");
   say("");
-  if (a?.kind === "other") say(`  ${await holdsOthers(root) ? OTHERS : `To put it on GitHub: ${command(chosen?.account ?? "<login name>")}. It says each step.`}\n`);
+  if (a?.kind === "other") say(`  ${await holdsOthers(root, ctx.env) ? OTHERS : `To put it on GitHub: ${command(chosen?.account ?? "<login name>")}. It says each step.`}\n`);
   if (read.guessed) say(`  A push goes to this address only when you name it: ${b(pushThere(read))}\n`);
   if (a?.kind === "key") say(`  ${warn("!")} ${keyWords(read)}.\n    Put the address without it in its place: ${b(replaceKey(read, chosen?.account ?? "<login name>"))}\n    Then delete that key on ${a.host}.\n`);
   else if (chosen && here && a.kind === "https" && (other || !a.login)) say(`  To use ${chosen.account} in this folder: ${command(chosen.account)}\n`);
@@ -199,7 +197,7 @@ async function notSet(ctx, root, login, read) {
   say(`    2. In this folder: ${b(`git remote add ${remote} ${spoken(printable(`https://${login}@${own}.git`))}`)}`);
   say(`    3. ${lastCommit ? "Then" : "After the first commit"}, in a terminal: ${b(`git push -u ${remote} ${branch ? spoken(printable(branch)) : "<branch>"}`)}`);
   say(`\n${await aboutPassword(root, login, { protocol: "https", host, path: `/${at}.git` })}`);
-  if (await holdsOthers(root)) say(`\n  ${OTHERS}`);
+  if (await holdsOthers(root, ctx.env)) say(`\n  ${OTHERS}`);
   say("");
 }
 /** A name for the repository as GitHub takes it. It writes a dash for everything else. */
@@ -227,45 +225,44 @@ async function missing(root, read, { name, email }) {
 
 /* ── phd git account --all ────────────────────────────────────────────────────────────── */
 
-/** The folders below with a Git repository of their own: three levels down, and not inside one that was found. */
-function repositoriesBelow(top) {
-  const found = [];
-  const look = (dir, left) => {
-    let entries = [];
-    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const { name } of entries.filter((d) => d.isDirectory() && !d.name.startsWith(".") && !IGNORE.has(d.name)).sort((x, y) => x.name.localeCompare(y.name))) {
-      const at = path.join(dir, name);
-      if (existsSync(path.join(at, ".git"))) found.push(at); else if (left > 1) look(at, left - 1);
-    }
-  };
-  look(top, DEEP);
-  return found;
+const LEFT_OUT = { ...LEFT, bench: `${LEFT.bench}. Run ${ALL} in it` };
+
+/**
+ * The folders whose account is shown: this one when it is a repository, then its services, or the own apps of a bench.
+ * >>> RULE: they are found as `phd link --all` finds them (lib/services.mjs). A person links them first and looks here next.
+ */
+async function foldersOf(ctx) {
+  const master = await masterFolder(ctx.cwd, ctx.env, ALL), at = (rel) => ({ rel, dir: path.join(master.root, rel) });
+  const { services, left, stock = [] } = master.bench ? await ownApps(master.root) : await findServices(master);
+  // One that Git does not open has an account too. Its line says what to do.
+  const closed = left.filter((l) => l.why === "closed");
+  return { ...master, folders: [...(master.repository ? [at("")] : []), ...[...services, ...closed].map((s) => at(s.rel))], left: left.filter((l) => !closed.includes(l)), stock };
+}
+async function ownApps(bench) {
+  const apps = (await scanBench(bench))?.apps ?? [];
+  return { services: apps.filter((a) => !a.core).map((a) => ({ rel: `apps/${a.name}` })), left: await appLinks(bench), stock: apps.filter((a) => a.core).map((a) => a.name) };
 }
 
 async function showAll(ctx) {
-  const real = (dir) => { try { return realpathSync(dir); } catch { return dir; } };
-  const bench = await benchContext(ctx.cwd), top = bench?.bench ?? ctx.cwd;
-  if (!bench && [real(home(ctx.env)), path.parse(top).root].includes(real(top))) throw new Fail("This is meant for the folder of one product, not for all folders of this computer", { fix: "Open the folder that holds the services, then: phd git account --all" });
-  const apps = bench ? (await scanBench(top))?.apps ?? [] : [];
-  const folders = bench ? apps.filter((a) => !a.core).map((a) => path.join(top, "apps", a.name)) : [...(existsSync(path.join(top, ".git")) ? [top] : []), ...repositoriesBelow(top)];
-  if (!folders.length) throw new Fail(`${top} holds no ${bench ? "app of your own" : "folder with a Git repository of its own"}`, { fix: "Open the folder that holds the services or apps, then: phd git account --all" });
+  const { root: top, bench, folders, left, stock } = await foldersOf(ctx), below = folders.filter((f) => f.rel).length;
+  if (!folders.length) throw new Fail(`${printable(top)} holds no ${bench ? "app of your own" : "folder with a Git repository of its own"}`, { fix: `Open the folder that holds the services or apps, then: ${ALL}` });
 
   const asked = { answers: new Map() };
-  const rows = await fewAtATime(folders.slice(0, MOST_FOLDERS), async (dir) => {
+  const rows = await fewAtATime(folders, async ({ rel, dir }) => {
     const read = await readAccount(dir), project = await ofProject(ctx, dir, asked), a = read?.addresses[0], chosen = project?.chosen;
     const short = !read ? "Git gave no answer" : a?.kind === "key" ? "a key" : a?.kind === "ssh" ? "SSH key" : a?.kind === "https" ? a.login ?? (a.named ? "not known" : "not set") : "no address";
-    return { dir, folder: printable(path.relative(top, dir).split(path.sep).join("/")) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key", silent: !read };
+    return { dir, folder: printable(rel) || "this folder", short, repository: a?.repository ? `${a.repository}${read.remotes.length > 1 && read.remote ? ` (${printable(read.remote)})` : ""}` : "", chosen, other: read && otherAccount(read, chosen), same: sameRepository(a, chosen) && !!a.login, open: sameRepository(a, chosen) && a.kind === "https" && !a.login, key: a?.kind === "key", silent: !read };
   });
-  const wide = (what) => Math.max(...rows.map((r) => r[what].length)) + 3;
-  say(`\n  ${b(printable(path.basename(top)))} holds ${folders.length} ${bench ? "app" : "folder"}${folders.length === 1 ? "" : "s"} ${bench ? "of your own" : "with a Git repository"}\n`);
+  const wide = (what) => Math.max(...rows.map((r) => shownWidth(r[what]))) + 3, column = (r, what) => r[what] + " ".repeat(wide(what) - shownWidth(r[what]));
+  say(`\n  ${b(printable(path.basename(top)))} ${bench ? `holds ${plural(below, "app")} of your own` : below ? `holds ${plural(below, "service")} with a Git repository` : "is one Git repository for everything"}\n`);
   for (const r of rows) {
-    say(`  ${r.other || r.key || r.silent ? warn("!") : r.same ? ok("✓") : dim("–")} ${r.folder.padEnd(wide("folder"))}${r.short.padEnd(wide("short"))}${dim(r.repository)}`);
+    say(`  ${r.other || r.key || r.silent ? warn("!") : r.same ? ok("✓") : dim("–")} ${column(r, "folder")}${column(r, "short")}${dim(r.repository)}`);
     const there = path.relative(ctx.cwd, r.dir).replace(/^-/, "./-"), go = there ? `cd ${spoken(printable(there))} && ` : "";
     if (r.other || r.open) say(`      the project uses ${b(r.chosen.account)}. To use it there: ${b(`${go}phd git account ${r.chosen.account}`)}`);
     if (r.key || r.silent) say(`      ${r.key ? "a key stands in the address. " : ""}What to do: ${b(`${go}phd git account`)}`);
   }
-  if (folders.length > MOST_FOLDERS) say(dim(`    … and ${folders.length - MOST_FOLDERS} more`));
-  const stock = apps.filter((a) => a.core).map((a) => a.name);
+  if (left.length) say(`\n  ${b("Left out")}`);
+  for (const l of left) say(`    ${printable(l.rel)}: ${l.why === "copy" ? `another copy of ${l.of ? printable(l.of) : "this folder"}, with the same account` : LEFT_OUT[l.why]}`);
   if (stock.length) say(dim(`\n  Left out, because they are apps of Frappe itself: ${printable(stock.join(", "))}`));
   say(`\n  To choose an account for one of them, open its folder and run ${b("phd git account <login name>")}\n`);
 }
