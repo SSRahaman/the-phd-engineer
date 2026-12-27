@@ -46,8 +46,8 @@ const frappe = {
         await s.press("Enter");
         await s.click({ starts: "Shop ·", anywhere: true });
       },
-      marks: [{ target: "Choose account for sales_app", number: 2, side: "before" }, { target: "Use it", number: 4, side: "below" }],
-      crop: { of: [{ text: "Apps" }, { css: ".services thead" }, { css: ".services tbody", nth: 2 }], by: 13 },
+      marks: [{ target: "Frappe", number: 1, side: "after" }, { target: "Choose account for sales_app", number: 2, side: "before" }, { target: "Use it", number: 4, side: "below" }],
+      crop: { of: [{ css: "[role=tablist]" }, { css: ".services thead" }, { css: ".services tbody", nth: 2 }], by: 13 },
     },
     {
       name: "bench-card", open: (w) => `/projects/${w.bench.id}?tab=board`, size: [1640, 560],

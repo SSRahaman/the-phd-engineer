@@ -237,7 +237,7 @@ Step 3 told your computer which account sends the code. The dashboard has to kno
 3. Choose the account in the list.
 4. Choose **Use it**.
 
-![The apps of the bench, with the question whether hr_tools uses the account Shop](screen%20shots/bench-apps.webp)
+![The tab Frappe with the apps of the bench, and the question whether hr_tools uses the account Shop](screen%20shots/bench-apps.webp)
 
 **You should see** the login name beside the app. Repeat it for your other apps.
 
