@@ -1,11 +1,11 @@
 import { EmptyState } from "./EmptyState";
 import type { Failed } from "./useFetched";
 
-// The words of `failure()` in components/board/api.ts, for a request that reads.
+// The words of `failure()` in components/board/api.ts, without "try again": the button beside them says it.
 const why = (status: number): string =>
-  status === 0 ? "The server could not be reached. Check the connection and try again."
+  status === 0 ? "The server could not be reached. Check the connection."
     : status === 401 || status === 403 ? "You do not have permission for this, or your sign-in has expired."
-      : "The server answered with an error. Try again.";
+      : "The server answered with an error.";
 
 /**
  * What stands on the screen when a request that reads did not work: what could not be loaded, why, and the

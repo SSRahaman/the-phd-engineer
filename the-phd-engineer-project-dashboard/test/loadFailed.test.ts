@@ -158,7 +158,7 @@ test("the connection was gone: a list on the screen is read again once, and neve
 test("the sentence says what could not be loaded and why, with the button", () => {
   const failed = { stale: false, status: 0, busy: false, onRetry() {} };
   const all = ui.html({ what: "The memory", ...failed });
-  assert.match(all, /class="panel".*The memory could not be loaded\..*The server could not be reached\. Check the connection and try again\..*<button[^>]*>Try again<\/button>/);
+  assert.match(all, /class="panel".*The memory could not be loaded\..*The server could not be reached\. Check the connection\..*<button[^>]*>Try again<\/button>/);
   assert.match(ui.html({ what: "The memory", ...failed, status: 500 }), /The server answered with an error\./);
   assert.match(ui.html({ what: "The memory", ...failed, status: 403 }), /You do not have permission for this, or your sign-in has expired\./);
 
