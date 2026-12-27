@@ -7,12 +7,13 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { Storage } from "@google-cloud/storage";
 import { PassThroughClient } from "google-auth-library";
+import { LIMIT_MS } from "../src/components/board/api";
 import { resetConfigCache } from "../src/lib/config";
 import { imageKey } from "../src/lib/docs/projectSync";
 import { BUCKET_LAYOUT, ensureBucketLayout } from "../src/lib/store/bucketLayout";
 import { FsObjectStore } from "../src/lib/store/fsObjects";
 import { GcsObjectStore, MAX_OBJECT_BYTES, makeGcsObjectStore } from "../src/lib/store/gcsObjects";
-import { Turns } from "../src/lib/store/inTurn";
+import { TRY_FOR_MS, Turns } from "../src/lib/store/inTurn";
 import { assertSignable, cleanByteRange, cleanExpiry, cleanObjectKey, cleanObjectPrefix, SIGNED_GET_PREFIX, SIGNED_PUT_PREFIX } from "../src/lib/store/objectKey";
 import { makeS3ObjectStore, S3ObjectStore } from "../src/lib/store/s3Objects";
 import type { ObjectStore } from "../src/lib/store/types";
@@ -927,7 +928,28 @@ test("gcs change: when the answer to a stored change is lost, it is asked again 
   } finally { await fake.close(); }
 });
 
+test("gcs change: a request that nobody answers does not hold up every later change of the object (#card1655)", async () => {
+  const fake = await startFakeGcs(), saved = process.env.STORAGE_EMULATOR_HOST, key = "gcp-docs/_index.json";
+  try {
+    process.env.STORAGE_EMULATOR_HOST = fake.address;
+    const store = new GcsObjectStore({ bucket: "phd-test", projectId: "demo-phd", changeMs: 150 });
+    for (const kind of ["GET", "POST"]) {
+      let unanswered = 1;
+      fake.before = (request) => (request.startsWith(kind) && unanswered-- > 0 ? "silent" : undefined);
+      const all = Promise.allSettled([1, 2].map((n) => store.change(key, () => `${kind} ${n}`)));
+      const [first, next] = await Promise.race([all, new Promise<never>((_, no) => setTimeout(no, 5_000, new Error(`${kind}: both still wait`)))]);
+      assert.match(String((first as PromiseRejectedResult).reason), /could not change "gcp-docs\/_index\.json": it did not answer in time/);
+      assert.equal(next.status, "fulfilled");
+      assert.equal(await text(store, key), `${kind} 2`);
+    }
+  } finally {
+    if (saved === undefined) delete process.env.STORAGE_EMULATOR_HOST; else process.env.STORAGE_EMULATOR_HOST = saved;
+    await fake.close();
+  }
+});
+
 test("a change that is refused every time ends with a sentence, and the next one has its turn (#card1655)", async () => {
+  assert.ok(TRY_FOR_MS < LIMIT_MS, "before the page that saved it gives up");
   const turns = new Turns(40);
   let tries = 0;
   const [never, next] = await Promise.allSettled([turns.take("gcp-docs/_index.json", async () => { tries++; return false; }), turns.take("gcp-docs/_index.json", async () => true)]);
