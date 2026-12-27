@@ -510,15 +510,15 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
         if (hashFile(path.join(dir, ...mine.split("/"))) === f.sha256) { inPlace.add(f.path); renames.push({ from: mine, to: f.path }); } else own.push(mine);
         continue;
       }
-      const parts = f.path.split("/");
+      const at = nameHere(f), parts = at.split("/");                       // where it is now: a rename comes later
       const parent = st ? walkDown(dir, parts.slice(0, -1)) : null;
       if (!parent) continue;
       const file = path.join(parent, parts.at(-1));
       const t = lstatOrNull(file);
       if (!t) continue;
-      if (t.isSymbolicLink()) throw new Refused("it holds a file that is a symbolic link (phd never writes through a link)", [f.path], WAY.move);
-      if (!t.isFile()) throw new Refused("it holds a folder where a file is needed", [f.path], WAY.move);
-      if (marker && nameHere(f) in marker.files) continue;
+      if (t.isSymbolicLink()) throw new Refused("it holds a file that is a symbolic link (phd never writes through a link)", [at], WAY.move);
+      if (!t.isFile()) throw new Refused("it holds a folder where a file is needed", [at], WAY.move);
+      if (marker && at in marker.files) continue;
       // a file there that the marker does not list: this version's own bytes (moved in by an update
       // that was cut short) need nothing; anything else is the person's file
       if (hashFile(file) === f.sha256) inPlace.add(f.path); else own.push(f.path);

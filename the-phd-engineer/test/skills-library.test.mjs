@@ -457,6 +457,16 @@ test("a new library file meets the person's own file whose name differs only in 
   assert.ok(spelled("demo-skill").includes("notes.md") && !spelled("demo-skill").includes("Notes.md"), "the very same bytes: one file, under the library's name");
 });
 
+test("a link in the place of a file that the library renames stops even --force before anything moves (#card1560)", async () => {
+  fake.skills.set("demo-skill", { seq: 1, label: "v1", files: { "SKILL.md": "# demo\n", "Readme.md": "read me\n", "old.md": "old\n" } });
+  await skills(["install", "demo-skill"]);
+  unlinkSync(userDir("demo-skill", "Readme.md")); symlinkSync(path.join(box.root, "elsewhere.txt"), userDir("demo-skill", "Readme.md"));
+  fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { "SKILL.md": "# demo, second\n", "README.md": "read me, second\n" } });
+  assert.match((await skills(["update", "--force"])).stdout, /it holds a file that is a symbolic link .*\n\s+Readme\.md/, "named as it is spelled here");
+  assert.deepEqual(readdirSync(userDir("demo-skill")).sort(), [SKILL_MARKER_FILE, "Readme.md", "SKILL.md", "old.md"], "nothing was removed or renamed");
+  assert.equal(readFileSync(userDir("demo-skill", "SKILL.md"), "utf8"), "# demo\n");
+});
+
 /** Only a disk that knows capital letters can fail here; Skills.md says how to run this file on one. */
 test("a file whose capital letters the person changed by hand stays that file: not missing, no second one beside it, and removed with the skill (#card1560)", async () => {
   fake.skills.set("demo-skill", { seq: 1, label: "v1", files: { "SKILL.md": "# demo\n", "guide.md": "the guide\n", "old.md": "old\n" } });
