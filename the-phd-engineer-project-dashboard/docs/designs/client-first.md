@@ -1,6 +1,6 @@
 # Client-first: a copy on the computer that syncs later
 
-Status: **checked, nothing built** (24 Dec 2026, #card1367). The question was the owner's: keep everything in a
+Status: **checked on 24 Dec 2026 (#card1367); the server's steps, 1 to 4, are built since 27 Dec 2026.** The question was the owner's: keep everything in a
 SQLite file on each computer, read from it, sync every 5 minutes, write to both at once, and go on working when the
 line is slow or gone. Is that production grade?
 
@@ -24,7 +24,7 @@ what changed (ADR-020 in [`ARCHITECTURE.md`](../../ARCHITECTURE.md)). A board th
 | Install or update SQLite with `phd` | **Not needed.** [Node brings SQLite](https://nodejs.org/api/sqlite.html), without a switch since 22.13 and 23.4, and `phd` still runs on Node 18. Plain files are enough |
 | The first request comes from the server and is kept | **Right.** Always show how old the copy is |
 | Components read from the copy | **For `phd` and Claude only** |
-| Sync every 5 minutes | **Only once a check asks "what changed since".** Today each check reads the whole project: 288 checks a day are about 860,000 reads for one computer on the largest project |
+| Sync every 5 minutes | **Possible since a check no longer reads the whole project** (step 3). 288 checks a day are about 83,000 reads for one computer on the largest project, 860,000 before. If only the list of pages is asked for, about 1,400 |
 | Write to both at the same time | **Wrong.** [Two places cannot be written as one action](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html). The line drops in between, and the two differ. The safe order: note the change, send it, let the server decide, take over its answer |
 | Go on working without a line, send when it is back | **Right for what is only added:** pages, sessions, log entries, notes. **Wrong for moves and edits:** they have to name what they started from, and the server refuses them when that has changed |
 
@@ -40,7 +40,7 @@ Tested with the real agent against the real server code on one computer, 24 Dec 
 | Documentation pages, a session that goes on | Sent later, complete | Sent later, complete |
 | A session that ends meanwhile | Never sent by itself, only by `phd sync`. Claude Code [deletes it after 30 days](https://code.claude.com/docs/en/claude-directory) | The same |
 
-**A bad line does more harm than none:**
+**A bad line does more harm than none.** The first three points are fixed on the server since 27 Dec 2026 (steps 2 and 4):
 
 - The answer to "add a card" gets lost, Claude sends it again, and there are two cards. The same holds for log entries, notes and SOP steps.
 - An old move that arrives late pulls a finished card back from Done.
@@ -74,14 +74,12 @@ without a connection. Server changes reach every computer at once. A new `phd` h
 | | Step | Size | Risk |
 |---|---|---|---|
 | 1 | **A person's note is in two answers** (#card1354). Done on 24 Dec 2026 | Small | Claude reads a note twice |
-| 2 | **A repeat counts once** (#card1408). The same call from the same sign-in within 10 minutes returns the first result and says so | Small, server only. A trial took 22 lines | A second entry that was wanted gets the old answer |
-| 3 | **A cheap sync check** (#card1369). Each page keeps its fingerprint, and the lists come from what the server holds | Medium, server only | A missed change. Compare everything when the counts differ |
-| 4 | **Moves and edits name what they started from** (#card1409). The server refuses them when that has changed | Medium, server only | Claude has to read the card again more often |
+| 2 | **A repeat counts once** (#card1408). The same call from the same sign-in within 10 minutes returns the first result and says so. Done on 27 Dec 2026 | Small, server only | A second entry that was wanted gets the old answer |
+| 3 | **A cheap sync check** (#card1369). Each page keeps its fingerprint, and the lists come from what the server holds. Done on 27 Dec 2026 | Medium, server only | A missed change. Compare everything when the counts differ |
+| 4 | **Moves and edits name what they started from** (#card1409). The server refuses them when that has changed. Done on 27 Dec 2026 for Claude's tools | Medium, server only | Claude has to read the card again more often |
 | 5 | **One `phd` release** (#card1410): a broken-off answer is a failure, the check every minute is off unless switched on (#card1407), the saved copy is shown at the start with its age, sessions that ended without a line are sent, copies go at sign-out | Medium to large | Claude takes an old copy for the present state, so its age comes first |
 | 6 | **Honest pages** (#card1370): a failed load says so, unsaved words are kept | Medium | Drafts stay behind on a shared computer |
 | 7 | **Then measure** how often a hook runs out of time and a repeat is caught. Only if lines really are bad: a waiting list for what is only added | Medium to large | Entries that are stuck or late |
-
-**Smallest first step:** number 2. It ends the double entries for every computer, with no new `phd`.
 
 **Not to build now:** SQLite on each computer (below). **Not to build:** writing to both places at once, pages that open without a line, a waiting list for
 moves and edits, a sync engine.
@@ -126,4 +124,4 @@ What a file on the Mac would still save is the first call after the server slept
 
 - How often people really work on a bad line. It decides step 7.
 - How often Claude repeats a call by itself after a lost answer.
-- The repeats, late moves and old edits were tried on the memory and SQLite stores, not on Firestore. The code is the same.
+- The repeats, late moves and old edits were tried on the memory and SQLite stores and on the Firestore code over a stand-in, not on a real Firestore.

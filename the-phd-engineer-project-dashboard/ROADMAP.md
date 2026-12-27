@@ -53,6 +53,8 @@ end to end; anything only written is listed under **Not verified**.
 **Claude**
 - `/api/mcp`: the dashboard's own MCP endpoint (34 read + 31 write tools); read-only tokens see
   only read tools.
+- An adding call that arrives again within 10 minutes counts once. A move names the lane it saw the
+  card in, and an edit the text it began with.
 - Every tool tells the client what it is: a short title, and whether it only reads, adds, or can
   replace or remove. Three reach your git host and say so.
 - What a person attaches to a conversation and starts like a command: the guide, a project's
@@ -126,7 +128,8 @@ end to end; anything only written is listed under **Not verified**.
 
 **Files**
 - One Files list over pasted images, images pasted into Claude Code, assets and Drive files —
-  per project, with where each is used, single and bulk delete.
+  per project, with where each is used, single and bulk delete. The names are there at once, the
+  places of use follow.
 - Unused pasted files expire after a retention period; the Bin restores almost anything else.
 
 **Interface**

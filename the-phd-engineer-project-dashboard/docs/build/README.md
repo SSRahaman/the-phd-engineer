@@ -3,22 +3,33 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 27 Dec 2026 — the open cards, in parts (one part live, the others being built)
+## 27 Dec 2026 — the open cards, in parts (A to D live, the others being built)
 
-**Live:** commit `132b482`, revision `phd-engineer-00053-cez`, agent 0.3.5. To go back: `phd-engineer-00051-tuz`. #card1555: whoever opened
-**Sessions** by its address, or reloaded there, lost **Access** and their name in the menu, and the Prompt tab saved in that browser only. The
-page had been drawn once, in the image build, where nobody is signed in. Every page is drawn for the person who asks now
-(`src/app/layout.tsx`, `test/pageFrame.test.ts`). #card1432: a test can no longer open the real database.
+**Live:** commit `COMMIT_AD`, revision `REVISION_AD`, agent 0.3.5. To go back: `phd-engineer-00053-cez`. Reload open tabs after going back: a tab
+of the new release waits for ever on **Files**.
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card1408 | A call that adds something counts once when it arrives again within 10 minutes | `phd documentation/dev documentation/Claude calls.md`, `src/lib/mcp/once.ts`, `test/mcpOnce.test.ts` |
+| #card1409 | A move names the lane Claude saw the card in, an edit the text it began with. When that has changed, nothing is written and Claude gets the present state | the same page, `src/app/api/mcp/edits.ts`, `test/mcpMoves.test.ts` |
+| #card1433 | A paused computer is told "Device is offline. Resume it in Devices." and not to sign in again | the same page, `test/devicePause.test.ts` |
+| #card1411 | A text saved while a computer sends its index stays. A row that is packed again as a whole is stored only if nobody changed it meanwhile | `src/lib/store/firestore/README.md`, "Writing a row" |
+| #card1435 | Home shows edits and notes on finished cards. A change of something that is gone answers 404 | `Database reads.md`, `docs/board.md`, `src/lib/store/README.md` |
+| #card1369 | A sync check compares fingerprints stored with the pages: 287 billed reads and 0.05 MB in place of 2,980 and 22 MB. Kept lists are trusted for 12 hours | `Documentation sync.md`, `Database reads.md`, `test/docHashes.test.ts` |
+| #card1368 | Files shows its names at once, and where each file is used follows in a second answer | `Files.md`, `src/lib/files.ts`, `test/filesOpen.test.ts` |
+
+**Numbers.** Claude adds a card for 53 billed reads, then 15 (52 and 14 before): one more, to know a repeat. An edit of a card or a note from Claude costs
+3 reads and 3 writes (2 and 2 before). Opening Files again within 30 seconds costs a full search again, because the kept result could not be trusted for
+a deletion.
+
+**Decided on the way:** `POST /api/devices` and `POST /api/claude/sync` answer a paused computer with 423, not 403. Every `phd` up to 0.3.5 takes a 403
+there for a lasting refusal: it takes a new device id, or never offers that session again.
 
 **Being built, each on its own local branch** (not on GitHub; `git branch --list 'part-*'`). A part is finished when a second person tried to break
 it. Then it comes to `main` and this table moves up:
 
 | Branch | Cards | What it is about |
 |---|---|---|
-| `part-a-calls` | #card1408, #card1409, #card1433 | a repeated call, a late move or edit, a paused computer |
-| `part-b-store` | #card1411, #card1435 | a project's words saved during an index push; an edit of something deleted |
-| `part-c-sync` | #card1369 | the sync check without the pages' text |
-| `part-d-files` | #card1368 | Files opens with the list, places of use come after |
 | `part-e-agent` | #card1437, #card1407, #card1410 | agent 0.3.6: the log of requests, fewer checks, a bad line |
 | `part-f-board` | #card1371, half of #card1373 | dragging |
 | `part-g-words` | #card1372, parts of #card1370 and #card1373 | words typed in a field |
@@ -27,19 +38,13 @@ it. Then it comes to `main` and this table moves up:
 | `part-k-skills` (on top of `part-e-agent`) | #card1559, #card1560, #card1561 | syncing and saving a skill: nothing unasked goes, nothing is lost without a word |
 | `part-l-review` (on top of `part-a-calls`) | #card1562, #card1563, #card1564, #card1565 | an old project form, a project deleted for good, used skills, a long line that stops the server |
 
-**>>> Stopped on 27 Dec, about 03:35 IST, because the usage limit was reached. Nothing of these parts is live.** All branches are on the owner's Mac.
+To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
+`review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit on `integrate`, `scripts/pictures.mjs` makes the documentation's pictures.
 
-| Part | State |
-|---|---|
-| A, B, C, D | Built. **Joined on the branch `integrate`** with every conflict solved: 1,560 tests pass, 0 fail, 62 skipped. The second reader had not finished on any of them |
-| E, F, G, H, I | Not finished. The last commit of each branch ("Unfinished: ...") is untested work in progress |
-| J (restore, #card1353) | Not started. It follows I on the same branch |
-| K, L | Just begun, no commit of their own. K stands on `main` with E's first ten commits, L on `main` with A |
-
-To resume: read the builders' reports first, then finish E to I, let a second reader look at each part, take K before E's skills files, join the rest on
-`integrate`, run both suites, types, lint and build, then release as in `Releases.md`. Briefs, reports, scripts and the reader's tests lie in the session's
-folder under `~/.claude/projects` (`brief/`, `scripts/`, `review-24dec/`); `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs`
-makes the documentation's pictures.
+**Released the same night before that:** commit `132b482`, revision `phd-engineer-00053-cez`. #card1555: whoever opened
+**Sessions** by its address, or reloaded there, lost **Access** and their name in the menu, and the Prompt tab saved in that browser only. The
+page had been drawn once, in the image build, where nobody is signed in. Every page is drawn for the person who asks now
+(`src/app/layout.tsx`, `test/pageFrame.test.ts`). #card1432: a test can no longer open the real database.
 
 **What the releases of 23 and 24 Dec did to the bill (#card1354).** Firestore reads in 24 hours, each ending 01:45 IST: 23 Dec 12.2 million, 24 Dec
 3.6 million, 25 Dec 1.0 million, 26 Dec 203,000, 27 Dec 17,000. Cloud Run seconds: 75,232, 75,673, 1,850, 453, 101. The computers were off for part
@@ -51,7 +56,8 @@ could not overwrite each other on the live site, and two computers shared a skil
 
 **>>> Do not release the agent from `main` before `part-k-skills` is in.** An independent reader looked at the skills releases of 24 Dec and at
 `c294090`, and proved 45 faults with a test each (#card1559 to #card1565). One is new in `c294090` and not live: on a small install, a plain
-`phd skills sync` can send a private file that lies where a large cloud file belongs.
+`phd skills sync` can send a private file that lies where a large cloud file belongs. The release of parts A to D therefore packed the
+agent folder of `132b482`, which is the 0.3.5 that was live already.
 
 ## 24 Dec 2026 — skills: one command, one tool, and the prompt names them (live)
 
@@ -66,8 +72,7 @@ Commit `50f9fe5`, revision `phd-engineer-00051-tuz`, agent **0.3.5**. To go back
 **Real test (#card1436),** begun that night and finished on 27 Dec, above. The test skill `phd-release-check` waits in the live library; the
 owner can delete it.
 
-**Known and not fixed.** A paused computer is told to sign in again: the token check answers 401 before the upload route can say
-"Resume it in Devices" (`src/lib/auth/authenticate.ts`). A session that was linked to a project later does not add the skills it used before.
+**Known and not fixed.** A session that was linked to a project later does not add the skills it used before.
 
 ## 24 Dec 2026 — two faults of the release before (live)
 
@@ -104,15 +109,7 @@ pass. In a browser on the production build: dragging with the mouse and the keyb
 card and without a connection; the panel's text through late, failed and repeated answers; a release while an editor
 is open; the sign on a phone, in the dark, in high contrast and with reduced motion.
 
-**To do with the release after this one:** the live release writes no `_at`, so the kept lists trust themselves for
-15 minutes only (`MAX_AGE_MS` in `src/lib/store/firestore/kept.ts`). Once every running server writes it, raise that to
-about 12 hours, with its test, `Database reads.md` and ADR-020.
-
-**Filed, not fixed:** #card1368 (Files needs 13 to 20 s), #card1369 (the sync status), #card1370 (without a connection
-six tabs say "nothing here"), #card1371 (dragging over an empty lane), #card1372 (words typed in a card can be lost),
-#card1373 (screen reader and keyboard on the board), #card1407 (a newly linked computer checks the whole project once a
-minute), #card1408 (a repeated call stores everything twice), #card1409 (a late move or edit wins over a newer one),
-#card1410 (`phd` loses things on a bad line), #card1411 (a project text saved during an index push is undone).
+**Filed that night:** #card1368 to #card1373 and #card1407 to #card1411. The section of 27 Dec says which of them are done.
 
 **Found while it went live, fixed in the release after it:** #card1430 (after coming back to a tab with the cursor in a
 field, an edit on Overview put a project's old words back) and #card1431 (a stale save of a card's description answered

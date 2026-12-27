@@ -72,7 +72,7 @@ The SHA-256 of a page's text is stored with the page (`content_hash`), together 
 - **Every save writes both,** in `createDoc` and `updateDoc` of `rowStore.ts`, the one place all saves go through, for every database.
 - **A page without a valid one is read once and then remembered** (`listDocHashes`), 200 pages at a time. People who look at the same moment share that reading.
 - **Storing it never changes `updated_at`,** because a sync compares that. When the page is saved at the same moment, the save wins: its time is newer, and the late fingerprint does not count.
-- **A save is not refused because of it.** Firestore refuses a save when anything was written to the page meanwhile, also a fingerprint. So a refused save is sent once more with the same condition (`writePage`). When someone has really changed the page, it is refused again.
+- **A save is not refused because of it.** Firestore refuses a save when anything was written to the page meanwhile, also a fingerprint. So the driver sends a refused save again by itself, as long as the page's `updated_at` is still the one the save began with (`write` in `src/lib/store/firestore/rows.ts`). When someone has really changed the page, it is refused.
 - **A text typed into the Firebase console** keeps its old fingerprint, so no sync sees the change unless you set a new `updated_at` as well. Even then it can take 12 hours ([Database reads](Database%20reads.md)). Edit pages in the dashboard.
 
 The first check of a project after the release that brought this reads each text once. On a project of that size that is about 5,600 billed reads and 1,350 writes, one time. The checks in the minutes after it read the list of pages once more.
