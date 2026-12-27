@@ -53,6 +53,11 @@ async function everything(env: Env) {
   const files = Object.entries(everyFile(env.PHD_DATA_DIR)).filter(([name]) => !name.startsWith("phd-store.sqlite"));
   return { rows: await content(env), files: Object.fromEntries(files) };
 }
+/** The lines of a data file with their fields in one order: PostgreSQL gives them back in an order of its own. */
+const inOrder = (v: unknown): unknown => Array.isArray(v) ? v.map(inOrder)
+  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, inOrder(x)])) : v;
+const sameOrder = (lines: Buffer) => Buffer.from(lines.toString("utf8").replace(/^.+$/gm, (l) => JSON.stringify(inOrder(JSON.parse(l)))));
+
 /** What a backup of this dashboard holds: every row, document and file, without the time it was made. */
 async function content(env: Env): Promise<Map<string, string>> {
   const { checkBackup } = await import("../src/lib/backup/check");
@@ -61,7 +66,8 @@ async function content(env: Env): Promise<Map<string, string>> {
   await checkBackup((async function* () { yield readFileSync(backup); })(), async (name, _size, body) => {
     const parts: Uint8Array[] = [];
     for await (const chunk of body) parts.push(chunk);
-    found.set(name, Buffer.concat(parts).toString("base64"));
+    const whole = Buffer.concat(parts);
+    found.set(name, (name.startsWith("data/") ? sameOrder(whole) : whole).toString("base64"));
   });
   return found;
 }
@@ -69,7 +75,7 @@ async function content(env: Env): Promise<Map<string, string>> {
 function withoutNote(found: Map<string, string>): Map<string, string> {
   return new Map([...found].flatMap(([name, body]) => {
     if (!name.startsWith("data/docs/settings/")) return [[name, body] as const];
-    const left = Buffer.from(body, "base64").toString("utf8").split("\n").filter((l) => !l.startsWith('{"id":"restored"')).join("\n");
+    const left = Buffer.from(body, "base64").toString("utf8").split("\n").filter((l) => !l || (JSON.parse(l) as { id: string }).id !== "restored").join("\n");
     return left ? [[name, Buffer.from(left).toString("base64")] as const] : [];
   }));
 }
@@ -225,6 +231,16 @@ test("PostgreSQL takes the same backup, empty and filled", { skip: !PG_URL && PG
       const { code, out } = await start(env, RESTORE, both(filled ? ["--replace"] : []), PASSPHRASE);
       assert.equal(code, 0, out);
       await assertSameWorkspace(env);
+    }
+    // One that runs is noticed. One in another schema of the same database is another dashboard.
+    const { openPg } = await import("../src/lib/store/postgres/pool");
+    for (const [running, ends, says] of [[schema, 1, /is using this database now/], [`${schema}_b`, 0, /The backup is loaded/]] as const) {
+      const db = await openPg(PG_URL, running);
+      try {
+        const { code, out } = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
+        assert.equal(code, ends, out);
+        assert.match(out, says);
+      } finally { await db.close(); }
     }
   } finally {
     const db = new pg.Client({ connectionString: PG_URL });

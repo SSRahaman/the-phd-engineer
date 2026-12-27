@@ -276,7 +276,7 @@ export async function ensureSchema(db: PgDb, opts: { version?: number; migration
 // ── opening, and one handle per database and schema per process ──────────────────────────────────
 
 /** What a dashboard calls itself on the server. A restore looks for this name to see whether one is running (lib/backup/target.ts). */
-export const DASHBOARD_NAME = "phd-engineer";
+export const dashboardName = (schema: string): string => `phd-engineer ${schema}`;
 
 /**
  * Open a pool on `url` and make `schema` ready.
@@ -285,7 +285,7 @@ export const DASHBOARD_NAME = "phd-engineer";
  * >>> The `error` listener is not optional: a connection that drops while idle (the server
  * restarted) is reported on the pool, and an unheard `error` event ends the Node process.
  */
-export async function openPg(url: string, schema: string, name = DASHBOARD_NAME): Promise<PgDb> {
+export async function openPg(url: string, schema: string, name = dashboardName(schema)): Promise<PgDb> {
   if (!url) throw new Error("PHD_DATABASE_URL is not set: PHD_DB_BACKEND=postgres needs the address of the PostgreSQL database (for example postgresql:///phd?host=/opt/phd/run on the Mac mini)");
   schemaName(schema);
   const { default: pg } = await import("pg");

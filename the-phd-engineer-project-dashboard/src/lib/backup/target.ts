@@ -7,7 +7,7 @@ import { getObjectStore, objectsDir, pgTarget, sqliteFile } from "../store";
 import { SETTINGS } from "../store/collections";
 import type { DocStore } from "../store/docs";
 import { FsObjectStore } from "../store/fsObjects";
-import { DASHBOARD_NAME, jsonProblem, openPg, schemaName, type PgDb } from "../store/postgres/pool";
+import { dashboardName, jsonProblem, openPg, schemaName, type PgDb } from "../store/postgres/pool";
 import { PgDocStore } from "../store/postgres/docs";
 import { PgRows } from "../store/postgres/rows";
 import type { RowDriver } from "../store/rows";
@@ -177,7 +177,7 @@ function postgresPlace({ url, schema }: { url: string; schema: string }): Databa
   const counts = async (db: PgDb) => dataCounts(drivers(db).rows, await db.all<{ coll: string; n: number }>(COLLECTIONS(db.docs)));
   const connect = (to: string) => openPg(url, to, "phd-restore");
   const alone = async (db: PgDb) => {
-    const other = await db.get<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", DASHBOARD_NAME);
+    const other = await db.get<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", dashboardName(schema));
     if (other?.n) throw new Error(IN_USE);
   };
   return {
