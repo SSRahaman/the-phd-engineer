@@ -165,10 +165,10 @@ The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every co
 - At the end of `phd setup --update`, which the command on **Connect** runs. There each linked folder gets one line, and a person sees what was sent.
 - A session in the folder of a product also looks after the benches in it (`lookedAfter`). Nobody opens a session in the bench then.
 
->>> RULE: no timer, no process that stays, nothing that starts background sync. Nothing changed means not one request.
+**What must stay so:**
 
->>> RULE: a bench that is not there at the moment is never reported as empty. That is a folder without apps, with `sites/apps.txt` in it or with a link that leads nowhere, as when a disk is not plugged in (`away`).
-
+- **No timer, no process that stays,** nothing that starts background sync. When nothing changed, there is not one request more than before. When something did, a list costs the server three rows and a code index four.
+- **A bench that is not there at the moment is never reported as empty.** That is a folder without apps, with `sites/apps.txt` in it or with a link that leads nowhere, as when a disk is not plugged in (`away`).
 - **One folder speaks for a project.** With two on a computer, such as a second clone, by turns each would send its own report. The one that sent last goes on, until somebody runs `phd index` in the other (`speaker`). Up to 0.3.7 the marks named no folder. There the newest import cache tells where `phd index` ran last.
 - **Only a newer `phd` sends the index again,** never an older one. The hooks can run from an older copy than the command, and by turns both would send.
 - **An index that does not get through** is tried again after a day, or by hand (`indexTriedAt`). Else every answer would walk the code again. So is a list that the dashboard refuses, as for a project in the Bin (`refusedAt`). A list that only got lost goes with the next look.
