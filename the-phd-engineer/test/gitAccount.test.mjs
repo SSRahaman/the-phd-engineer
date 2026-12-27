@@ -137,7 +137,7 @@ const KEYS = ["ghp_MADEUPmadeup0123456789", "gho_MADEUP0123456789", "github_pat_
 
 test("a login name is told from a key", () => {
   for (const name of ["demo-work", "sam", "Demo_Work", "sam.office", "a", "x1", "glass-demo", "ghost", "github-fan"]) assert.ok(isLogin(name), name);
-  for (const no of [...KEYS, "", null, undefined, 7, "-demo", "demo work", "sam@office.example", "a".repeat(40), "demo\nwork", "demo\u001b[2J"]) assert.ok(!isLogin(no), String(no));
+  for (const no of [...KEYS, "", null, undefined, 7, "-demo", "demo work", "sam.office@example.com", "a".repeat(40), "demo\nwork", "demo\u001b[2J"]) assert.ok(!isLogin(no), String(no));
 });
 
 test("an address is taken apart, and what may be a key is not repeated", () => {
@@ -174,21 +174,21 @@ test("an address with a key: nothing of it is read out, and it is not changed", 
 const local = (dir, key, ...scope) => { try { return git(dir, env, "config", ...(scope.length ? scope : ["--local"]), "--get-all", key); } catch { return null; } };
 
 test("the name goes into the address when one stands there, else into a setting of this repository", async () => {
-  const general = `${readFileSync(GLOBAL, "utf8")}[user]\n\tname = Sam Private\n\temail = sam@private.example\n[credential "https://github.com"]\n\tusername = sam-private\n`;
+  const general = `${readFileSync(GLOBAL, "utf8")}[user]\n\tname = Sam Private\n\temail = sam.private@example.com\n[credential "https://github.com"]\n\tusername = sam-private\n`;
   const kept = readFileSync(GLOBAL, "utf8");
   writeFileSync(GLOBAL, general);
   try {
     const { dir } = repo("backend", [origin(BACKEND)]);
-    let r = await setAccount(dir, { login: "demo-work", name: "Sam Office", email: "sam@office.example" });
-    assert.deepEqual([r.set, r.now.login, r.now.name, r.now.email], [true, "demo-work", "Sam Office", "sam@office.example"]);
+    let r = await setAccount(dir, { login: "demo-work", name: "Sam Office", email: "sam.office@example.com" });
+    assert.deepEqual([r.set, r.now.login, r.now.name, r.now.email], [true, "demo-work", "Sam Office", "sam.office@example.com"]);
     assert.equal(local(dir, "remote.origin.url"), BACKEND, "an address without a name stays as it is");
     assert.equal(local(dir, "credential.https://github.com.username"), "demo-work");
     // what is not named stays, and a second run changes the same line
     r = await setAccount(dir, { login: "demo-shop" });
-    assert.deepEqual([r.now.login, r.now.name, r.now.email], ["demo-shop", "Sam Office", "sam@office.example"]);
+    assert.deepEqual([r.now.login, r.now.name, r.now.email], ["demo-shop", "Sam Office", "sam.office@example.com"]);
     assert.equal(local(dir, "credential.https://github.com.username"), "demo-shop");
-    r = await setAccount(dir, { email: "other@office.example" });
-    assert.deepEqual([r.set, r.now.login, r.now.name, r.now.email], [false, "demo-shop", "Sam Office", "other@office.example"]);
+    r = await setAccount(dir, { email: "other@example.com" });
+    assert.deepEqual([r.set, r.now.login, r.now.name, r.now.email], [false, "demo-shop", "Sam Office", "other@example.com"]);
 
     const named = repo("website", [origin("https://sam-private@github.com/demo-shop/website.git"), ["remote.origin.pushurl", "https://sam-private@github.com/demo-shop/website.git"], ["remote.lab.url", "https://sam-lab@gitlab.com/demo/x.git"]]).dir;
     r = await setAccount(named, { login: "demo-shop" });
@@ -214,7 +214,7 @@ test("a setting that comes later and wins is not passed over in silence", async 
 
 test("SSH and a folder without an address: only the name and the address on commits are set", async () => {
   for (const settings of [[origin("git@github.com:demo-work/backend.git")], []]) {
-    const { dir } = repo("app", settings), r = await setAccount(dir, { login: "demo-work", name: "Sam Office", email: "sam@office.example" });
+    const { dir } = repo("app", settings), r = await setAccount(dir, { login: "demo-work", name: "Sam Office", email: "sam.office@example.com" });
     assert.deepEqual([r.set, r.now.login, r.now.name], [false, null, "Sam Office"]);
     assert.equal(local(dir, "remote.origin.url"), settings[0]?.[1] ?? null);
     assert.doesNotMatch(readFileSync(path.join(dir, ".git", "config"), "utf8"), /credential|demo-work@/);
@@ -233,7 +233,7 @@ test("working copies of one repository share the account, and a setting that a c
   assert.deepEqual(await Promise.all([dir, copy, own].map(async (d) => { const a = await readAccount(d); return [a.login, a.name]; })), [["demo-work", "Sam Office"], ["demo-work", "Sam Office"], ["demo-own", "Sam Own"]]);
   assert.ok(!existsSync(path.join(dir, ".git", "worktrees", "second copy", "config.worktree")));
 
-  const r = await setAccount(own, { login: "demo-shop", name: "Sam Shop", email: "sam@shop.example" });
+  const r = await setAccount(own, { login: "demo-shop", name: "Sam Shop", email: "sam.shop@example.com" });
   assert.deepEqual([r.now.login, r.now.name], ["demo-shop", "Sam Shop"]);
   assert.deepEqual([local(own, "credential.https://github.com.username", "--worktree"), local(own, "user.name", "--worktree")], ["demo-shop", "Sam Shop"]);
   assert.equal((await readAccount(dir)).login, "demo-work", "the other copies keep theirs");

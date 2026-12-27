@@ -245,7 +245,7 @@ Somebody with two GitHub accounts chooses one for each folder:
 
 ```bash
 phd git account                                       # which one Git uses here, and which one the project uses
-phd git account demo-work --name "Sam Office" --email sam@office.example
+phd git account demo-work --name "Sam Office" --email sam.office@example.com
 phd git account --all                                 # each service of a master folder, or each app of a bench
 ```
 

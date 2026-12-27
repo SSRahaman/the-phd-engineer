@@ -22,7 +22,7 @@ const requests = (path = null) => fake.requests.filter((r) => r.device === id() 
 const ACCOUNTS = "/api/agent/accounts";
 /** Made up, in the form of a real one. */
 const KEY = "ghp_MADEUPmadeup0123456789";
-const GENERAL = "[user]\n\tname = Sam Private\n\temail = sam@private.example\n";
+const GENERAL = "[user]\n\tname = Sam Private\n\temail = sam.private@example.com\n";
 let fake, box, top, bench;
 
 before(async () => {
@@ -69,10 +69,10 @@ test("phd git account shows what Git uses here and what the project uses; with a
   const dir = backend();
   let r = await phd(dir, "git", "account");
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /repository +github\.com\/demo-work\/backend\n +account +sam-private\n +project +demo-work, another account than this folder uses\n +name +Sam Private\n +e-mail +sam@private\.example/);
+  assert.match(r.stdout, /repository +github\.com\/demo-work\/backend\n +account +sam-private\n +project +demo-work, another account than this folder uses\n +name +Sam Private\n +e-mail +sam\.private@example\.com/);
   assert.match(r.stdout, /To use demo-work in this folder: phd git account demo-work/);
 
-  r = await phd(dir, "git", "account", "@demo-work", "--name", "Sam Office", "--email", "sam@office.example");
+  r = await phd(dir, "git", "account", "@demo-work", "--name", "Sam Office", "--email", "sam.office@example.com");
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /✓ Git now uses demo-work in this folder[\s\S]*Only this folder was changed\.\n.*first push with this account yourself[\s\S]*personal access token of demo-work/);
   assert.deepEqual(account(dir), ["remote.origin.url https://demo-work@github.com/demo-work/backend.git"]);
@@ -163,7 +163,7 @@ test("a repository that somebody else wrote puts nothing into the commands that 
 
 test("what is not a login name is refused, and what cannot be set is said", async () => {
   const dir = backend(), was = account(dir);
-  for (const [args, words] of [[["sam@office.example"], /That is an e-mail address, not a login name/], [["Sam Office"], /A login name has no space in it/], [["demo-work", "Office"], /more than one login name/],
+  for (const [args, words] of [[["sam.office@example.com"], /That is an e-mail address, not a login name/], [["Sam Office"], /A login name has no space in it/], [["demo-work", "Office"], /more than one login name/],
     [["demo-work", "--name", "a\u001b[2Jb"], /--name needs/], [["demo-work", "--email", "nobody"], /--email needs/], [["--all", "demo-work"], /--all only shows/]]) {
     const r = await phd(dir, "git", "account", ...args);
     assert.equal(r.code, 1, args.join(" "));
@@ -186,11 +186,11 @@ test("what is not a login name is refused, and what cannot be set is said", asyn
 test("in a terminal the command asks for the name and the address that this folder does not have yet, and only then", async () => {
   const dir = backend(), env = { ...box.env, NODE_OPTIONS: "--import=data:text/javascript,process.stdin.isTTY=process.stdout.isTTY=true" };
   const typed = (input, ...args) => runCli(["git", "account", ...args], { env, cwd: dir, input });
-  let r = await typed("sam@office.example\n", "demo-work", "--name", "Sam Office");
+  let r = await typed("sam.office@example.com\n", "demo-work", "--name", "Sam Office");
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /Return keeps what stands in brackets\.\n\n.*E-mail \[sam@private\.example\]: /);
+  assert.match(r.stdout, /Return keeps what stands in brackets\.\n\n.*E-mail \[sam\.private@example\.com\]: /);
   assert.doesNotMatch(r.stdout, / Name \[/);
-  assert.deepEqual(["name", "email"].map((what) => git(dir, box.env, "config", "--local", `user.${what}`)), ["Sam Office", "sam@office.example"]);
+  assert.deepEqual(["name", "email"].map((what) => git(dir, box.env, "config", "--local", `user.${what}`)), ["Sam Office", "sam.office@example.com"]);
   r = await typed("", "demo-shop");
   assert.equal(r.code, 0, r.stderr);
   assert.doesNotMatch(r.stdout, /in brackets/);
@@ -198,7 +198,7 @@ test("in a terminal the command asks for the name and the address that this fold
   // Return: the general settings go on, and nothing is written here
   git(dir, box.env, "config", "--unset", "user.email");
   r = await typed("\n", "demo-work");
-  assert.match(r.stdout, /e-mail +sam@private\.example {2}\(from the general settings of Git on this computer\)/);
+  assert.match(r.stdout, /e-mail +sam\.private@example\.com {2}\(from the general settings of Git on this computer\)/);
   assert.throws(() => git(dir, box.env, "config", "--local", "user.email"));
   // without a terminal there is nobody to ask
   assert.doesNotMatch((await phd(dir, "git", "account", "demo-work")).stdout, /in brackets/);
