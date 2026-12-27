@@ -21,6 +21,8 @@ const ROOM = { humanFeedback: 6_000, openWork: 10_000, memory: 16_000, recentLog
 const LONGEST = 2_000;
 /** The most of one text of the project (setup guide, philosophies) and of each half of its prompt. They have no limit of their own. */
 const LONGEST_TEXT = 4_000, LONGEST_PROMPT = 12_000;
+/** What a computer read from the code. Only the libraries were read for this answer (`list` in projectContext.ts). */
+const INDEX = new Set(["dirTree", "depGraph", "docs", "libraries"]);
 /** A part nobody can shorten by its entries is left out above this. */
 const LONGEST_PART = 8_000;
 
@@ -29,13 +31,12 @@ const size = (value: unknown): number => JSON.stringify({ x: value }, null, 1).l
 const short = <T extends string | null>(text: T, most = LONGEST) => (text && text.length > most ? `${text.slice(0, most)}…` : text);
 
 export function contextForModel(ctx: Context, room = MAX_RESULT_CHARS) {
-  const { docs, dirTree, libraries, depGraph, ...facts } = ctx.project;
-  const project = Object.fromEntries(Object.entries(facts).map(([name, value]) => [name, typeof value === "string" ? short(value, LONGEST_TEXT) : value]));
+  const project = Object.fromEntries(Object.entries(ctx.project).filter(([name]) => !INDEX.has(name)).map(([name, value]) => [name, typeof value === "string" ? short(value, LONGEST_TEXT) : value]));
   const workPrompt = ctx.workPrompt && { before: short(ctx.workPrompt.before, LONGEST_PROMPT), skills: ctx.workPrompt.skills, after: short(ctx.workPrompt.after, LONGEST_PROMPT) };
   const { log, changed, committedDiff, ...repo } = (ctx.git?.repo ?? {}) as Partial<GitRepoState>;
   const leftOut: Record<string, string> = {
     boards: "the cards: phd_get_board. One card with its description: phd_get_card",
-    ...((docs?.files.length || dirTree || libraries?.length || depGraph) && { project: "its pages, folders, libraries and the graph of its features: phd_get_project" }),
+    ...(ctx.project.indexedAt && { project: "its pages, folders, libraries and the graph of its features: phd_get_project" }),
     ...(JSON.stringify(workPrompt) !== JSON.stringify(ctx.workPrompt) && { workPrompt: "the end of a long part: phd_work_prompt" }),
     ...((log?.length || changed?.length || committedDiff) && { git: "the commits and the changed files: phd_git_status" }),
   };

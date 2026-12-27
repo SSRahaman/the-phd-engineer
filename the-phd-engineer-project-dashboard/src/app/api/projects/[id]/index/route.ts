@@ -22,7 +22,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     const b = await readJson<{ index?: unknown; deviceId?: unknown; root?: string }>(req);
     const index = cleanIndex(b.index);
     if (typeof index === "string") return fail(index);
-    if (!(await (await getStore()).getProject(id))) return fail("project not found", 404);
+    if (!(await (await getStore()).getProjectInfo(id))) return fail("project not found", 404);
     const device = await reportingDevice(who, b.deviceId, false);
     if ("error" in device) return fail(device.error, device.status);
     const project = await (await getStore()).saveProjectIndex(id, index);

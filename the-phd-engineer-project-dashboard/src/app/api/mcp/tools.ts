@@ -131,7 +131,7 @@ export function caller(via: Via) {
 export async function projectIdOf(value: string): Promise<string> {
   const store = await getStore();
   if (!value.startsWith("#")) {
-    const p = await store.getProject(value);
+    const p = await store.getProjectInfo(value);
     if (p) return p.id;
   }
   const hit = await store.resolveRef(value).catch(() => null);

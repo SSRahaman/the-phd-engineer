@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   if (!target) {
     for (const g of rows) {
       if (g.type !== "docs" || labels.has(g.targetId)) continue;
-      labels.set(g.targetId, (await store.getProject(g.targetId))?.name || "Missing project");
+      labels.set(g.targetId, (await store.getProjectInfo(g.targetId))?.name || "Missing project");
     }
   }
   const out = json({ enabled: await googleEnabled(), grants: rows.map(g => ({ ...g, project: labels.get(g.targetId) })) });

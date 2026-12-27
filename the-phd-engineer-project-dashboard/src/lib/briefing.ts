@@ -41,7 +41,7 @@ export interface Briefing {
 
 export async function buildBriefing(projectId: string, app?: string | null): Promise<Briefing | null> {
   const store = await getStore();
-  const project = await store.getProject(projectId);
+  const project = await store.getProjectInfo(projectId);
   if (!project) return null;
 
   const scoped = app?.trim() || null;

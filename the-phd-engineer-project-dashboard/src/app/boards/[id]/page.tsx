@@ -26,7 +26,7 @@ export default async function BoardPage({ params }: Props) {
     from its project, and a back link to /boards dropped you out of the project altogether. The
     link names where it goes. A board with no project goes back to Boards.
   */
-  const project = board.projectId ? await store.getProject(board.projectId) : null;
+  const project = board.projectId ? await store.getProjectInfo(board.projectId) : null;
 
   return (
     // The page fills the viewport and the lanes scroll inside it, so lane titles stay on screen.

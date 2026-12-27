@@ -24,6 +24,8 @@ const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
 const { buildTools } = await import("../src/app/api/mcp/tools");
 const { mintToken } = await import("../src/lib/auth/tokens");
 const { currentWork } = await import("../src/lib/boardWork");
+const { registerDevice } = await import("../src/lib/devices");
+const { localPrincipal } = await import("../src/lib/auth/principal");
 const { readShared } = await import("../src/lib/sharing");
 const { ATTACHMENTS, SHARES } = await import("../src/lib/store/collections");
 const boardRoute = await import("../src/app/api/boards/[id]/route");
@@ -33,6 +35,7 @@ const feedbackRoute = await import("../src/app/api/cards/[id]/feedback/route");
 const syncRoute = await import("../src/app/api/projects/[id]/docs/sync/route");
 const promptRoute = await import("../src/app/api/agent/prompt/route");
 const briefRoute = await import("../src/app/api/agent/briefing/route");
+const claudeSyncRoute = await import("../src/app/api/claude/sync/route");
 const filesRoute = await import("../src/app/api/files/route");
 const placesRoute = await import("../src/app/api/files/places/route");
 
@@ -301,6 +304,21 @@ test("a sync check on the largest project loads no page and no card that has not
     const pages = await ask("");
     assert.equal(pages.files.length, 1350);
     assert.ok(pages.reads <= 5 && pages.sent < 5_000, `only the pages: ${pages.reads} reads, ${pages.sent} bytes`);
+    // What asks most often needs the project's name, or only to know that it is there. Its file tree is 1.5 MB in two rows (#card1568).
+    await registerDevice({ id: "dev-largest", name: "Studio" }, localPrincipal());
+    const line = '{"type":"user"}\n';
+    let pieces = 0;
+    for (const [what, run] of Object.entries({
+      "a prompt": () => answered(promptRoute.POST(request("POST", "/api/agent/prompt", { projectId: p.id, sessionId: "largest-session", prompt: "go on" }))),
+      "a piece of a conversation": () => answered(claudeSyncRoute.POST(request("POST", "/api/claude/sync", { projectId: p.id, deviceId: "dev-largest", sessionId: "largest-session", offset: line.length * pieces++, chunk: line }))),
+      "a call of Claude's": () => tools.get("phd_list_log")!.run({ projectId: p.id }),
+      "a project's context for Claude": () => tools.get("phd_project_context")!.run({ projectId: p.id }),
+    })) {
+      await run(); // the first prompt of a session looks for notes on the cards
+      const reads = cloud.reads, sent = cloud.sent;
+      await run();
+      assert.ok(cloud.sent - sent < 5_000, `${what}: ${cloud.reads - reads} reads, ${cloud.sent - sent} bytes`);
+    }
   } finally { Object.assign(held, kept); }
 });
 

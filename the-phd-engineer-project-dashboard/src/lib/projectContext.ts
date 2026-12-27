@@ -30,12 +30,13 @@ function promptFor(t: PromptTemplate, project: Parameters<typeof withStandingRul
 }
 
 /**
- * `list`: the boards come without the cards' descriptions, which costs a few reads in place of one for each card.
+ * `list`: the boards come without the cards' descriptions, which costs a few reads in place of one for each card,
+ * and the project without its file tree, its code graph and its documentation index: up to 2 MB no model gets to see.
  * `known`: the project, when the caller has read it. It comes with its file tree, up to 2 MB.
  */
 export async function projectContext(id:string, app:string|null = null, { list = false, project: known }: { list?: boolean; project?: Project } = {}) {
   const store = await getStore();
-  const project = known ?? await store.getProject(id);
+  const project = known ?? await (list ? store.getProjectInfo(id) : store.getProject(id));
   if (!project) return null;
 
   // >>> WHY one read of the boards for everything below: each card is a billed read (#card1354).

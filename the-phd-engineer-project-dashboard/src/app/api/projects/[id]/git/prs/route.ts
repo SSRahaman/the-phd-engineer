@@ -18,7 +18,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const app = new URL(req.url).searchParams.get("app");
   const store = await getStore();
-  const p = await store.getProject(id);
+  const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);
 
   const latest = repoIn((await listGitSnapshots(id))[0], app);

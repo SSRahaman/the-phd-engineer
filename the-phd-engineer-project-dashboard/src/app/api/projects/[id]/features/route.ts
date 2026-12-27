@@ -15,7 +15,7 @@ type Ctx = { params: Promise<{ id: string }> };
  */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const p = await (await getStore()).getProject(id);
+  const p = await (await getStore()).getProjectInfo(id);
   if (!p) return fail("project not found", 404);
   // `?app=` scopes the view to one app of a Frappe bench, like docs / assets / notes / tasks.
   const app = new URL(req.url).searchParams.get("app");

@@ -343,7 +343,7 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
   const store = await getStore();
   const cwd = cleanPath(input.cwd) ?? existing?.cwd ?? null;
   let projectId = existing?.projectId ?? null;
-  if (typeof input.projectId === "string" && input.projectId && (await store.getProject(input.projectId))) projectId = input.projectId;
+  if (typeof input.projectId === "string" && input.projectId && (await store.getProjectInfo(input.projectId))) projectId = input.projectId;
   if (!projectId && cwd) projectId = (await resolveProject({ cwd, deviceId }))?.project.id ?? null;
 
   if (!bytes) {

@@ -24,7 +24,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const app = new URL(req.url).searchParams.get("app");
   if (app && !/^[a-z][a-z0-9_]*$/i.test(app)) return fail("invalid app name", 400);
   const store = await getStore();
-  const p = await store.getProject(id);
+  const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);
   return json({
     frappe: hasFramework(p.framework, "frappe"),
@@ -38,7 +38,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const store = await getStore();
   const b = await readJson<{ app?: string; connectedId?: string; connectedApp?: string; role?: string; note?: string }>(req);
 
-  const p = await store.getProject(id);
+  const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);
   if (!hasFramework(p.framework, "frappe")) return fail("app-wise connections are for Frappe bench projects — use project groups instead", 400);
   if (!b.app?.trim()) return fail("app is required — which app of this bench is connecting");
@@ -61,7 +61,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const apps = await knownApps(id);
   if (apps.length && !apps.includes(b.app.trim())) return fail(`"${b.app.trim()}" is not an app in this bench — known apps: ${apps.join(", ")}`);
 
-  const other = await store.getProject(b.connectedId);
+  const other = await store.getProjectInfo(b.connectedId);
   if (!other) return fail("that connected project doesn't exist", 404);
   const farApp = b.connectedApp?.trim() || null;
   if (farApp) {

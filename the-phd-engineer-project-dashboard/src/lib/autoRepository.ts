@@ -20,7 +20,7 @@ export async function connectRemote(id:string, remote:unknown, who:Principal) {
   const target = detectedRepository(remote);
   if (!target) return null;
   const store = await getStore();
-  const project = await store.getProject(id);
+  const project = await store.getProjectInfo(id);
   if (!project) return null;
   const current = project.repoUrl || project.githubUrl || project.gitlabUrl;
   if (current && repoSlug(current) !== repoSlug(target.webUrl))

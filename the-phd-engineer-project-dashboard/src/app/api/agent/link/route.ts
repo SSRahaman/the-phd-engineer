@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     const body = await readJson<{ deviceId?: unknown; projectId?: unknown; path?: unknown; remoteUrl?:unknown }>(req);
     const deviceId = typeof body.deviceId === "string" ? body.deviceId : "";
     const projectId = typeof body.projectId === "string" ? body.projectId : "";
-    if (!projectId || !(await (await getStore()).getProject(projectId))) return fail("no such project", 404);
+    if (!projectId || !(await (await getStore()).getProjectInfo(projectId))) return fail("no such project", 404);
     const path = body.path === null ? null : cleanPath(body.path);
     if (body.path !== null && !path) return fail("path must be an absolute folder path");
     const mine = await getDevice(deviceId);
