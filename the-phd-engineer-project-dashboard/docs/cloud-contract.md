@@ -234,6 +234,8 @@ export interface Principal {
   scopes: Scope[];
   tokenId: string | null;
   deviceId: string | null;
+  family?: string | null;   // what an OAuth token was issued under: the token changes every hour, this stays
+  paused?: true;            // its computer is marked offline in Devices (§5)
 }
 ```
 Singletons that must be shared between the proxy bundle and the route bundles (stores, caches,
