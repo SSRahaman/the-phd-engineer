@@ -224,10 +224,11 @@ async function bringUpToDate({ api, env, root, name, writes, removes }) {
 function sentWords(r, command, asked) {
   const stays = r.own?.length ? [`Not sent, because the skill does not have them: ${some(r.own)}. The person can send them with \`phd skills sync ${r.name} --add\``] : [];
   if (r.outcome === "sent") {
-    const also = [...r.changed, ...r.added].filter((p) => !asked.has(skillPathKey(p)));
+    const notAsked = (paths) => paths.filter((p) => !asked.has(skillPathKey(p))), also = notAsked([...r.changed, ...r.added]), out = notAsked(r.removed);
     return [`Sent to the library as ${r.label}. ${r.published ? "It is published." : "It waits for the owner, who publishes it on the Skills page of the dashboard."}`,
       ...(r.replaced.length ? [`In place of the library's own file, which this small install left in the cloud: ${some(r.replaced)}. The old one stays in the skill's history.`] : []),
       ...(also.length ? [`Also sent, changed here before this call: ${some(also)}`] : []), ...stays,
+      ...(out.length ? [`Left out, as in the version sent before: ${some(out)}`] : []),
       ...(r.gone.length ? [`Not on this computer, and still in the version sent: ${some(r.gone)}`] : []),
       ...(r.flags.length ? [`The dashboard points out to the owner: ${flagText(r.flags)}`] : []),
       ...(r.alsoWaiting.length ? [`Another version waits there too: ${r.alsoWaiting.join(", ")}`] : [])];
@@ -237,7 +238,7 @@ function sentWords(r, command, asked) {
   if (r.outcome === "unused") return [`Not sent: the library has these files as ${r.label}, a version the owner did not choose.`, ...stays];
   // a folder nobody sent yet, with files of the person's in it: they decide about the whole of it, once
   if (r.outcome === "added") return [`NOT sent to the library: this folder was never sent, and it holds files this tool did not write: ${some(r.own)}. The person looks at them and sends the whole folder once with \`phd skills sync ${r.name}\` in a terminal. After that this tool sends its own files.`];
-  return [`NOT sent to the library. \`${command}\` in a terminal sends it later. Reason: ${r.why ?? `both sides changed (${r.outcome})`}${r.paths?.length ? `: ${some(r.paths)}` : ""}${r.way ? `. ${r.way}` : ""}`, ...(r.reasons ?? []).map((x) => `- ${x}`)];
+  return [`NOT sent to the library. \`${command}\` in a terminal sends it later. Reason: ${r.why ?? `both sides changed (${r.outcome})`}${r.paths?.length ? `: ${some(r.paths)}` : ""}${r.way ? `. ${r.way}.` : ""}`, ...(r.reasons ?? []).map((x) => `- ${x}`)];
 }
 
 /**

@@ -438,6 +438,9 @@ test("Claude's removal that waits is not undone by a sync in which nobody change
   assert.match(c.stdout, /sent already v2\. It waits for the owner/);
   assert.equal(fake.pending.get(NAME).seq, 2);
   assert.ok(!("old.md" in here()));
+  const r = await save({ files: list({ "topics/b.md": "b\n" }) });
+  assert.ok(!("old.md" in waiting()));
+  assert.match(r.text, /Left out, as in the version sent before: old\.md/, "said each time: the version that will be published is without it");
 });
 
 test("a refused save says what was brought here before it stopped, and that nothing else happened (#card1561)", async () => {

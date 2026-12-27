@@ -46,7 +46,7 @@
  * >>> RULE (what a person did not say, phd does not assume):
  *   · A file the skill does not have is the person's own, whoever sent the skill: it stays here and is named. It goes
  *     only with `add`, or when `add` names it. So does a file at the place of one that a small install left in the cloud,
- *     with other bytes: it is not a change to the skill's file, which the person never had (`own`, `cloud`).
+ *     with other bytes: it is not a change to the skill's file, which the person never had (`own`, `ownAtCloud`).
  *   · A yes covers what was shown: `add` after an answer that named files sends those, not one that came later (`agreed`).
  *   · A library file that is missing here is put back. It leaves the skill only with `remove`.
  * A folder that was never sent goes whole when a person asks for it (`whole`): that is how a skill gets into the library.
@@ -130,8 +130,9 @@ function compare(wanted, here) {
  *   changed · unknown: STOPPED, no common version · gone: no longer published there · nowhere: on
  *   neither side · refused: STOPPED, `why` says it and `way` what to do
  * @property {boolean} [pending]   `check`: this is what would happen; nothing was done
- * @property {string[]} [own]      files here that the skill does not have; they stay here. `cloud`: those of them at the
- *                                 place of a library file that this small install left in the cloud
+ * @property {string[]} [own]      files here that the skill does not have; they stay here
+ * @property {string[]} [ownAtCloud]  those of them at the place of a library file that this small install left in the cloud
+ * @property {boolean} [again]     with `updated`: one direction a run, so what is to be sent goes with the next one
  * @property {string[]} [missing]  published files that are not here, but for those a waiting version leaves out
  * @property {string[]} [gone]     files of the version that waits which are not here; they stay in the skill
  */
@@ -207,13 +208,14 @@ async function bring(c) {
   c.waits = await stillWaiting(c);
   const from = pub ? await comesFrom(c) : null;
   if (pub && !from) return stop(c, null);
-  const s = await standing(c, from), names = { own: s.own, cloud: s.cloud, missing: s.missing, gone: s.gone };
+  const s = await standing(c, from), names = { own: s.own, ownAtCloud: s.ownAtCloud, missing: s.missing, gone: s.gone };
   c.joined = s.joined;
   refuseIfHidden(c, s.missing);
   const libraryMoved = !!pub && from.digest !== pub.digest;
   if (libraryMoved && (edits(c, from).length || s.leaving.length)) return stop(c, from);
   if (pub && !check && from !== marker) writeMarker(c.dir, from);
-  if (libraryMoved) return { ...(await download(c, from)), ...names, own: [...s.own, ...s.joined] };       // one direction a run: nothing is sent now
+  // one direction a run: nothing is sent now
+  if (libraryMoved) return { ...(await download(c, from)), ...names, own: [...s.own, ...s.joined], again: !!(s.joined.length || c.waits?.brought.length || c.waits?.out.length) };
 
   const next = nextVersion(c, s), settled = next.digest === c.waits?.digest, toSend = !settled && next.digest !== pub?.digest;
   // >>> WHY a new file stops everything, before one file moves: SKILL.md may already name it, and a version whose
@@ -282,7 +284,7 @@ async function agreed(c) {
 /**
  * The folder held against the skill as it stands: the published files, with what a waiting version changes in it.
  * changed: files of the skill with other bytes here · leaving: what `remove` takes out now · joined: files the skill does
- * not have and which may go · missing, gone, own, cloud: see SyncResult
+ * not have and which may go · missing, gone, own, ownAtCloud: see SyncResult
  */
 async function standing(c, from) {
   const { pub, here, theirs, waits, remove } = c, brought = new Set(waits?.brought), out = new Set(waits?.out);
@@ -297,7 +299,7 @@ async function standing(c, from) {
   return {
     changed: pub ? changed : compare([...(waits?.files ?? c.seen ?? []).values()], here).changed, missing,
     gone: waiting.filter((p) => !leaves(p)), leaving: [...missing, ...waiting].filter(leaves),
-    own, joined: pathsOf(more.filter(([key]) => may(key))), cloud: own.filter((p) => theirs.has(skillPathKey(p))),
+    own, joined: pathsOf(more.filter(([key]) => may(key))), ownAtCloud: own.filter((p) => theirs.has(skillPathKey(p))),
   };
 }
 

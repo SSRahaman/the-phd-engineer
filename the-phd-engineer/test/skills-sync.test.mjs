@@ -570,6 +570,7 @@ test("somebody else's version is published while one sent from here waits: its n
   let r = await sync("field-notes");
   assert.match(r.stdout, /field-notes\s+v1 → v2/);
   assert.deepEqual(Object.keys(here()).sort(), ["SKILL.md", "mine.md", "references/guide.md", "theirs.md"], "their file came, the removal still waits");
+  assert.match(r.stdout, /Run it again to send yours\./, "v3 was made for v1: published as it is, it would take theirs.md out again");
   r = await sync("field-notes");
   assert.match(r.stdout, /sent v4\s+1 added, 1 removed/);
   assert.deepEqual(waiting(), here(), "v3 did not have theirs.md: it was not left out by anybody");
@@ -643,6 +644,7 @@ test("a small install: a file of the person's at the place of one that is in the
   put({ "data/big.txt": "my own small note\n", "SKILL.md": md("# Edited") });
   let r = await sync("field-notes");
   assert.equal(r.code, 1, "with something to send, the person decides first");
+  assert.doesNotMatch(r.stdout, /not part of it:/, "each file is named once");
   assert.match(r.stdout, /the skill has another file of that name, which this small install left in the cloud: data\/big\.txt/);
   assert.ok(!fake.pending.has("field-notes"));
 
@@ -717,8 +719,8 @@ test("a run that brought the library's version says that nothing was sent, and n
   put({ "new.md": "new\n" });
   publishV(2, { ...V1, "references/guide.md": "guide two\n" });
   const r = await sync("field-notes", "--add");
-  assert.match(r.stdout, /field-notes\s+v1 → v2/);
-  assert.match(r.stdout, /nothing was sent: this run brought the library's version\. Run it again to send your files/);
+  assert.match(r.stdout, /field-notes\s+v1 → v2\s+1 file, 10 B\n/, "and nothing about the cloud: every file is here");
+  assert.match(r.stdout, /nothing was sent: this run brought the library's version\. Run it again to send yours\./);
   assert.match(r.stdout, /only here, not part of the skill: new\.md/);
   assert.match((await sync("field-notes", "--add")).stdout, /sent v3\s+1 added/);
 });

@@ -282,7 +282,7 @@ async function syncNamed(given, args, ctx) {
     // >>> the question is asked with the lock given back: a person may take their time. Their yes covers the files it
     // named, not one that appeared while it was open (#card1559)
     if (r.outcome === "added" && !check && interactive() && await sendToo(r)) r = await once(name, asKeys(r.own));
-    printSynced(r, { folder: path.join(root, name), add: !!args.add });
+    printSynced(r, path.join(root, name));
     results.push(r);
   }
   const settled = (r) => ["same", "installed", "updated", "restored", "sent", "waiting"].includes(r.outcome);
@@ -321,7 +321,7 @@ async function sendToo(r) {
  * theirs is left out of these lines.
  */
 function printStays(r) {
-  const it = (n) => (n === 1 ? "it" : "them"), cloud = r.cloud ?? [], own = (r.own ?? []).filter((p) => !cloud.includes(p));
+  const it = (n) => (n === 1 ? "it" : "them"), cloud = r.ownAtCloud ?? [], own = (r.own ?? []).filter((p) => !cloud.includes(p));
   if (own.length) say(dim(`      only here, not part of the skill: ${some(own)}\n      send ${it(own.length)} too: phd skills sync ${r.name} --add`));
   if (cloud.length) say(dim(`      your own ${cloud.length === 1 ? "file" : "files"}, not sent: ${some(cloud)}. The skill has another file of that name, which this small install left in the cloud.\n      see the skill's: move yours away, then phd skills fetch ${r.name} <path>     send yours in its place: phd skills sync ${r.name} --add`));
   if (r.gone?.length) say(dim(`      not here, and still in the version that waits: ${some(r.gone)}\n      take ${it(r.gone.length)} out of the skill: phd skills sync ${r.name} --delete`));
@@ -335,14 +335,14 @@ function printAlsoWaiting(r) {
 }
 
 /** One result of `phd skills sync <name>`, in words. A stop names the files of each side and both ways on. */
-function printSynced(r, { folder, add }) {
+function printSynced(r, folder) {
   const name = b(printable(r.name)), to = printable(r.to ?? ""), label = printable(r.label ?? "");
   const push = `phd skills push ${/\s/.test(folder) ? JSON.stringify(folder) : folder}`;
-  const list = (what, paths) => { if (paths?.length) say(`      ${what} ${some(paths)}`); };
+  const list = (what, paths) => { if (paths?.length) say(`      ${what}${some(paths)}`); };
   switch (r.outcome) {
     case "installed": case "updated":
       printResults([r], { check: !!r.pending });
-      if (add && r.own?.length) say(`      ${warn("!")} nothing was sent: this run brought the library's version. Run it again to send your files.`);
+      if (r.again) say(`      ${warn("!")} nothing was sent: this run brought the library's version. Run it again to send yours.`);
       return printStays(r);
     case "same":
       say(`  ${ok("✓")} ${name}  the same here and in the library ${dim(to)}`);
@@ -358,9 +358,9 @@ function printSynced(r, { folder, add }) {
     case "sent": {
       const what = r.isNew ? `${plural(r.files, "file")}, ${bytes(r.bytes)}` : [r.changed.length && `${r.changed.length} changed`, r.added.length && `${r.added.length} added`, r.removed.length && `${r.removed.length} removed`].filter(Boolean).join(", ");
       say(`  ${r.pending ? warn("○") : ok("✓")} ${name}  ${r.pending ? `would be sent as a ${r.isNew ? "new skill" : "new version"}` : `sent ${label}`}  ${dim(what)}${r.pending ? dim("  (nothing was sent: --check)") : dim(`  ${movedText(r)}`)}`);
-      if (!r.isNew) { list("changed:", r.changed); list("added:", r.added); list("removed:", r.removed); }
-      list("in place of the skill's own file, which was in the cloud:", r.replaced);
-      if (r.restored) list(r.pending ? "would put back, missing here:" : "put back, missing here:", r.restored);
+      if (!r.isNew) { list("changed: ", r.changed); list("added: ", r.added); list("removed: ", r.removed); }
+      list("in place of the skill's own file, which was in the cloud: ", r.replaced);
+      if (r.restored) list(r.pending ? "would put back, missing here: " : "put back, missing here: ", r.restored);
       if (r.leftOut.length) say(dim(`      left out: ${some(r.leftOut.map((s) => `${s.path} (${s.why})`))}`));
       printStays(r);
       printAlsoWaiting(r);
@@ -372,17 +372,17 @@ function printSynced(r, { folder, add }) {
     }
     case "added":
       say(`  ${bad("✗")} ${name}  nothing was sent: ${plural(r.own.length, "file")} here ${r.own.length === 1 ? "is" : "are"} not part of the skill in the library`);
-      list("not part of it:", r.own);
-      if (r.cloud.length) list("the skill has another file of that name, which this small install left in the cloud:", r.cloud);
+      list("not part of it: ", r.own.filter((p) => !r.ownAtCloud.includes(p)));
+      list("the skill has another file of that name, which this small install left in the cloud: ", r.ownAtCloud);
       return say(`      ${dim(`send ${r.own.length === 1 ? "it" : "them"} too:`)} phd skills sync ${r.name} --add     ${dim(`or move ${r.own.length === 1 ? "it" : "them"} out of the folder and run this again`)}`);
     case "both":
       say(`  ${bad("✗")} ${name}  changed here AND in the library since ${printable(r.from)}, so nothing was touched`);
-      list("changed here:", r.here.changed); list("missing here:", r.here.missing); list("only here:", r.here.added);
-      list(`changed in ${to}:`, r.there.changed); list(`new in ${to}:`, r.there.added); list(`renamed in ${to}:`, r.there.renamed); list(`gone in ${to}:`, r.there.missing);
+      list("changed here: ", r.here.changed); list("missing here: ", r.here.missing); list("only here: ", r.here.added);
+      list(`changed in ${to}: `, r.there.changed); list(`new in ${to}: `, r.there.added); list(`renamed in ${to}: `, r.there.renamed); list(`gone in ${to}: `, r.there.missing);
       return printWays(r, push, `phd skills update ${r.name} --force     ${dim("(replaces what you changed: copy the folder first)")}`);
     case "unknown":
       say(`  ${bad("✗")} ${name}  differs from the library's ${to}, and phd cannot tell which one is newer, so nothing was touched`);
-      list("different:", r.changed); list("only here:", r.added); list("only in the library:", r.missing);
+      list("different: ", r.changed); list("only here: ", r.added); list("only in the library: ", r.missing);
       return printWays(r, push, `move the folder somewhere else, then phd skills install ${r.name}`);
     case "unused":
       say(`  ${warn("!")} ${name}  the library has exactly these files as ${label}, and the owner did not choose them${r.to ? `. ${to} is in use` : ""}.`);
@@ -400,7 +400,7 @@ function printSynced(r, { folder, add }) {
       say(`  ${bad("✗")} ${name}  ${printable(r.why ?? "")}`);
       for (const reason of (r.reasons ?? []).slice(0, 8)) say(`      - ${printable(reason).replace(/\s+/g, " ").slice(0, 300)}`);
       list("", r.paths);
-      list("put back before that, missing here:", r.restored);
+      list("put back before that, missing here: ", r.restored);
       if (r.way) say(dim(`      ${r.way}.`));
   }
 }
