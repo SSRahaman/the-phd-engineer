@@ -22,6 +22,7 @@ Until 27 Dec 2026 a picture of the documentation left its file behind until the 
 
 - **Claude sessions**, with their messages and pictures. They are a person's own history, as when a computer is removed. The person deletes them under **Sessions**.
 - **Pasted pictures.** One can be shown in another project or in the Drive too. The nightly run deletes those that nothing shows, after the days in **Settings → Files**.
+- **The group of connected projects**, also when this was its last one. Another project of the group can be in the Bin and joins it again when it is restored. No page shows an empty group.
 - **The Drive**, the skills library and everything else that belongs to the workspace.
 - **The audit log**, for 180 days.
 
