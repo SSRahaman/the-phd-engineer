@@ -42,6 +42,9 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
   const answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: repos.map(({ fetchError: _e, ...r }) => r) }, { timeoutMs });
   heardApp(env, projectId, answer);
+  // the list for the terminal begins with the project app of now; the dashboard finds each repository by its name
+  const own = projectApp(env, projectId);
+  if (bench && own) repos.sort((a, b) => Number(b.app === own) - Number(a.app === own));
   stamp(env, projectId, "gitPushedAt");
   return { at, repos, kept: answer?.kept ? `The dashboard keeps its report of the whole bench. Run phd git in ${ctx?.bench ?? "the folder of the bench"}` : null };
 }
