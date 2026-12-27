@@ -390,6 +390,12 @@ test("a repository that Git does not open, and a computer without Git: that is s
       assert.doesNotMatch(r.stderr, /git init/);
     }
     assert.match((await run(top, env, "--all")).stdout, /! backend +Git gave no answer *\n +What to do: cd backend && phd git account\n/);
+    // the other commands sent the person to `phd link`, which cannot help (#card1665)
+    for (const command of [["git"], ["index"], ["context", "show"]]) {
+      const r = await runCli(command, { cwd: dir, env: { ...box.env, ...env } });
+      assert.deepEqual([r.code, r.stdout], [1, ""], command.join(" "));
+      assert.match(r.stderr, /✗ Git does not open the repository of this folder\n +fix: run git status here\. It says why/, command.join(" "));
+    }
   }
   writeFileSync(config, was);
   for (const [cwd, ...args] of [[dir], [dir, "demo-work"], [top, "--all"]]) {

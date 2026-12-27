@@ -244,8 +244,9 @@ export function DriveManager() {
                 <li key={n.id} className="thumb" {...folderProps(n)}>
                   <button type="button" className="thumb-open" onClick={() => void open(n)} aria-label={`Open ${n.name}`}>
                     <span className="thumb-img">{isImg(n) ? <img src={address(n)} alt="" loading="lazy" /> : <NodeIcon n={n} size={26} />}</span>
+                    {renaming?.id !== n.id && <span className="thumb-name truncate" title={n.name}>{n.name}</span>}
                   </button>
-                  {nameOf(n) ?? <span className="thumb-name truncate" title={n.name}>{n.name}</span>}
+                  {nameOf(n)}
                   <span className="meta">{n.kind === "folder" ? "Folder" : humanBytes(n.size)}, <RelativeTime iso={n.updatedAt} /></span>
                   {actions(n)}
                 </li>

@@ -104,7 +104,7 @@ async function main() {
     phd link --all [--check] [--yes]  the same for a folder with several services, or a Frappe bench,
                                       in one go. It shows the plan and asks first (--check only shows it)
     phd index [--app <frappe app>]    send the code index (+ Rust / Frappe facets)
-    phd context show                   read the last project context, even offline
+    phd context show [--json]          read the last project context, even offline
     phd context sync | status | pull    refresh project context, SOP, prompt and docs
     phd docs sync [--delete]          sync documentation, optionally confirm local removals
     phd docs status                    compare this checkout and the dashboard

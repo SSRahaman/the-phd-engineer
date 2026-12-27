@@ -53,7 +53,7 @@ The hook's worker is stopped after a fixed time, so it makes one attempt and lea
 
 ## The copy on this computer
 
-The last sync leaves the project context in `documentation/<key>/context.json` in the config folder. `phd context show` prints it, and a session that starts while the dashboard does not answer begins with it ([Claude session sync](Claude%20session%20sync.md#a-session-that-starts-without-the-dashboard)).
+The last sync leaves the project context in `documentation/<key>/context.json` in the config folder. `phd context show` prints it (as a text in a terminal, [CLI output](CLI%20output.md)), and a session that starts while the dashboard does not answer begins with it ([Claude session sync](Claude%20session%20sync.md#a-session-that-starts-without-the-dashboard)).
 
 - **Its age comes first**, as `asOf` and as a line for the person. It is the time of the last check that found it current, not of the last change: a check without news sets the file's time.
 - **It goes with the sign-in that brought it.** `phd logout`, a new `phd login` and any request that is refused with 401 delete it, for every project (`forgetContexts`, called from `lib/client.mjs`). So every request with this computer's sign-in goes through `clientFor`. A copy that `phd` may not delete, as after `sudo phd`, stops nothing. `phd login` and `phd logout` name it. A sync that is still running at that moment looks at the end whether its sign-in is still there, and deletes its own copy when it is not.

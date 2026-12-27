@@ -701,6 +701,7 @@ button.row-title { text-align: left; }
 /* Long unbroken strings (a pasted path, URL or token with no spaces) must WRAP, not overflow the
    card and force a horizontal scroll — block code + tables still scroll via their own overflow-x. */
 .phd-rich { line-height: 1.65; overflow-wrap: break-word; word-break: break-word; }
+.phd-rich .option { white-space: nowrap; }
 .phd-rich > :first-child { margin-top: 0; }
 .phd-rich > :last-child { margin-bottom: 0; }
 .phd-rich:focus { outline: none; }
@@ -1020,7 +1021,8 @@ button.thumb:hover, .thumb.is-clickable:hover, .thumb.is-selected { border-color
 .thumb-img { display: grid; place-items: center; height: 84px; overflow: hidden; background: var(--sunken); border-radius: var(--radius-sm); color: var(--muted); }
 .thumb-img > img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .thumb-name { font-size: var(--text-sm); font-weight: 500; }
-.thumb-open { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.thumb-open { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; border-radius: var(--radius-sm); }
+.thumb-open:hover > .thumb-name { text-decoration: underline; }
 .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--s-2); }
 .tile { align-items: center; text-align: center; gap: var(--s-2); padding: var(--s-3) var(--s-2); }
 .tile > .thumb-name { font-size: var(--text-xs); }

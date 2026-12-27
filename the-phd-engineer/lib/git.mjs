@@ -249,6 +249,14 @@ export function holdsRepository(dir) {
   try { return !statSync(at).isDirectory() || ["HEAD", "objects", "refs"].every((name) => existsSync(path.join(at, name))); } catch { return false; }
 }
 
+/** Git found no repository for `dir`. Is one there, or around it, that Git does not open (`holdsRepository`)? */
+export function closedRepository(dir) {
+  for (let cur = dir; ; cur = path.dirname(cur)) {
+    if (holdsRepository(cur)) return true;
+    if (path.dirname(cur) === cur) return false;
+  }
+}
+
 /**
  * A name as Git compares it. "é" and the Bengali "ো" can be one sign or two. The Finder of a Mac stores two, and Git there reads every
  * name as one (`core.precomposeUnicode`), except a name it gets through a pipe.

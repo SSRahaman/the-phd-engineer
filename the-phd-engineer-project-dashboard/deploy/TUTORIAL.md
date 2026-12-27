@@ -37,15 +37,13 @@ When the script finishes it prints an address and a **setup code**.
 
 ## Connect Claude
 
-On each computer where you use Claude Code, from a clone of this repository (the script printed
-these with your address filled in):
+Do this on each computer where you use Claude Code:
 
-```sh
-npm install -g ./the-phd-engineer          # the phd agent — the folder next to the dashboard
-phd login --url https://YOUR-ADDRESS       # shows a code; approve it in the browser
-phd setup                                  # the skill, the hooks and the MCP server
-cd ~/code/my-project && phd link           # once per project folder
-```
+1. Open your dashboard there, sign in and choose **Connect** in the menu.
+2. Run the commands of that page in Terminal, one after the other. They have your address in them.
+   The first one installs `phd` from your own dashboard. `phd login` shows a code that you approve
+   in the browser, and `phd setup` gives Claude the skill, the hooks and the dashboard's tools.
+3. In each project folder, run `phd link` once.
 
 `phd setup` gives Claude the dashboard's tools, keeps each project's SOP in front of Claude, and
 syncs your Claude Code sessions so you can read them from any device — and continue one on

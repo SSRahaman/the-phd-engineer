@@ -74,7 +74,7 @@ You are on a train, or the dashboard is asleep. Claude Code starts all the same,
 - **Until the dashboard answers**, Claude cannot move a card or write in the log. When you are online again, ask it to read the project again and to write down what it did.
 - **If Claude then says that it does not have the dashboard’s tools**, type `/mcp` in Claude Code and reconnect **phd**. A conversation that began without a connection does not get them by itself.
 - **The conversation is not lost.** It is sent later. [See Sessions](07-sessions.md#if-you-worked-without-a-connection).
-- **To read the copy yourself**, run `phd context show` in the project folder. It says how old the copy is. The copy is deleted when you sign out.
+- **To read the copy yourself**, run `phd context show` in the project folder. You read the rules, what people wrote on cards, the open cards, the notes and the last entries of the log. It says how old the copy is. The copy is deleted when you sign out.
 
 No such line appears on a computer that has never synced this project. Claude then starts without the project’s cards.
 

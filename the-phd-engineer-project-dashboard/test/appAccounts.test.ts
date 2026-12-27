@@ -647,7 +647,7 @@ test("the brief of a session holds the login name for the project, or for the ap
 test("the account a folder asks for is stored only when it looks like a login name", async () => {
   const id = await bench();
   const said: [unknown, string | null][] = [
-    ["demo-work", "demo-work"], [" demo.two_3 ", "demo.two_3"], [undefined, null], [null, null], ["", null], [7, null], [["demo-work"], null], [{ login: "demo-work" }, null],
+    ["demo-work", "demo-work"], [" demo.two_3 ", "demo.two_3"], ["_demo", "_demo"], ["-demo", null], [undefined, null], [null, null], ["", null], [7, null], [["demo-work"], null], [{ login: "demo-work" }, null],
     ["a".repeat(101), null], ["ghp_abcdefghijklmnopqrstuvwxyz0123456789", null], ["github_pat_11ABCDEFG0abcdefghij", null], ["gho_abcdefghijklmnop", null], ["glpat-abcdefghijklmnop", null],
     ["0123456789abcdef0123456789abcdef01234567", null], ["demo:secret", null], ["demo@example.com", null], ["https://github.com/demo", null], ["demo work", null], ["<b>demo</b>", null], ["x-access-token", null], ["oauth2", null],
     // Names that only begin like a key, and keys of other servers.

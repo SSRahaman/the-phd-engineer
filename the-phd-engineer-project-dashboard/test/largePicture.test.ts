@@ -1,4 +1,4 @@
-/** A picture in a text opens large with a click: in the Guide, and in every doc, note and card (#card1663). The click itself was tried in Chrome. */
+/** What the reader adds to a text for the page: a picture that opens large with a click (#card1663, the click itself was tried in Chrome), and options of commands in one piece. */
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -8,15 +8,15 @@ import test from "node:test";
 
 const root = path.resolve(import.meta.dirname, "..");
 type Props = { rich?: boolean; restricted?: "shared" | "file"; pictures?: object };
-const { withLarge, draw } = await (async () => {
+const { withLarge, withOptions, draw } = await (async () => {
   const { build } = await import("esbuild");
   const out = await build({
     stdin: {
       contents: `
         import { createElement } from "react";
         import { renderToStaticMarkup } from "react-dom/server";
-        import { MarkdownViewer, withLarge } from "@/components/MarkdownViewer";
-        export { withLarge };
+        import { MarkdownViewer, withLarge, withOptions } from "@/components/MarkdownViewer";
+        export { withLarge, withOptions };
         export const draw = (value, props) => /<div class="phd-rich ">(.*?)<\\/div><\\/div>$/s.exec(renderToStaticMarkup(createElement(MarkdownViewer, { value, ...props })))[1];`,
       resolveDir: root, loader: "tsx", sourcefile: "large-picture.tsx",
     },
@@ -25,7 +25,7 @@ const { withLarge, draw } = await (async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "phd-large-picture-"));
   try {
     writeFileSync(path.join(dir, "ui.cjs"), out.outputFiles[0].text);
-    return createRequire(import.meta.url)(path.join(dir, "ui.cjs")) as { withLarge(html: string): string; draw(value: string, props?: Props): string };
+    return createRequire(import.meta.url)(path.join(dir, "ui.cjs")) as { withLarge(html: string): string; withOptions(html: string): string; draw(value: string, props?: Props): string };
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
 const button = (img: string) => `<button type="button" class="shot" title="Show large">${img}</button>`;
@@ -57,10 +57,21 @@ test("the addresses of icons are the ones that the style sheet draws small", () 
   for (const at of icons) assert.doesNotMatch(withLarge(`<img src="${at}x" alt="x">`), /<button/, at);
 });
 
-test("a text with links and pictures that never close costs one pass", () => {
-  for (const part of ["<a>", '<a href="/x">', '<img src="/a.png"', '<img src="', '<img src="/a.png" alt="x">', "</a>", "<a "]) {
+test("a line never ends inside an option of a command (#card1665)", () => {
+  const option = (s: string) => `<span class="option">${s}</span>`;
+  assert.equal(draw("Type `node --version`, then `phd link --project proj3 -v`."), `<p>Type <code>node ${option("--version")}</code>, then <code>phd link ${option("--project")} proj3 ${option("-v")}</code>.</p>`);
+  assert.equal(draw("`--name=Sam`"), `<p><code>${option("--name")}=Sam</code></p>`);
+  // a name, a number, a dash in words and a list are no options, and a block of code has lines of its own
+  for (const text of ["`my-app`", "`a - b`", "`-1`", "`1--2`", `\`--${"x".repeat(60)}\``]) assert.doesNotMatch(draw(text), /option/, text);
+  assert.doesNotMatch(draw("```\nnode --version\n```"), /option/);
+  const styles = readFileSync(path.join(root, "src/app/globals.css"), "utf8");
+  assert.match(styles, /\.phd-rich \.option \{ white-space: nowrap; \}/);
+});
+
+test("a text with links, pictures and commands that never close costs one pass", () => {
+  for (const part of ["<code>", "<pre><code>", "<code>--a", "<code>-", " --a", "<a>", '<a href="/x">', '<img src="/a.png"', '<img src="', '<img src="/a.png" alt="x">', "</a>", "<a "]) {
     const long = part.repeat(Math.ceil(2_000_000 / part.length)), begin = process.cpuUsage().user;
-    withLarge(long);
+    withOptions(withLarge(long));
     assert.ok(process.cpuUsage().user - begin < 2_000_000, `${part}: ${Math.round((process.cpuUsage().user - begin) / 1000)} ms`);
   }
 });

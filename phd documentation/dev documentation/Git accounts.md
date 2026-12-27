@@ -25,7 +25,7 @@ An address can also be put together wrongly, such as `https:<key>@github.com/…
 
 **Unknown is never a warning.** It is the usual state of a computer with one account.
 
-Git does not open every repository. In a container the folder can belong to another user, or a file of settings is broken. Its answer is then the same as for a folder without one. `closedRepository` looks whether a `.git` stands there, so that nobody is told to make a second repository on top. `git status` says the reason.
+Git does not open every repository. In a container the folder can belong to another user, or a file of settings is broken. Its answer is then the same as for a folder without one. `closedRepository` looks whether a `.git` stands there, so that nobody is told to make a second repository on top. `git status` says the reason. The other commands that need a repository ask the same (`requireGit`). Until 28 Dec 2026 they sent the person to `phd link`, which cannot help (#card1665).
 
 ## Which address of a folder counts
 

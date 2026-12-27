@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /*
   A click that needs ONE value — the house replacement for `window.prompt`. On the first click the
@@ -18,11 +18,15 @@ export function PromptButton({ onSubmit, label, placeholder, defaultValue = "", 
 }) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(defaultValue);
+  const field = useRef<HTMLInputElement>(null);
+  // What stands in the field is selected, so that typing takes its place. >>> Only when it opens: a window that comes back gives the
+  // field the focus again, and the next letter would take the place of what was typed before.
+  useEffect(() => { if (open) field.current?.select(); }, [open]);
   if (!open) return <button type="button" className={className} onClick={() => { setValue(defaultValue); setOpen(true); }}>{children}</button>;
   const submit = () => { const v = value.trim(); setOpen(false); if (v) onSubmit(v); };
   return (
     <span className="cluster">
-      <input className="input input-sm w-short" autoFocus aria-label={label} placeholder={placeholder} value={value}
+      <input ref={field} className="input input-sm w-short" autoFocus aria-label={label} placeholder={placeholder} value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }} />
       <button type="button" className="btn btn-sm btn-primary" onClick={submit}>{submitLabel}</button>

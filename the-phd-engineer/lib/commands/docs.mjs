@@ -7,7 +7,9 @@ import { registerDevice } from "../device.mjs";
 import { readState } from "../state.mjs";
 import { knownLinks } from "../project.mjs";
 import { tryLock } from "../lock.mjs";
+import { isPaused } from "../api.mjs";
 import { cachedAt, cachedContext, syncDocs } from "../documentation.mjs";
+import { readableCopy } from "../offlineBrief.mjs";
 import { ago, b, dim, err, Fail, say, printable, warn } from "../log.mjs";
 import { plural, syncProgress } from "../progress.mjs";
 import { backgroundSync, chooseBackgroundSync, receiverLock, RECEIVER_STALE_MS, startReceiver } from "../receiver.mjs";
@@ -113,17 +115,17 @@ function sayIssues(issues) {
   }
 }
 
-/** Devices in the dashboard says whether background sync is on. Without an answer the next session tells it. */
+/** Devices in the dashboard says whether background sync is on. Without an answer the next session tells it. → why it was refused */
 async function tellDevices(ctx) {
   const cfg = loadConfig(ctx);
   if (!cfg.url || !cfg.token) return;
-  try { await registerDevice(clientFor(cfg,ctx.env,{timeoutMs:4000}),ctx.env); } catch { /* see above */ }
+  try { await registerDevice(clientFor(cfg,ctx.env,{timeoutMs:4000}),ctx.env); } catch (e) { return e; }
 }
 
 export async function docs(argv,ctx) {
   const [mode="sync", ...flags] = argv;
-  if (flags.some(f => !(mode==="sync" && f==="--delete") && !(mode==="pull" && f==="--accept-cloud")))
-    throw new Fail("Use phd docs sync [--delete] or phd docs pull [--accept-cloud]");
+  if (flags.some(f => !(mode==="sync" && f==="--delete") && !(mode==="pull" && f==="--accept-cloud") && !(mode==="show" && f==="--json")))
+    throw new Fail("Use phd docs sync [--delete], phd docs pull [--accept-cloud] or phd context show [--json]");
   if (mode === "stop") {
     chooseBackgroundSync(ctx.env,false);
     say("Background sync is off on this computer. Rules and pages still arrive while you work in Claude Code.");
@@ -137,7 +139,8 @@ export async function docs(argv,ctx) {
     const saved = cachedContext(initial,l.project,l.root,ctx.env);
     if (!saved) throw new Fail("Run phd context sync in this checkout first.");
     const asOf = cachedAt(initial,l.project,l.root,ctx.env);
-    say(JSON.stringify({asOf,...saved},null,2));
+    // a script and Claude get the data, a person at a terminal gets a text they can read
+    say(process.stdout.isTTY && !flags.includes("--json") ? readableCopy(saved) : JSON.stringify({asOf,...saved},null,2));
     return err(`  ${warn("○")} This is the copy on this computer, from ${ago(asOf)}. To bring it up to date: phd context sync`);
   }
   if (mode === "start") {
@@ -145,7 +148,8 @@ export async function docs(argv,ctx) {
     chooseBackgroundSync(ctx.env,true);
     startReceiver(ctx.env,initial,true);
     say("Background sync is on. This computer looks for changes in linked projects every minute, and for marked skills every five, also while nobody works. phd context stop switches it off.");
-    return tellDevices(ctx);
+    if (isPaused(await tellDevices(ctx))) err(`  ${warn("!")} This computer is marked offline, so nothing is synced until you choose Resume device on ${initial.url}/devices`);
+    return;
   }
   if (!["sync","status","pull"].includes(mode)) throw new Fail("Use phd docs sync, status, pull, start, watch or stop.");
   const l = linked(ctx,initial);

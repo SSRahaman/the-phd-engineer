@@ -19,7 +19,7 @@ import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { loadConfig } from "./config.mjs";
-import { gitEnv, holdsRepository, SAFE_CONFIG } from "./git.mjs";
+import { gitEnv, SAFE_CONFIG } from "./git.mjs";
 import { isAppName } from "./index/frappe.mjs";
 import { Fail, printable } from "./log.mjs";
 import { home } from "./paths.mjs";
@@ -152,14 +152,6 @@ async function loginAt(dir, conf, a) {
 export async function placeIn(dir) {
   const inside = (await git(dir, ["rev-parse", "--show-prefix"]))?.trim().replace(/\/$/, "") ?? "";
   return inside && await git(dir, ["check-ignore", "-q", "."]) !== null ? null : inside;
-}
-
-/** Git found no repository for `dir`. Is one there, or around it, that Git does not open (`holdsRepository`)? */
-export function closedRepository(dir) {
-  for (let cur = dir; ; cur = path.dirname(cur)) {
-    if (holdsRepository(cur)) return true;
-    if (path.dirname(cur) === cur) return false;
-  }
 }
 
 /** What `gh auth login` writes. This program of GitHub answers for the account that is active in it, and lets a password that somebody typed fall (its source: `store` does nothing). */

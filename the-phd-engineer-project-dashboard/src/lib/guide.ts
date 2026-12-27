@@ -329,7 +329,7 @@ A conversation holds everything Claude read, including parts of your files. Give
 ### Add files
 
 1. Open [Drive](/drive). If there is no folder for your files yet, make it with **New folder**.
-2. Open the folder: select the picture above its name.
+2. Open the folder: select its name.
 3. Choose **Upload** and pick the files. Or drag them from your computer onto the page.
 4. If a file with the same name is there already, choose **Replace**, **Keep both** or **Cancel**. Nothing is sent before you answer.
 

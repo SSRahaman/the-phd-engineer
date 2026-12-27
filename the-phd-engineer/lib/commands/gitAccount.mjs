@@ -11,8 +11,8 @@ import path from "node:path";
 import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
-import { repoRoot, repoState } from "../git.mjs";
-import { addressFor, appIn, askAccounts, chosenFor, closedRepository, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken, whyAskedAgain } from "../gitAccount.mjs";
+import { closedRepository, repoRoot, repoState } from "../git.mjs";
+import { addressFor, appIn, askAccounts, chosenFor, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken, whyAskedAgain } from "../gitAccount.mjs";
 import { benchContext, scanBench } from "../index/frappe.mjs";
 import { findOnPath } from "../install.mjs";
 import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
@@ -20,7 +20,7 @@ import { liveLine, plural } from "../progress.mjs";
 import { activeLink } from "../project.mjs";
 import { appLinks, few, findServices, holdsServices, LEFT, masterFolder } from "../services.mjs";
 import { readState } from "../state.mjs";
-import { ask, interactive } from "./context.mjs";
+import { ask, interactive, notOpened } from "./context.mjs";
 
 const ALL = "phd git account --all";
 const HOW = 'phd git account <login name> --name "Your Name" --email you@example.com';
@@ -49,7 +49,7 @@ export async function gitAccount(argv, ctx) {
     return showAll(ctx);
   }
   const root = await repoRoot(ctx.cwd), inside = root && await placeIn(ctx.cwd);
-  if (!root && closedRepository(ctx.cwd)) throw new Fail("Git does not open the repository of this folder", { fix: "run git status here. It says why, and often which command helps" });
+  if (!root && closedRepository(ctx.cwd)) throw notOpened();
   if (inside === null) throw new Fail(`${ctx.cwd} has no Git repository of its own`, { fix: "Open the folder of one service or app, then: phd git account\n       A new service or app needs a repository first. In its own top folder: git init\n       phd git account --all     shows every one of them, from the folder that holds them" });
   if (login || name || email) await set(ctx, root, inside, { login, name, email }); else await show(ctx, root);
 }

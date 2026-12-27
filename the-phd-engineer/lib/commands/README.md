@@ -14,6 +14,6 @@ Thin: parse flags, call the lib modules, print. No protocol logic lives here.
 | `skills.mjs` | `phd skills` (`list`, `install`, `update [--check]`, `remove`, `status`, `sync` (download the marked skills), `sync <name>… [--check] [--note] [--add] [--delete]` (one skill, both ways: `lib/skillsSync.mjs`; only with a name is anything sent), `auto [on\|off]`, `push <folder> [--name] [--note] [--check]`, `fetch <name> [<path>…]`; `--project`, `--lite` / `--full`, `--force`). `remove` remembers the name in the config (`skillsDeclined`) so the automatic install never brings it back; `install` forgets it. |
 | `setup.mjs` | `phd setup` (`--update`, `--remove`, `--stdio`, `--no-mcp`, `--no-skill`, `--no-design`, `--refresh-families`) |
 | `status.mjs` | `phd status`, `phd doctor` |
-| `context.mjs` | shared: signed-in client, the linked folder, a terminal question (`ask`; with `ended`, Ctrl+C and Ctrl+D are an answer too) |
+| `context.mjs` | shared: signed-in client, the linked folder, a terminal question (`ask`; with `ended`, Ctrl+C and Ctrl+D are an answer too), and the refusal without a repository or with one that Git does not open (`requireGit`) |
 
 `phd hook` and `phd mcp` go straight to `../hooks.mjs` / `../mcp.mjs`.

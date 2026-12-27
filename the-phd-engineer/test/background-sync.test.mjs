@@ -117,6 +117,22 @@ test("where a person switched it on it runs, comes back with the next session af
   assert.match((await c.run(["status"], { cwd: repo })).stdout, /background\s+sync is off/);
 });
 
+test("on a computer that is marked offline, switching it on says what holds it up (#card1665)", async () => {
+  const c = computer();
+  await c.login();
+  const repo = c.checkout("till", "p_shop");
+  await c.session(repo);
+  const paused = { match: /^POST \/api\/devices$/, status: 403, body: { error: "Device is offline. Resume it in Devices.", code: "device_paused" }, times: 99 };
+  fake.failNext.push(paused);
+  const r = await c.run(["context", "start"], { cwd: repo });
+  paused.times = 0;
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /Background sync is on/, "it is on, and begins when the pause ends");
+  assert.match(r.stderr, /! This computer is marked offline, so nothing is synced until you choose Resume device on http\S+\/devices\n/);
+  assert.equal((await c.run(["context", "start"], { cwd: repo })).stderr, "");
+  await c.run(["context", "stop"], { cwd: repo });
+});
+
 test("`phd doctor` says whether it is on, and neither answer is a problem", async () => {
   const c = computer();
   await c.login();

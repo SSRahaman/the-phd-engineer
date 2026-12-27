@@ -103,6 +103,13 @@ export function withLarge(html: string): string {
   });
 }
 
+/**
+ * An option of a command stays on one line (#card1665). A browser breaks a line after a hyphen, and somebody who types `node --version` for
+ * the first time puts a space there. A whole block of code has lines of its own.
+ */
+export const withOptions = (html: string) => html.replace(/(<pre>)?<code>([^<]*)<\/code>/g, (all, block: string | undefined, code: string) =>
+  block || !code.includes("-") ? all : `<code>${code.replace(/(^|\s)(-{1,2}[a-z][\w-]{0,40})(?![\w-])/gi, '$1<span class="option">$2</span>')}</code>`);
+
 function RenderedText({ html, className, links }: { html: string; className?: string; links?: PageLinks }) {
   const box = useRef<HTMLDivElement>(null);
   const [large, setLarge] = useState<{ title: string; html: string } | null>(null);
@@ -159,7 +166,7 @@ export function MarkdownViewer({ value, className, rich, title, restricted, prev
       restricted === "shared" && /^<img src="\/api\/shared\?id=[a-f0-9]{32}&(?:amp;)?(?:page=[\w-]+&(?:amp;)?)?file=[\w.-]+"/.test(tag) ? tag : "[image]");
     html = html.replace(/<a [^>]*>/gi, tag => restricted === "shared" && /^<a href="(?:https?:\/\/|\/shared\?id=[a-f0-9]{32}&(?:amp;)?page=[\w-]+["#])/.test(tag) ? tag : "<a>");
   }
-  html = withLarge(html);
+  html = withOptions(withLarge(html));
   return <FullScreenReader title={title} previewOnly={previewOnly} page={links?.page}>
     {instead ?? <RenderedText html={html} className={className} links={links} />}
   </FullScreenReader>;

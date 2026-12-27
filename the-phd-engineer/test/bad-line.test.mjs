@@ -289,6 +289,24 @@ test("`phd context show` says how old the copy is", async () => {
   assert.match(r.stderr, /1 d ago.*phd context sync/);
 });
 
+test("`phd context show` in a terminal is a text that a person can read, and --json gives the data there too (#card1665)", async () => {
+  fake.context = { ...PROJECT, sop: [{ id: "s1", text: "Read the **notes** first." }], apps: [{ name: "shop_app", sop: [{ id: "s1", text: "Read the **notes** first." }, { id: "s2", text: "Test on two sites." }], memory: [{ content: "It has its own till." }] }, { name: "empty_app", sop: [], memory: [] }] };
+  await phd(["context", "sync"]);
+  const env = { ...box.env, NODE_OPTIONS: `--import=${new URL("./helpers/terminal.mjs", import.meta.url).href}` };
+  const show = (...more) => runCli(["context", "show", ...more], { env, cwd: repo });
+  const r = await show();
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, new RegExp([
+    "^# .+ \\(#\\w+\\)\\n", "\\n## Rules\\n- Read the \\*\\*notes\\*\\* first\\.\\n", '\\n## What a person wrote on cards\\n- on "Checkout rounding": Round & show two digits\\n',
+    "\\n## Open cards: 2\\n- #card12 \\[bug, high\\] \\(Working on it\\) Checkout rounding\\n- #card13 \\[task\\] \\(To do\\) Print a receipt\\n", "\\n## Memory\\n- Prices are kept in paise \\.\\n",
+    "\\n## Rules of shop_app\\n- Test on two sites\\.\\n", "\\n## Memory of shop_app\\n- It has its own till\\.\\n", "\\n## Last entries in the log\\n- 2026-12-20 Asked Claude: fix the rounding\\n", "\\nMore is in the copy, .*phd context show --json\\n$",
+  ].join("")));
+  assert.match(r.stderr, /This is the copy on this computer, from /);
+  assert.equal(JSON.parse((await show("--json")).stdout).openWork.length, 2);
+  assert.match((await phd(["context", "sync", "--json"])).stderr, /Use phd docs sync/, "only here");
+  fake.context = PROJECT;
+});
+
 test("a check that finds nothing new makes the copy new again", async () => {
   await phd(["context", "sync"]);
   hoursOld(30);

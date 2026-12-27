@@ -1,4 +1,4 @@
-import { repoRoot } from "../git.mjs";
+import { closedRepository, repoRoot } from "../git.mjs";
 /** What most commands start with: a signed-in client, the linked folder, a question on the terminal. */
 import { createInterface } from "node:readline";
 import { clientFor } from "../client.mjs";
@@ -40,6 +40,11 @@ export function ask(question, { ended } = {}) {
   });
 }
 
+/** Git found no repository, and one is there (`closedRepository`). */
+export const notOpened = () => new Fail("Git does not open the repository of this folder", { fix: "run git status here. It says why, and often which command helps" });
+
 export async function requireGit(root) {
-  if (!await repoRoot(root)) throw new Fail("Git is required for a linked project.", {fix:"Open the Git checkout and run phd link."});
+  if (await repoRoot(root)) return;
+  if (closedRepository(root)) throw notOpened();
+  throw new Fail("Git is required for a linked project.", {fix:"Open the Git checkout and run phd link."});
 }

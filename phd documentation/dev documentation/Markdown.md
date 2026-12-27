@@ -31,6 +31,10 @@
 - Icons in a line of words stay as they are. They are known by their address, like in `globals.css`. `test/largePicture.test.ts` holds the two lists together.
 - A picture inside a link stays as it is, because its click belongs to the link.
 
+## A command stays readable
+
+`withOptions` in the same file puts each option of a command in a sentence, such as `--project`, into a `span` that does not break (#card1665). A browser ends a line after a hyphen, and a person who types a command for the first time then puts a space there. A block of code has lines of its own and stays as it is.
+
 ## Keep it safe
 
 Anyone who can write a card, or share a page, writes Markdown. `mdInline.ts` escapes the text first and builds tags only from its own list. In `markdown.ts` the rules accept `http`, `https` and addresses that start with `/`, and `sanitizeHtml` checks the result again. Shared pages have a stricter filter in `MarkdownViewer.tsx`. Change the order of these steps only with a test for each kind of address.

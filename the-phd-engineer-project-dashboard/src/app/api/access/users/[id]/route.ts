@@ -42,7 +42,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       await revokeTokensWhere("userId", id);
     }
     evictAllCredentials(); // their role/name is baked into cached principals
-    const what = Object.entries(patch).map(([k, v]) => `${k} → ${v}`).join(", ");
+    const what = [
+      patch.role && (patch.role === "owner" ? "an owner now" : "a member now"),
+      patch.disabled !== undefined && (patch.disabled ? "turned off" : "turned on"),
+      patch.name && `called ${patch.name} now`,
+    ].filter(Boolean).join(", ");
     audit("user.update", { actor: p.name, userId: p.userId, detail: `${user.email}: ${what}` });
     publish({ area: "access", action: "update", projectId: null, entityId: id, by: p.name });
     return json({ user: publicUser({ ...user, ...patch }) });

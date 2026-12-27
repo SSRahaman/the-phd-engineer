@@ -51,6 +51,8 @@ const KINDS: readonly { id: KindFilter; label: string }[] = [
   { id: "asset", label: "Assets" },
   { id: "drive", label: "Drive" },
 ];
+/** In a project a tab of the name Assets stands above these. It is another list, with the button that adds a file. */
+const IN_PROJECT = KINDS.filter((k) => k.id !== "drive").map((k) => (k.id === "asset" ? { ...k, label: "From Assets" } : k));
 // The kinds of place that are not a project's own content name themselves in their label ("Drive: notes.md") — see UsedIn in lib/fileList.ts.
 const USED_AS: Record<UsedIn["type"], string> = {
   card: "Card", note: "Note", doc: "Doc", memory: "Memory", sop: "", log: "Activity",
@@ -235,7 +237,7 @@ export function FilesList({ projectId }: { projectId?: string }) {
           </span>
         )}
         {/* The Drive belongs to no project, so a project's list has no Drive filter. */}
-        <SubTabs tabs={projectId ? KINDS.filter((k) => k.id !== "drive") : KINDS} value={kind} onChange={(id) => setKind(id as KindFilter)} label="Kind of file" />
+        <SubTabs tabs={projectId ? IN_PROJECT : KINDS} value={kind} onChange={(id) => setKind(id as KindFilter)} label="Kind of file" />
         <label className="check-label">
           <input type="checkbox" className="check" checked={unused} onChange={(e) => setUnused(e.target.checked)} />
           Unused only
