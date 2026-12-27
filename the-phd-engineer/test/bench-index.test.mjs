@@ -53,6 +53,18 @@ test("without a project app the index holds the apps of one's own, and nothing e
   assert.deepEqual(sent.docs.files, ["apps/sales_app/README.md"], "paths begin at the bench, where Claude works");
 });
 
+test("a project that is no bench but has a folder apps keeps its whole index", async () => {
+  // `phd` takes a folder `apps` beside a `Procfile` for a bench. A Django project has both, and most of its code lies elsewhere.
+  const box = sandbox(), env = { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN };
+  const shop = makeRepo(path.join(box.root, "shop"), box.env, { Procfile: "web: gunicorn shop\n", "manage.py": "x = 1\n", "shop/settings.py": "x = 1\n", "apps/orders/models.py": "x = 1\n", "apps/people/models.py": "x = 1\n" });
+  for (const args of [["link", "--create", "Django shop"], ["index"]]) { const r = await runCli(args, { env, cwd: shop }); assert.equal(r.code, 0, r.stdout + r.stderr); }
+  const { root, index } = fake.index.get(fake.projects.find((p) => p.name === "Django shop").id);
+  assert.equal(root, shop);
+  const folders = index.dirTree.children.map((c) => c.name);
+  assert.ok(folders.includes("apps") && folders.includes("shop"), folders.join(", "));
+  assert.ok(index.features.some((f) => f.dirs.includes("shop")), "a folder beside apps is still a feature");
+});
+
 test("the next phd index and phd git follow the project app that was chosen in the dashboard, without phd link and without one request more", async () => {
   const { bench, project, run, index } = await linkedBench("Follows the choice");
   const app = (name) => path.join(bench, "apps", name);
