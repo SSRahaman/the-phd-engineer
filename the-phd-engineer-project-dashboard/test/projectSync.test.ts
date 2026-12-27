@@ -84,6 +84,7 @@ test("a cloud SOP change updates the snapshot and all briefings carry the docume
 
 test("a conversation that goes on leaves the copy on a computer as it is, and what a person changes does not (#card1568)",async()=>{
   const { applySync, forgetSession } = await import("../src/lib/claude/sync");
+  const { saveGitSnapshot } = await import("../src/lib/deviceData");
   const { digest } = await import("../src/lib/docs/projectSync");
   const store = await getStore(), who = localPrincipal(), [older,newer] = ["talk-older-0001","talk-newer-0002"];
   const p = await store.createProject({name:"Long talk",slug:"long-talk"});
@@ -95,6 +96,7 @@ test("a conversation that goes on leaves the copy on a computer as it is, and wh
     assert.ok(r.ok,JSON.stringify(r));
     sent.set(sessionId,r.byteCount);
   };
+  const report = (at:string,branch="main")=>saveGitSnapshot(p.id,{deviceId:"mac-talk",deviceName:"Studio",at,repos:[{branch}]});
   const copy = async()=>{
     const snap = (await contextSnapshot(p.id))!;
     // Every `phd` since 0.3.1 works the version out again from the copy it was sent, and refuses a copy that does not fit.
@@ -103,6 +105,7 @@ test("a conversation that goes on leaves the copy on a computer as it is, and wh
   };
   await piece(older,"2026-12-01T10:00:00Z","user","Mend the sign-in");
   await piece(newer,"2026-12-01T11:00:00Z","user","Draw the plan");
+  await report("2026-12-01T11:01:00Z");
   const first = await copy();
   assert.deepEqual(first.context.sessions.map(s=>[s.id,s.title,s.deviceName]),[[newer,"Draw the plan","Studio"],[older,"Mend the sign-in","Studio"]]);
 
@@ -110,6 +113,10 @@ test("a conversation that goes on leaves the copy on a computer as it is, and wh
   assert.equal((await copy()).version,first.version,"a further piece, which puts the older one first in every list");
   await piece(newer,"2026-12-01T12:10:00Z","assistant","Here it is.",{event:"end"});
   assert.equal((await copy()).version,first.version,"the end of a conversation");
+  await report("2026-12-01T12:11:00Z");
+  const { version, context } = await copy();
+  assert.equal(version,first.version,"the Git report that the computer sends after each turn, with nothing new in it");
+  assert.deepEqual([context.git?.at,context.gitDevices[0].at],["2026-12-01","2026-12-01"],"how old the report is can still be seen");
   mock.timers.enable({apis:["Date"],now:Date.now()+10*60_000});
   try { assert.equal((await copy()).version,first.version,"ten minutes in which nothing happens"); } finally { mock.timers.reset(); }
 
@@ -117,6 +124,7 @@ test("a conversation that goes on leaves the copy on a computer as it is, and wh
   for (const [what,change] of Object.entries({
     "a new conversation":()=>piece("talk-third-0003","2026-12-01T13:00:00Z","user","One more thing"),
     "a removed one":()=>forgetSession(newer),
+    "another branch":()=>report("2026-12-01T13:01:00Z","sign-in"),
     "a note":()=>store.addMemory({projectId:p.id,content:"Keep it short",author:"you"}),
     "a rule":()=>store.addSopStep({projectId:p.id,text:"Check the label"}),
     "the project's name":()=>store.updateProject(p.id,{name:"Short talk"}),

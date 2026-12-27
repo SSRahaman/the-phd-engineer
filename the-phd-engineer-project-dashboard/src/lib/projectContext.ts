@@ -134,6 +134,9 @@ export async function projectContext(id:string, app:string|null = null, { list =
 const listed = ({ id, projectId, userId, deviceId, deviceName, devices, gitBranch, title, model, startedAt }: ClaudeSession) =>
   ({ id, projectId, userId, deviceId, deviceName, devices, gitBranch, title, model, startedAt });
 
+/** A computer reports its Git state after each turn. In the copy the report has its day only: with the time, one with nothing new in it made a new version too. */
+const dated = <T extends { at: string }>(report: T): T => ({ ...report, at: report.at.slice(0, 10) });
+
 // The revision covers the contents of each section, including deletions. No device
 // heartbeat or local checkout path participates in the project revision.
 // >>> RULE: what must not count is left out of the copy itself, never only of its version. Every `phd` since 0.3.1
@@ -163,7 +166,7 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
     ]);
     return {name,sop,prompt:promptFor(prompt, ctx.project),memory,notes,docs,assets,links};
   }));
-  const context = {...ctx, notes, assets, folders, cheatsheets, gitDevices:git, apps, icons, connections,
+  const context = {...ctx, notes, assets, folders, cheatsheets, git:ctx.git && dated(ctx.git), gitDevices:git.map(dated), apps, icons, connections,
     // The newest first. By activity, the order would change with every piece.
     sessions:sessions.map(listed).sort((a,b) => a.startedAt === b.startedAt ? (a.id < b.id ? -1 : 1) : a.startedAt < b.startedAt ? 1 : -1),
     pages:pages.map(d=>({id:d.id,kind:d.kind,title:d.title,updatedAt:d.updatedAt})),
