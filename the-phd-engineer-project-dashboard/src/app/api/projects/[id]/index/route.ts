@@ -35,7 +35,9 @@ export async function PUT(req: Request, ctx: Ctx) {
     if (app) {
       // `phd` up to 0.3.6 also sends this from the bench, for the project app that it heard at the last `phd link`: hence that command
       const place = appFolder(root), bench = place && place.app === app.name ? place.bench : null;
-      return fail(`This project is the whole bench, so the code of ${app.name} alone does not take its place. Run ${bench ? `phd link and then phd index in ${bench}` : "phd index on a computer that has the bench"}${app.own ? `. To show ${app.name} only, choose Set as project app in the dashboard, under Code and Frappe` : ""}`, 409);
+      const more = !app.own ? "" : app.listed ? `. To show ${app.name} only, choose Set as project app in the dashboard, under Code and Frappe`
+        : bench ? ". If that is refused too, update phd on this computer: open Connect in the dashboard" : "";
+      return fail(`This project is the whole bench, so the code of ${app.name} alone does not take its place. Run ${bench ? `phd link and then phd index in ${bench}` : "phd index on a computer that has the bench"}${more}`, 409);
     }
     const project = await (await getStore()).saveProjectIndex(id, index);
     if (!project) return fail("project not found", 404);

@@ -33,7 +33,7 @@ const memoryApp = (p: RuledProject, app?: string | null): string | null =>
 
 /**
  * Where Claude keeps what it learns on a Frappe bench. Null for any other project. `inApp`: the app somebody works in, when
- * that is known. `.phd/SOP.md` is one file for all apps, so it never names one of them.
+ * that is known. `.phd/SOP.md` is one file for all apps, so it only says which one is the project app.
  *
  * >>> WHY Claude creates the folder and `phd` does not: an app is its own Git repository.
  * `bench update` stops on any uncommitted file in it, and a starter written on two computers makes
@@ -58,10 +58,14 @@ export function benchRule(p: RuledProject, inApp?: string | null): string | null
   ].filter(Boolean).join(" ");
 }
 
-/** The same rule in one short line: the digest that comes with every prompt holds 900 characters. */
+/**
+ * The same rule in one short line: the digest that comes with every prompt holds 900 characters.
+ * `inApp`: null in the bench folder itself. Left out, nobody knows where the session is, and no app is named.
+ */
 export function benchReminder(p: RuledProject, inApp?: string | null): string | null {
   if (!hasFramework(p.framework, "frappe")) return null;
-  return `Keep app memory in \`apps/${memoryApp(p, inApp) ?? "<app>"}/.claude\` (create it if missing).`;
+  const app = inApp === undefined ? null : memoryApp(p, inApp);
+  return `Keep app memory in \`apps/${app ?? "<app>"}/.claude\` (create it if missing).`;
 }
 
 export const standingRules = (p: RuledProject, inApp?: string | null): string[] =>

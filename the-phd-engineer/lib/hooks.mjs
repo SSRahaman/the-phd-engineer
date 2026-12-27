@@ -237,8 +237,11 @@ export async function handleHook(eventArg, input, { env = process.env, started =
 
   if (event === "UserPromptSubmit") {
     const prompt = typeof input?.prompt === "string" ? typed(input.prompt).slice(0, 8000) : "";
-    const { app } = await benchScope(root, cwd);
-    const r = await api.post("/api/agent/prompt", { projectId, sessionId: sessionId ?? undefined, prompt, deviceId: cfg.deviceId || undefined, app: app ?? undefined });
+    const { bench, app, folder } = await benchScope(root, cwd), own = readState(env).projects[projectId]?.frappeApp;
+    // The app whose memory the digest names (#card1658). null: the project app, in the bench folder and where the project is that one app.
+    // Outside a bench it is left out: a clone there can be of any app.
+    const inApp = bench ? app ?? (folder === own ? null : folder) : undefined;
+    const r = await api.post("/api/agent/prompt", { projectId, sessionId: sessionId ?? undefined, prompt, deviceId: cfg.deviceId || undefined, app: inApp });
     const digest = typeof r?.digest === "string" ? r.digest.trim() : "";
     return digest ? context("UserPromptSubmit", clamp(digest, DIGEST_CAP)) : "";
   }

@@ -154,10 +154,11 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 | Its index | `root` is `apps/<app>` in this computer's bench. On another computer: that folder has the name of an app the bench reported, or the code lies in a folder with such a name. And it is not the app that the project shows | Refuses it with 409 and says where to run `phd index`. Only a person or Claude runs that command, and both read the answer |
 
 - **An app that is the project stays as it is.** Its computer never named a bench as the folder of the project, and nobody reported a list of apps. Without such a list every index is taken.
+- **A bench with one app of one's own is that app** until somebody chooses the project app. That holds also when the last report of the bench is from before the app was made. An older `phd` sends its list of the apps after the index, so a refusal would keep that list old and refuse for good. When the list has another app of one's own, the two cannot be told apart. The sentence then says to update `phd`.
 - **A folder called `apps` alone proves nothing.** A bench can lie in one (`/srv/apps/frappe-bench`), and so can a clone of the project app under another name (`~/apps/sales`). Both report as before.
 - **`phd index --app hr_tools` in the bench still shows that app.** `phd` sends the bench with it (`bench`). An older version does not, and its index is refused: choose **Set as project app** instead. An older version also goes on with the project app that it heard at its last `phd link`. After another choice it is refused in the bench too, so the sentence names both commands: `phd link`, then `phd index`.
 - **A computer that this happened to before** has the app's folder in Devices until somebody runs `phd link` in the bench once.
-- **Another computer that has only `apps/hr_tools`** reports one repository without a name. `listGitSnapshots` gives it the name when the bench of any computer has that app, so it is no longer shown as the project app.
+- **Another computer that has only a clone of `hr_tools`** reports one repository without a name. `listGitSnapshots` gives it the name when the bench of any computer has an app from the same address, or an app of that name while the clone lies in `apps/hr_tools`. So it is no longer shown as the project app. When two apps of the bench have one address, it says nothing.
 
 `phd index` and `phd git` follow **Set as project app** at once: the answers to their reports name the project app (`heardApp` in the agent's `lib/push.mjs`, #card1659).
 

@@ -2,6 +2,7 @@ import "server-only";
 import { getFrappeFacet } from "./deviceData";
 import { samePath } from "./devices";
 import { hasFramework } from "./frameworks";
+import { isCoreApp } from "./frappeApps";
 import { appFolder } from "./projectPaths";
 import type { DirNode, Project } from "./store/types";
 
@@ -25,7 +26,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * The app whose code this index holds, when another one or the whole bench is what the project shows. `folder`: where the
- * project is on the computer that sends it. `own`: a person can choose this app, which no stock app allows.
+ * project is on the computer that sends it. `own`: no stock app. `listed`: the bench reported it, so a person can choose it.
  *
  * Inside the linked bench the place says which app it is. Elsewhere it is known by the name of its folder in `apps`, when the
  * bench reported one, or by its code: an app keeps that in a folder with its own name, where a bench has `apps`. An index
@@ -33,7 +34,7 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
  * >>> RULE: a folder called `apps` alone proves nothing. A bench can lie in one, and so can a clone under any name.
  * >>> RULE: where nobody reported a list of apps there is no bench, as far as anybody knows, and every index is taken.
  */
-export async function strayApp(project: Project, folder: string | undefined, root: string | null, tree: DirNode | null): Promise<{ name: string; own: boolean } | null> {
+export async function strayApp(project: Project, folder: string | undefined, root: string | null, tree: DirNode | null): Promise<{ name: string; own: boolean; listed: boolean } | null> {
   const apps = hasFramework(project.framework, "frappe") ? (await getFrappeFacet(project.id))?.apps ?? [] : [];
   if (!apps.length) return null;
   const names = apps.map((a) => a.name), shown = project.frappeApp, place = appFolder(root)?.app;
@@ -41,7 +42,9 @@ export async function strayApp(project: Project, folder: string | undefined, roo
   const elsewhere = () => (place && names.some((n) => sameName(n, place)) ? place : [shown, place, ...names].find((n) => n && top.has(n.toLowerCase())));
   const name = appInBench(project, folder, root) ?? (top.has("apps") ? null : elsewhere());
   if (!name || (shown && sameName(name, shown))) return null;
-  // Nobody chose the project app: a bench with one app of one's own is that app.
-  const own = apps.filter((a) => !a.core).map((a) => a.name), mine = own.some((n) => sameName(n, name));
-  return !shown && mine && own.length === 1 ? null : { name, own: mine };
+  // Nobody chose the project app: a bench with one app of one's own is that app. `phd` up to 0.3.6 sends the list after the
+  // index, so the app can be missing from it. Refused, it would never get there.
+  const it = apps.find((a) => sameName(a.name, name)), own = it ? !it.core : !isCoreApp(name);
+  const alone = own && !apps.some((a) => !a.core && a !== it);
+  return !shown && alone ? null : { name, own, listed: !!it };
 }

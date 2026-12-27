@@ -11,8 +11,9 @@ import { claimSession } from "@/lib/claude/sync";
  *     asking person, because the log shows it to every reader before the session is synced;
  *   - the reply carries the SOP `digest` to re-inject, including anything the person wrote on a
  *     card since this session's last prompt.
- * `app` is the bench app the session is in, so the digest carries the steps that app adds. An agent
- * before 0.3.3 does not send it; its digest has the bench's steps.
+ * `app` is the bench app the session is in, so the digest carries the steps that app adds and names its
+ * memory. Null: the project app counts, in the folder of the bench or where the project is that one app.
+ * Up to 0.3.6 an agent leaves it out there, and before 0.3.3 in any app. Without it no app is named (#card1658).
  * Slash commands (`/compact`, `/clear`, …) are instructions to the tool, not requests — not logged.
  */
 export async function POST(req: Request) {
@@ -22,7 +23,7 @@ export async function POST(req: Request) {
     const body = await readJson<{ projectId?: unknown; sessionId?: unknown; prompt?: unknown; deviceId?: unknown; app?: unknown }>(req);
     const projectId = typeof body.projectId === "string" ? body.projectId : "";
     const sessionId = typeof body.sessionId === "string" && /^[A-Za-z0-9._-]{8,120}$/.test(body.sessionId) ? body.sessionId : null;
-    const app = typeof body.app === "string" && /^[a-z][a-z0-9_]*$/i.test(body.app) ? body.app : null;
+    const app = body.app === null || (typeof body.app === "string" && /^[a-z][a-z0-9_]*$/i.test(body.app)) ? body.app : undefined;
     if (typeof body.deviceId === "string") touchDevice(body.deviceId);
     const digest = await promptDigest(projectId, { app, sessionId, seenBy: briefedAs(p) });
     if (digest === null) return fail("no such project", 404);

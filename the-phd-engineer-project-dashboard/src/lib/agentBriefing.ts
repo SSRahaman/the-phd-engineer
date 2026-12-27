@@ -276,8 +276,8 @@ function newsBlocks(news: News, max: number, chars: number, heading: string): st
   ];
 }
 
-/** What every prompt gets: the steps as one-liners, and what the person wrote since the last one. */
-function digestOf(project: Project, app: string | null, steps: SopStep[], news: News): string {
+/** What every prompt gets: the steps as one-liners, and what the person wrote since the last one. `app` as in `benchReminder`. */
+function digestOf(project: Project, app: string | null | undefined, steps: SopStep[], news: News): string {
   let digestHead = `[PhD Engineer] ${project.name} (#${project.ref}) — standing SOP, follow every step:\n${DOC_RULE}`;
   // A note counts as shown, so all of them have to fit: long ones are shortened, and the end is never cut off.
   let digestTail = "", sopRoom = 0;
@@ -299,7 +299,8 @@ function digestOf(project: Project, app: string | null, steps: SopStep[], news: 
 }
 
 /**
- * The digest alone, for the hook that runs on every prompt. Null when there is no such project.
+ * The digest alone, for the hook that runs on every prompt. Null when there is no such project. `app`: null in the folder of
+ * the bench itself, and left out when nobody knows where the session is.
  * >>> RESTRICTION: read nothing here that the digest does not show. The whole brief reads every card
  * of the project, and on a large one each prompt cost 5,000 billed reads (#card1354).
  */
@@ -313,7 +314,7 @@ export async function promptDigest(projectId: string, opts: Briefed & { app?: st
     newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, ALL_NOTES)),
   ]);
   await news.told(DIGEST_NOTES);
-  return digestOf(project, app, sop.all, news);
+  return digestOf(project, opts.app === undefined ? undefined : app, sop.all, news);
 }
 
 /** Who is told, and in which session. */

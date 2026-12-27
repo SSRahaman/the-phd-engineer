@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { INDEX_REL, memoryNote, missingMemory } from "../lib/benchMemory.mjs";
 import { saveConfig } from "../lib/config.mjs";
+import { projectState, updateState } from "../lib/state.mjs";
 import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { SESSION_A } from "./helpers/transcripts.mjs";
@@ -110,11 +111,11 @@ test("every prompt says which app the session is in, so its reminder has that ap
   if (!fake.projects.some((p) => p.id === "p_bench")) fake.projects.push({ id: "p_bench", ref: "proj90", name: "Practice bench", framework: "frappe", frappeApp: "sales_app" });
   saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test box" }, box.env);
   writeTree(bench, { ".phd.json": JSON.stringify({ project: "p_bench", url: fake.url }) });
-  fake.prompts.length = 0;
+  fake.reset();
   for (const cwd of [bench, path.join(bench, "apps", "sales_app", "sales_app")]) {
     await runCli(["hook", "UserPromptSubmit"], { env: { ...box.env, CLAUDE_PROJECT_DIR: bench }, cwd, input: JSON.stringify({ session_id: SESSION_A, cwd, hook_event_name: "UserPromptSubmit", prompt: "add a field" }) });
   }
-  assert.deepEqual(fake.prompts.map((p) => p.app ?? null), [null, "sales_app"]);
+  assert.deepEqual(fake.calls("/api/agent/prompt").map((r) => r.body.app), [null, "sales_app"], "null: the bench folder itself, where the project app's memory counts");
 });
 
 test("an app that holds a link file for the project of its bench is still one app of it, and one with a project of its own is the whole project", async () => {
@@ -126,12 +127,25 @@ test("an app that holds a link file for the project of its bench is still one ap
   const told = async () => {
     fake.reset();
     for (const [event, more] of [["SessionStart", { source: "startup" }], ["UserPromptSubmit", { prompt: "add a field" }]]) await runCli(["hook", event], { env: { ...box.env, CLAUDE_PROJECT_DIR: app }, cwd: app, input: JSON.stringify({ session_id: SESSION_A, cwd: app, hook_event_name: event, ...more }) });
-    return [fake.calls("/api/agent/briefing")[0].query.app ?? null, fake.calls("/api/agent/prompt")[0].body.app ?? null];
+    return [fake.calls("/api/agent/briefing")[0].query.app, fake.calls("/api/agent/prompt")[0].body.app];
   };
+  // the brief narrows the cards to an app; the prompt only names its memory, which lies in this folder whatever the project is
   writeTree(app, link("p_bench"));
-  assert.deepEqual(await told(), [null, null], "the bench has no link: nothing says that they belong together");
+  assert.deepEqual(await told(), [undefined, "renamed_app"], "the bench has no link: nothing says that they belong together");
   writeTree(bench, link("p_bench"));
   assert.deepEqual(await told(), ["renamed_app", "renamed_app"]);
   writeTree(app, link("p_own"));
-  assert.deepEqual(await told(), [null, null], "a project of its own has nothing to narrow");
+  assert.deepEqual(await told(), [undefined, "renamed_app"], "a project of its own has nothing to narrow");
+  updateState((s) => { projectState(s, "p_own").frappeApp = "renamed_app"; }, box.env);      // as `phd link --create` keeps it
+  assert.deepEqual(await told(), [undefined, null], "the project app is this app, so nothing has to be looked up for it");
+});
+
+test("in a clone outside a bench a prompt leaves the app out: nobody knows which one it is", async () => {
+  // null would name the project app there, and Claude would write its notes into the clone of another one (#card1658)
+  const box = sandbox(), clone = makeRepo(path.join(box.root, "code", "renamed_app"), box.env, { "renamed_app/hooks.py": "", ".phd.json": JSON.stringify({ project: "p_bench", url: fake.url }) });
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test box" }, box.env);
+  updateState((s) => { projectState(s, "p_bench").frappeApp = "sales_app"; }, box.env);
+  fake.reset();
+  await runCli(["hook", "UserPromptSubmit"], { env: { ...box.env, CLAUDE_PROJECT_DIR: clone }, cwd: clone, input: JSON.stringify({ session_id: SESSION_A, cwd: clone, hook_event_name: "UserPromptSubmit", prompt: "add a field" }) });
+  assert.equal("app" in fake.calls("/api/agent/prompt")[0].body, false);
 });

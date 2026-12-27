@@ -121,15 +121,15 @@ export async function detectProjectStacks(root) {
 /**
  * For a linked folder: is it (inside) a bench, and which app is the session standing in?
  * `app` is only reported when the project is the BENCH's — an app that is linked as its own project
- * is the whole project, there is nothing to narrow.
+ * is the whole project, there is nothing to narrow. `folder` names the app in both cases.
  */
 export async function benchScope(linkRoot, cwd) {
   const ctx = await benchContext(cwd);
-  if (!ctx) return { bench: null, app: null };
+  if (!ctx) return { bench: null, app: null, folder: null };
   const root = path.resolve(linkRoot), whole = findLink(ctx.bench);
   // `phd link` up to 0.3.6 wrote the project of the bench into the folder of an app too: that is still one app of it (#card1658)
   const part = root === ctx.bench || (whole?.root === ctx.bench && whole.project === findLink(root)?.project);
-  return { bench: ctx.bench, app: part ? ctx.app : null };
+  return { bench: ctx.bench, app: part ? ctx.app : null, folder: ctx.app };
 }
 
 /**

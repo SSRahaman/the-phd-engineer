@@ -51,6 +51,8 @@ another account → the agent mints a new one.
 | `GET /api/agent/accounts?project=` | `phd git account`, `phd status`, `phd doctor`, and the worker of a SessionStart (each project once a day) | → `{ project: { repository, account }, apps: { "<app>": { repository, account } } }`. `account` is a login name or null, `repository` like `github.com/demo-work/backend`. `404` from a dashboard that does not know the question: no account is known then. |
 | `POST /api/agent/prompt` | UserPromptSubmit | `{ projectId, sessionId, prompt, deviceId }` → `{ ok, digest }`. The server logs the prompt (actor "you"); `digest` is printed as `additionalContext`. |
 
+A prompt also carries `app`: the app of a bench whose folder this is, for its steps and its memory. `null` says that the project app counts, in the bench folder and where the project is that one app. In a clone outside a bench it is left out, because the clone can be of any app.
+
 ## Claude Code sessions — `lib/sessions.mjs`, `lib/pull.mjs`, `lib/claudeFiles.mjs`
 
 `POST /api/claude/sync` `{ deviceId, sessionId, cwd, projectId?, gitBranch?, model?, offset, chunk, event? }`

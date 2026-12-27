@@ -1,7 +1,7 @@
 import "server-only";
 import { getDocStore } from "./store";
 import { gitSnapshots, projectFacets, documentationReports } from "./store/collections";
-import { normalizeRepoUrl, type RepoHost } from "./repoUrl";
+import { normalizeRepoUrl, repoSlug, type RepoHost } from "./repoUrl";
 import { getDevice, touchDevice } from "./devices";
 import { notYourDevice, speaksFor } from "./claude/sync";
 import { versionOnly } from "./projectIndex";
@@ -210,14 +210,22 @@ export async function listGitSnapshots(projectId: string): Promise<GitSnapshot[]
 }
 
 /**
- * A computer that linked one app reports that repository without a name. When it lies in `apps/hr_tools`, and the bench on
- * another computer has an app of that name, it is that app (#card1657).
+ * A computer that linked one app reports that repository without a name. It is the app that the bench on another computer has
+ * from the same address, or else in the same folder, `apps/hr_tools` (#card1657).
  * >>> RULE: the folder alone never names it. The project app can be cloned in a folder called `apps` too, under any name.
  */
 function withAppNames(snaps: GitSnapshot[]): GitSnapshot[] {
-  const apps = new Map(snaps.flatMap((s) => s.repos ?? []).flatMap((r) => (r.app ? [[r.app.toLowerCase(), r.app] as const] : [])));
+  const apps = new Map<string, string>(), from = new Map<string, Set<string>>();
+  for (const r of snaps.flatMap((s) => s.repos ?? [])) {
+    if (!r.app) continue;
+    apps.set(r.app.toLowerCase(), r.app);
+    const address = repoSlug(r.webUrl);
+    if (address) from.set(address, (from.get(address) ?? new Set()).add(r.app));
+  }
   if (!apps.size) return snaps;
-  const nameOf = (r: GitRepoState) => r.app ?? apps.get(appFolder(r.root)?.app.toLowerCase() ?? "") ?? null;
+  // two apps from one address: then it does not say which of them this is
+  const fromAddress = (r: GitRepoState) => { const own = from.get(repoSlug(r.webUrl) ?? ""); return own?.size === 1 ? [...own][0] : undefined; };
+  const nameOf = (r: GitRepoState) => r.app ?? fromAddress(r) ?? apps.get(appFolder(r.root)?.app.toLowerCase() ?? "") ?? null;
   return snaps.map((s) => ({ ...s, repos: s.repos?.map((r) => ({ ...r, app: nameOf(r) })) }));
 }
 

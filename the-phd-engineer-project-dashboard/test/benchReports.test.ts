@@ -110,7 +110,15 @@ test("an app that reports alone from another computer is never shown as the proj
   await (await getStore()).updateProject(id, { framework: "frappe", frappeApp: "sales_app" });
   assert.deepEqual(await shown(), [address("sales_app")]);
   assert.deepEqual(await shown("hr_tools"), [address("hr_tools"), address("hr_tools")], "it is that app, on both computers");
-  // a folder with any other name says nothing about its app: it is the project app, as before
+  // in a folder with any other name its address says which app it is
+  await git([{ ...repo(null, "/work/people"), remoteUrl: "git@github.com:demo-work/hr_tools.git" }], OFFICE);
+  assert.deepEqual(await shown(), [address("sales_app")]);
+  assert.deepEqual(await shown("hr_tools"), [address("hr_tools"), address("hr_tools")]);
+  // two apps of the bench can have one address, and then it says nothing
+  await git([...wholeBench(), { ...repo("sales_copy", `${BENCH}/apps/sales_copy`), remoteUrl: address("sales_app") }]);
+  await git([{ ...repo(null, "/work/sales"), remoteUrl: address("sales_app") }], OFFICE);
+  assert.deepEqual(await shown(), [address("sales_app"), address("sales_app")]);
+  // nor does an address that no bench has: it is the project app, as before
   for (const clone of ["/work/sales", "/work/apps/sales"]) {
     await git([repo(null, clone)], OFFICE);
     assert.deepEqual(new Set(await shown()), new Set([address("sales"), address("sales_app")]), clone);
@@ -157,6 +165,22 @@ test("a bench with one app of one's own: that app is its index, also in the firs
   assert.equal((await index(`${BENCH}/apps/sales_app`)).status, 200);
   await facet(["sales_app"]);
   assert.equal((await index(`${BENCH}/apps/sales_app`)).status, 200);
+});
+
+test("the first app of one's own is the index of its bench, also when the bench reported before it was made", async () => {
+  await link(BENCH);
+  await facet([]);
+  assert.equal((await index(BENCH)).status, 200);
+  // >>> RULE: an older phd sends its list of the apps after the index. A refusal here would keep that list old, and refuse for good.
+  assert.equal((await index(`${BENCH}/apps/hr_tools`)).status, 200);
+  assert.equal(await indexed(), `${BENCH}/apps/hr_tools`);
+  for (const stock of ["frappe", "erpnext"]) assert.equal((await index(`${BENCH}/apps/${stock}`)).status, 409, "the list has the one, and the name says it of the other");
+
+  // with another app of one's own on the list nobody can tell the two apart, so the words say what helps
+  await facet(["sales_app"]);
+  const no = await index(`${BENCH}/apps/hr_tools`);
+  assert.equal(no.status, 409);
+  assert.match(no.error, /Run phd link and then phd index in \/home\/alex\/frappe-bench\. If that is refused too, update phd on this computer: open Connect in the dashboard$/);
 });
 
 test("a folder called apps outside a bench says nothing about an app", async () => {

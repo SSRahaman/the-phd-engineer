@@ -8,7 +8,7 @@ import { parseArgs } from "../args.mjs";
 import { reportClaudeFiles } from "../claudeFiles.mjs";
 import { b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, knownLinks, rememberLink } from "../project.mjs";
-import { liveLine } from "../progress.mjs";
+import { liveLine, plural } from "../progress.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { findTranscript, syncSession, transcriptsForRoot, waitingSessions } from "../sessions.mjs";
 import { readState } from "../state.mjs";
@@ -26,9 +26,11 @@ export async function index(argv, ctx) {
   const i = r.index;
   say(`  ${ok("✓")} indexed ${b(r.target)}`);
   say(`    ${i.fileCount} files · ${bytes(i.sizeBytes)} · ${i.techStack.map((t) => t.name).slice(0, 8).join(", ") || "no tech detected"}`);
-  say(`    ${i.features.length} features · ${i.libraries.length} libraries · ${i.depGraph.edges.length} dependency edges from ${i.depGraph.sourceFiles} source files`);
+  say(`    ${plural(i.features.length, "feature")} · ${i.libraries.length} libraries · ${i.depGraph.edges.length} dependency edges from ${i.depGraph.sourceFiles} source files`);
   if (r.rust) say(`    Rust: ${r.rust.crates.length} crate${r.rust.crates.length === 1 ? "" : "s"}${r.rust.toolchain ? ` · toolchain ${r.rust.toolchain}` : ""}${r.rust.edition ? ` · edition ${r.rust.edition}` : ""} · ${r.rust.dependencies.length} dependencies`);
-  if (r.frappe) say(`    Frappe bench: ${r.frappe.apps.length} apps (${r.frappe.apps.filter((a) => a.core).length} core, read-only) · ${r.frappe.sites.length} sites${r.app ? ` · indexed app: ${r.app}` : ""}`);
+  if (r.frappe) say(`    Frappe bench: ${r.frappe.apps.length} apps (${r.frappe.apps.filter((a) => a.core).length} core, read-only) · ${plural(r.frappe.sites.length, "site")}${r.app ? ` · indexed app: ${r.app}` : ""}`);
+  for (const name of r.linked) say(warn(`    ${name}: a link to a folder somewhere else, so it is not in the index. Run phd link and then phd index in that folder`));
+  if (r.frappe && !i.fileCount && !r.linked.length) say(warn("    This bench has no app of your own yet, so the index is empty. Make your first app with bench new-app, then run phd index again"));
   say(dim(`    sent: ${r.sent.map((s) => `PUT …/${s}`).join(", ")}`));
 }
 

@@ -6,14 +6,14 @@
  * shows about the code — tree, tech, crates, branch, changed files — was computed HERE and sent
  * with the device's id and name, so it can say "as of 3 min ago, from Work laptop".
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { projectRepos } from "./git.mjs";
 import { fewAtATime, reportedLogin } from "./gitAccount.mjs";
 import { buildProjectIndex } from "./index/build.mjs";
-import { benchContext, scanBench } from "./index/frappe.mjs";
+import { benchContext, isAppName, isCoreApp, scanBench } from "./index/frappe.mjs";
 import { cacheDir } from "./paths.mjs";
 import { knownLinks } from "./project.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
@@ -60,11 +60,18 @@ async function indexTarget(root, { facet, app, frappeApp }) {
   const own = facet.apps.filter((a) => !a.core).map((a) => a.name);
   const pick = [app, frappeApp].find((n) => n && facet.apps.some((a) => a.name === n)) ?? (own.length === 1 ? own[0] : null);
   if (pick) return { target: path.join(root, "apps", pick), bench: root, app: pick, skipDirs: [] };
+  // Every bench holds Frappe itself, or a link to it, which the list of apps leaves out. Without it this is another project
+  // with a folder `apps`, such as a Django one: all of it counts.
+  if (!existsSync(path.join(root, "apps", "frappe"))) return { target: root, bench: root, app: null, skipDirs: [] };
   // >>> RULE (#card1659): a bench with several of the team's apps and none chosen is the sum of those apps. Never the
   // framework's own (read-only to the AI, and hundreds of thousands of files), and nothing beside `apps/`: `archived`
   // holds every app and site that was ever removed, and tools leave folders such as `flow-server`.
   const inApps = await readdir(path.join(root, "apps"), { withFileTypes: true }).catch(() => []);
-  return { target: root, bench: root, app: null, from: "apps", skipDirs: inApps.filter((d) => d.isDirectory() && !own.includes(d.name)).map((d) => `apps/${d.name}`) };
+  return {
+    target: root, bench: root, app: null, from: "apps", skipDirs: inApps.filter((d) => d.isDirectory() && !own.includes(d.name)).map((d) => `apps/${d.name}`),
+    // The walk follows no link, so a person hears which app of theirs is missing (`bench get-app --soft-link`).
+    linked: inApps.filter((d) => d.isSymbolicLink() && isAppName(d.name) && !isCoreApp(d.name) && existsSync(path.join(root, "apps", d.name, ".git"))).map((d) => d.name),
+  };
 }
 
 /**
@@ -108,5 +115,5 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   sent.push("index");
   if (built.rust) { await api.put(`/api/projects/${id}/facets/rust`, { ...who(cfg), data: built.rust }, { timeoutMs }); sent.push("facets/rust"); }
   stamp(env, projectId, "indexedAt");
-  return { target: t.target, app: t.app ?? null, sent, index, rust: built.rust, frappe: facet, stats: built.stats };
+  return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], sent, index, rust: built.rust, frappe: facet, stats: built.stats };
 }
