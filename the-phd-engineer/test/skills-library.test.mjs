@@ -493,13 +493,21 @@ test("an update reads nothing behind a link in the folder: links that lead round
 });
 
 test("a file that a version sent from here leaves out is not put back by an update, and is called neither missing nor damaged, until the owner has decided (#card1560)", async () => {
-  await skills(["install", "demo-skill"]);
-  const out = "references/guide.md";
-  unlinkSync(userDir("demo-skill", ...out.split("/")));
-  rememberSent(box.env, userDir("demo-skill"), { library: fake.url, name: "demo-skill", digest: "a".repeat(64), label: "v3", seq: 3, brought: [], dropped: [out] });
+  const out = "references/guide.md", { [out]: _, ...left } = V1, lost = () => !existsSync(userDir("demo-skill", ...out.split("/")));
+  /** A new install, the file deleted, and the version without it sent from here: it waits as v3. */
+  const takeOut = async () => {
+    await skills(["remove", "demo-skill", "--force"]); fake.pending.clear(); fake.history.clear();
+    fake.skills.set("demo-skill", { seq: 1, label: "v1", files: { ...V1 } });
+    await skills(["install", "demo-skill"]);
+    unlinkSync(userDir("demo-skill", ...out.split("/")));
+    fake.arrive("demo-skill", { seq: 3, label: "v3", files: left });
+    const digest = manifestDigest("demo-skill", Object.entries(left).map(([p, text]) => ({ path: p, size: Buffer.byteLength(text), sha256: sha(text) })));
+    rememberSent(box.env, userDir("demo-skill"), { library: fake.url, name: "demo-skill", digest, label: "v3", seq: 3, brought: [], dropped: [out] });
+  };
+  await takeOut();
   let r = await skills(["update"]);
   assert.match(r.stdout, /up to date v1/);
-  assert.ok(!existsSync(userDir("demo-skill", ...out.split("/"))));
+  assert.ok(lost());
   r = await skills(["status"]);
   assert.match(r.stdout, /taken out of the skill here, and not decided yet: references\/guide\.md/);
   assert.doesNotMatch(r.stdout, /the next update puts/);
@@ -507,9 +515,24 @@ test("a file that a version sent from here leaves out is not put back by an upda
   fake.skills.set("demo-skill", { seq: 2, label: "v2", files: { ...V1, "SKILL.md": "# second\n" } });       // somebody else's version comes first
   r = await skills(["update"]);
   assert.equal(marker("demo-skill").seq, 2);
-  assert.ok(!existsSync(userDir("demo-skill", ...out.split("/"))), "the removal still waits");
+  assert.ok(lost(), "the removal still waits");
 
   fake.skills.set("demo-skill", { seq: 4, label: "v4", files: { ...V1, "SKILL.md": "# fourth\n" } });       // the owner chose another one, after it
   await skills(["update"]);
   assert.equal(readFileSync(userDir("demo-skill", ...out.split("/")), "utf8"), V1[out]);
+
+  await takeOut(); fake.reject("demo-skill");                                                              // turned down
+  assert.match((await skills(["status"])).stdout, /missing here \(the next update puts it back\): references\/guide\.md/);
+  await skills(["update"]);
+  assert.equal(readFileSync(userDir("demo-skill", ...out.split("/")), "utf8"), V1[out], "as the line before says");
+
+  await takeOut(); fake.publish("demo-skill");                                                             // published
+  r = await skills(["status"]);
+  assert.match(r.stdout, /behind: v1 → v3/);
+  assert.doesNotMatch(r.stdout, /not decided yet|the next update puts/, "decided, and it does not come back");
+  await skills(["update"]);
+  assert.ok(lost());
+
+  fake.reset(); await skills(["update"]); await skills(["status"]);
+  assert.equal(fake.calls("/api/skills/demo-skill", "GET").length, 0, "with nothing taken out, nobody asks what became of it");
 });

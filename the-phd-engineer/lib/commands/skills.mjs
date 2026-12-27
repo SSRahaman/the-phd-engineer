@@ -29,9 +29,9 @@ import { claudeDir, installedSkillDir, PACKAGE_ROOT } from "../paths.mjs";
 import { detectProjectStacks, detectRoot, knownLinks } from "../project.mjs";
 import { skillPaths } from "../stacks.mjs";
 import { loadRegistry } from "../stacksRegistry.mjs";
-import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, leftOut, localState, Refused, removeSkill, reportInstalls, skillsRoot, SkillsBusy, sweepStaging, withSkillsLock } from "../skillsLibrary.mjs";
+import { autoUpdate, applySkill, everyInstall, fetchFiles, fetchLibrary, installedIn, localState, Refused, removalNow, removeSkill, reportInstalls, skillsRoot, SkillsBusy, sweepStaging, withSkillsLock } from "../skillsLibrary.mjs";
 import { checkSkillName, manifestDigest, skillPathKey } from "../skillPaths.mjs";
-import { asKeys, lastSent, rememberSent, rememberTrying } from "../skillsNote.mjs";
+import { asKeys, rememberSent, rememberTrying } from "../skillsNote.mjs";
 import { againstPublished, flagText, MOVED, PushRefused, pushName, pushSkill, readFolder, skillMdProblems } from "../skillsPush.mjs";
 import { syncSkill } from "../skillsSync.mjs";
 import { liveLine, plural, skillProgress } from "../progress.mjs";
@@ -186,7 +186,7 @@ async function update(argv, ctx) {
   if (!todo.length && !unknown.length) return say(`\n  No skill from the library is installed here yet.  ${dim("phd skills list")}\n`);
   const run = async (lock) => {
     const out = [];
-    for (const t of todo) { out.push({ ...(await applySkill({ api, root: roots[t.scope], name: t.name, mode, force: !!args.force, check: !!args.check, install: false, leave: lastSent(ctx.env, path.join(roots[t.scope], t.name), { library: api.url, name: t.name }) })), scope: t.scope }); lock?.touch(); }
+    for (const t of todo) { out.push({ ...(await applySkill({ api, env: ctx.env, root: roots[t.scope], name: t.name, mode, force: !!args.force, check: !!args.check, install: false })), scope: t.scope }); lock?.touch(); }
     return out;
   };
   const results = args.check ? await run(null) : await locked(ctx, (lock) => { for (const scope of scopes) sweepStaging(roots[scope]); return run(lock); });
@@ -445,7 +445,8 @@ async function status(ctx) {
     if (now && now.published.digest !== s.marker.digest) behind++;
     say(`  ${b(printable(s.name))}  ${state}  ${dim(`${SCOPE_WORD[s.scope]}${s.marker.lite ? " · lite" : ""} · ${plural(Object.keys(s.marker.files).length, "file")}`)}`);
     if (changed.length) say(`      ${warn("changed by you:")} ${some(changed)}`);
-    const left = missing.length ? leftOut(ctx.env, s.dir, s.marker) : null, lost = missing.filter((p) => !left.has(skillPathKey(p))), out = missing.filter((p) => left.has(skillPathKey(p)));
+    const removal = missing.length ? await removalNow(api, ctx.env, s.dir, s.marker) : null, left = asKeys(removal?.dropped);
+    const lost = missing.filter((p) => !left.has(skillPathKey(p))), out = removal?.waits ? missing.filter((p) => left.has(skillPathKey(p))) : [];
     if (lost.length) say(dim(`      missing here (the next update puts ${lost.length === 1 ? "it" : "them"} back): ${some(lost)}`));
     if (out.length) say(dim(`      taken out of the skill here, and not decided yet: ${some(out)}`));
   }

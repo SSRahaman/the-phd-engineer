@@ -222,11 +222,24 @@ export function localState(dir, marker) {
 
 /**
  * The files missing from a folder that a version sent from it leaves out (`skillPathKey`), while that version is newer
- * than the one the marker names. The next update does not put them back.
+ * than the one the marker names. This is the note alone; what the owner made of that version says `removalNow`.
  */
 export function leftOut(env, dir, marker) {
   const sent = lastSent(env, dir, { library: marker.library, name: marker.name });
   return sent?.seq > marker.seq ? asKeys(sent.dropped) : new Set();
+}
+
+/**
+ * The version that leaves out files missing here (`leftOut`), while that is so: `waits` until the owner decides, and not when it is
+ * published. Null: no file is missing for that reason, or the owner turned that version down.
+ * >>> WHY the library is asked: the note does not learn what the owner decided. By it alone a file that was turned back into
+ * the skill stayed away for ever, with "up to date" and "not decided yet" (#card1560). Asked only when a file is missing for that reason.
+ */
+export async function removalNow(api, env, dir, marker) {
+  const left = leftOut(env, dir, marker);
+  if (!Object.keys(marker.files).some((p) => left.has(skillPathKey(p)) && !lstatOrNull(path.join(dir, ...p.split("/"))))) return null;
+  const sent = lastSent(env, dir, { library: marker.library, name: marker.name }), v = (await everyVersion(api, marker.name)).find((x) => x.digest === sent.digest);
+  return v?.state === "pending" || v?.state === "published" ? { ...sent, waits: v.state === "pending" } : null;
 }
 
 /** What a device reports to `POST /api/skills/sync`: one entry per installed skill and scope. */
@@ -268,6 +281,22 @@ export async function fetchManifest(api, name, { known = null, seq = null } = {}
   // HERE from the file list; a digest that does not match is a list that was changed on the way.
   if (m.digest !== data.digest) throw new Refused("the file list the dashboard sent does not match its own digest");
   return { seq: data.seq, label: typeof data.label === "string" && data.label ? printable(data.label).slice(0, 40) : `v${data.seq}`, digest: m.digest, files: m.files, bytes: m.bytes };
+}
+
+/**
+ * Every version of the skill, newest first, with its state — to recognise a folder, never to install.
+ * >>> WHY without `published=1`, against the rule at the top: that rule is about files. This
+ * reads names and digests only, and has to know what waits: "you already sent this" is the most
+ * common answer of a sync. A caller who may only read is shown the published version alone.
+ */
+export async function everyVersion(api, name) {
+  let r;
+  try { r = await api.get(`/api/skills/${name}`); }
+  catch (e) { if (e instanceof ApiError && e.status === 404) return []; throw e; }
+  return (Array.isArray(r?.versions) ? r.versions : [])
+    .filter((v) => Number.isSafeInteger(v?.seq) && v.seq > 0 && isSha256(v.digest))
+    .map((v) => ({ seq: v.seq, digest: v.digest, state: v.state, wasPublished: typeof v.publishedAt === "string", label: typeof v.label === "string" && v.label ? printable(v.label).slice(0, 40) : `v${v.seq}` }))
+    .sort((a, b) => b.seq - a.seq);
 }
 
 /** Several downloads told as one movement: files done, bytes arrived. A 500 MB file must not look like a stopped program. */
@@ -399,11 +428,12 @@ function respell(dir, rel) {
  * @param {boolean} [o.install]  false: only update a skill that is already installed
  * @param {ReturnType<typeof readMarker>} [o.as]  the marker to go by instead of the one on disk (`skillsSync.mjs` works one out)
  * @param {object | null} [o.manifest]  the published file list, when the caller fetched it a moment ago
- * @param {{ seq: number, dropped?: string[] } | null} [o.leave]  the version last sent from this folder (`lastSent`). While it is newer than the published one, the files it leaves out are not put back
+ * @param {NodeJS.ProcessEnv | null} [o.env]   when given, files that a version sent from here leaves out are not put back while it waits for the owner (`removalNow`)
+ * @param {{ seq: number, dropped?: string[] } | null} [o.leave]  that version, when the caller knows it. It counts while it is newer than the published one
  * @param {(e: { step: "download", done: number, of: number, bytes: number, ofBytes: number }) => void} [o.onProgress]
  * @returns {Promise<{ name: string, outcome: "installed" | "updated" | "current" | "skipped" | "gone" | "absent", from?: string, to?: string, why?: string, paths?: string[], way?: string | null, written?: number, renamed?: number, removed?: number, cloud?: number, bytes?: number, lite?: boolean, pending?: boolean }>}
  */
-export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true, matchExisting = false, as = null, manifest = null, leave = null, onProgress }) {
+export async function applySkill({ api, root, name, mode = null, force = false, check = false, install = true, matchExisting = false, as = null, manifest = null, env = null, leave = null, onProgress }) {
   const n = checkSkillName(name);
   if (!n.ok) return { name: printable(String(name)).slice(0, 64), outcome: "skipped", why: n.message };
   try {
@@ -425,6 +455,8 @@ export async function applySkill({ api, root, name, mode = null, force = false, 
     const m = manifest ?? await fetchManifest(api, name, { known: canSkip ? marker.digest : null });
     if (m.notModified) return { name, outcome: "current", to: marker.label, lite: marker.lite };
     if (m.gone) return { name, outcome: "gone", why: m.why, from: marker?.label };
+    const removal = env && marker ? await removalNow(api, env, dir, marker) : null;
+    if (removal?.waits) leave = removal;
 
     const checkFolder = () => {
       if (!st) return;
@@ -794,7 +826,7 @@ export async function autoUpdate({ api, env = process.env, deviceId, projectRoot
     sweepStaging(root);
     const existing = new Set(installedIn(root).map(s => s.name));
     for (const name of selected) {
-      take(await applySkill({ api, root, name, mode: existing.has(name) ? null : "full", matchExisting: true, leave: lastSent(env, path.join(root, name), { library: api.url, name }) }));
+      take(await applySkill({ api, root, name, mode: existing.has(name) ? null : "full", matchExisting: true, env }));
     }
   } catch (e) {
     out.error = String(e?.message ?? e).slice(0, 200);

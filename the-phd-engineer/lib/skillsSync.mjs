@@ -62,8 +62,8 @@ import path from "node:path";
 import { ApiError } from "./api.mjs";
 import { sameDashboard } from "./config.mjs";
 import { printable } from "./log.mjs";
-import { checkSkillName, isSha256, liteSkips, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
-import { applySkill, fetchFiles, fetchManifest, markerFor, readMarker, Refused, WAY, writeMarker } from "./skillsLibrary.mjs";
+import { checkSkillName, liteSkips, manifestDigest, SKILL_MARKER_FILE, skillPathKey } from "./skillPaths.mjs";
+import { applySkill, everyVersion, fetchFiles, fetchManifest, markerFor, readMarker, Refused, WAY, writeMarker } from "./skillsLibrary.mjs";
 import { asKeys, lastSent, rememberSent, rememberTold, rememberTrying, told, tried } from "./skillsNote.mjs";
 import { listFolder, MOVED, PushRefused, pushSkill, skillMdProblems, skillText } from "./skillsPush.mjs";
 
@@ -84,22 +84,6 @@ function folderNow(dir, name, library) {
   if (marker?.name !== name) return { marker: null };
   if (!sameDashboard(marker.library, library)) throw new Refused("it was installed from another dashboard", [], `To use it with this dashboard, delete ${SKILL_MARKER_FILE} in its folder, then run this again`);
   return { marker };
-}
-
-/**
- * Every version of the skill, newest first, with its state — to recognise a folder, never to install.
- * >>> WHY without `published=1`, against the rule in skillsLibrary.mjs: that rule is about files. This
- * reads names and digests only, and has to know what waits: "you already sent this" is the most
- * common answer of the command. A caller who may only read is shown the published version alone.
- */
-async function everyVersion(api, name) {
-  let r;
-  try { r = await api.get(`/api/skills/${name}`); }
-  catch (e) { if (e instanceof ApiError && e.status === 404) return []; throw e; }
-  return (Array.isArray(r?.versions) ? r.versions : [])
-    .filter((v) => Number.isSafeInteger(v?.seq) && v.seq > 0 && isSha256(v.digest))
-    .map((v) => ({ seq: v.seq, digest: v.digest, state: v.state, wasPublished: typeof v.publishedAt === "string", label: typeof v.label === "string" && v.label ? printable(v.label).slice(0, 40) : `v${v.seq}` }))
-    .sort((a, b) => b.seq - a.seq);
 }
 
 const byKey = (files) => new Map(files.map((f) => [skillPathKey(f.path), f]));
