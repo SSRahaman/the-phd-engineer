@@ -266,10 +266,10 @@ dashboard's object store (your Google Cloud bucket, S3, or a folder on your Mac 
 | Name a skill in a project's prompt | In the project's **Prompt** tab, type `//` and pick the skill. It is written as `skill:<name>`, and Claude loads it before it starts. |
 | Have Claude write a missing skill | Ask Claude, or start the `write_skill` prompt. Claude looks the subject up at its official sources and proposes the skill; it waits for you. |
 | Put it into Claude Code on one computer | `phd skills install <name>` |
-| Put it on every computer | Open the skill and tick **Install on every linked device**. |
+| Put it on every computer | On the page **Skills**, tick the box beside the skill and choose **Enable auto-sync**. A linked computer gets it when the next Claude Code session starts there. To do it now: `phd skills sync`. |
 | Approve changes | A version sent by Claude or by a computer waits for you, with a note of what changed and where it came from. Open **Skills** and press **Update all**. A version that needs a closer look is shown to you first. |
-| Get the newest version on a computer | Nothing: it arrives when the next Claude Code session starts. To do it now: `phd skills update`. |
-| Go back to an older version | Open the skill, choose the version, and publish it again. |
+| Get the newest version on a computer | A skill with **Auto-sync** gets it by itself when the next Claude Code session starts. For every other skill, run `phd skills update`. |
+| Go back to an older version | Open the skill and scroll down to **Versions**. Choose **Go back to this** beside the version that was good. |
 | Make one skill the same on a computer and here | `phd skills sync <name>`. It gets the newer version, or sends yours for you to publish. If both changed, it stops and lists the files. Update `phd` first on this computer: open **Connect**. |
 | Remove a skill | Delete it on its page. For 30 days it can be restored from **Skills → Deleted**. |
 

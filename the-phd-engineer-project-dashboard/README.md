@@ -69,8 +69,9 @@ every project.
   **Update all** on the Skills page publishes everything waiting in one click; a version that
   pre-approves tools, defines hooks, runs a command on load or seems to hold a credential is
   shown first and published by itself. A token can never publish.
-- **Computers follow.** `phd skills install <name>` puts a skill into Claude Code, and each
-  computer brings its installed skills to the published version when a session starts.
+- **Computers follow.** `phd skills install <name>` puts a skill into Claude Code, and `phd skills update`
+  brings the published version. A skill that the owner marked with **Enable auto-sync** comes to every
+  linked computer by itself, and so do its new versions, when a session starts.
 
 Design and rules: [docs/designs/skills-library.md](docs/designs/skills-library.md). The commands:
 [`../the-phd-engineer/README.md`](../the-phd-engineer/README.md).

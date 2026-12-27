@@ -1,7 +1,7 @@
 /** The Guide names only things that exist: sections, pages, `phd` commands and Claude's tools. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -40,6 +40,23 @@ test("every phd command in the Guide is one the agent has", () => {
   assert.ok(code.length > 30);
   for (const command of code) assert.ok(known.has(command.split(" ")[1]), command);
   for (const flag of ["--update", "--remove", "--fetch", "--delete"]) assert.ok(cli.includes(flag), flag);
+});
+
+test("every button and tab that a guide says to choose or open is on a screen", () => {
+  // GUIDE.md told people to tick "Install on every linked device" long after that box was gone.
+  const files = (dir: string, ending: RegExp) => readdirSync(new URL(dir, import.meta.url), { recursive: true, encoding: "utf8" }).filter((f) => ending.test(f)).map((f) => dir + f);
+  const plain = (text: string) => text.replaceAll("&amp;", "&").replace(/&apos;|&rsquo;|’/g, "'").replace(/\s+/g, " ");
+  const screens = plain(files("../src/", /\.tsx?$/).filter((f) => !f.endsWith("lib/guide.ts")).concat(files("../deploy/", /\.(sh|html|mjs|command)$/)).map(read).concat(GUIDE.map((s) => s.title)).join(" "));
+  const elsewhere = new Set([
+    "Generate new token", "Generate token", "Update token", "Only select repositories", "All repositories",   // GitHub
+    "Open in Cloud Shell", "Get Started",                                                             // Google, Frappe
+    "Delete 1 file", "Reopen into To do", "contact.md", "My website",                                 // put together by the page, or a made-up name
+  ]);
+  const guides = [all, ...["../../GUIDE.md", "../START-HERE.md", ...files("../../phd documentation/user documentation/", /^[^/]+\.md$/)].map(read)];
+  const looked: string[] = [];
+  for (const text of guides) for (const [, words, button] of plain(text).matchAll(/\b(?:choose|press|tick|open)\s+\*\*([^*[]+)\*\*|\*\*([^*[]+)\*\* button/gi)) looked.push(...(words ?? button).split(" → "));
+  assert.ok(looked.length > 200, String(looked.length));
+  assert.deepEqual([...new Set(looked)].filter((words) => !elsewhere.has(words) && !/^(Command|Control|Ctrl|Shift|Option|Return)\b/.test(words) && !screens.includes(words)), []);
 });
 
 test("the last section lists exactly the tools Claude has", () => {

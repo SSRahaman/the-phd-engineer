@@ -13,11 +13,13 @@ You need a Google account and a Google Cloud project with billing turned on.
 
 1. Open **[deploy/README.md](deploy/README.md)** and press **Open in Cloud Shell**. A terminal
    opens in your browser with this project already in it — nothing to install.
-2. Run the one line it shows you:
+2. Run this line. Put in the ID of your project, not its name, and a region such as `europe-west1`:
    ```sh
    ./deploy/deploy.sh --project YOUR-PROJECT --region YOUR-REGION
    ```
-3. Wait for **Done**. It prints two things — keep them:
+3. It shows what it will make and asks **Create what is missing and deploy?** Type `y` and press
+   Return.
+4. Wait for **Done**. It prints two things — keep them:
    - the **address** of your dashboard
    - a **setup code**
 
@@ -33,20 +35,22 @@ never deletes your data.
 1. Open the address.
 2. Type the setup code, your name, your email and a password. You are now the owner. The code is
    used up.
-3. To let someone else in: **Access → People → Invite**, and send them the link.
+3. To let someone else in, open **Access → People** and choose **Invite person**. Type their email
+   address, choose **Create invitation**, then **Copy link**, and send them the link yourself.
 
 ## 3. Connect your computer
 
-On each computer where you use Claude Code, in a terminal, from a copy of this repository:
+On each computer where you use Claude Code, open **Connect** in the dashboard. It shows four commands,
+each in a grey box with a button that copies it. Paste them into Terminal one after the other:
 
-```sh
-npm install -g ./the-phd-engineer
-phd login --url https://YOUR-ADDRESS
-phd setup
-```
-
-`phd login` shows a short code and a link. Open the link (on any device where you are signed in),
-check the code matches, press **Approve**. No password or key is ever typed into the terminal.
+1. The command under **Download and install on macOS or Linux** gets `phd`, the small helper. You need
+   no copy of this repository.
+2. The command under **Keep phd available in every new Terminal window** says nothing, and that is
+   right.
+3. The command under **Sign in to this dashboard** shows a short code and opens a page in your
+   browser. Check that the code is the same there and choose **Approve**. No password or key is ever
+   typed into Terminal.
+4. The command under **Set up Claude Code** adds the skill, the tools and the sync to Claude Code.
 
 Then, in each project's folder:
 
@@ -58,7 +62,8 @@ From now on Claude Code gets that project's rules (its SOP) at the start of ever
 every clean-up of its memory, and with every message — and each conversation is saved to the
 dashboard as it happens.
 
-The **Connect** page in the dashboard shows these same lines with your address filled in.
+The [plain-language guide](../GUIDE.md#4-connect-each-computer-you-use) shows each of these steps with
+a picture.
 
 ## 4. Use it from your phone
 
@@ -96,8 +101,8 @@ npm run import-sqlite -- --db ./data/phd.db --objects ./data/objects --dry-run
 
 ## Trouble?
 
-- **Settings → Cloud** checks the whole installation (database, storage, schedule) and has a
-  **Repair** button.
+- **Settings → Cloud** checks the whole installation (database, storage, schedule). Where it says
+  **Needs attention**, it also says what to do.
 - **`phd doctor`** on a computer checks its connection and prints the fix for each problem.
 - **Lost the setup code before using it?** The deploy README shows how to read it again.
 - **Never paste a token or password into a chat, a card or a note.** If one leaks, revoke it under
