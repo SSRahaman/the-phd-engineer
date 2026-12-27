@@ -1,5 +1,6 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
+import { driveName } from "@/lib/fileName";
 import { driveKey, readDriveFile, storeFile } from "@/lib/storeFile";
 import { json, fail, guard, readJson, actorOf, intoFolder, savedSince } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
@@ -28,7 +29,7 @@ const tooLong = () => fail("A document in the Drive holds at most 500,000 charac
 export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ parentId?: string | null; name?: string; content?: string; id?: string; was?: string }>(req);
-  let name = (b.name || "").trim().replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 160) || "note";
+  let name = driveName(b.name?.trim() || "note");
   if (!/\.md$/i.test(name)) name += ".md";
   const content = String(b.content ?? "");
   if (content.length > MAX_DRIVE_TEXT) return tooLong();

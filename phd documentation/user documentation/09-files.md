@@ -18,7 +18,7 @@ Use **Drive** to organize documents in folders. Use **Files** to find something 
 2. Type `Website handover` in **Folder name** and choose **Create**.
 3. Open **Website handover**. Check the folder path at the top before you upload.
 4. Drag files onto the empty space in the open folder, or onto a folder tile or list row. Check the highlighted destination before releasing. You can also choose **Upload**. While your files are sent, the line above the list says **Uploading files**. You can add more meanwhile. They follow after the first ones. Wait for the confirmation in the same place.
-5. If the folder already has a file with the same name, you are asked once, before anything is sent. **Replace** puts the older file into the Bin. **Keep both** adds a number to the name of the new file, such as `plan 2.md`. **Cancel** uploads nothing. The dashboard writes names only with the letters a to z, numbers, spaces, dots and dashes, and puts `_` in the place of everything else. When your file has another name here because of that, the question shows both.
+5. If the folder already has a file with the same name, you are asked once, before anything is sent. **Replace** puts the older file into the Bin. **Keep both** adds a number to the name of the new file, such as `plan 2.md`. **Cancel** uploads nothing. A file keeps its name in every language. Only signs that a computer cannot have in a file name, such as `:` or `?`, become `_`. When your file has another name here because of that, the question shows both.
 6. Open the file to check it. Keep the original until you have checked the uploaded copy.
 
 ![The question before a file takes the place of another one](screen%20shots/upload-question.png)

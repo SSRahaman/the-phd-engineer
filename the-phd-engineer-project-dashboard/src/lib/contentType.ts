@@ -100,7 +100,7 @@ export function servedType(stored: unknown): string {
 
 /** `attachment` with a file name any browser accepts: an ASCII fallback plus the UTF-8 form. */
 export function attachmentDisposition(name: string): string {
-  const n = name.slice(0, 160);
+  const n = [...name].slice(0, 200).join("");   // longer than any name of the Drive with its number (lib/fileName.ts), so the ending stays
   const ascii = n.replace(/[^\x20-\x7e]|["\\]/gu, "_").trim() || "file";
   let utf8 = "";
   // A lone surrogate (a name set through the API) makes encodeURIComponent throw: the ASCII form is enough then.

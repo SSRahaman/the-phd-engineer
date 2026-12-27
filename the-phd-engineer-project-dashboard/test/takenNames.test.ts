@@ -24,11 +24,13 @@ const { rowsInUse } = await import("./rowsInUse");
 const { deleteForGood } = await import("../src/lib/bin");
 const { listFileInfo } = await import("../src/lib/files");
 const { assetFileName, driveFileName, freeName } = await import("../src/lib/fileName");
+const { assetKey } = await import("../src/lib/storeFile");
 const upload = await import("../src/app/api/drive/upload/route");
 const docs = await import("../src/app/api/drive/doc/route");
 const node = await import("../src/app/api/drive/[id]/route");
 const raw = await import("../src/app/api/drive/[id]/raw/route");
 const newFolder = await import("../src/app/api/drive/folder/route");
+const assetFolders = await import("../src/app/api/projects/[id]/folders/route");
 const uploadAsset = await import("../src/app/api/projects/[id]/assets/route");
 const asset = await import("../src/app/api/assets/[id]/route");
 const trash = await import("../src/app/api/trash/[id]/route");
@@ -263,8 +265,32 @@ test("the older version of an asset waits for its project, and the sentence says
   await clear();
 });
 
+test("a file keeps its name in every script, wherever it comes from (#card1606)", async () => {
+  const drive = PLACES["the Drive"], given = "প্রতিবেদন ১.pdf", file = await read(await drive.send(given, "one"));
+  assert.equal(file.name, given);
+  const header = (await raw.GET(request("/raw?download=1", "GET"), ctx(file.id))).headers.get("content-disposition") ?? "";
+  assert.equal(decodeURIComponent(/filename\*=UTF-8''([^;]+)/.exec(header)?.[1] ?? ""), given, "the download has it too");
+  assert.equal((await read(await drive.send("Größe.txt", "x"))).id, (await read(await drive.send("Gro\u0308ße.txt", "x"))).id, "written in two ways, it is one name");
+  assert.equal((await read(await drive.send(given, "two", "&taken=both"))).name, "প্রতিবেদন ১ 2.pdf");
+  assert.equal((await read(await docs.POST(request("/api/drive/doc", "POST", JSON.stringify({ name: "নোট ১/২", content: "x" }))))).name, "নোট ১_২.md");
+
+  await assetFolders.POST(request("/folders", "POST", JSON.stringify({ path: "ছবি/লোগো" })), ctx(projectId));
+  assert.ok((await store.listFolders(projectId)).some((f) => f.path === "ছবি/লোগো"), "a folder of assets keeps its letters too");
+  const logo = await (await uploadAsset.POST(request(`/x?folder=${encodeURIComponent("ছবি/লোগো")}&name=${encodeURIComponent("লোগো ১.png")}`, "POST", "png"), ctx(projectId))).json() as { folder: string; name: string };
+  assert.deepEqual([logo.folder, logo.name], ["ছবি/লোগো", "লোগো_১.png"]);
+  await clear();
+});
+
 test("the names a file gets", async () => {
-  assert.deepEqual([driveFileName("C:\\Users\\me\\Größe 1.pdf"), driveFileName("a/b/c.txt"), driveFileName(""), assetFileName("my logo.png")], ["Gr__e 1.pdf", "c.txt", "file", "my_logo.png"]);
+  const drive: Array<[string, string]> = [
+    ["C:\\Users\\me\\Größe 1.pdf", "Größe 1.pdf"], ["Gro\u0308ße.pdf", "Größe.pdf"], ["প্রতিবেদন র\u200d্যাব.pdf", "প্রতিবেদন র\u200d্যাব.pdf"], ["تقرير 2.pdf", "تقرير 2.pdf"],
+    ["a/b/c.txt", "c.txt"], ["", "file"], ["..", "file"], ['a:b?"x"*.txt', "a_b__x__.txt"], ["photo\u202egnp.exe", "photognp.exe"], [" Screenshot 4.15\u202fPM.png", "Screenshot 4.15 PM.png"], ["a\ud800b.txt", "a_b.txt"],
+  ];
+  for (const [given, name] of drive) assert.equal(driveFileName(given), name, JSON.stringify(given));
+  assert.deepEqual(["my logo.png", "লোগো (২).png", "../x&y.svg"].map(assetFileName), ["my_logo.png", "লোগো__২_.png", "x_y.svg"], "no sign that means something in an address");
+  assert.deepEqual([[..."ক".repeat(300) + ".pdf"].join(""), "x".repeat(300)].map((n) => [...driveFileName(n)].length), [160, 160]);
+  assert.match(driveFileName(`${"ক".repeat(300)}.pdf`), /ক\.pdf$/, "a long name keeps its ending");
+  assert.match(assetKey("p1", "লোগো ২.png"), /^assets\/p1\/[\w-]+\/[_.\w-]+\.png$/, "the storage name stays plain: some disks take 255 bytes");
   const free = (used: string[], name: string) => freeName(name, async (names) => names.filter((n) => used.includes(n)));
   assert.deepEqual(await Promise.all([free([], "plan.md"), free(["plan.md"], "plan.md"), free(["plan.md", "plan 2.md"], "plan.md"), free(["README"], "README"), free([".env"], ".env")]), ["plan.md", "plan 2.md", "plan 3.md", "README 2", ".env 2"]);
   assert.equal(await free(["a.txt", ...Array.from({ length: 40 }, (_, i) => `a ${i + 2}.txt`)], "a.txt"), "a 42.txt", "asked for twenty at a time");
