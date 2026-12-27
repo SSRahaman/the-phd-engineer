@@ -1,0 +1,173 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+/*
+  #card1370: "Nothing in memory yet." stood on the screen when the request had only failed, and an open page did
+  not read again when the connection was back. Here: what `useFetched` keeps, when it asks again, and what
+  `LoadFailed` says. The hook runs in the real React, in a component that draws nothing, so no browser is needed.
+  How the server is looked for is in liveUpdates.test.ts.
+*/
+
+// ── a stand-in for the page ──
+class FakeSource {
+  static CLOSED = 2;
+  static made: FakeSource[] = [];
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor() { FakeSource.made.push(this); }
+  addEventListener() {}
+  close() { this.readyState = 2; }
+}
+// React waits on message ports in a test. Real ones would keep this file running after its last case.
+class Ports { port1: { onmessage?: () => void } = {}; port2 = { postMessage: () => setImmediate(() => this.port1.onmessage?.()) }; }
+const listeners: Record<string, () => void> = {};
+const nothing = { addEventListener() {}, removeEventListener() {} };
+let writing = false;
+const page = { ...nothing, nodeType: 9, hidden: false, activeElement: null, defaultView: null, querySelector: () => (writing ? {} : null) };
+const box = { ...nothing, nodeType: 1, nodeName: "DIV", tagName: "DIV", textContent: "", ownerDocument: page };
+Object.assign(globalThis, { ...nothing, addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, document: page, window: globalThis, EventSource: FakeSource, MessageChannel: Ports, HTMLIFrameElement: class {}, IS_REACT_ACT_ENVIRONMENT: true });
+
+interface Failed { stale: boolean; status: number; busy: boolean; onRetry(): void }
+interface Result { data: unknown; failed: Failed | null; reload(): void }
+const root = path.resolve(import.meta.dirname, "..");
+const ui = await (async () => {
+  const { build } = await import("esbuild");
+  const out = await build({
+    stdin: {
+      contents: `
+        import { act, createElement } from "react";
+        import { createRoot } from "react-dom/client";
+        import { renderToStaticMarkup } from "react-dom/server";
+        import { LoadFailed } from "@/components/ui/LoadFailed";
+        import { useFetched } from "@/components/ui/useFetched";
+        export { WAITS_S } from "@/lib/liveConnection";
+        export const html = (props) => renderToStaticMarkup(createElement(LoadFailed, props));
+        export { act };
+        export function show(box, onResult) {
+          const root = createRoot(box);
+          const Probe = ({ url }) => { onResult(useFetched(url)); return null; };
+          return { draw: (url) => act(async () => root.render(createElement(Probe, { url }))), leave: () => act(async () => root.unmount()) };
+        }`,
+      resolveDir: root, loader: "tsx", sourcefile: "load-failed.tsx",
+    },
+    bundle: true, write: false, format: "cjs", platform: "node", jsx: "automatic", logLevel: "silent",
+    define: { "process.env.NODE_ENV": '"development"' },
+  });
+  const dir = mkdtempSync(path.join(os.tmpdir(), "phd-load-failed-"));
+  try {
+    const file = path.join(dir, "ui.cjs");
+    writeFileSync(file, out.outputFiles[0].text);
+    return createRequire(import.meta.url)(file) as {
+      WAITS_S: number[]; act(fn: () => Promise<void> | void): Promise<void>; html(props: object): string;
+      show(box: object, onResult: (r: Result) => void): { draw(url: string | null): Promise<void>; leave(): Promise<void> };
+    };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+})();
+
+/** One component on the screen, and a server that answers with what `next` holds: a value, a status, or nobody. */
+type Answer = { data: unknown } | { status: number } | "nobody" | "never";
+let next: Answer = { data: [] };
+const asked: { url: string; signal?: AbortSignal | null }[] = [];
+globalThis.fetch = (async (url: string, init?: RequestInit) => {
+  asked.push({ url, signal: init?.signal });
+  if (next === "never") return new Promise(() => {});
+  if (next === "nobody") throw new TypeError("Failed to fetch");
+  return "data" in next ? Response.json(next.data) : new Response("", { status: next.status });
+}) as typeof fetch;
+
+async function open(url: string | null, first: Answer) {
+  next = first; asked.length = 0; FakeSource.made.length = 0; writing = false;
+  const now: { r: Result } = { r: null! };
+  const part = ui.show(box, (r) => { now.r = r; });
+  await part.draw(url);
+  return {
+    ...part,
+    get data() { return now.r.data; },
+    get failed() { return now.r.failed && { stale: now.r.failed.stale, status: now.r.failed.status, busy: now.r.failed.busy }; },
+    reload: (answer: Answer) => { next = answer; return ui.act(async () => now.r.reload()); },
+    retry: (answer: Answer) => { next = answer; return ui.act(async () => now.r.failed!.onRetry()); },
+  };
+}
+/** The server answers the page's question whether it is there. */
+const reached = (answer: Answer) => { next = answer; return ui.act(async () => { const es = FakeSource.made.at(-1)!; es.onopen!(); es.onerror!(); }); };
+const sinceThen = async (fn: () => unknown) => { const before = asked.length; await fn(); return asked.length - before; };
+
+test("a request that failed is no empty list", async () => {
+  const memory = await open("/memory", { status: 500 });
+  assert.equal(memory.data, null);
+  assert.deepEqual(memory.failed, { stale: false, status: 500, busy: false });
+  await memory.retry({ data: [] });
+  assert.deepEqual([memory.data, memory.failed], [[], null], "now it is known that there is nothing");
+  assert.equal(asked.length, 2);
+  assert.ok(asked.every((a) => a.signal), "a line that hangs ends too");
+  await memory.leave();
+});
+
+test("what is on the screen stays when it cannot be read again", async () => {
+  const memory = await open("/memory", { data: ["a fact"] });
+  await memory.reload({ status: 500 });
+  assert.deepEqual([memory.data, memory.failed], [["a fact"], { stale: true, status: 500, busy: false }]);
+  await memory.retry("never");
+  assert.deepEqual([memory.data, memory.failed], [["a fact"], { stale: true, status: 500, busy: true }], "the button says that it is being asked");
+  await memory.draw("/memory?app=shop");
+  assert.deepEqual([memory.data, memory.failed], [undefined, null], "another list begins anew: loading, not failed");
+  await memory.leave();
+});
+
+test("nobody answered: the server is looked for, and the list is read once it is there", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 });
+  const memory = await open("/memory", "nobody");
+  assert.deepEqual(memory.failed, { stale: false, status: 0, busy: false });
+  assert.equal(FakeSource.made.length, 0);
+  await ui.act(async () => t.mock.timers.tick(ui.WAITS_S[0] * 1000));
+  assert.equal(FakeSource.made.length, 1);
+  writing = true;       // Memory always has a text field on it. There is no list yet that an editor could stand in.
+  assert.equal(await sinceThen(() => reached({ data: ["a fact"] })), 1);
+  assert.deepEqual([memory.data, memory.failed], [["a fact"], null]);
+  await memory.leave();
+});
+
+test("the connection was gone: a list on the screen is read again once, and never under an open editor", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() + 86_400_000 });   // long after the page was read
+  const notes = await open("/notes", { data: ["one"] });
+  const { online, focus } = listeners;
+  focus();
+  assert.equal(await sinceThen(() => reached({ data: ["one", "two"] })), 0, "an ordinary return reads nothing: reads cost money");
+  t.mock.timers.tick(20_000);
+  online();
+  assert.equal(await sinceThen(() => reached({ data: ["one", "two"] })), 1);
+  assert.deepEqual(notes.data, ["one", "two"]);
+
+  t.mock.timers.tick(20_000);
+  writing = true;
+  online();
+  assert.equal(await sinceThen(() => reached({ data: ["three"] })), 0, "it waits");
+  assert.equal(await sinceThen(() => notes.draw("/notes")), 0);
+  writing = false;
+  assert.equal(await sinceThen(() => notes.draw("/notes")), 1, "the editor is closed: what was held back is made");
+  assert.deepEqual(notes.data, ["three"]);
+  assert.equal(await sinceThen(() => notes.draw("/notes")), 0);
+  await notes.leave();
+});
+
+test("the sentence says what could not be loaded and why, with the button", () => {
+  const failed = { stale: false, status: 0, busy: false, onRetry() {} };
+  const all = ui.html({ what: "The memory", ...failed });
+  assert.match(all, /class="panel".*The memory could not be loaded\..*The server could not be reached\. Check the connection and try again\..*<button[^>]*>Try again<\/button>/);
+  assert.match(ui.html({ what: "The memory", ...failed, status: 500 }), /The server answered with an error\./);
+  assert.match(ui.html({ what: "The memory", ...failed, status: 403 }), /You do not have permission for this, or your sign-in has expired\./);
+
+  const part = ui.html({ what: "The connected projects", line: true, ...failed });
+  assert.match(part, /^<div class="notice notice-action" role="status"><p>The connected projects could not be loaded\. The server could not be reached\./);
+  assert.doesNotMatch(part, /panel|empty/, "in a panel: one line, no panel in a panel");
+
+  const old = ui.html({ what: "The memory", ...failed, stale: true });
+  assert.match(old, /class="notice notice-action" role="status"><p>The memory could not be read again\. You see what was loaded before\.<\/p><button/);
+  assert.match(ui.html({ what: "The memory", ...failed, stale: true, status: 401 }), /could not be read again\. You do not have permission/, "trying again does not help here");
+  assert.match(ui.html({ what: "The memory", ...failed, busy: true }), /<button[^>]* disabled=""[^>]*>Trying again<\/button>/);
+});
