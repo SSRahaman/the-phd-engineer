@@ -53,7 +53,8 @@ export const fieldText = (f: ApiField): string => `${f.type || "no type"}${f.to 
 /* ── what changed ─────────────────────────────────────────────────────────────────────────────── */
 
 type Lists = Pick<AppApi, "functions" | "docTypes" | "left">;
-interface Change { text: string; breaks: boolean }
+/** `breaks`: a program that calls the old form no longer works. */
+export interface Change { text: string; breaks: boolean }
 const code = (s: string) => `\`${s.replaceAll("`", "'")}\``;
 
 /** What two versions of one list have, by name: in both, only in the old one, only in the new one. */
@@ -105,7 +106,7 @@ function docTypeChanges(was: ApiDocType, now: ApiDocType): Change[] {
  * What is new, what changed and what is gone, one sentence each. First what breaks an app that calls the old form: a phone keeps
  * an old version for weeks. A description that changed, and a function that stands on another line, are no change.
  */
-export function changesOf(was: Lists, now: Lists): string[] {
+export function changesOf(was: Lists, now: Lists): Change[] {
   const f = pairs(...upTo(was.functions, now.functions, was.left.functions > 0, now.left.functions > 0));
   const d = pairs(...upTo(was.docTypes, now.docTypes, was.left.docTypes > 0, now.left.docTypes > 0));
   const all: Change[] = [
@@ -113,7 +114,7 @@ export function changesOf(was: Lists, now: Lists): string[] {
     ...f.both.flatMap(([a, b]) => functionChanges(a, b)), ...d.both.flatMap(([a, b]) => docTypeChanges(a, b)),
     ...f.fresh.map((x) => ({ text: `New function ${code(x.name)}`, breaks: false })), ...d.fresh.map((x) => ({ text: `New DocType ${code(x.name)}`, breaks: false })),
   ];
-  return [...all.filter((c) => c.breaks), ...all.filter((c) => !c.breaks)].map((c) => c.text);
+  return [...all.filter((c) => c.breaks), ...all.filter((c) => !c.breaks)];
 }
 
 /* ── finding ──────────────────────────────────────────────────────────────────────────────────── */

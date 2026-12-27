@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
-import { askFor, changesOf, type ApiArg, type ApiDocType, type ApiEntry, type ApiField, type ApiFunction, type AppApi, type ConnectedApp } from "./appApiText";
+import { askFor, changesOf, type Change, type ApiArg, type ApiDocType, type ApiEntry, type ApiField, type ApiFunction, type AppApi, type ConnectedApp } from "./appApiText";
 import { connectedRefs, type ConnectedRef } from "./connections";
 import { isoOrNull, type FacetStamp } from "./deviceData";
 import { fmtRelative } from "./fmt";
@@ -29,8 +29,8 @@ import type { Project } from "./store/types";
  * all other text is one line and cut, and a text in a default is taken out again: somebody may have put a key there.
  */
 
-/** The same numbers as in the agent (`API_LIMITS` in its lib/index/frappeApi.mjs). */
-const MAX = { functions: 300, docTypes: 200, fields: 80, args: 40, choices: 40 };
+/** The same numbers as in the agent (`API_LIMITS` in its lib/index/frappeApi.mjs). One choice more: the last one is "…" when phd cut them. */
+const MAX = { functions: 300, docTypes: 200, fields: 80, args: 40, choices: 41 };
 /** Lists that are kept: for the branches of one app, and for a whole project. The oldest go first. */
 const MAX_BRANCHES = 4, MAX_LISTS = 40;
 /** The store takes 900,000 bytes. A letter can take three, and most of a list is names. */
@@ -114,42 +114,44 @@ const same = (a: { app: string; branch: string | null }) => (b: { app: string; b
 
 /**
  * Store what an app offers now, and tell the projects that are connected to it what is new, what changed and what is gone.
- * → the entry that stays, when this list is older than that one, or null.
+ * → the entry that stays, when this list is not taken, or null.
  *
  * >>> RULE: the first list of an app, and of a branch, is no change.
- * >>> RULE: a list from ANOTHER computer whose last commit is older is not taken. That computer has not run `git pull`, and the
- * others would hear that functions are gone which are all there.
+ * >>> RULE: a list from ANOTHER computer is not taken when its last commit is older, and on the same commit only when it takes
+ * nothing away. That computer has not run `git pull`, or somebody works on something on the first one that is not committed yet:
+ * the others would hear that functions are gone which are all there.
  */
 export async function saveAppApi(project: Project, sent: NonNullable<ReturnType<typeof cleanAppApi>>, by: Omit<FacetStamp, "at">): Promise<ApiEntry | null> {
   const docs = await getDocStore(), coll = projectFacets(project.id), { commitAt, ...list } = sent;
-  const hash = createHash("sha256").update(JSON.stringify(list)).digest("hex"), id = `api.${randomUUID()}`;
+  const hash = createHash("sha256").update(JSON.stringify(list)).digest("hex"), id = `api.${randomUUID()}`, of = same(list);
   const entry: Listed = {
     app: list.app, branch: list.branch, functions: list.functions.length, docTypes: list.docTypes.length, left: list.left,
     commitAt, deviceId: by.deviceId, deviceName: by.deviceName, at: new Date().toISOString(), id, hash,
   };
-  let known: Listed | undefined, stays: Listed | null = null, dropped: Listed[] = [], stored = false;
-  for (let again = true; again;) {
-    again = false;
-    await changeDoc<Lists>(docs, coll, LISTS, (row) => {
-      const lists = row?.lists ?? [], rest = lists.filter((l) => !same(entry)(l));
-      known = lists.find(same(entry));
-      stays = known?.commitAt && commitAt && known.deviceId !== by.deviceId && commitAt < known.commitAt ? known : null;
-      if (stays) return null;
-      if (known?.hash === hash) return { lists: [{ ...entry, id: known.id }, ...rest] };
-      // The list is stored before anything names it, and only when it holds something new.
-      if (!stored) { again = true; return null; }
-      const ofApp = rest.filter((l) => l.app === list.app).slice(0, MAX_BRANCHES - 1);
-      const kept = [entry, ...rest.filter((l) => l.app !== list.app || ofApp.includes(l))].slice(0, MAX_LISTS);
-      dropped = lists.filter((l) => !kept.some((k) => k.id === l.id));
-      return { lists: kept };
-    });
-    if (again) { await docs.set(coll, id, { ...list }); stored = true; }
+  const there = (await docs.get<Lists>(coll, LISTS))?.lists.find(of) ?? null;
+  const other = there?.commitAt && commitAt && there.deviceId !== by.deviceId ? there.commitAt : null, behind = !!other && commitAt! < other;
+  if (there?.hash === hash) {
+    if (!behind) await changeDoc<Lists>(docs, coll, LISTS, (row) => (row?.lists.some((l) => l.id === there.id) ? { lists: [{ ...entry, id: there.id }, ...row.lists.filter((l) => !of(l))] } : null));
+    return null;
   }
-  const was = known as Listed | undefined;
-  if (stays || was?.hash === hash) { if (stored) await docs.delete(coll, id); return stays; }   // another computer was faster
-  const before = was && await docs.get<List>(coll, was.id);
-  await Promise.all(dropped.map((l) => docs.delete(coll, l.id)));
-  if (before) await tellConnected(project, list, changesOf(before, list));
+  if (there && behind) return there;
+  const was = there && await docs.get<List>(coll, there.id), changes = was ? changesOf(was, list) : [];
+  if (there && other === commitAt && changes.some((c) => c.breaks)) return there;
+
+  await docs.set(coll, id, { ...list });      // before anything names it
+  let dropped: Listed[] | null = null;
+  await changeDoc<Lists>(docs, coll, LISTS, (row) => {
+    const lists = row?.lists ?? [], rest = lists.filter((l) => !of(l));
+    if ((lists.find(of)?.id ?? null) !== (there?.id ?? null)) { dropped = null; return null; }
+    const ofApp = rest.filter((l) => l.app === list.app).slice(0, MAX_BRANCHES - 1);
+    const kept = [entry, ...rest.filter((l) => l.app !== list.app || ofApp.includes(l))].slice(0, MAX_LISTS);
+    dropped = lists.filter((l) => !kept.some((k) => k.id === l.id));
+    return { lists: kept };
+  });
+  // Another computer was faster: this list is compared with the one that is there now.
+  if (!dropped) { await docs.delete(coll, id); return saveAppApi(project, sent, by); }
+  await Promise.all((dropped as Listed[]).map((l) => docs.delete(coll, l.id)));
+  await tellConnected(project, list, changes);
   return null;
 }
 
@@ -165,13 +167,13 @@ const NAMED = 8;
 const code = (s: string) => `\`${s.replaceAll("`", "'")}\``;
 
 /** One entry in the log of each connected project, however many changes there are, and the same for its next session. */
-async function tellConnected(project: Project, list: List, changes: string[]): Promise<void> {
+async function tellConnected(project: Project, list: List, changes: Change[]): Promise<void> {
   if (!changes.length) return;
   const store = await getStore(), docs = await getDocStore();
   const to = new Set(buildsOn(project, list.app, await connectedRefs(project, list.app)).map((r) => r.projectId));
-  const more = changes.length - NAMED, branch = list.branch ? ` on branch ${code(list.branch)}` : "";
-  const action = `**${oneLine(project.name, 80)}** (#${project.ref}) changed what its app ${code(list.app)} offers${branch}:\n\n${changes.slice(0, NAMED).map((c) => `- ${c}`).join("\n")}${more > 0 ? `\n- and ${more} more` : ""}\n\nThe whole list is in that project under **Code → Frappe**.`;
-  const news: ApiNews = { at: new Date().toISOString(), from: project.id, name: oneLine(project.name, 80), ref: project.ref, app: list.app, branch: list.branch, changes: changes.slice(0, NAMED), count: changes.length };
+  const named = changes.slice(0, NAMED).map((c) => c.text), more = changes.length - NAMED, branch = list.branch ? ` on branch ${code(list.branch)}` : "";
+  const action = `**${oneLine(project.name, 80)}** (#${project.ref}) changed what its app ${code(list.app)} offers${branch}:\n\n${named.map((c) => `- ${c}`).join("\n")}${more > 0 ? `\n- and ${more} more` : ""}\n\nThe whole list is in that project under **Code → Frappe**.`;
+  const news: ApiNews = { at: new Date().toISOString(), from: project.id, name: oneLine(project.name, 80), ref: project.ref, app: list.app, branch: list.branch, changes: named, count: changes.length };
   for (const projectId of to) {
     await store.addLog({ projectId, actor: "phd", action });
     await changeDoc<{ items: ApiNews[]; revision?: string }>(docs, projectFacets(projectId), NEWS, (row) => ({ items: [news, ...(row?.items ?? [])].slice(0, MAX_NEWS) }));
@@ -193,7 +195,7 @@ const BRIEF_APPS = 3, BRIEF_NEWS = 3, NEWS_CHARS = 420;
 /**
  * What a session start says about the Frappe apps on either side of a connection.
  * >>> RULE: both sides hear their half. A phone keeps an old version of an app for weeks, so the app of the bench may only grow;
- * and what is in an app on a phone can be read by everybody who installs it.
+ * and what is in an app on a phone, or in a page, can be read by everybody who has it.
  */
 export function appsForBrief(project: Project, app: string | null, { refs, news }: Awaited<ReturnType<typeof withNews>>): string[] {
   const there = refs.filter((r) => r.projectId !== project.id && hasFramework(r.framework, "frappe")).slice(0, BRIEF_APPS);
@@ -201,7 +203,7 @@ export function appsForBrief(project: Project, app: string | null, { refs, news 
   const what = (n: ApiNews) => { const s = n.changes.join("; "); return s.length > NEWS_CHARS ? `${cut(s, NEWS_CHARS).replace(/[^;]*$/, "")} …` : s; };
   return [
     ...(there.length ? [
-      `Functions and DocTypes there: ${there.map((r) => askFor(r)).join(" or ")}. Read what is there before you call it. Never put an API secret into this app: whoever installs it can read it.`,
+      `Functions and DocTypes there: ${there.map((r) => askFor(r)).join(" or ")}. Read what is there before you call it. Never put an API secret into code that runs on a phone or in a browser: anybody can read it there.`,
       ...news.slice(0, BRIEF_NEWS).map((n) => `- ${fmtRelative(n.at)}, ${n.app} (#${n.ref})${n.branch ? ` on branch ${n.branch}` : ""} changed: ${what(n)}${n.count > n.changes.length ? ` and ${n.count - n.changes.length} more` : ""}`),
     ] : []),
     ...(here ? [`Others build on ${app ?? project.frappeApp ?? "the apps of this bench"}, and a phone keeps an old version of an app for weeks. In whitelisted functions and in DocTypes: add, do not rename or remove. When something must go, tell the person first, and name who uses it.`] : []),
