@@ -12,9 +12,9 @@ With `PHD_LIVE_UPDATES=1` the board also follows the shared `/api/live` stream. 
 
 **What is shown is the server’s newest answer, with the moves made on this page on top of it** (`boardStore.ts`). An answer takes a move off the pile only when the move was saved before the board was asked for. So an answer that is older than a move cannot put its card back. While a card is in the hand the board stands still, and what came meanwhile is shown after the drop.
 
-Moves go to the server in the order they were made, each when the one before is answered: the server counts a place as it finds the lane. After the last one the board is read once. A page that is closed sends what still waits at once.
+Moves go to the server in the order they were made, each when the one before is answered: the server counts a place as it finds the lane. After the last one the board is read once. A page that is closed sends what still waits at once. The order counts for the board, not for the page: a page that was left goes on sending, and the same board on the next page waits for it.
 
-After the browser’s **Back**, Next shows a page with the answer of its first visit, however old. `useBoard` finds the board of that visit by this very answer. The moves are there at once, and one read brings what else has changed. Home reads its page once more for the same reason (`LiveRefresh`). A page opened by a link is new and reads nothing more.
+After the browser’s **Back**, Next shows a page with the last answer it got, however old. `useBoard` finds the board of that visit by this very answer, so it keeps the board under each answer the page gets. The moves are there at once, and one read brings what else has changed. Home reads its page once more for the same reason (`LiveRefresh`). A page opened by a link is new. It reads once more only when moves of the page before were still on their way.
 
 **Refresh** cancels any queued reload and reads immediately. Keep the last board on failure and show a message. Search, app scope and kind filters stay local.
 

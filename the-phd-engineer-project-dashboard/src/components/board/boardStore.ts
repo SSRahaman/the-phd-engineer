@@ -16,6 +16,9 @@ import { withMoves, type BoardData, type Move } from "./model";
 export interface BoardState { board: BoardData; loading: boolean; failed: boolean }
 export type BoardStore = ReturnType<typeof boardStore>;
 
+/** The last move of each board on its way to the server. By the board, because a page that was left goes on sending. */
+const onTheWay = new Map<string, Promise<Reply>>();
+
 export function boardStore(initial: BoardData) {
   let state: BoardState = { board: initial, loading: false, failed: false };
   let answer = initial;
@@ -23,7 +26,6 @@ export function boardStore(initial: BoardData) {
   let asked = 0, held = false, wanted = false, left = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const readers = new Set<() => void>();
-  let before: Promise<Reply> | undefined; // the last move on its way to the server
 
   function set(change: Partial<BoardState>) {
     state = { ...state, ...change };
@@ -71,12 +73,12 @@ export function boardStore(initial: BoardData) {
     draw();
     let going: Promise<Reply> | undefined;
     const go = () => (going ??= send("PATCH", `/api/cards/${m.cardId}`, { toColumnId: m.laneId, toPosition: m.at, note }));
-    const sent = before ? before.then(go) : go();
-    before = sent;
+    const before = onTheWay.get(initial.id), sent = before ? before.then(go) : go();
+    onTheWay.set(initial.id, sent);
     window.addEventListener("pagehide", go);
     const reply = await sent;
     window.removeEventListener("pagehide", go);
-    if (before === sent) before = undefined;
+    if (onTheWay.get(initial.id) === sent) onTheWay.delete(initial.id);
     if (reply.ok) mine.saved = true;
     else { moves = moves.filter((x) => x !== mine); draw(); }
     if (readers.size && moves.every((x) => x.saved)) void reload();
@@ -87,7 +89,10 @@ export function boardStore(initial: BoardData) {
     state: () => state,
     subscribe(read: () => void) {
       readers.add(read);
-      if (left) { left = false; schedule(); } // back on the screen: things may have changed while nobody looked
+      const others = moves.every((m) => m.saved) && onTheWay.get(initial.id); // moves of another page, which this one does not know
+      if (others) void others.then(() => { if (readers.size) schedule(); });
+      else if (left) schedule(); // back on the screen: things may have changed while nobody looked
+      left = false;
       return () => {
         readers.delete(read);
         if (!readers.size) { left = true; clearTimeout(timer); }

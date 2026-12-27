@@ -123,6 +123,35 @@ test("the server gets the moves in the order they were made, each when the one b
   assert.equal(seen.filter((s) => s.startsWith("a1")).length, 0);
   void store.move(to("a3", "work"));
   assert.equal(lines().at(-1), "PATCH cards/a3", "with none before it, a move is sent at once");
+  await last().answer(200); // left open, it would hold up the moves of the next test: the board is the same
+});
+
+test("the same board on the next page: its moves come after those that still wait on the page before, and it asks when they are saved", async () => {
+  const { store, leave } = open();
+  void store.move(to("a1", "work")); void store.move(to("a2", "work", 1));
+  leave();
+  const next = boardStore(start), away = next.subscribe(() => {});
+  assert.equal(lanes(next.state().board), "a1 a2 a3 |  | ", "opened by a link, it came without them");
+  void next.move(to("a2", "test"));
+  assert.deepEqual(lines(), ["PATCH cards/a1"], "sent at once, the older move of a2 would be the last one the server hears");
+  for (const i of [0, 1, 2]) await sent[i].answer(200);
+  assert.deepEqual(lines(), ["PATCH cards/a1", "PATCH cards/a2", "PATCH cards/a2", "GET boards/b"]);
+  assert.equal(sent[2].body?.toColumnId, "test");
+  away();
+  void store.move(to("a3", "work"));
+  const third = boardStore(start), gone = third.subscribe(() => {});
+  await wait();
+  await last().answer(200);
+  await wait();
+  assert.deepEqual(lines().slice(4), ["PATCH cards/a3", "GET boards/b"], "with no move of its own it asks once, when the last one is saved");
+  void third.move(to("a3", "test"));
+  gone();
+  next.subscribe(() => {});
+  await wait();
+  assert.equal(lines().at(-1), "PATCH cards/a3", "the browser's Back to the page before: asked now, the answer would not hold that move");
+  await last().answer(200);
+  await wait();
+  assert.equal(lines().at(-1), "GET boards/b");
 });
 
 test("a page that is closed sends the moves that still wait, each once", async () => {
@@ -185,6 +214,18 @@ test("after the browser's Back the board shows the moves made on the first visit
   assert.equal(now(), "a3 | a2 | a1");
   await wait();
   assert.equal(sent.length, 2, "once");
+});
+
+test("back on the board while its own move still waits: it asks once, when the move is saved", async () => {
+  const { store, leave, now } = open();
+  void store.move(to("a1", "work"));
+  leave();
+  store.subscribe(() => {});
+  await wait();
+  assert.deepEqual([now(), lines()], ["a2 a3 | a1 | ", ["PATCH cards/a1"]]);
+  await last().answer(200);
+  await wait();
+  assert.deepEqual(lines(), ["PATCH cards/a1", "GET boards/b"]);
 });
 
 /** The hook as a page uses it, with the real React. A page that draws nothing needs hardly any DOM. */
