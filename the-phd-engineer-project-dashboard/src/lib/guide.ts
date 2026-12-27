@@ -62,7 +62,7 @@ You can use the dashboard without the helper. You need it only where Claude Code
     id: "first-steps",
     group: "Start here",
     title: "Your first steps",
-    body: `Follow the steps in order. The first three need only a browser.
+    body: `Follow the steps in order. The first three need only a browser. Press a picture to see it large.
 
 ### 1. Make a project
 
@@ -96,6 +96,7 @@ Now say how you will know that the result is right. Claude reads this before it 
 2. Under **Description**, choose **Add description**.
 3. Write what should happen, such as: pressing Contact opens the contact form.
 4. Choose **Save description**.
+5. Close the card with the cross at the top.
 
 ### 3. Read the rules Claude will follow
 
@@ -111,18 +112,19 @@ Follow [Connect a computer](/guide?section=connect). You do this once for each c
 2. Type \`claude\` and press Return. Claude Code starts.
 3. Type a request in your own words, such as "Work on the first card in To do", and press Return.
 
-**You should see** the card move to **Working on it** on the board. The conversation appears in [Sessions](/sessions).
+**You should see** the card move to **Working on it** on the board. If the board is open already, choose **Refresh**. The conversation appears in [Sessions](/sessions).
 
 ### 6. Check the result
 
 When the card reaches the **UAT** column, it is your turn.
 
 1. Open the card.
-2. Under **History**, read the note from Claude. It says how to check the result.
+2. Scroll down to **History** and read the note from Claude. It says how to check the result.
 3. Try the result.
 4. If it is right, choose **Accept**. The card moves to **Done**, and you are finished.
 5. If it is not, write what is wrong in the box under **Review**.
-6. Choose **Request rework**. The card goes back to **Working on it**, and Claude reads your note first.
+6. Choose **Request rework**. The card goes back to **Working on it**.
+7. Ask Claude to go on, as in step 5. It reads your note first.
 
 ![A card in UAT, with the box under Review, its buttons and the note from Claude under History](/guide/check-card.webp)`,
   },
@@ -188,16 +190,16 @@ When the card reaches the **UAT** column, it is your turn.
 
 ![The form of a new card, with a title, the type Task and the button Add card](/guide/card-form.webp)
 
-Then open the card, choose **Add description** and write what should happen when it is finished. You can also ask Claude to add a card.
+Then open the card, choose **Add description**, write what should happen when it is finished and choose **Save description**. You can also ask Claude to add a card.
 
 ### Check finished work
 
 1. Open a card in **UAT**.
-2. Under **History**, read the note from Claude. It says how to check the result.
+2. Scroll down to **History** and read the note from Claude. It says how to check the result.
 3. Try the result.
 4. If it is right, choose **Accept**. The card moves to **Done**. Only you can do this.
 5. If something is wrong, write what it is in the box under **Review**.
-6. Choose **Request rework**. The card goes back to **Working on it**, and Claude sees your words with its next message.
+6. Choose **Request rework**. The card goes back to **Working on it**, and Claude sees your words with the next message you send it.
 
 ![A card in UAT, with the box under Review, its buttons and the note from Claude under History](/guide/check-card.webp)
 
