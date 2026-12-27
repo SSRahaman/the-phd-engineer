@@ -46,6 +46,8 @@ A copied prompt has a short list called **Load these skills before you start**. 
 2. Choose **Remove** next to a skill that does not belong there. It stays off the list, even when Claude uses it again.
 3. Choose **Add back** if you change your mind.
 
+![The skills used in a project. One of them says why it is not in the prompt](screen%20shots/prompt-skills.png)
+
 To ask for one skill by name, type `//` in the request and choose it. When Claude learns something a skill does not hold, the prompt asks it to send a new version. That version waits for the owner.
 
 ## Start Claude while the dashboard does not answer
