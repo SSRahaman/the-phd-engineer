@@ -117,7 +117,7 @@ function Retention() {
       <header className="panel-header"><h2 id="settings-retention" className="section-title">Retention</h2></header>
       {failed && <LoadFailed what="The file settings" {...failed} />}
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Field label="Unused attachments, days" hint="An attachment that no card, note, doc, conversation or unsent request shows is removed after this long. 0 keeps them.">
+        <Field label="Unused attachments, days" hint="Pasted files that nothing uses are removed after this long. 0 keeps them.">
           <input className="input w-short" type="number" min={0} inputMode="numeric" value={shown.attachments} onChange={(e) => setDraft({ ...draft, attachments: e.target.value })} />
         </Field>
         <Field label="Bin, days" hint="Deleted things stay restorable this long. 0 keeps them until you empty the bin.">

@@ -61,13 +61,13 @@ The Bin is part of the dashboard. For a copy outside of it, [download a backup](
 
 **Delete forever** removes the selected item permanently. **Empty bin** removes everything in the Bin. Avoid both while trying to recover work.
 
-A project that is deleted forever takes everything that was kept for it along: its files, its prompt, requests nobody sent yet and the access you gave to guests. Two things stay. Conversations with Claude stay under [Sessions](07-sessions.md) until you remove them there. Pictures that were pasted into cards and notes are cleaned up separately, as **Unused attachments** below.
+A project that is deleted forever takes everything that was kept for it along: its files, its prompt, requests nobody sent yet, the access you gave to guests, and what you deleted in it earlier and still have in the Bin. Two things stay. Conversations with Claude stay under [Sessions](07-sessions.md) until you remove them there. Pictures that were pasted into cards and notes are cleaned up separately, as **Unused attachments** below.
 
 ## Decide how long to keep deleted items
 
 Open [Settings → Files](https://phd-engineer-322707862847.asia-south1.run.app/settings?tab=files). Write down the current values before changing them.
 
-- **Unused attachments, days** controls how long to keep attachments no card, note or document uses. Enter `0` to keep them.
+- **Unused attachments, days** controls how long to keep pasted files [that nothing uses](#delete-pasted-files-that-nothing-uses). Enter `0` to keep them.
 - **Bin, days** controls how long deleted items stay available to restore. Enter `0` to keep them until you empty the Bin.
 
 Choose **Save** only after checking both values. Shortening either period can affect older items at the next cleanup. Keeping more files uses storage. These settings cannot recover files that were already removed.
