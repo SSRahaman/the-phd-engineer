@@ -1,6 +1,9 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import { register } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 // `next` names its files without the ending; the bundler adds it (the same hook as in devicePause.test.ts).
 register("data:text/javascript," + encodeURIComponent(`
@@ -19,7 +22,8 @@ register("data:text/javascript," + encodeURIComponent(`
 */
 
 process.env.PHD_DB_BACKEND = "memory";
-process.env.PHD_STORAGE_BACKEND = "memory";
+process.env.PHD_OBJECTS_BACKEND = "fs";
+process.env.PHD_DATA_DIR = mkdtempSync(path.join(tmpdir(), "phd-app-api-"));
 process.env.PHD_SECRET = "test-secret-for-the-lists-of-apps";
 process.env.PHD_MODE = "hosted";
 process.env.PHD_PUBLIC_URL = "https://phd.example.com";
@@ -27,6 +31,8 @@ process.env.PHD_PUBLIC_URL = "https://phd.example.com";
 const { NextRequest } = await import("next/server");
 const { default: proxy } = await import("../src/proxy");
 const { agentBriefing, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
+const { buildBriefing } = await import("../src/lib/briefing");
+const { getTemplate } = await import("../src/lib/promptTemplate");
 const { signPrincipal, readPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
 const { ANSWER_CHARS } = await import("../src/lib/appApiText");
 const { registerDevice } = await import("../src/lib/devices");
@@ -35,7 +41,7 @@ const { projectFacets } = await import("../src/lib/store/collections");
 const { buildTools } = await import("../src/app/api/mcp/tools");
 const route = await import("../src/app/api/projects/[id]/app-api/route");
 const trashRoute = await import("../src/app/api/trash/[id]/route");
-after(() => resetStores());
+after(() => { resetStores(); rmSync(process.env.PHD_DATA_DIR!, { recursive: true, force: true }); });
 
 const SITE = "https://phd.example.com", LAPTOP = "dev-laptop", OFFICE = "dev-office";
 const caller = (scopes: ("read" | "write")[]) => ({ [PRINCIPAL_HEADER]: signPrincipal({ kind: "token", userId: "u_me", name: "me", email: null, role: "member", scopes, tokenId: "t_me", deviceId: null }), "content-type": "application/json" });
@@ -74,6 +80,13 @@ test("one list for each app comes back as it was sent, with who sent it, and the
   assert.ok(!JSON.stringify(lists).includes("hash") && !JSON.stringify(lists).includes("api."), "how it is stored is nobody's business");
   assert.equal((await get(bench, "?app=OTHER_APP")).api.app, "other_app");
   assert.deepEqual([(await get(bench, "?app=nothing")).api, (await get(phone)).api], [null, null]);
+});
+
+test("a choice list that phd cut still says that it goes on, and a DocType keeps a long name", async () => {
+  const name = "Shop Order Item Extra Fee For Each Delivery Day", choices = [...Array.from({ length: 40 }, (_, i) => `Choice ${i}`), "…"];
+  await put(bench, list([], [dt(name, [{ name: "kind", type: "Select", choices }])]));
+  const { api: { docTypes: [d] } } = await get(bench);
+  assert.deepEqual([d.name, d.fields[0].choices], [name, choices]);
 });
 
 test("nothing a repository holds gets through as anything but one short line, and no text of a default at all", async () => {
@@ -142,8 +155,9 @@ test("a project that builds on the app gets one entry for all changes: what brea
 
 test("every kind of change is said in one plain sentence", async () => {
   const { changesOf } = await import("../src/lib/appApiText");
-  const say = (was: object, now: object) => changesOf(list([was as Fn]) as never, list([now as Fn]) as never).map((s) => s.replaceAll("shop_api.api.", ""));
-  const field = (was: object, now: object) => changesOf(list([], [dt("Order", [was])]) as never, list([], [dt("Order", [now])]) as never);
+  const texts = (was: object, now: object) => changesOf(was as never, now as never).map((c) => c.text);
+  const say = (was: object, now: object) => texts(list([was as Fn]), list([now as Fn])).map((s) => s.replaceAll("shop_api.api.", ""));
+  const field = (was: object, now: object) => texts(list([], [dt("Order", [was])]), list([], [dt("Order", [now])]));
   assert.deepEqual(say(fn("f"), fn("f", [{ name: "a", default: "1" }])), ["`f` takes a new argument `a`"]);
   assert.deepEqual(say(fn("f"), fn("f", [{ name: "**kwargs" }])), ["`f` takes a new argument `**kwargs`"]);
   assert.deepEqual(say(fn("f", [{ name: "a", default: "1" }]), fn("f", [{ name: "a" }])), ["`f` now needs `a`"]);
@@ -157,7 +171,7 @@ test("every kind of change is said in one plain sentence", async () => {
   assert.deepEqual(field({ name: "a", type: "Select", choices: ["x", "y"] }, { name: "a", type: "Select", choices: ["x"] }), ["The field `a` of DocType `Order` has other choices now"]);
   assert.deepEqual(field({ name: "a", type: "Data" }, { name: "a", type: "Data", required: true }), ["The field `a` of DocType `Order` is required now"]);
   assert.deepEqual(field({ name: "a", type: "Data", required: true }, { name: "a", type: "Data" }), ["The field `a` of DocType `Order` is no longer required"]);
-  assert.deepEqual(changesOf(list([], [dt("Order")]) as never, list([], [dt("Order", [{ name: "a", type: "Data", required: true }])]) as never), ["DocType `Order` has a new field `a`, and needs it"]);
+  assert.deepEqual(texts(list([], [dt("Order")]), list([], [dt("Order", [{ name: "a", type: "Data", required: true }])])), ["DocType `Order` has a new field `a`, and needs it"]);
 });
 
 test("two hundred changes at once are one entry with a number", async () => {
@@ -202,6 +216,50 @@ test("a computer that has not pulled does not tell everybody that new functions 
   assert.match((await log(phone))[0], /`shop_api\.api\.b` is gone/);
 });
 
+test("work that is not committed yet is not called gone by another computer on the same commit", async () => {
+  const same = { commitAt: "2026-12-09T10:00:00.000Z" };
+  await put(bench, list([fn("a"), fn("b")], [], same), { device: OFFICE });
+  const without = await put(bench, list([fn("a"), fn("mine")], [], same));
+  assert.deepEqual([without.kept, without.from, (await get(bench)).api.functions.length, await log(phone)], [true, "office", 2, []]);
+  const docs = await getDocStore(), stored = async () => (await docs.query(projectFacets(bench))).length;
+  assert.equal(await stored(), 2, "and nothing of it is left in the store");
+  assert.equal((await put(bench, list([fn("a"), fn("b"), fn("mine")], [], same))).kept, undefined, "this one has everything, and more");
+  assert.match((await log(phone))[0], /:\n\n- New function `shop_api\.api\.mine`\n\n/);
+  assert.equal((await put(bench, list([fn("a")], [], { commitAt: "2026-12-10T10:00:00.000Z" }), { device: OFFICE })).kept, undefined);
+  assert.match((await log(phone))[0], /`shop_api\.api\.b` is gone/, "a newer commit has the last word");
+});
+
+test("a computer that has not pulled, where the list is the same, is not told to pull and does not count as the newest", async () => {
+  await put(bench, list([fn("a")], [], { commitAt: "2026-12-09T10:00:00.000Z" }), { device: OFFICE });
+  assert.equal((await put(bench, list([fn("a")], [], { commitAt: "2026-12-08T10:00:00.000Z" }))).kept, undefined);
+  const { api } = await get(bench);
+  assert.deepEqual([api.deviceName, api.commitAt], ["office", "2026-12-09T10:00:00.000Z"]);
+});
+
+test("a list that arrives while another computer sends one is compared with that one, and the entry always names a list that is there", async () => {
+  const docs = await getDocStore(), real = docs.get.bind(docs);
+  /** Sends `mine`. As soon as the server has read what is there, another computer sends `theirs`. */
+  const between = async (mine: object, theirs: object) => {
+    let first = true;
+    docs.get = (async (coll: string, id: string) => {
+      const row = await real(coll, id);
+      if (first && id === "appApis") { first = false; await put(bench, theirs, { device: OFFICE }); }
+      return row;
+    }) as typeof docs.get;
+    try { return await put(bench, mine); } finally { docs.get = real; }
+  };
+  const names = async () => (await get(bench)).api?.functions.map((f: Fn) => f.name.slice(13));
+  await put(bench, list([fn("a")]));
+  await between(list([fn("a")]), list([fn("a"), fn("b")]));      // the same as before, and it has just been replaced
+  assert.deepEqual(await names(), ["a", "b"]);
+  await between(list([fn("a"), fn("b"), fn("c")]), list([fn("a"), fn("b"), fn("d")]));
+  assert.deepEqual(await names(), ["a", "b", "d"], "on the same commit it would take d away");
+  await between(list([fn("a"), fn("b"), fn("d"), fn("e")]), list([fn("a"), fn("b"), fn("d"), fn("dd")], [], { commitAt: null }));
+  assert.deepEqual(await names(), ["a", "b", "d", "e"]);
+  assert.match((await log(phone))[0], /- `shop_api\.api\.dd` is gone\n- New function `shop_api\.api\.e`\n/);
+  assert.equal((await docs.query(projectFacets(bench))).length, 2, "one list, and the entry that names it");
+});
+
 test("of a list that was cut, a name behind its end is not called new, and not gone", async () => {
   const cut = { left: { functions: 9, docTypes: 0 } };
   await put(bench, list([fn("a"), fn("b"), fn("m")], [dt("Order", [{ name: "x", type: "Data" }], { more: 3 })], cut));
@@ -225,13 +283,20 @@ test("a session start in the phone app says where to look, what changed and what
   await put(bench, list([fn("a")])); await put(bench, list([fn("a", [{ name: "note" }])]));
   const ref = (await store.getProjectInfo(bench))!.ref, brief = (await agentBriefing(phone))!.text;
   assert.ok(brief.includes(`phd_app_api { projectId: "#${ref}" }`), brief);
-  assert.match(brief, /Never put an API secret into this app/);
+  assert.match(brief, /Never put an API secret into code that runs on a phone or in a browser: anybody can read it there\./);
   assert.match(brief, /- just now, shop_api \(#proj\d+\) on branch main changed: `shop_api\.api\.a` needs a new argument `note`$/m);
   assert.doesNotMatch(brief, /Others build on/);
   for (const app of ["shop_api", null]) assert.match((await agentBriefing(bench, { app }))!.text, /Others build on shop_api, and a phone keeps an old version[^\n]*add, do not rename or remove\./);
   assert.doesNotMatch((await agentBriefing(bench, { app: "hr_tools" }))!.text, /Others build on/, "nobody is connected to this one");
   const alone = await project("Notes", { framework: "nextjs" });
   assert.doesNotMatch((await agentBriefing(alone.id))!.text, /phd_app_api|Others build/);
+});
+
+test("Claude without phd reads where to look as well: in the mission of a card and in the prompt a person copies", async () => {
+  const ref = (await store.getProjectInfo(bench))!.ref, line = `  - functions and DocTypes: \`phd_app_api { projectId: "#${ref}" }\``;
+  assert.ok((await buildBriefing(phone))!.connectedText.split("\n").includes(line));
+  assert.ok((await getTemplate(phone)).connected.split("\n").includes(line));
+  assert.doesNotMatch((await buildBriefing(bench))!.connectedText, /phd_app_api/, "a phone app has no such list");
 });
 
 test("the brief of a project with long memory still says what it is connected to, and stays within its limit", async () => {
