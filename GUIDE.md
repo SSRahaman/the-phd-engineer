@@ -61,9 +61,19 @@ the app. It never deletes your data.
 ## 3. Make it yours
 
 1. Open the address in your browser.
-2. Type the setup code, your name, your email and a password. You are now the **owner**.
-   The code then stops working, so nobody else can use it.
-3. To let someone in: **Access → People → Invite**, then send them the link.
+2. Type the setup code, your name, your email and a new password.
+3. Choose **Create owner account**.
+
+![The page Set up this workspace, filled in, with the button Create owner account](phd%20documentation/user%20documentation/screen%20shots/first-sign-in.webp)
+
+You should see the empty dashboard. You are now the **owner**. The code stops working, so nobody else can use it.
+
+To let someone in:
+
+1. Open **Access → People** and choose **Invite person**.
+2. Type the person's email address.
+3. Choose **Create invitation**.
+4. Choose **Copy link** and send the link to the person yourself. It works once.
 
 **Optional: sign in with Google or GitHub.** Email and password works without this. If you
 want the Google or GitHub button, follow "Sign in with Google or GitHub" in the
@@ -107,33 +117,43 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 ### Once per Mac or Linux computer
 
-1. Make sure Node.js 18 or newer, npm, curl, Git and Claude Code are installed.
-2. Open **Connect** on your dashboard. Copy **Download and install on macOS or Linux** and paste it into Terminal from **any folder**. Wait for the version number. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
-3. Copy the `phd login --url` command from Connect into the same Terminal window. Check that the codes match and approve the computer in your browser.
-4. After Terminal confirms sign-in, run `phd setup` once to enable Claude Code tools, session uploads and Git updates. You can close the browser.
-5. On a Mac, run this line once, so that every new Terminal window knows `phd`. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
+Make sure Node.js 18 or newer, Git and Claude Code are installed. Open **Connect** on your dashboard. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-   ```sh
-   echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-   ```
+1. Run the command under **Download and install on macOS or Linux**. It ends with a version number. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
+2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
+3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
+4. Run the command under **Set up Claude Code**. It enables Claude Code tools, session uploads and Git updates. You can close the browser afterwards.
 
-**Skip the local install commands if you used the download.** If you already have the PhD Engineer repository and prefer to install from it, expand **Install from an existing local copy** on Connect. Choose one command matching your folder in place of step 2. Keep that copy on disk.
+![The page Connect with its four commands and the copy button of each](phd%20documentation/user%20documentation/screen%20shots/connect-commands.webp)
+
+**Skip the local install commands if you used the download.** If you already have the PhD Engineer repository and prefer to install from it, expand **Install from an existing local copy** on Connect. Choose one command matching your folder in place of step 1. Keep that copy on disk.
 
 ### Updates on each computer
 
-**Dashboard** — Save any edits and reload a browser tab that has been open since before release notices were introduced. Future releases are detected when the live connection opens or reconnects, including when you return to a hidden tab. An untouched page may reload by itself. If you see **Dashboard update available**, save your work and select **Reload dashboard**.
+**Dashboard.** An open dashboard checks for a new release when you come back to its tab. An untouched page may reload by itself. If you see **Dashboard update available**, save your work and choose **Reload dashboard**.
 
-**Agent** — On the computer named in the update notice, open **Connect** and refresh the page. Under **Download and install on macOS or Linux**, click the two overlapping squares at the right of the first grey command box. Paste the private command into Terminal from any folder and press **Return** to start the update. The command expires after 15 minutes.
+**Agent.** You update it yourself.
 
-The command updates `phd` and the PhD Engineer skill that Claude Code uses. Look for a line such as `✓ skill: 0.3.2 → 0.3.3`, then restart Claude Code. Your existing sign-in and project links stay in place, and background sync if you switched it on yourself. If Terminal says **Background sync is off from now on**, an older version had switched it on without asking. [See the update steps with pictures](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
+1. In **Devices**, look for **Update to** beside a computer.
+2. On that computer, open **Connect**, copy the first command again and run it in Terminal. Any folder will do.
+3. Restart Claude Code.
 
-**Project SOP** — Each linked checkout gets its project’s rules when you start Claude Code online with the PhD Engineer hooks installed. To get the latest rules and documentation once, run `phd context pull` inside that linked Git folder. You can close your browser.
+![Devices with the link Update to 0.3.6 in Connect beside Office Mac](phd%20documentation/user%20documentation/screen%20shots/devices-update.webp)
+
+Look for a line such as `✓ skill: 0.3.5 → 0.3.6`: the command updates `phd` and the PhD Engineer skill that Claude Code uses. Your sign-in and project links stay in place, and background sync if you switched it on yourself. If Terminal says **Background sync is off from now on**, an older version had switched it on without asking. [More on updates](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
+
+**Project SOP.** Each linked checkout gets its project’s rules when you start Claude Code online with the PhD Engineer hooks installed. To get the latest rules and documentation once, run `phd context pull` inside that linked Git folder. You can close your browser.
 
 ### Once per project folder
 
-1. Open your actual Git project on the new laptop. If its files are missing, first clone or transfer that project. On a Mac, type `cd` and a space in Terminal, drag the folder from Finder and press Return.
-2. Run `phd link` in that folder. Choose the **existing project** to keep its board and documentation. If you know its reference, you can use a command such as `phd link --project proj1` instead. Choose `n` only for a new project.
-3. Run `phd status` to check the folder and project name, then `phd doctor` to check the connection. Open a fresh Claude Code session there.
+The project's files have to be on this computer. If they are missing, first clone or transfer the project.
+
+1. Open Terminal in the folder of your Git project. On a Mac, type `cd` and a space, drag the folder from Finder into Terminal and press Return.
+2. Run `git status`. If it says **not a git repository**, this may be the wrong folder. Only for a brand-new project, run `git init` here.
+3. Run `phd link`. Type the number that stands in front of the **existing project** to keep its board and documentation, and press Return. Type `n` only for a new project. If you know its short name, a command such as `phd link --project proj1` does the same.
+4. Run `phd doctor` and look for **All good**. Open a new Claude Code session there.
+
+![Terminal with git status and phd link, where 3 was typed for the project My website](phd%20documentation/user%20documentation/screen%20shots/link-folder.webp)
 
 **The laptop asks the dashboard only while you work in Claude Code.** See [Control background sync](#control-background-sync) for how to refresh one project at once, or to have the laptop look for changes every minute.
 
@@ -204,20 +224,11 @@ Each computer has its own setting. **Devices** shows **Background sync on** or *
 
 1. Open Terminal in your linked project. On a Mac, you can type `cd` followed by a space, drag the project folder from Finder into Terminal and press Return.
 2. Run `phd status`. Check the project name and folder before continuing. If you see the wrong project, change folders.
-3. Run `phd context sync` and wait for the result. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check.
+3. Run `phd context sync` and wait for the word **Synced**.
 
-For example, if your linked folder is called **My website** on the Desktop, start here.
+![Terminal with phd status, then phd context sync that ends with Synced](phd%20documentation/user%20documentation/screen%20shots/sync-once.webp)
 
-```sh
-cd "$HOME/Desktop/My website"
-phd status
-```
-
-After confirming the project name, run this command.
-
-```sh
-phd context sync
-```
+To see it in the dashboard, open the project, then **Knowledge → Docs**, and choose **Refresh status**. It shows the last check of each computer.
 
 **While it runs**, Terminal shows each step. A project with thousands of pages takes some minutes the first time. After that only changed files are sent.
 
@@ -325,6 +336,10 @@ gcloud storage buckets update gs://YOUR-PROJECT-phd-files --versioning
   "Updates on each computer"). If you installed from your own copy of this repository, pull the
   latest copy, then run `npm install -g ./the-phd-engineer && phd setup --update`. The second half on its
   own does not update `phd`. If Terminal answers **unknown option**, `phd` is still the older one.
+
+**Settings → Cloud** looks like this. **Working** needs nothing. **Needs attention** says below the name what to do.
+
+![Settings with the tab Cloud, where each part says Working or Needs attention](phd%20documentation/user%20documentation/screen%20shots/cloud-checks.webp)
 
 ### Cleaning up after trying it on a Mac
 

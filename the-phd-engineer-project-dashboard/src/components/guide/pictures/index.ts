@@ -1,7 +1,45 @@
 /* Written by scripts/guide-pictures/run.mjs. Do not edit. */
 import type { ShippedPicture } from "../../MarkdownViewer";
+import accessPeople from "./access-people.webp";
+import accessPeopleDark from "./access-people.dark.webp";
 import addCard from "./add-card.webp";
 import addCardDark from "./add-card.dark.webp";
+  "/guide/access-people.webp": { light: accessPeople, dark: accessPeopleDark },
+  "/guide/add-card.webp": { light: addCard, dark: addCardDark },
+  "/guide/backup-download.webp": { light: backupDownload, dark: backupDownloadDark },
+  "/guide/bin-restore.webp": { light: binRestore, dark: binRestoreDark },
+  "/guide/board-words.webp": { light: boardWords, dark: boardWordsDark },
+  "/guide/board.webp": { light: board, dark: boardDark },
+  "/guide/card-form.webp": { light: cardForm, dark: cardFormDark },
+  "/guide/check-card.webp": { light: checkCard, dark: checkCardDark },
+  "/guide/claude-log.webp": { light: claudeLog, dark: claudeLogDark },
+  "/guide/cloud-checks.webp": { light: cloudChecks, dark: cloudChecksDark },
+  "/guide/connect-commands.webp": { light: connectCommands, dark: connectCommandsDark },
+  "/guide/device-offline.webp": { light: deviceOffline, dark: deviceOfflineDark },
+  "/guide/devices-update.webp": { light: devicesUpdate, dark: devicesUpdateDark },
+  "/guide/docs-read.webp": { light: docsRead, dark: docsReadDark },
+  "/guide/doctor-fix.webp": { light: doctorFix, dark: doctorFixDark },
+  "/guide/doctor-good.webp": { light: doctorGood, dark: doctorGoodDark },
+  "/guide/drive-upload.webp": { light: driveUpload, dark: driveUploadDark },
+  "/guide/files-unused.webp": { light: filesUnused, dark: filesUnusedDark },
+  "/guide/first-sign-in.webp": { light: firstSignIn, dark: firstSignInDark },
+  "/guide/home.webp": { light: home, dark: homeDark },
+  "/guide/invite-person.webp": { light: invitePerson, dark: invitePersonDark },
+  "/guide/link-folder.webp": { light: linkFolder, dark: linkFolderDark },
+  "/guide/mac-setup-backup.webp": { light: macSetupBackup, dark: macSetupBackupDark },
+  "/guide/new-project.webp": { light: newProject, dark: newProjectDark },
+  "/guide/phd-pull.webp": { light: phdPull, dark: phdPullDark },
+  "/guide/search-box.webp": { light: searchBox, dark: searchBoxDark },
+  "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
+  "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
+  "/guide/share-docs.webp": { light: shareDocs, dark: shareDocsDark },
+  "/guide/skill-add.webp": { light: skillAdd, dark: skillAddDark },
+  "/guide/skill-publish.webp": { light: skillPublish, dark: skillPublishDark },
+  "/guide/skills-auto-sync.webp": { light: skillsAutoSync, dark: skillsAutoSyncDark },
+  "/guide/sop-add-step.webp": { light: sopAddStep, dark: sopAddStepDark },
+  "/guide/sop-edit-step.webp": { light: sopEditStep, dark: sopEditStepDark },
+  "/guide/sync-once.webp": { light: syncOnce, dark: syncOnceDark },
+export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
 import backupDownload from "./backup-download.webp";
 import backupDownloadDark from "./backup-download.dark.webp";
 import binRestore from "./bin-restore.webp";
@@ -16,30 +54,36 @@ import checkCard from "./check-card.webp";
 import checkCardDark from "./check-card.dark.webp";
 import claudeLog from "./claude-log.webp";
 import claudeLogDark from "./claude-log.dark.webp";
+import cloudChecks from "./cloud-checks.webp";
+import cloudChecksDark from "./cloud-checks.dark.webp";
+import connectCommands from "./connect-commands.webp";
+import connectCommandsDark from "./connect-commands.dark.webp";
+import deviceOffline from "./device-offline.webp";
+import deviceOfflineDark from "./device-offline.dark.webp";
+import devicesUpdate from "./devices-update.webp";
+import devicesUpdateDark from "./devices-update.dark.webp";
 import docsRead from "./docs-read.webp";
 import docsReadDark from "./docs-read.dark.webp";
+import doctorFix from "./doctor-fix.webp";
+import doctorFixDark from "./doctor-fix.dark.webp";
+import doctorGood from "./doctor-good.webp";
+import doctorGoodDark from "./doctor-good.dark.webp";
 import driveUpload from "./drive-upload.webp";
 import driveUploadDark from "./drive-upload.dark.webp";
 import filesUnused from "./files-unused.webp";
 import filesUnusedDark from "./files-unused.dark.webp";
+import firstSignIn from "./first-sign-in.webp";
+import firstSignInDark from "./first-sign-in.dark.webp";
 import home from "./home.webp";
 import homeDark from "./home.dark.webp";
+import invitePerson from "./invite-person.webp";
+import invitePersonDark from "./invite-person.dark.webp";
+import linkFolder from "./link-folder.webp";
+import linkFolderDark from "./link-folder.dark.webp";
 import macSetupBackup from "./mac-setup-backup.webp";
 import macSetupBackupDark from "./mac-setup-backup.dark.webp";
 import newProject from "./new-project.webp";
 import newProjectDark from "./new-project.dark.webp";
-  "/guide/add-card.webp": { light: addCard, dark: addCardDark },
-  "/guide/backup-download.webp": { light: backupDownload, dark: backupDownloadDark },
-  "/guide/bin-restore.webp": { light: binRestore, dark: binRestoreDark },
-  "/guide/board-words.webp": { light: boardWords, dark: boardWordsDark },
-  "/guide/board.webp": { light: board, dark: boardDark },
-  "/guide/card-form.webp": { light: cardForm, dark: cardFormDark },
-  "/guide/check-card.webp": { light: checkCard, dark: checkCardDark },
-  "/guide/claude-log.webp": { light: claudeLog, dark: claudeLogDark },
-  "/guide/docs-read.webp": { light: docsRead, dark: docsReadDark },
-  "/guide/drive-upload.webp": { light: driveUpload, dark: driveUploadDark },
-  "/guide/files-unused.webp": { light: filesUnused, dark: filesUnusedDark },
-export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
 import phdPull from "./phd-pull.webp";
 import phdPullDark from "./phd-pull.dark.webp";
 import searchBox from "./search-box.webp";
@@ -60,17 +104,6 @@ import sopAddStep from "./sop-add-step.webp";
 import sopAddStepDark from "./sop-add-step.dark.webp";
 import sopEditStep from "./sop-edit-step.webp";
 import sopEditStepDark from "./sop-edit-step.dark.webp";
-  "/guide/home.webp": { light: home, dark: homeDark },
-  "/guide/mac-setup-backup.webp": { light: macSetupBackup, dark: macSetupBackupDark },
-  "/guide/new-project.webp": { light: newProject, dark: newProjectDark },
-  "/guide/phd-pull.webp": { light: phdPull, dark: phdPullDark },
-  "/guide/search-box.webp": { light: searchBox, dark: searchBoxDark },
-  "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
-  "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
-  "/guide/share-docs.webp": { light: shareDocs, dark: shareDocsDark },
-  "/guide/skill-add.webp": { light: skillAdd, dark: skillAddDark },
-  "/guide/skill-publish.webp": { light: skillPublish, dark: skillPublishDark },
-  "/guide/skills-auto-sync.webp": { light: skillsAutoSync, dark: skillsAutoSyncDark },
-  "/guide/sop-add-step.webp": { light: sopAddStep, dark: sopAddStepDark },
-  "/guide/sop-edit-step.webp": { light: sopEditStep, dark: sopEditStepDark },
+import syncOnce from "./sync-once.webp";
+import syncOnceDark from "./sync-once.dark.webp";
 };

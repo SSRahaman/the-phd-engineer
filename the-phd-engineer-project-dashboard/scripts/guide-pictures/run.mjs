@@ -30,10 +30,10 @@ export async function shotFiles() {
   return Promise.all(names.map(async (n) => ({ file: n, ...(await import(path.join(HERE, "shots", n))).default })));
 }
 
-/** Where a picture is named, there it is written: in the Guide (src/lib/guide.ts), in the user pages, or in both. */
+/** Where a picture is named, there it is written: in the Guide (src/lib/guide.ts), in the user pages (GUIDE.md is one of them), or in both. */
 const words = () => ({
   guide: readFileSync(path.join(DASHBOARD, "src/lib/guide.ts"), "utf8"),
-  pages: readdirSync(PAGES).filter((n) => n.endsWith(".md")).map((n) => readFileSync(path.join(PAGES, n), "utf8")).join("\n"),
+  pages: [...readdirSync(PAGES).filter((n) => n.endsWith(".md")).map((n) => path.join(PAGES, n)), path.resolve(DASHBOARD, "../GUIDE.md")].map((f) => readFileSync(f, "utf8")).join("\n"),
 });
 
 const pad = (b, by) => ({ x: b.x - by, y: b.y - by, width: b.width + 2 * by, height: b.height + 2 * by });

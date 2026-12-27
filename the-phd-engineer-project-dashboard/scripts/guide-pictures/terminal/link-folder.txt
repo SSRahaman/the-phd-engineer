@@ -1,0 +1,23 @@
+[2] $ git status
+On branch main
+Your branch is up to date with 'origin/main'.
+
+nothing to commit, working tree clean
+[3] $ phd link
+  Which project is /Users/alex/Work/website?
+
+     1. Team handbook #proj3  other
+     2. Shop app #proj2  swift
+     3. My website #proj1  nextjs,react,typescript
+     n. create a new project
+
+  Number, #ref, or n: 3
+
+  ✓ /Users/alex/Work/website
+    → My website #proj1  (chosen)
+  ✓ wrote .phd.json  — no secrets in it; commit it so every clone knows its project
+  ✓ Read 0 files on this computer
+  ✓ Compared: 0 files already the same
+  Project context and documentation · Synced · phd docs sync to publish local changes
+
+  Next:  phd index  send the code index      phd git  send the git state      phd sync  upload Claude Code sessions

@@ -4,160 +4,113 @@
 
 The **agent** is a small helper called `phd`. It lets Claude Code use your dashboard, sends conversation updates and reports the state of linked projects. You can use the web dashboard without installing it.
 
-**Already seeing an update notice?** Skip the new laptop setup. Scroll to **Update an existing agent** and follow the steps on the computer named in the notice.
-
-## What do I need on a new laptop?
-
 | What you want | What to do |
 | --- | --- |
-| Use the dashboard in a browser | Sign in. Skip the Terminal steps. |
-| Use Claude Code on a new Mac or Linux laptop | Download the agent from **Connect**, sign in and run `phd setup` once. You can do this from any Terminal folder. |
-| Use an existing project on the new laptop | Bring over that project’s Git files. Run `phd link` inside the folder and select the existing project. |
-| Keep the laptop quiet between sessions | Nothing. It asks the dashboard only while you work in Claude Code, unless you [switch background sync on](#control-background-sync). |
+| Use the dashboard in a browser | Sign in. Skip this page |
+| Use Claude Code on a new Mac or Linux computer | Do **Once for each computer**, then **Once for each project folder** |
+| Use one more project on a connected computer | Do **Once for each project folder** |
+| Update a computer named in an update notice | Go to [Update an existing agent](#update-an-existing-agent) |
+| Keep the laptop quiet between sessions | Nothing. It asks the dashboard only while you work in Claude Code, unless you [switch background sync on](#control-background-sync) |
 
-**You can skip both local npm install commands** if you use the download from Connect. You do not need to clone the PhD Engineer repository.
+**Already connected on this computer?** Run `phd status` and `phd doctor` in the project folder. If the project is correct and you see **All good**, you are finished.
 
-**Already connected on this computer?** Run `phd status` and `phd doctor` in the project folder. If the project is correct and you see **All good**, skip setup. For an additional project, go to **Link your project folder**. You do not need a second server connection.
+## Before you start
 
-![Connect a computer in the Guide, with separate steps for the laptop and each project](screen%20shots/laptop-setup.png)
+You need Node.js 18 or newer, Git and Claude Code on the computer.
 
-## Download the agent from Terminal
+1. On a Mac press **Command + Space**, type **Terminal** and press **Return**. On Linux open **Terminal** from your applications menu.
+2. Type `node --version` and press **Return**. A number such as `v22.1.0` is right.
+3. Do the same with `git --version` and with `claude --version`.
 
-1. On macOS press **Command + Space**, type **Terminal** and press **Return**. On Linux open **Terminal** from your applications menu.
-2. Run the following lines one at a time. You need Node.js 18 or newer, npm and curl for installation. Git and Claude Code are used in the next steps.
+If Terminal says **command not found**, install that program first. Then open a new Terminal window and check again.
 
-```sh
-node --version
-npm --version
-curl --version
-git --version
-claude --version
-```
+## Once for each computer
 
-3. Sign in to [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect). Find **Download and install on macOS or Linux**. Press the copy icon at the right of the first command.
-4. Paste it into Terminal in any folder. On a Mac use **Command + V**. In many Linux terminals use **Ctrl + Shift + V**. Press **Return** and wait for the version number.
-5. Run `phd --version` in the same window to check. Continue with sign-in below. The agent is installed in your own `~/.local` folder.
+Open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect) on that computer. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal with **Command + V** and press **Return**. In many Linux terminals you paste with **Ctrl + Shift + V**. Any folder will do.
 
-The command contains a private download pass valid for 15 minutes. If it expires, reload **Connect** and copy a fresh command. Keep the command out of messages and screenshots. The download contains the agent and skills. Your projects stay on your computer.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a version number, such as `0.3.6`.
+2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
+3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, give the computer a name if you like, and choose **Approve**.
+4. Run the command under **Set up Claude Code**. It installs the skill, registers the dashboard tools in Claude Code and adds automatic actions called hooks.
 
-![Connect with a copy icon beside the first Terminal command. The example pass is a placeholder.](screen%20shots/connect.png)
+![The page Connect with its four commands and the copy button of each](screen%20shots/connect-commands.webp)
 
-Use the copy icon on the live page. The example in this picture cannot download the agent.
+The first command contains a private download pass that is valid for 15 minutes. If it has expired, reload **Connect** and copy a fresh one. Keep the command out of messages and screenshots. Your projects stay on your computer.
 
-**Already have a local copy of the PhD Engineer repository?** You can expand **Install from an existing local copy** instead. Use the Desktop command if your download is at `~/Desktop/the-phd-engineer`. For another location, open Terminal in the folder containing both `the-phd-engineer` and `the-phd-engineer-project-dashboard` and use the second command. Keep the repository there if you chose this method.
+This is the page of step 3. Choose **Approve** only for a request you have just started yourself.
 
-## Sign in and enable Claude Code
+![The page Approve a device with the code, the name Home Mac and the button Approve](screen%20shots/approve-device.webp)
 
-1. Paste this into Terminal and press **Return**.
+**You should see** the computer in [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices).
 
-```sh
-phd login --url https://phd-engineer-322707862847.asia-south1.run.app
-```
+> Conversations in linked projects may include code, pasted text and command output. Check that you are comfortable storing them on this dashboard. Keep passwords and keys out of conversations. If you only need the web board, stop before step 4.
 
-2. Open the link printed by Terminal. Check the dashboard address and make sure the two codes match. Choose **Approve** only for the request you just started.
-3. Wait for Terminal to confirm sign-in. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and look for this computer.
-4. If you want automatic syncing, run the next command. It installs the skill, registers the dashboard tools in Claude Code and adds automatic actions called hooks.
+**Already have a local copy of the PhD Engineer repository?** You do not need one. If you prefer it, open **Install from an existing local copy** on Connect and use a command from there in place of step 1. Keep the copy on the disk afterwards.
 
-```sh
-phd setup
-```
+## Once for each project folder
 
-5. On a Mac, run this line once, so that every new Terminal window knows `phd`. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
+The folder has to be on this computer already. If its files are missing, get them with Git first.
 
-```sh
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-```
+1. Open Terminal in the folder of your project, such as **My website**. On a Mac, type `cd` and a space, drag the folder from Finder into Terminal and press **Return**. On Linux, open Terminal from the folder in your file manager.
+2. Run `git status`. If it says **not a git repository**, this may be the wrong folder. For a project you got from GitHub, open the folder that came from there. Only for a brand-new project, run `git init` here.
+3. Run `phd link`. Type the number that stands in front of your project and press **Return**. Type `n` only to make a new project.
+4. Run `phd doctor`.
 
-> Conversations in linked projects may include code, pasted text and command output. Check that you are comfortable storing them on this dashboard. Keep passwords and keys out of conversations. If you only need the web board, stop before enabling sync.
+![Terminal with git status and phd link, where 3 was typed for the project My website](screen%20shots/link-folder.webp)
 
-## Link your project folder
+**You should see** the words **All good** at the end. Open a new Claude Code conversation in that folder.
 
-On Linux, open Terminal in your project folder from the file manager, then continue at step 3.
+**Took the wrong project?** Look for the short name beside the title of the right one, such as **#proj1**. In the same folder, run `phd link --project proj1`.
 
-1. Find the actual folder you work in, such as **My website**, in Finder. This is a separate choice from where you installed the helper.
-2. In Terminal, type `cd` followed by a **space**. Drag the project folder from Finder into Terminal. Press **Return**.
-3. Type `pwd` and press **Return**. Check the printed path ends with the intended folder. Stop if you see your whole Desktop, home folder or a different project.
-4. Run `git status` to make sure the folder belongs to a Git project. If it fails, open a clone of the repository. For a brand-new project only, double-check the path and run `git init` to start Git.
-5. Run `phd link`. If a menu appears, enter the number of the existing dashboard project. Type `n` only to create a new project.
-6. Check the connection.
+Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md`, so that Claude can read the project rules. Only link a folder you want to share with this dashboard. For a folder that holds several services, read [One product with several services](13-several-services.md) first.
 
-```sh
-phd status
-phd doctor
-```
+### The same project on another computer
 
-**Check your result.** Confirm the project name and dashboard address. Look for **All good**. Open a fresh Claude Code session in that folder.
-
-Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md` so Claude can read the project rules. Repeat the linking step for each project folder. For a folder that holds several services, read [One product with several services](13-several-services.md) first. Only link a folder you intend to share with this dashboard.
-
-## Connect another computer to this project
-
-1. On the other computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent). Install the agent if it is missing. If you see an update notice, follow **Update an existing agent** below.
-2. For first-time setup, sign in on that computer and run `phd setup` once. Open the project’s Git folder. Its location can differ on each machine.
-3. Look for the reference under your project title. For **#proj1**, run `phd link --project proj1`. Use the same reference everywhere. Repeating the link command reconnects an existing checkout.
-4. Run `phd context sync`. In [Knowledge → Docs](08-knowledge.md), check each computer's name, folder, Git branch, last check and sync status.
+Do both parts on that computer, and choose the same project in step 3. Its folder may be in another place there. Then run `phd context sync` in the folder. [Knowledge → Docs](08-knowledge.md) shows each computer's name, folder, last check and sync status.
 
 ## How do I get updates on each computer?
 
 ### Dashboard in your browser
 
-If the tab has been open since before update notices were added, save your work and reload it once. After that, an open dashboard checks for a new release when you come back to it. To check now, switch to a different browser tab, wait 30 seconds and come back.
+An open dashboard checks for a new release when you come back to its tab. An untouched page reloads by itself. After you interact with it, you see **Dashboard update available**. Save your edits, then choose **Reload dashboard**. The smaller **Refresh** beside the board search only checks for card changes.
 
-An untouched page can reload by itself. After you interact with the dashboard, look for **Dashboard update available**. Save your edits, then choose **Reload dashboard**. The smaller **Refresh** button beside board search only checks for card changes.
-
-![Dashboard update notice above a board with a search still in place](screen%20shots/dashboard-update.png)
+![The notice Dashboard update available above a board, with the button Reload dashboard](screen%20shots/dashboard-update.webp)
 
 ### Update an existing agent
 
-**The update starts when you press Return in Terminal.** The **Update to** link opens instructions. **Review devices** takes you back to the computer list.
+1. In [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices), look for **Update to** beside a computer. The link opens Connect. It does not update anything yet.
+2. On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent), copy the first command again and run it in Terminal. Any folder will do.
+3. Restart Claude Code.
 
-**1. Choose the computer.** Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and look for **Update to … in Connect**. Use the computer named in that row. In the example below, only **Office Mac** needs an update.
+![Devices with the link Update to 0.3.6 in Connect beside Office Mac](screen%20shots/devices-update.webp)
 
-![Only Office Mac shows Update to 0.3.6 in Connect. The two other computers say whether background sync is on](screen%20shots/device-update.png)
+**You should see** a line such as `✓ skill: 0.3.5 → 0.3.6` in Terminal, and the new version in [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices). The PhD Engineer skill in Claude Code is updated too. If the computer was offline, Devices shows the new version after your next Claude Code session in a linked project.
 
-**2. Copy the first command.** On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent) and refresh the page. Under **Download and install on macOS or Linux**, click **Copy command** (the two overlapping squares at the right edge of the first grey command box). A check mark confirms the copy.
-
-![The Copy command button on the right of the first grey box under Download and install on macOS or Linux](screen%20shots/connect-update.png)
-
-Use the command on the live page. The picture uses a sample pass. Keep your command private. If 15 minutes have passed, refresh Connect and copy a fresh command.
-
-**3. Run it in Terminal from any folder.** On a Mac, press **Command + Space**, type **Terminal** and press **Return**. Paste with **Command + V**. On Linux, open Terminal and paste with **Ctrl + Shift + V**. Press **Return** to start the update. Wait for the version number.
-
-**4. Check the result.** Look for a line like `✓ skill: 0.3.2 → 0.3.3`. It means the PhD Engineer skill that Claude Code uses is updated too. The new number should match the version offered on Connect.
-
-**5. Restart Claude Code.** [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) shows the new version for this computer and the notice clears. If the computer was offline, the notice clears after your next Claude Code session in a linked project.
+An update keeps your sign-in and your linked projects, and background sync if you switched it on yourself. Skip `phd login`, `phd setup` and `phd link`.
 
 **Did Terminal say “Background sync is off from now on”?** Older versions looked for changes every minute, also where nobody had asked for it. That has ended. New rules and pages still arrive while you work in Claude Code. If you want the regular check, [switch it on](#control-background-sync).
-
-An update keeps your sign-in and your linked projects, and background sync if you switched it on yourself. If this computer and project are already set up, skip `phd login`, `phd setup` and `phd link`. Repeat the update only on other computers that need it.
 
 **Not sure the skill is up to date?** Run `phd doctor` from any folder. If it says the skill is older than `phd`, run `phd setup --update`. That command does not update `phd` itself. If Terminal answers **unknown option --update**, `phd` is still the older one: start again at step 1 above, and the copied command does both.
 
 ### Only the skill, without the agent
 
-A **skill** is a folder of instructions that Claude Code reads. The PhD Engineer skill holds the working method. `phd setup` installs it, so most people can ignore this part.
+A **skill** is a folder of instructions that Claude Code reads. The PhD Engineer skill holds the working method. `phd setup` installs it, so most people can ignore this part. Use it on a computer where Claude Code should know the method and send nothing to the dashboard.
 
-Use it on a computer where Claude Code should know the method and send nothing to the dashboard.
-
-1. On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent). Open **Optional · Only the skill, without the agent** and press the copy icon.
-2. Paste the command into Terminal in any folder and press **Return**. Wait for **Skill installed**.
+1. On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent) and choose **Optional · Only the skill, without the agent**. Copy the command there.
+2. Paste it into Terminal in any folder and press **Return**. Wait for **Skill installed**.
 3. Restart Claude Code. Type `/the-phd-engineer` to check that Claude finds it.
 
 The skill is stored in `~/.claude/skills/the-phd-engineer`. The `~` stands for your home folder.
 
 ### Project rules (SOP)
 
-Signing in lets you read a project’s **SOP** in the browser. To give Claude Code those rules on a laptop, open the project’s Git folder and run `phd status`. If the folder has no link, run `phd link` and pick the **existing** project. Each project has its own rules.
+Each project has its own rules, its **SOP**. In a linked folder, Claude Code gets the current ones when a session starts online, so there is nothing to do. An offline computer catches up on the next successful check. A change to the SOP needs no agent upgrade.
 
-With the hooks installed, the next online Claude Code session reads the current rules and refreshes `.phd/SOP.md`. If you switched [background sync](#control-background-sync) on, the computer also checks linked projects once a minute. An offline computer catches up on the next successful check.
-
-To fetch the rules and documentation now, run this inside the linked project folder.
+To fetch the rules and documentation now, run this inside the linked project folder. Then open a new Claude Code session.
 
 ```sh
 phd context pull
 ```
-
-Then open a fresh Claude Code session. You can close the browser. A change to the SOP alone needs no agent upgrade.
 
 ## Control background sync
 
@@ -180,20 +133,11 @@ Each computer has its own setting. [Devices](https://phd-engineer-322707862847.a
 
 1. Open Terminal in your linked project. On a Mac, you can type `cd` followed by a space, drag the project folder from Finder into Terminal and press Return.
 2. Run `phd status`. Check the project name and folder before continuing. If you see the wrong project, change folders.
-3. Run `phd context sync` and wait for the result. In **Knowledge → Docs**, refresh the status and look for your computer’s latest check.
+3. Run `phd context sync` and wait for the word **Synced**.
 
-For example, if your linked folder is called **My website** on the Desktop, start here.
+![Terminal with phd status, then phd context sync that ends with Synced](screen%20shots/sync-once.webp)
 
-```sh
-cd "$HOME/Desktop/My website"
-phd status
-```
-
-After confirming the project name, run this command.
-
-```sh
-phd context sync
-```
+To see it in the dashboard, open the project, then **Knowledge → Docs**, and choose **Refresh status**. It shows the last check of each computer.
 
 **While it runs**, Terminal shows each step. A project with thousands of pages takes some minutes the first time. After that only changed files are sent.
 
@@ -215,9 +159,22 @@ phd context sync
 
 **To skip skill checks even when Claude starts**, run `phd skills auto off` from any folder. Use `phd skills auto on` to allow them again. You can always check marked skills once with `phd skills sync`.
 
-Open [Guide → Control background sync](https://phd-engineer-322707862847.asia-south1.run.app/guide?section=sync) to see these commands in the dashboard.
+### If two copies differ
 
-![The Guide shows which Terminal folder to use for each sync command](screen%20shots/sync-control.png)
+If you and the dashboard both changed a page, the sync leaves that file alone and names it. The other files are done.
+
+1. Save your own text in another file.
+2. In the project folder, run `phd docs pull --accept-cloud`. The replaced files are kept outside the project.
+3. Copy your changes back in and run `phd docs sync`.
+
+### If you deleted a page on this computer
+
+1. In the project folder, run `phd docs sync`. It names each page that is missing here and removes nothing. Read the names.
+2. If all of them should go, run `phd docs sync --delete`. It removes them from the dashboard at once, without asking again. They go to the **Bin**.
+
+### Pause everything from one computer
+
+[Pause just one computer](10-access.md#pause-just-one-computer) shows where to choose **Mark offline**. All sync from that computer then stops until you resume it.
 
 ## Tools only
 

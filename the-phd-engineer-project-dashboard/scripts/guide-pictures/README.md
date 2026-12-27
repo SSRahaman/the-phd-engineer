@@ -25,8 +25,17 @@ It needs Chrome, Chromium, Edge or Brave on the computer (`PHD_BROWSER` names an
 
 1. Describe it in the file of its group in `shots/`: the page, what is done there, which buttons get a number, what is cut out.
 2. Name it in the text. In the Guide (`src/lib/guide.ts`): `![What the picture shows](/guide/NAME.webp)`. On a user page:
-   `![What the picture shows](screen%20shots/NAME.webp)`. The same picture can be in both.
+   `![What the picture shows](screen%20shots/NAME.webp)`. The same picture can be in both. `GUIDE.md` is a user page too, and names it as
+   `phd%20documentation/user%20documentation/screen%20shots/NAME.webp`.
 3. Run the command with its name, and look at both looks.
+
+Three things that save time:
+
+- **A dashboard that nobody owns yet**, or one with other settings: `startApp({ claimed: false, env })`. `shots/people.mjs` starts one
+  beside the usual app and opens it as `127.0.0.1`, because both would keep their cookies under the name `localhost`.
+- **Something that is another one each time** (a time, a code, an address): `rewrite` gives it a fixed word. Without it each run makes
+  a new picture.
+- **A button in a part that is closed** counts as visible. Where two buttons have the same words, name the right one with `{ css }`.
 
 A picture whose name is gone from the text is removed by the next run. `test/guidePictures.test.ts` finds a section or a page without
 a picture, a picture that is missing, and one that nothing uses.

@@ -11,20 +11,20 @@ const SHOTS = path.join(DASHBOARD, "scripts/guide-pictures/shots");
 const files = (dir: string, end: string) => readdirSync(dir).filter((n) => n.endsWith(end)).sort();
 /** The text without its examples: a page explains how a picture is written, and that is no picture. */
 const shown = (text: string) => text.replace(/^```[^]*?^```/gm, "").replace(/`[^`\n]*`/g, "");
-const sections = GUIDE.map((s) => ({ name: s.id, text: shown(s.body) })), pages = files(PAGES, ".md").map((name) => ({ name, text: shown(readFileSync(path.join(PAGES, name), "utf8")) }));
+const page = (name: string, file: string) => ({ name, text: shown(readFileSync(file, "utf8")) });
+const sections = GUIDE.map((s) => ({ name: s.id, text: shown(s.body) })), pages = files(PAGES, ".md").map((name) => page(name, path.join(PAGES, name)));
+// GUIDE.md is a user page too. It lies at the top of the repository and names the same pictures from there.
+const top = page("GUIDE.md", path.resolve(DASHBOARD, "../GUIDE.md"));
+pages.push({ ...top, text: top.text.replaceAll("](phd%20documentation/user%20documentation/", "](") });
 
 /** Sections and pages that are still to get their pictures. The list only gets shorter: one that has a picture has to leave it. */
 const WITHOUT = new Set([
-  // computers and people
-  "connect", "sync", "commands", "first-run", "deploy", "help", "11-help.md",
   // code and services
   "code", "services",
 ]);
 
 /** Pictures made by hand before the command was there. It cannot take them again, so each one is replaced. This list only gets shorter too. */
 const BY_HAND = new Set([
-  // computers and people
-  "laptop-setup.png", "connect.png", "dashboard-update.png", "device-update.png", "connect-update.png", "sync-control.png", "guest-portal.png", "guest-links.png",
   // code and services
   "github-project.png", "github-accounts.png", "github-expiry.png", "github-renew.png", "github-token.png", "connected-projects.png",
 ]);
