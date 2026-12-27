@@ -54,8 +54,8 @@ function isApi(pathname: string): boolean {
 }
 
 function tooLarge(max: number, sent?: number): Response {
-  const what = sent ? `${sizeLabel(sent)}, limit ${sizeLabel(max)}` : `limit ${sizeLabel(max)}`;
-  return NextResponse.json({ error: `body too large — nothing was saved (${what})` }, { status: 413 });
+  // A person reads this below the name of a file that was not uploaded.
+  return NextResponse.json({ error: `This is too large${sent ? ` (${sizeLabel(sent)})` : ""}. At most ${sizeLabel(max)} can be sent at once. Nothing was saved.` }, { status: 413 });
 }
 
 /**
@@ -131,7 +131,7 @@ export default async function proxy(req: NextRequest) {
   // being counted. Next waits for the whole upload before the route runs in any case, so counting
   // it here adds no delay.
   const counted = await countBody(req, max);
-  if (counted === null) return NextResponse.json({ error: "the request body did not arrive in full — nothing was saved" }, { status: 400 });
+  if (counted === null) return NextResponse.json({ error: "This did not arrive in full, so nothing was saved. Try again." }, { status: 400 });
   if (counted > max) {
     bodyNotWanted();
     return tooLarge(max);

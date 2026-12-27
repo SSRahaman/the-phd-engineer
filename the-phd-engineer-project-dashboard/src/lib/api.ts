@@ -201,7 +201,7 @@ export async function readBytes(req: Request, max = bodyLimit(req)): Promise<Buf
 }
 
 function tooLargeBody(max: number): BodyError {
-  return new BodyError(413, `body too large — the request was not saved (limit ${sizeLabel(max)})`);
+  return new BodyError(413, `This is too large. At most ${sizeLabel(max)} can be sent at once. Nothing was saved.`);
 }
 
 export async function readJson<T = Record<string, unknown>>(req: Request, max = bodyLimit(req)): Promise<T> {

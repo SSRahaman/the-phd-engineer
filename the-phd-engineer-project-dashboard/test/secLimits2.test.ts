@@ -314,7 +314,7 @@ test("guard: an over-limit body is cut at the path's limit with a 413 — signed
     const a = await until(big.response, 5000);
     assert.notEqual(a, "timeout");
     assert.equal((a as Outcome).status, 413);
-    assert.match((a as Outcome).body, /body too large — nothing was saved \(limit 8 MB\)/);
+    assert.match((a as Outcome).body, /This is too large\. At most 8 MB can be sent at once\. Nothing was saved\./);
     assert.ok(seen.nextCopyBytes.get("json")! <= policy.MAX_JSON_BODY + CHUNK, `Next's copy took ${seen.nextCopyBytes.get("json")} bytes`);
     await sleep(guard.LINGER_MS + 300);
     assert.ok(big.closedAt() > 0, "the connection of an over-limit upload stays open");
@@ -324,7 +324,7 @@ test("guard: an over-limit body is cut at the path's limit with a 413 — signed
     const b = await until(pub.response, 3000);
     assert.notEqual(b, "timeout");
     assert.equal((b as Outcome).status, 413);
-    assert.match((b as Outcome).body, /limit 64 KB/);
+    assert.match((b as Outcome).body, /At most 64 KB/);
     assert.ok(seen.nextCopyBytes.get("pub")! <= policy.MAX_PUBLIC_BODY + CHUNK, `Next's copy took ${seen.nextCopyBytes.get("pub")} bytes`);
   } finally {
     await s.close();
@@ -344,7 +344,7 @@ test("guard: a declared Content-Length over the limit is refused at once, before
     assert.equal((a as Outcome).headers["x-content-type-options"], "nosniff");
     assert.equal((a as Outcome).headers["x-frame-options"], "DENY");
     assert.equal((a as Outcome).headers["referrer-policy"], "strict-origin-when-cross-origin");
-    assert.match((a as Outcome).body, /\(1 MB, limit 64 KB\)/);
+    assert.match((a as Outcome).body, /\(1 MB\)\. At most 64 KB/);
     assert.equal(seen.listenerCalls, calls, "Next saw a request the guard had refused");
 
     // With `Expect: 100-continue` the client is never told to send its body.
@@ -430,7 +430,7 @@ test("guard: an open MCP preflight that carries a large body is cut at 64 KB —
     assert.notEqual(answers, "timeout", "a preflight with a large body was never answered");
     for (const a of answers as Outcome[]) {
       assert.equal(a.status, 413);
-      assert.match(a.body, /limit 64 KB/);
+      assert.match(a.body, /At most 64 KB/);
       assert.equal(a.headers.connection, "close");
     }
     await sleep(1000);
@@ -444,7 +444,7 @@ test("guard: an open MCP preflight that carries a large body is cut at 64 KB —
     const d = await until(declared.response, 2000);
     assert.notEqual(d, "timeout");
     assert.equal((d as Outcome).status, 413);
-    assert.match((d as Outcome).body, /\(8 MB, limit 64 KB\)/);
+    assert.match((d as Outcome).body, /\(8 MB\)\. At most 64 KB/);
 
     // A real browser preflight has no body, and still reaches the route.
     const real = upload(s.port, "/api/mcp", 0, { method: "OPTIONS", headers: preflight });

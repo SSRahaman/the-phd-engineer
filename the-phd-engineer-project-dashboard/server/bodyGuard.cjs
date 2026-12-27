@@ -102,8 +102,8 @@ function tooLarge(ctl, res, max, sent) {
   if (res.headersSent || res.writableEnded || res.destroyed) return false;
   ctl.closing = true;
   if (ctl.socket) ctl.socket.destroySoon = () => closeSoon(ctl);
-  const what = sent ? `${sizeLabel(sent)}, limit ${sizeLabel(max)}` : `limit ${sizeLabel(max)}`;
-  const body = JSON.stringify({ error: `body too large — nothing was saved (${what})` });
+  // The words of src/proxy.ts: a person reads them below the name of a file that was not uploaded.
+  const body = JSON.stringify({ error: `This is too large${sent ? ` (${sizeLabel(sent)})` : ""}. At most ${sizeLabel(max)} can be sent at once. Nothing was saved.` });
   for (const name of res.getHeaderNames()) res.removeHeader(name);
   res.writeHead(413, {
     "content-type": "application/json",

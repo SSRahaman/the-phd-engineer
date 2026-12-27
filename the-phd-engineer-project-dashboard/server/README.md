@@ -63,7 +63,7 @@ To check that a running server has the guard, send a request that declares a lar
 curl -sS -m 5 -X POST -H 'Content-Length: 100000000' http://127.0.0.1:4319/api/health
 ```
 
-The answer is `{"error":"body too large — nothing was saved (100 MB, limit 64 KB)"}`.
+The answer is `{"error":"This is too large (100 MB). At most 64 KB can be sent at once. Nothing was saved."}`.
 
 ## Known limits
 

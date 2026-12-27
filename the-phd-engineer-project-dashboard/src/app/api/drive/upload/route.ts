@@ -27,7 +27,7 @@ export async function POST(req: Request) {
   const asked = driveFileName(url.searchParams.get("name") || ""), both = url.searchParams.get("taken") === "both";
 
   const buf = Buffer.from(await req.arrayBuffer());
-  if (buf.length === 0) return fail("empty upload");
+  if (buf.length === 0) return fail("The file is empty.");
   if (buf.length > MAX_UPLOAD_BODY) return fail(`The file is larger than ${sizeLabel(MAX_UPLOAD_BODY)}, the most the Drive takes in one upload.`, 413);
 
   const contentType = typeForName(asked);

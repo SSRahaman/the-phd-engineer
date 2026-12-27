@@ -40,8 +40,8 @@ export async function POST(req: Request, ctx: Ctx) {
   const asked = assetFileName(url.searchParams.get("name") || ""), both = url.searchParams.get("taken") === "both";
 
   const buf = Buffer.from(await req.arrayBuffer());
-  if (buf.length === 0) return fail("empty upload");
-  if (buf.length > MAX) return fail("file too large (max 10 MB)", 413);
+  if (buf.length === 0) return fail("The file is empty.");
+  if (buf.length > MAX) return fail("A file can have 10 MB at most here.", 413);
 
   const contentType = typeForName(asked);
   if (contentType === SVG && buf.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);

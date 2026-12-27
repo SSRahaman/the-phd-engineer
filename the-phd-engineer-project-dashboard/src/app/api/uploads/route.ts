@@ -24,8 +24,8 @@ export async function POST(req: Request) {
   if (!ext) return fail("only image uploads are allowed here (png, jpg, gif, webp, svg)");
 
   const bytes = Buffer.from(await req.arrayBuffer());
-  if (bytes.length === 0) return fail("empty upload");
-  if (bytes.length > MAX_IMAGE_BYTES) return fail("image too large (max 10 MB)", 413);
+  if (bytes.length === 0) return fail("The file is empty.");
+  if (bytes.length > MAX_IMAGE_BYTES) return fail("A picture can have 10 MB at most.", 413);
   if (ext === "svg" && bytes.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);
 
   // An unknown project id is dropped, not refused: the paste must not fail because a tab was stale.

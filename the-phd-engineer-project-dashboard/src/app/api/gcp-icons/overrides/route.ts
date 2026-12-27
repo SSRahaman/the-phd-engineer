@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   const code = new URL(req.url).searchParams.get("code") || "";
   if (!GCP_ICON_CODES.has(code)) return fail(`unknown icon code "${code}" — icons can be re-skinned, not renamed or added`);
   const buf = Buffer.from(await req.arrayBuffer());
-  if (buf.length === 0) return fail("empty upload");
+  if (buf.length === 0) return fail("The file is empty.");
   if (buf.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);
   const svg = sanitizeSvg(buf.toString("utf8"));
   if (!/<svg[\s>]/i.test(svg)) return fail("only SVG artwork is accepted here");
