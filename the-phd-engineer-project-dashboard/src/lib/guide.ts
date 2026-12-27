@@ -27,6 +27,8 @@ export const GUIDE: GuideSection[] = [
     title: "What this app does",
     body: `Claude Code is an assistant that writes software on your computer. It is good at the work, but every new conversation starts with no memory of the last one.
 
+![The Home page: what waits for you, the latest conversations and your projects](/guide/home.webp)
+
 **PhD Engineer is the notebook that you and Claude share.** It keeps your rules, the list of work, the decisions and the conversations. You read it in a browser on a computer, tablet or phone. Claude reads the same notebook and writes in it.
 
 ### What you can do here
@@ -70,6 +72,8 @@ A project keeps the work, rules and documents of one job together.
 2. Type a **Name**, such as My website. If you are not sure about the other fields, leave them as they are.
 3. Choose **Create project**.
 
+![The window New project with the name My website typed in](/guide/new-project.webp)
+
 **You should see** the page of your new project. It already has a board and a starter list of rules.
 
 ### 2. Write down one piece of work
@@ -78,6 +82,8 @@ A project keeps the work, rules and documents of one job together.
 2. At the bottom of **To do**, choose **Add card**. Type what you want, such as Add a Contact button.
 3. Pick **Task** for new work or **Bug** for something that is broken. Save the card.
 4. Open the card. Under **Description**, write how you will know the result is right.
+
+![The Board tab of a new project, with Add card at the bottom of To do](/guide/add-card.webp)
 
 **You should see** your card in the **To do** column.
 
@@ -843,6 +849,9 @@ A skill has a \`SKILL.md\` with a name and a description, an \`index.md\` that l
   },
 ];
 
+/** The words of a section without its pictures: they are for people, and Claude would read an address that it cannot open. */
+export const guideWords = (body: string): string => body.replace(/^!\[[^\]\n]*\]\(\/guide\/[^)\n]*\)\n*/gm, "").trimEnd();
+
 /** One combined markdown document (for Claude to read the whole guide at once). */
 export const guideMarkdown = (): string =>
-  GUIDE.map((s) => `# ${s.title}\n\n${s.body}`).join("\n\n---\n\n");
+  GUIDE.map((s) => `# ${s.title}\n\n${guideWords(s.body)}`).join("\n\n---\n\n");

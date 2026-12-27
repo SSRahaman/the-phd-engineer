@@ -16,6 +16,7 @@ section, and each design's "Critic notes" or "Verifier notes" at the end overrid
 | `macmini-remote.md` | The dashboard hosted on a Mac mini and watched from a phone: what public projects do, private network or public name, the machine view, the build plan | Steps 1 to 5 of 6 are built: the dashboard can run on a local SQLite file, `src/lib/host/` reads the machine's figures, `GET /api/host` serves them to a signed-in admin (never to a token, and only where sign-in is required), and `/machine` shows them, phone first. Not seen in a browser and not run on a Mac. The Mac kit and its guide are not |
 | `macmini.md` | The one-command Mac mini setup on your own domain, without Docker | Not built |
 | `skills-library.md` | The skills library: big skills kept in the bucket, read by Claude on demand, published by a person in one click | Built (see ROADMAP, "Skills library") |
+| `services.md` | One product with several services, and a bench with several apps: one command that links them all, one table with their GitHub accounts, and the Git account of each folder | Being built (27 Dec 2026) |
 | `search.md` | One search across the workspace: the command palette on Ctrl K, `GET /api/search`, and Claude's `phd_search` | In progress: the matching and ranking rules are built (`src/lib/search/`) |
 | `macmini-prototype/` | Removed on 19 Dec 2026: it became `deploy/macmini/` (see that folder's README) | Built |
 

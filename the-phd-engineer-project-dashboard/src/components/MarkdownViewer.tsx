@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import type { StaticImageData } from "next/image";
 import { Maximize2 } from "lucide-react";
 import { headingSlug } from "@/lib/docs/links";
 import { renderMarkdown, renderRich, type RelativeLinks } from "@/lib/markdown";
@@ -65,8 +66,30 @@ export interface PageLinks extends RelativeLinks {
   start: { heading: string } | null;
 }
 
-function RenderedText({ html, className, links }: { html: string; className?: string; links?: PageLinks }) {
+/** A screen that is packed with the app: the same one in the light and in the dark look. */
+export interface ShippedPicture { light: StaticImageData; dark: StaticImageData }
+/** The pictures a text may name, by the address it uses for them. */
+export type ShippedPictures = Readonly<Record<string, ShippedPicture>>;
+
+/** Taken at double density, so a picture is half as wide on the page as its file says. */
+const shotTag = (look: "light" | "dark", { src, width, height }: StaticImageData, words: string) =>
+  `<img class="shot-${look}" src="${src}" alt="${words}" width="${width / 2}" height="${height / 2}" loading="lazy" decoding="async">`;
+
+/*
+  >>> WHY after the sanitizer: it leaves a picture nothing but its address and its words, and that has to stay so. What is put in
+  here comes from the build, by a name the app knows, and never from the text.
+  >>> Both looks are on the page and the style sheet hides one. A browser does not load a hidden `lazy` picture. A <picture> with
+  `prefers-color-scheme` would follow the computer, and not the look the reader chose in the app.
+  With width and height known, the text does not jump while the pictures load.
+*/
+const withShipped = (html: string, pictures: ShippedPictures) => html.replace(/<img src="([^"]+)" alt="([^"]*)">/g, (tag, address: string, words: string) => {
+  const p = pictures[address];
+  return p ? `<button type="button" class="shot" data-picture="${address}" title="Show large">${shotTag("light", p.light, words)}${shotTag("dark", p.dark, words)}</button>` : tag;
+});
+
+function RenderedText({ html, className, links, pictures }: { html: string; className?: string; links?: PageLinks; pictures?: ShippedPictures }) {
   const box = useRef<HTMLDivElement>(null);
+  const [large, setLarge] = useState<{ title: string; html: string } | null>(null);
   const start = links?.start;
   /* >>> WHY after the render: the link can be far down the page it was on, and the new page has to start
      at its title or at the heading the link names. The focus moves too, because the link that had it is
@@ -81,24 +104,37 @@ function RenderedText({ html, className, links }: { html: string; className?: st
     title.tabIndex = -1;
     title.focus({ preventScroll: true });
   }, [start]);
+  function enlarge(e: MouseEvent) {
+    const shot = (e.target as Element).closest<HTMLElement>("button.shot");
+    if (shot) setLarge({ title: shot.querySelector("img")?.alt ?? "", html: shot.innerHTML });
+  }
   function follow(e: MouseEvent) {
     // With a key held the reader asks the browser for a new tab, which opens the same page by its address.
     if (!links || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const href = (e.target as Element).closest("a")?.getAttribute("href");
     if (href && links.follow(href)) e.preventDefault();
   }
-  return <div ref={box} className={"phd-rich " + (className || "")} tabIndex={className?.includes("scroll-box") ? 0 : undefined}
-    onClick={links && follow} dangerouslySetInnerHTML={{ __html: html }} />;
+  return <>
+    <div ref={box} className={"phd-rich " + (className || "")} tabIndex={className?.includes("scroll-box") ? 0 : undefined}
+      onClick={pictures ? enlarge : links && follow} dangerouslySetInnerHTML={{ __html: html }} />
+    {/* In its own size, which a phone shows by scrolling: fitted to the screen, the words in it could not be read. */}
+    <Dialog open={!!large} title={large?.title} fullScreen onClose={() => setLarge(null)}>
+      <div className="shot-large" tabIndex={0} role="group" aria-label="Picture" dangerouslySetInnerHTML={{ __html: large?.html ?? "" }} />
+    </Dialog>
+  </>;
 }
 
-export function MarkdownViewer({ value, className, rich, title, restricted, previewOnly, instead, links }: {
+export function MarkdownViewer({ value, className, rich, title, restricted, previewOnly, instead, links, pictures }: {
   value: string; className?: string; rich?: boolean; title?: string;
   restricted?: "shared" | "file"; previewOnly?: boolean;
   /** Shown in place of the text while it is on its way. Full screen stays open meanwhile. */
   instead?: ReactNode;
   links?: PageLinks;
+  /** Only for a text of the app itself (the Guide): the screens it names. */
+  pictures?: ShippedPictures;
 }) {
   let html = rich ? renderRich(value) : renderMarkdown(value, links);
+  if (pictures) html = withShipped(html, pictures);
   // External pictures can track a reader. Shared pages may load only their
   // signed-in screenshot route, and link to the web or to a page of a grant. An untrusted file
   // preview has no active URLs.
@@ -108,6 +144,6 @@ export function MarkdownViewer({ value, className, rich, title, restricted, prev
     html = html.replace(/<a [^>]*>/gi, tag => restricted === "shared" && /^<a href="(?:https?:\/\/|\/shared\?id=[a-f0-9]{32}&(?:amp;)?page=[\w-]+["#])/.test(tag) ? tag : "<a>");
   }
   return <FullScreenReader title={title} previewOnly={previewOnly} page={links?.page}>
-    {instead ?? <RenderedText html={html} className={className} links={links} />}
+    {instead ?? <RenderedText html={html} className={className} links={links} pictures={pictures} />}
   </FullScreenReader>;
 }

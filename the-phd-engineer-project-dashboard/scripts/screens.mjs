@@ -103,7 +103,7 @@ export function parseArgs(argv) {
 
 /* ── the DevTools protocol, over one WebSocket ───────────────────────────────────────────────── */
 
-class Page {
+export class Page {
   constructor(ws) {
     this.ws = ws; this.next = 1; this.waiting = new Map(); this.listeners = new Map();
     ws.addEventListener("message", (e) => {
@@ -132,16 +132,16 @@ class Page {
   }
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function openSocket(url) {
+export async function openSocket(url) {
   const ws = new WebSocket(url);
   await new Promise((resolve, reject) => { ws.addEventListener("open", resolve, { once: true }); ws.addEventListener("error", () => reject(new Error("could not reach the browser")), { once: true }); });
   return ws;
 }
 
 /** Start the browser headless on a profile of its own; answers with its DevTools port and a stop(). */
-async function startBrowser(binary) {
+export async function startBrowser(binary) {
   const profile = mkdtempSync(path.join(os.tmpdir(), "phd-screens-profile-"));
   const child = spawn(binary, [
     "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`,

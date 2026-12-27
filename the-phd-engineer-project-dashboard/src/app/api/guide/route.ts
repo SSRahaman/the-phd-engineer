@@ -1,4 +1,4 @@
-import { GUIDE, guideMarkdown } from "@/lib/guide";
+import { GUIDE, guideMarkdown, guideWords } from "@/lib/guide";
 import { json } from "@/lib/api";
 
 /**
@@ -10,5 +10,5 @@ import { json } from "@/lib/api";
 export function GET(req: Request) {
   const fmt = new URL(req.url).searchParams.get("format");
   if (fmt === "md") return new Response(guideMarkdown(), { headers: { "content-type": "text/markdown; charset=utf-8" } });
-  return json({ sections: GUIDE });
+  return json({ sections: GUIDE.map((s) => ({ ...s, body: guideWords(s.body) })) });
 }

@@ -285,6 +285,10 @@ the plain noun **Skills**.
 Every page: `<div class="page">` → `PageHeader` → content. Titles are plain nouns: "Home", "Projects",
 "Boards", "Sessions", "Devices", "Connect", "Drive", "Files", "Guide", "Access", "Settings", "Bin".
 
+Guide (`/guide`) — each section shows the screens it speaks of. A picture stands below its list of steps, with the numbers of the
+steps beside the buttons, in the look (light or dark) that the page has. A click opens it in its own size. It is taken by
+`npm run pictures`, never by hand, with made-up names.
+
 Home (`/`) — what needs attention, not counts:
 1. "Waiting for you" — cards sitting in a UAT lane (title, project, since when) → opens the card.
 2. "Sessions" — Claude Code sessions active in the last 24 h across devices (project, device, last activity).
