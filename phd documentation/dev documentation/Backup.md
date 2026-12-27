@@ -51,7 +51,7 @@ The file can be tried without an end, so `passphraseProblem` asks for more than 
 npm run backup:restore -- FILE [--credentials FILE] [--replace]
 ```
 
-It writes where the environment says that the dashboard keeps its data: SQLite or PostgreSQL, and a folder or a bucket. Set the same variables that the dashboard starts with, and stop the dashboard. One that still runs is noticed and stops the restore. On PostgreSQL that is one connection which stays open; a version from before 27 December 2026 let it go after 10 seconds without use, so stop such a one yourself. On a Mac mini `setup.sh --restore-from FILE` and the setup wizard see to both. Firestore is refused.
+It writes where the environment says that the dashboard keeps its data: SQLite or PostgreSQL, and a folder or a bucket. Set the same variables that the dashboard starts with, and stop the dashboard. One that still runs is noticed and stops the restore. On PostgreSQL that is one connection which stays open; a version from before 27 December 2026 let it go after 10 seconds without use, so stop such a one yourself. A second restore that is started meanwhile stops at once: the first one holds a lock (`phd-store.sqlite.restore-lock`, or one of the PostgreSQL server), which goes with its process. On a Mac mini `setup.sh --restore-from FILE` and the setup wizard see to both. Firestore is refused.
 
 1. The credentials file is opened with the passphrase. It is typed and not shown, or comes on the standard input.
 2. The backup is read to its last byte. A file that is cut or damaged stops here, and so does anything this version does not know, a name that leaves the folder, and two names that the disk takes for one.
@@ -134,6 +134,7 @@ A production build, put together as the Mac kit does it, with sign-in, SQLite an
 | Back to the data from before, with the commands of the README, on SQLite and on PostgreSQL | The old project is there again, and the old files |
 | Killed before each kind of step that a restore makes, on SQLite, on PostgreSQL 19.0, and before each request that changes a bucket (stand-in for S3) | The dashboard has the old data or the new, and the next run ends well |
 | Two restores within one second | Each keeps what it replaced under a name of its own. Before, the second one took the data of the first for its own and stayed stuck |
+| Two restores at the same time, on SQLite and on PostgreSQL 19.0 | One goes on, the other says so and changes nothing. Before, both wrote into one place: on PostgreSQL the dashboard could end with the cards of one backup and the log of the other |
 | Two names that differ only in capital letters, or in the way an accent is typed, on this Mac's own disk | Refused by name, nothing written |
 | A cut backup for an empty PostgreSQL | Refused. The database stays empty, without a single table |
 

@@ -130,6 +130,42 @@ test("stopped before any statement for PostgreSQL, the same holds", { skip: !PG_
   }
 });
 
+/** Two commands that begin together, as from two Terminal windows. Resolves how each ended and the last thing it said. */
+async function together(env: Env): Promise<[number, string][]> {
+  const two = `const { main } = await import("./scripts/backup-restore.mjs");
+    const run = async () => { const said = []; return [await main([process.argv[1], "--replace"], { say: (t) => said.push(t) }), said.at(-1)]; };
+    console.log(JSON.stringify(await Promise.all([run(), run()])));`;
+  const { code, out } = await start(env, ["--input-type=module", "-e", two, backup]).done;
+  assert.equal(code, 0, out);
+  return (JSON.parse(out) as [number, string][]).sort(([a], [b]) => a - b);
+}
+const ANOTHER = "Another restore into this dashboard is running. Wait until it has ended. This one has changed nothing.";
+test("of two restores that run at the same time one goes on, and the other says so and touches nothing", async () => {
+  const folder = path.join(dir, "together"), files = path.join(folder, "objects");
+  await cp(path.join(dir, "garden"), folder, { recursive: true });
+  const [first, second] = await together({ PHD_DATA_DIR: folder });
+  assert.deepEqual([first[0], second], [0, [1, ANOTHER]], first[1]);
+  assert.deepEqual([whose(path.join(folder, "phd-store.sqlite")), readdirSync(path.join(files, "drive")).sort()], ["New", ["one.txt", "only-in-New.txt"]]);
+  assert.deepEqual([kept(folder, "phd-store.sqlite").map(whose), kept(files, "drive/only-in-Garden.txt").length], [["Garden"], 1]);
+  assert.deepEqual([...readdirSync(folder), ...readdirSync(files)].filter((f) => f.includes("restor")), [], "nothing is left lying around");
+});
+test("the same on PostgreSQL", { skip: !PG_URL && PG_SKIP }, async () => {
+  const { default: pg } = await import("pg"), server = new pg.Client({ connectionString: PG_URL }), schema = `k${randomBytes(3).toString("hex")}`, folder = path.join(dir, "together-pg");
+  const env = { PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: PG_URL, PHD_PG_SCHEMA: schema, PHD_DATA_DIR: folder };
+  const schemas = async () => (await server.query<{ nspname: string }>("SELECT nspname FROM pg_namespace WHERE starts_with(nspname, $1) ORDER BY 1", [schema])).rows.map((r) => r.nspname);
+  await server.connect();
+  try {
+    await run(env, [DASHBOARD, "small", "Garden"]);
+    const [first, second] = await together(env);
+    assert.deepEqual([first[0], second], [0, [1, ANOTHER]], first[1]);
+    assert.deepEqual((await schemas()).map((s) => s.replace(/\d{8}t\d{6}z$/, "TIME")), [schema, `${schema}_replaced_TIME`]);
+    assert.equal((await server.query<{ name: string }>(`SELECT data->>'name' AS name FROM "${schema}".r_projects`)).rows[0].name, "New");
+  } finally {
+    for (const s of await schemas()) await server.query(`DROP SCHEMA IF EXISTS "${s}" CASCADE`);
+    await server.end();
+  }
+});
+
 test("two restores in one moment do not put the old data under one name", async () => {
   const folder = path.join(dir, "twice"), files = path.join(folder, "objects");
   await cp(path.join(dir, "garden"), folder, { recursive: true });

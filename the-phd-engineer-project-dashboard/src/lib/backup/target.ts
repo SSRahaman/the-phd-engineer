@@ -63,6 +63,8 @@ export interface NewDatabase {
 }
 export interface DatabasePlace {
   name: string;
+  /** Keeps every other restore into this database away until the answer is called. Throws when one is running. */
+  only(): Promise<() => Promise<void>>;
   /** Why this line of a backup cannot be stored here, or null. Absent where every text can. */
   refuses?(json: string): string | null;
   /** What is there now, null when nothing ever was. Throws when a dashboard is using it. */
@@ -101,6 +103,8 @@ export function places(): { database: DatabasePlace; files: FilesPlace } {
 }
 
 const IN_USE = "The dashboard is using this database now. Stop the dashboard, then run the command again. Nothing was changed.";
+/** >>> WHY it matters: two restores build their new data in one place, so the dashboard could get a mix of both. */
+const ANOTHER = "Another restore into this dashboard is running. Wait until it has ended. This one has changed nothing.";
 /** A clock on which nothing has expired: the counts must be those of the backup. The dashboard clears old entries when it starts. */
 const NOTHING_EXPIRES = { now: () => 0 };
 
@@ -141,6 +145,15 @@ function sqlitePlace(file: string): DatabasePlace {
   };
   return {
     name: `SQLite, ${file}`,
+    /** SQLite's own lock, on an empty file. The system lets go of it when the process ends, however it ends. */
+    async only() {
+      await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      const { DatabaseSync } = (await import("node:sqlite" as string)) as { DatabaseSync: new (file: string) => { exec(sql: string): void; close(): void } };
+      const name = `${file}.restore-lock`, lock = new DatabaseSync(name);
+      try { lock.exec("BEGIN EXCLUSIVE"); }
+      catch (e) { lock.close(); throw /locked/.test((e as Error).message) ? new Error(ANOTHER) : e; }
+      return async () => { await rm(name, { force: true }).catch(() => {}); lock.close(); };
+    },
     look,
     async build() {
       await clear();
@@ -184,6 +197,13 @@ function postgresPlace({ url, schema }: { url: string; schema: string }): Databa
   };
   return {
     name: `PostgreSQL, schema ${schema}`,
+    /** The server's lock, held by the one connection that this pool keeps open. It goes with the connection. */
+    async only() {
+      const db = await connect(schema);
+      const got = await db.get<{ mine: boolean }>("SELECT pg_try_advisory_lock(hashtext($1)) AS mine", `phd-restore:${schema}`).catch(async (e) => { await db.close(); throw e; });
+      if (!got?.mine) { await db.close(); throw new Error(ANOTHER); }
+      return () => db.close();
+    },
     refuses: (json) => jsonProblem(json, "line"),
     async look() {
       const db = await connect(schema);

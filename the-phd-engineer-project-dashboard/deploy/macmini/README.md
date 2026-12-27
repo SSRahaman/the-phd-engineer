@@ -757,6 +757,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | "runtime/node is node … newer than the … in versions.env: kept" | this clone is older than the one that installed that Node: `git pull`, then run the setup again |
 | "the store backup failed (above), so nothing was deleted" | with PostgreSQL, run `bash deploy/macmini/setup.sh --no-pull` first so its server runs, then the purge again; or `--no-backup` if you are sure |
 | "The dashboard is using this database now" while a backup is loaded | another program has the database open. Close it, then run the same command again |
+| "Another restore into this dashboard is running" | wait until the first one has ended, then look at the dashboard. The second one changed nothing |
 | "… cannot be loaded (the reason is above)" | the backup is cut or damaged, or two of its files cannot be on one disk: the line above says which. Download it again, or rename the file in the old dashboard first |
 | "the dashboard on this Mac is older than this step" | `bash deploy/macmini/setup.sh update`, then the command with `--restore-from` again |
 | "the final backup cannot go to …" | choose a folder outside `/opt/phd` and outside the disk's `PhDEngineer/` with `--save-backup-to` |

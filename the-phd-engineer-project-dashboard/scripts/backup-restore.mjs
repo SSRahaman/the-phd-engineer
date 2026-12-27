@@ -9,7 +9,8 @@
   sees to both. It ends with 0 when the backup is loaded, 1 when it is not, and 2 when it was called in a wrong way
   or stopped by the person.
 
-  >>> RULE: nothing is written before the whole file was read without a complaint and the person has said yes.
+  >>> RULE: nothing is written before the whole file was read without a complaint and the person has said yes. Only a
+  lock is there from the start, an empty file that goes again: two restores at the same time would mix their data.
   >>> RULE: the passphrase is typed and not shown, or comes on the standard input. Never as an argument: it would stay
   in the history of the shell. What the credentials file holds is counted and never shown.
   The work is in src/lib/backup/restore.ts, the places it writes to in target.ts.
@@ -128,8 +129,10 @@ export async function main(args, { say = console.log, ask = askWord, askPassphra
     }
     if (shown) process.stderr.write(`\r${" ".repeat(doing.length + 10)}\r`);
   };
+  let letOthers = null;
   try {
     const to = places();
+    letOthers = await to.database.only();
     const last = await finishStopped(to);
     if (last) {
       say(`The last restore was stopped before its files were in their place. They are there now, so the backup of ${fmtDateTime(last.from.backup.began)} is loaded.${last.keptFiles ? `\nThe files from before are in ${last.keptFiles}.` : ""}\nTo load a backup again, run the command once more.\n\n${next(last.from.signIn)}`);
@@ -177,7 +180,7 @@ export async function main(args, { say = console.log, ask = askWord, askPassphra
     else if (e instanceof BackupError && e.kind !== "other") say(`${e.kind === "cut" ? "This backup is NOT complete. " : "This file is DAMAGED. "}${e.message}\nNothing was changed. Download it again.`);
     else say(`${e.message}${/changed|before\.$/.test(e.message) ? "" : "\nNothing was changed."}`);
     return 1;
-  } finally { process.off("SIGINT", stop); }
+  } finally { process.off("SIGINT", stop); await letOthers?.(); }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) process.exitCode = await main(process.argv.slice(2));
