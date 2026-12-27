@@ -1251,6 +1251,46 @@ button.pic { padding: 0; cursor: pointer; }
 .table-card .table th:last-child, .table-card .table td:last-child { padding-right: var(--s-4); }
 .table td.cell-quiet { color: var(--muted); font-size: var(--text-sm); white-space: nowrap; }
 /*
+  The services of one product (ServicesTable.tsx): a body for each service, so a line below its row belongs to it.
+  >>> WHY it does not scroll inside itself like the others: an owner chooses an account in it, and a box that scrolls cuts
+  off the menu. Long names and addresses break instead, and where the columns have no room each service is a block.
+  >>> WHY the room of the table decides that and not the window: beside it are 240px of sidebar, 64px or nothing, so a window of
+  1100px can leave less than a tablet does. The box is a layer of its own then, and has to lie above what follows it.
+*/
+.services-box { container-type: inline-size; position: relative; z-index: 1; }
+.services td { border-bottom: 0; overflow-wrap: anywhere; }
+.services th:first-child, .services td:first-child { padding-left: 0; }
+.services th:last-child, .services td:last-child { padding-right: 0; }
+.services td[data-label="Account"] { min-width: 150px; }
+/* The sign behind an address hangs into the space between the columns, so it never stands alone on the next line. */
+.services td[data-label] > .link > svg { margin-right: -12px; }
+.services tbody + tbody { border-top: 1px solid var(--line); }
+.services .row-meta { font-weight: 400; }
+.services .service-more > td { padding-top: 0; }
+.service-note { display: flex; align-items: baseline; gap: var(--s-2); font-size: var(--text-sm); }
+@container (max-width: 860px) {
+  .services, .services tbody, .services tr { display: block; }
+  .services thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .services tr { position: relative; padding: var(--s-3) 0; border-bottom: 0; }
+  /* The facts follow each other. What stands in two lines of a cell shares one, and what does not apply is not there.
+     An address and a folder are long, so the two have a line of their own. */
+  .services td { display: inline-block; width: auto; padding: 2px var(--s-5) 2px 0; font-size: var(--text-sm); color: var(--ink-2); vertical-align: middle; }
+  .services td[data-label="Account"] { min-width: 0; }
+  .services td[data-label] > .link > svg { margin-right: 0; }
+  .services td[data-label="Repository"] { display: block; padding-right: 0; }
+  .services td:empty { display: none; }
+  .services td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+  .services td[data-label] > div { display: inline; margin-left: 4px; }
+  .services td[data-label] > .cluster { display: inline-flex; }
+  .services td:first-child { display: block; font-size: var(--text-md); font-weight: 500; color: var(--ink); }
+  .services .service-more { padding-top: 0; }
+  .services .service-more > td { padding-right: 0; font-size: var(--text-sm); font-weight: 400; }
+  /* The icon that ends a connection stands in the corner. Its question needs the room below. */
+  .services .service-action:has(> .icon-btn) { position: absolute; top: var(--s-1); right: 0; padding: 0; }
+  .services tr:has(> .service-action > .icon-btn) > td:first-child { padding-right: 48px; }
+}
+@media (max-width: 640px) { .services td { display: block; padding-right: 0; } }
+/*
   >>> WHY: a dialog's body scrolls, so it clips a Dropdown's menu that hangs below the last field.
   While such a menu is open in a form marked `.form-pop` the body stops clipping and the menu lies
   over the footer. Not on a phone: there the dialog is a full-screen sheet with room below.

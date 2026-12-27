@@ -48,9 +48,9 @@ test("a group has one row for each project, with what its newest computer said",
   const { of, rows, canChoose } = await read(website.id);
   assert.deepEqual([of, canChoose, rows.map((r) => [r.name, r.own])], ["group", true, [["Shop backend", false], ["Shop website", true]]]);
   assert.deepEqual(rows[0], {
-    projectId: backend.id, app: null, name: "Shop backend", ref: backend.ref, role: "backend", own: false, stock: false, version: null,
+    projectId: backend.id, app: null, name: "Shop backend", ref: backend.ref, role: "backend", own: false, stock: false, version: null, project: null,
     folder: "/shop/backend", webUrl: "https://github.com/demo-work/backend", account: { state: "chosen", login: "demo-work" }, isRepo: true,
-    branch: "orders", changed: 3, openCards: 3, reported: { by: "Laptop", at: "2026-12-27T10:00:00.000Z" }, others: [{ computer: "Laptop", login: "Demo-Private" }],
+    branch: "orders", changed: 3, openCards: 3, reported: { by: "Laptop", at: "2026-12-27T10:00:00.000Z" }, others: [{ computer: "Laptop", folder: "/shop/backend", login: "Demo-Private" }],
   });
   assert.deepEqual(only(rows[1], "folder", "webUrl", "account", "branch", "changed", "openCards", "reported", "others"),
     { folder: "/shop/website", webUrl: null, account: { state: "none", login: null }, branch: null, changed: null, openCards: 0, reported: null, others: [] }, "no computer has sent it");
@@ -69,7 +69,7 @@ test("a computer is named only when it surely uses another account", async () =>
   // As an agent before this field stored its report.
   await (await getDocStore()).set(gitSnapshots(p.id), "Four", { deviceId: "Four", deviceName: "Four", at: "2026-12-27T10:00:04.000Z", repos: [{ app: null, isRepo: true, root: "/b", branch: "main", changed: [], changedCount: 0, webUrl: same.remoteUrl }] });
   const others = async () => (await read(p.id)).rows[0].others;
-  assert.deepEqual(await others(), [{ computer: "Three", login: "demo-private" }]);
+  assert.deepEqual(await others(), [{ computer: "Three", folder: "/a", login: "demo-private" }]);
   await store.updateProject(p.id, { forgeCredentialId: (await account(null)).id });
   assert.deepEqual([await others(), (await read(p.id)).rows[0].account], [[], { state: "chosen", login: null }], "an account without a known name accuses nobody");
   await store.updateProject(p.id, { forgeCredentialId: null });
@@ -118,6 +118,18 @@ test("the project app stands in the repository its computer reported when the be
   await store.updateProject(p.id, { framework: "frappe", frappeApp: "sales_app" });
   await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", [{ app: "sales_app", root: "/b/apps/sales_app", branch: "main", remoteUrl: "https://github.com/demo-work/sales_app" }]);
   assert.equal((await read(p.id, "apps")).rows[0].webUrl, "https://github.com/demo-work/sales_app");
+});
+
+test("an app with an address that is not called origin has a repository, and one with a project of its own names it", async () => {
+  const docs = await getDocStore(), p = await project("Bench of a newcomer", { rootPath: "/bench" }), alone = await project("School alone"), gone = await project("Deleted alone");
+  await store.updateProject(p.id, { framework: "frappe" });
+  // `bench get-app` names the address `upstream`: the list of the bench has it, and the Git report of an older agent does not.
+  await saveFacet(p.id, "frappe", { data: { bench: "/bench", apps: [{ name: "school_app", remoteUrl: "https://github.com/demo-school/school_app" }, { name: "sales_app" }, { name: "notes_app" }] } });
+  await report(p.id, "Laptop", "2026-12-27T10:00:00.000Z", ["school_app", "sales_app", "notes_app"].map((app) => ({ app, root: `/bench/apps/${app}`, branch: "main" })));
+  await docs.set("devices", "Laptop", { name: "Laptop", paths: { [p.id]: "/bench", [alone.id]: "/Bench/apps/school_app/", [gone.id]: "/bench/apps/sales_app" } });
+  await store.deleteProject(gone.id);
+  const rows = (await read(p.id, "apps")).rows;
+  assert.deepEqual(rows.map((r) => [r.name, r.webUrl, r.project]), [["notes_app", null, null], ["sales_app", null, null], ["school_app", "https://github.com/demo-school/school_app", { id: alone.id, name: "School alone" }]]);
 });
 
 test("a bench in a group can take part as one app, and the rows of a group skip a deleted project", async () => {

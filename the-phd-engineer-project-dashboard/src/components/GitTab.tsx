@@ -8,6 +8,7 @@ import { useLive } from "@/lib/useLive";
 import { ConfirmButton } from "./ConfirmButton";
 import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
 import { Dropdown } from "./Dropdown";
+import { saveAccount } from "./RepositoryAccount";
 import { toast } from "./Toaster";
 import { EmptyState } from "./ui/EmptyState";
 import { LoadFailed } from "./ui/LoadFailed";
@@ -170,12 +171,11 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
     change under the admin's cursor): choosing a credential first asks "Use <credential> on
     <repository>?", with the repository taken at the moment of the choice, and Confirm sends exactly
     that one.
+    >>> On a bench the choice is the app's (#card1611). The address below knows where it belongs.
   */
   async function assign(credentialId: string, repoShown: string | null) {
-    const body = credentialId && repoShown ? { forgeCredentialId: credentialId, repoUrl: repoShown } : { forgeCredentialId: credentialId };
-    const res = await fetch(`/api/projects/${projectId}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(body) }).catch(() => null);
-    const answer = res && !res.ok ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
-    if (!res?.ok) toast(answer?.error || "The credential was not changed. Try again.", "error");
+    const refused = await saveAccount(projectId, { app: app ?? null, repoUrl: repoShown, forgeCredentialId: credentialId || null });
+    if (refused) toast(refused, "error");
     git.reload();
     pulls.reload();
   }

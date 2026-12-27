@@ -2,6 +2,7 @@ import "server-only";
 import { appAccount } from "./appAccounts";
 import { currentWork, openWork } from "./boardWork";
 import { getFrappeFacet, listGitSnapshots, repoIn, type FrappeFacet, type GitRepoState, type GitSnapshot } from "./deviceData";
+import { linkedProject } from "./devices";
 import { forgeRepo } from "./forgeAuth";
 import { hasFramework } from "./frameworks";
 import { appCodeRoot } from "./projectPaths";
@@ -35,6 +36,8 @@ export interface ServiceRow {
   /** An app of Frappe itself. It is read and never changed, so it has no account. */
   stock: boolean;
   version: string | null;
+  /** The project that the folder of this app was linked to, when it has one of its own beside the bench. */
+  project: { id: string; name: string } | null;
   folder: string | null;
   webUrl: string | null;
   account: ChosenAccount;
@@ -47,8 +50,8 @@ export interface ServiceRow {
   openCards: number | null;
   /** Which computer said so, and when. Null when none has. */
   reported: { by: string | null; at: string } | null;
-  /** Computers whose folder asks for another account than the chosen one. */
-  others: { computer: string; login: string }[];
+  /** Computers whose folder asks for another account than the chosen one. The folder is the one on that computer. */
+  others: { computer: string; folder: string | null; login: string }[];
 }
 export interface Services { of: "group" | "apps"; rows: ServiceRow[] }
 
@@ -92,18 +95,25 @@ const isBench = (p: Project) => hasFramework(p.framework, "frappe");
 const reportsOf = (p: Project, app: string | null, snaps: GitSnapshot[]) =>
   snaps.flatMap((s) => { const repo = repoIn(s, app, p.frappeApp); return repo ? [{ by: s.deviceName, at: s.at, repo }] : []; });
 
-type Draft = Omit<ServiceRow, "account"> & { accountId: string | null; asked: { computer: string; login: string }[] };
+/**
+ * The address of an app as its Git report has it, else as the list of the bench has it. >>> WHY both: `bench get-app` calls the
+ * address `upstream`, and an agent that looks for `origin` alone reports the repository without one.
+ */
+const seenOf = (repo: GitRepoState | null, known: BenchApp | null): Pick<GitRepoState, "host" | "webUrl"> | null =>
+  repo?.webUrl || !known?.webUrl ? repo : normalizeRepoUrl(known.webUrl);
+
+type Draft = Omit<ServiceRow, "account"> & { accountId: string | null; asked: ServiceRow["others"] };
 
 function draftOf(p: Project, app: string | null, snaps: GitSnapshot[], known: BenchApp | null, more: Pick<ServiceRow, "name" | "ref" | "role" | "own" | "openCards">): Draft {
   const reports = reportsOf(p, app, snaps), latest = reports[0] ?? null, repo = latest?.repo ?? null;
-  const { webUrl, accountId } = placeOf(p, app, repo ?? (known?.webUrl ? normalizeRepoUrl(known.webUrl) : null));
+  const { webUrl, accountId } = placeOf(p, app, seenOf(repo, known));
   return {
-    projectId: p.id, app, stock: known?.stock ?? false, version: known?.version ?? null, ...more,
+    projectId: p.id, app, stock: known?.stock ?? false, version: known?.version ?? null, project: null, ...more,
     folder: repo?.root ?? appCodeRoot(p, app), webUrl, accountId: known?.stock ? null : accountId,
     isRepo: repo?.isRepo ?? true, branch: repo ? repo.branch : known?.branch ?? null,
     changed: repo && (repo.statusKnown || repo.changedCount > 0) ? repo.changedCount : null,
     reported: latest && { by: latest.by, at: latest.at }, others: [],
-    asked: reports.flatMap(({ by, repo: r }) => (r.account ? [{ computer: by ?? "A computer", login: r.account }] : [])),
+    asked: reports.flatMap(({ by, repo: r }) => (r.account ? [{ computer: by ?? "A computer", folder: r.root, login: r.account }] : [])),
   };
 }
 
@@ -127,10 +137,22 @@ export async function projectServices(id: string, of?: string | null): Promise<S
   };
 }
 
+/** The apps whose folder has a project of its own (`phd link` in that folder), on any computer that sent this bench. */
+async function ownProjects(p: Project, snaps: GitSnapshot[]): Promise<Map<string, { id: string; name: string }>> {
+  const store = await getStore(), found = new Map<string, string>();
+  await Promise.all(snaps.map(async (s) => {
+    const at = await linkedProject(s.deviceId);
+    for (const { app, root } of s.repos) { const id = app && root ? at(root) : null; if (app && id && id !== p.id) found.set(app, id); }
+  }));
+  const projects = await Promise.all([...found].map(async ([app, id]) => [app, await store.getProjectInfo(id)] as const));
+  return new Map(projects.flatMap(([app, own]) => (own ? [[app, { id: own.id, name: own.name }] as const] : [])));
+}
+
 async function appDrafts(p: Project): Promise<Draft[]> {
   const [facet, snaps, work] = await Promise.all([getFrappeFacet(p.id), listGitSnapshots(p.id), currentWork(await getStore(), p.id)]);
+  const projects = await ownProjects(p, snaps);
   return benchApps(p, facet, snaps).map((a) => {
-    const draft = draftOf(p, a.name, snaps, a, { name: a.name, ref: null, role: null, own: a.name === p.frappeApp, openCards: a.stock ? null : openWork(work.boards, a.name).open.length });
+    const draft = { ...draftOf(p, a.name, snaps, a, { name: a.name, ref: null, role: null, own: a.name === p.frappeApp, openCards: a.stock ? null : openWork(work.boards, a.name).open.length }), project: projects.get(a.name) ?? null };
     // The list of a bench is older than the state of Git, or newer. Without a report of its repository, the list is what a computer said.
     return draft.reported || !facet?.apps.some((x) => x.name === a.name) ? draft : { ...draft, reported: { by: facet.deviceName, at: facet.at } };
   });
@@ -161,7 +183,7 @@ export async function agentAccounts(projectId: string): Promise<{ project: GitAc
   const [facet, snaps] = await Promise.all([isBench(p) ? getFrappeFacet(p.id) : null, listGitSnapshots(p.id)]);
   const seen = (app: string | null) => reportsOf(p, app, snaps)[0]?.repo ?? null;
   const own = placeOf(p, null, seen(null));
-  const apps = benchApps(p, facet, snaps).filter((a) => !a.stock).map((a) => ({ name: a.name, ...placeOf(p, a.name, seen(a.name) ?? (a.webUrl ? normalizeRepoUrl(a.webUrl) : null)) }));
+  const apps = benchApps(p, facet, snaps).filter((a) => !a.stock).map((a) => ({ name: a.name, ...placeOf(p, a.name, seenOf(seen(a.name), a)) }));
   const tell = await readAccounts([own.accountId, ...apps.map((a) => a.accountId)]);
   const say = (x: { webUrl: string | null; accountId: string | null }): GitAccount => ({ repository: bare(x.webUrl), account: tell(x.accountId).login });
   return { project: say(own), apps: Object.fromEntries(apps.map((a) => [a.name, say(a)])) };

@@ -434,6 +434,26 @@ test("a member sees the login name of the chosen account, and nothing else of th
   assert.deepEqual(own.appAccounts, { school_app: { repoUrl: SCHOOL, forgeCredentialId: work.id } });
 });
 
+test("a guest gets nothing: not the table, not the accounts, and not the way to choose one", async () => {
+  const { isPublicPath } = await import("../src/lib/auth/policy");
+  const { viewerCookie } = await import("../src/lib/auth/viewer");
+  const id = await bench("sales_app"), work = await account("demo-work", "ghp_GUEST_1");
+  await choose(id, { app: "school_app", repoUrl: SCHOOL, forgeCredentialId: work.id });
+  // As a browser asks that is signed in to the shared pages only.
+  const cookie = viewerCookie(new Request(ORIGIN), "guest@example.com").split(";")[0];
+  const guest = (path: string, method = "GET", body?: unknown) => new Request(ORIGIN + path, { method, headers: { cookie, origin: ORIGIN, "sec-fetch-site": "same-origin", "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const table = `/api/projects/${id}/services`, choice = `/api/projects/${id}/git/account`, computers = "/api/agent/accounts";
+  for (const path of [table, choice, computers]) assert.equal(isPublicPath(path), false, path);
+  for (const res of [
+    await servicesRoute.GET(guest(table), ctx(id)), await agentAccounts.GET(guest(`${computers}?project=${id}`)),
+    await accountRoute.PUT(guest(choice, "PUT", { app: "school_app", repoUrl: SCHOOL, forgeCredentialId: null }), ctx(id)),
+  ]) {
+    assert.equal(res.status, 401);
+    assert.doesNotMatch(await res.text(), /demo-|Vault name/);
+  }
+  assert.equal((await project(id)).appAccounts.school_app.forgeCredentialId, work.id);
+});
+
 /* ── for the agent on a computer ───────────────────────────────────────────────────────────── */
 
 test("GET /api/agent/accounts names the repository and the login name of the project and of each app", async () => {
