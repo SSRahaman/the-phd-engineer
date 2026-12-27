@@ -420,7 +420,8 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
 
 - `POST /api/agent/resolve` `{ cwd, deviceId?, remoteUrl? }` → `{ project: { id, ref, name, framework, frappeApp } | null, via: "link" | "remote" | "path" | null }`
   (match order: the device's linked paths → the git remote → a stored root path)
-- `POST /api/agent/link` `{ deviceId, projectId, path }` → records `Device.paths[projectId] = path`
+- `POST /api/agent/link` `{ deviceId, projectId, path, root? }` → records `Device.paths[projectId] = path`; `path: null` removes it, and `root`
+  then says in which folder a person did that. When the recorded path is a bench and the folder is one of its apps, nothing changes
 - `GET  /api/agent/briefing?project=<id>&app=&session=&event=` → `{ project, sopHash, sopMarkdown, text, digest, feedback }`
   (`sopMarkdown` = the content of `.phd/SOP.md`; the agent rewrites the file when `sopHash` changes.
   With `session`, feedback already delivered to that session is not repeated — DocStore `agentState`, one for
@@ -431,8 +432,8 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
   one-liners, for re-injection on every prompt. `event` ∈ start | compact | prompt | resume.
 - `POST /api/agent/prompt` `{ projectId, sessionId, prompt, deviceId? }` → logs the user's request (actor "you")
 - `PATCH /api/projects/{id}` `{ description?, setupGuide?, …, was?: { field: text } }`: `was` holds what those fields were when the edit began. When one of them is another by now, nothing is saved: 409 with `code: "changed"` and `now: { field: text }`, its present words. The same words sent again are no conflict. Code `conflict`: an admin chose a git credential meanwhile. A 409 without a code: the name is taken
-- `PUT  /api/projects/{id}/index` `{ index: ProjectIndex, deviceId?, deviceName?, root? }` → `{ ok, indexedAt, fileCount, features }` · `GET` → `{ indexed, at, deviceName, fileCount }`
-- `PUT  /api/projects/{id}/git/snapshot` `{ deviceId, deviceName?, at?, repos: GitRepoState[] }` · `GET /api/projects/{id}/git?app=` → `{ repo, devices: [{ deviceId, deviceName, at, repo }], needsApp? }`. `needsApp`: the computers reported a bench whose project app nobody has chosen, so there is no repository to show
+- `PUT  /api/projects/{id}/index` `{ index: ProjectIndex, deviceId?, deviceName?, root?, bench? }` → `{ ok, indexedAt, fileCount, features }` · `GET` → `{ indexed, at, deviceName, fileCount }`. 409 for the code of one app when the project is the whole bench, or another app of it. `bench` says that `phd index` ran in the bench: then the app is what the person asked for
+- `PUT  /api/projects/{id}/git/snapshot` `{ deviceId, deviceName?, at?, repos: GitRepoState[] }` · `GET /api/projects/{id}/git?app=` → `{ repo, devices: [{ deviceId, deviceName, at, repo }], needsApp? }`. `needsApp`: the computers reported a bench whose project app nobody has chosen, so there is no repository to show. `kept: true` in the answer to the `PUT`: it came from one app of the bench this computer linked, and the report of the whole bench stays
 - `PUT  /api/projects/{id}/facets/{frappe|rust}` `{ deviceId?, deviceName?, data }` · `GET` → `{ facet }`. The answers to this `PUT` and to the one of `git/snapshot` name the project app (`frappeApp`, or `null`). `phd index` sends the bench first and then indexes that app, so a choice in the dashboard counts without a new `phd link` (#card1659)
   (`GitRepoState`, `FrappeFacet`, `RustFacet`: exact shapes in `src/lib/deviceData.ts`)
 - Cards: `POST /api/cards` `{ projectId | boardId | columnId, lane?, title, body?, kind?, tags?, priority?, app? }` ·

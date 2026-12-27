@@ -47,8 +47,28 @@ The user chapter `13-several-services.md` has the steps for a master folder with
 - `OverviewTab.tsx` decides by the list of apps the computers reported. An empty list means one app alone.
 - `repoIn` in `src/lib/deviceData.ts` finds the project's own repository by the app's name, then the one without a name. It never takes the first one: on a bench whose project app nobody had chosen, that was Frappe's own repository with its pull requests. Such a bench now shows none and says where to choose the app (`needsApp` in the answer of `GET /api/projects/ID/git`).
 
+## One app never takes the place of its bench
+
+Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `apps/hr_tools`. Until agent 0.3.6 that folder then stood for the whole bench: in **Devices**, in the Git report, which went from four repositories to one, and in the index (#card1657). `phd link` in such an app stops now. Older versions go on, and the `.phd.json` that one of them wrote into the app is still read, so the server decides too (`src/lib/benchReports.ts`).
+
+| What comes from the app | How the server knows it | What it does |
+| --- | --- | --- |
+| Its folder (`POST /api/agent/link`) | This computer's folder for the project is the bench, and the new one is `apps/<app>` in it | Keeps the bench. The answer has a sentence for the person, which every version of `phd` prints. The address of the app does not become the one of the project |
+| The link taken away (`path: null`) | `phd` sends the folder (`root`). An older one does not | Keeps the bench, when it hears the folder |
+| Its Git report | One repository without an app name, in that folder | Keeps the report of the bench and answers with 200 and `kept`. An error would stop the hooks of an older `phd` before they send the documentation |
+| Its index | `root` ends in `apps/<app>`, or the code of an app lies in the top folder of a clone, and it is not the app that the project shows | Refuses it with 409 and says where to run `phd index`. Only a person or Claude runs that command, and both read the answer |
+
+- **An app that is the project stays as it is.** Its computer never named a bench as the folder of the project, and nobody reported a list of apps.
+- **`phd index --app hr_tools` in the bench still shows that app.** `phd` sends the bench with it (`bench`). An older version does not, and its index is refused: choose **Set as project app** instead.
+- **A computer that this happened to before** has the app's folder in Devices until somebody runs `phd link` in the bench once.
+- **Another computer that has only `apps/hr_tools`** reports that app, and `repoIn` no longer shows it as the project app.
+
+`phd index` and `phd git` follow **Set as project app** at once: the answers to their reports name the project app (`heardApp` in the agent's `lib/push.mjs`, #card1659).
+
 ## Tests
 
 `the-phd-engineer/test/cli.test.mjs`: "inside a repository, phd link never moves all of it to another project" covers two folders of one repository, a folder two levels down, a refresh, a folder that gets its own repository, and the move on purpose. "login → link → …" covers the first link from a folder inside, and "a Frappe bench …" the bench.
+
+`test/benchReports.test.ts` in the dashboard covers what one app reports from its bench, from a clone and as a project of its own, with the requests of an older `phd`. `the-phd-engineer/test/bench-index.test.mjs` covers what `phd` sends and says.
 
 `test/benchApp.test.ts` in the dashboard covers which repository belongs to one app alone, to a bench with a project app and to a bench without one: on the Git page, for pull requests and in what Claude is told.

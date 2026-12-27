@@ -48,6 +48,7 @@ export async function git(argv, ctx) {
     say(`  ${ok("✓")} ${name}${where}  ↑${g.ahead} ↓${g.behind}  ${g.changedCount ? warn(`${g.changedCount} changed`) : "clean"}${g.lastCommit ? dim(`  ${g.lastCommit.short} ${g.lastCommit.subject.slice(0, 60)}`) : ""}`);
     if (g.fetchError) say(`    ${bad(g.fetchError)}`);
   }
+  if (r.kept) return say(warn(`    ${printable(r.kept)}`));
   say(dim(`    ${args.fetch ? "fetched, then " : "local state only (no fetch — pass --fetch to refresh ↓), "}sent ${r.repos.length} repo${r.repos.length === 1 ? "" : "s"} to the dashboard`));
 }
 

@@ -92,3 +92,9 @@ export function inferBenchFromApp(appPath: string): string | null {
   const m = withoutEndSlashes(appPath).match(/^(.*)[/\\]apps[/\\][^/\\]+$/);
   return m && m[1] ? m[1] : null;
 }
+
+/** An app's folder in its two parts, `<bench>/apps/<app>`. Null for any other folder. */
+export function appFolder(path: string | null | undefined): { bench: string; app: string } | null {
+  const bench = path ? inferBenchFromApp(path) : null;
+  return bench ? { bench, app: withoutEndSlashes(path!).split(/[/\\]/).pop()! } : null;
+}

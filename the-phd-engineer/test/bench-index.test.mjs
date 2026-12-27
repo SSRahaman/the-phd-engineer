@@ -33,7 +33,7 @@ async function linkedBench(name) {
   const run = async (...args) => { const r = await runCli(args, { env, cwd: bench }); assert.equal(r.code, 0, r.stdout + r.stderr); return r.stdout; };
   await run("link", "--create", name);
   const project = fake.projects.find((p) => p.name === name);
-  return { bench, project, run, index: () => fake.index.get(project.id), facet: () => fake.facets.get(`${project.id}:frappe`).data };
+  return { bench, env, project, run, index: () => fake.index.get(project.id), facet: () => fake.facets.get(`${project.id}:frappe`).data };
 }
 
 test("a site is a folder that holds a site_config.json: that is how bench itself knows its sites", async () => {
@@ -87,4 +87,27 @@ test("a dashboard from before that does not name the project app changes nothing
     await run("link");
     for (const _ of [1, 2]) { await run("index"); assert.equal(index().root, path.join(bench, "apps", "sales_app"), "and an answer without a word about it takes nothing back"); }
   } finally { fake.tellsApp = true; }
+});
+
+test("an app that phd linked to the project of its bench says where the whole bench reports from", async () => {
+  // `phd` up to 0.3.6 wrote such a `.phd.json`: from then on this folder stood for the whole bench (#card1657)
+  const { bench, env, project, run } = await linkedBench("Whole bench");
+  const app = path.join(bench, "apps", "hr_tools"), before = () => fake.git.get(project.id)?.length;
+  await run("git");
+  writeTree(app, { ".phd.json": JSON.stringify({ project: project.id, url: fake.url }) });
+  const was = before(), r = await runCli(["git"], { env, cwd: app });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(before(), was);
+  assert.match(r.stdout, new RegExp(`The dashboard keeps its report of the whole bench\\. Run phd git in ${bench}\\n`));
+  assert.doesNotMatch(r.stdout, /sent 1 repo/);
+
+  // what this folder takes away is its own link, and the dashboard can only know that when it hears the folder
+  await runCli(["link", "--unlink"], { env, cwd: app });
+  assert.deepEqual(fake.links.at(-1), { deviceId: fake.links.at(-1).deviceId, projectId: project.id, path: null, root: app });
+});
+
+test("phd index --app says that it was asked for in the bench", async () => {
+  const { bench, run, index } = await linkedBench("Asked for");
+  await run("index", "--app", "hr_tools");
+  assert.deepEqual([index().root, index().bench], [path.join(bench, "apps", "hr_tools"), bench]);
 });

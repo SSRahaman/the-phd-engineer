@@ -1,13 +1,18 @@
 import { getStore } from "@/lib/store";
 import { json, fail, caller, readJson, withBody } from "@/lib/api";
 import { cleanIndex } from "@/lib/projectIndex";
+import { strayApp } from "@/lib/benchReports";
 import { getIndexStamp, reportingDevice, saveIndexStamp } from "@/lib/deviceData";
+import { cleanPath } from "@/lib/devices";
+import { appFolder } from "@/lib/projectPaths";
 import { tell } from "@/lib/live";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * Store an index a DEVICE computed. Body: `{ index: ProjectIndex, deviceId?, root? }`.
+ * Store an index a DEVICE computed. Body: `{ index: ProjectIndex, deviceId?, root?, bench? }`. `bench`: the bench in which
+ * `phd index` ran, so a person asked there for the app in `root`. Without it, one app is not taken for the whole bench
+ * (`lib/benchReports.ts`).
  *
  * >>> The server cannot index — the code is not here. `phd index` walks the folder on the user's
  * machine (size, tech, dir tree, feature ↔ dir map, the import graph) and sends the result; this
@@ -19,12 +24,18 @@ export async function PUT(req: Request, ctx: Ctx) {
   const who = await caller(req); if (who instanceof Response) return who;
   const { id } = await ctx.params;
   return withBody(async () => {
-    const b = await readJson<{ index?: unknown; deviceId?: unknown; root?: string }>(req);
+    const b = await readJson<{ index?: unknown; deviceId?: unknown; root?: string; bench?: unknown }>(req);
     const index = cleanIndex(b.index);
     if (typeof index === "string") return fail(index);
-    if (!(await (await getStore()).getProjectInfo(id))) return fail("project not found", 404);
+    const info = await (await getStore()).getProjectInfo(id);
+    if (!info) return fail("project not found", 404);
     const device = await reportingDevice(who, b.deviceId, false);
     if ("error" in device) return fail(device.error, device.status);
+    const app = b.bench ? null : await strayApp(info, cleanPath(b.root), index.dirTree);
+    if (app) {
+      const bench = appFolder(cleanPath(b.root))?.bench;
+      return fail(`This project is the whole bench, so the code of ${app} alone does not take its place. Run phd index ${bench ? `in the folder of the bench: ${bench}` : "on a computer that has the bench"}`, 409);
+    }
     const project = await (await getStore()).saveProjectIndex(id, index);
     if (!project) return fail("project not found", 404);
     const stamp = await saveIndexStamp(id, { ...device, fileCount: index.fileCount, root: b.root });

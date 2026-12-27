@@ -58,7 +58,7 @@ export async function link(argv, ctx) {
   if (args.unlink) {
     const cur = findLink(root);
     if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
-    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: null }); } catch { /* the local unlink still stands */ }
+    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: null, root }); } catch { /* the local unlink still stands */ }
     removeLink(root); removeImport(root); forgetLink(env, root);
     say(`  ${ok("✓")} Unlinked ${root} ${dim(`(${SOP_REL} is left in place — delete it if you no longer want it)`)}`);
     return;

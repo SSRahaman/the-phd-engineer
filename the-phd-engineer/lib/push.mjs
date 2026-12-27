@@ -29,7 +29,10 @@ function heardApp(env, projectId, answer) {
   if (answer && "frappeApp" in answer) updateState((s) => { projectState(s, projectId).frappeApp = answer.frappeApp ?? null; }, env);
 }
 
-/** `PUT /api/projects/{id}/git/snapshot` — one repo, or one per app when `root` is a bench. */
+/**
+ * `PUT /api/projects/{id}/git/snapshot` — one repo, or one per app when `root` is a bench.
+ * `kept`: why nothing changed there, for the person. `root` is one app of the bench that this project is (#card1657).
+ */
 export async function pushGit({ api, cfg, env = process.env, root, projectId, fetch = false, timeoutMs }) {
   const ctx = await benchContext(root);
   const bench = ctx && ctx.app === null ? ctx.bench : null;
@@ -40,7 +43,7 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   const answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: repos.map(({ fetchError: _e, ...r }) => r) }, { timeoutMs });
   heardApp(env, projectId, answer);
   stamp(env, projectId, "gitPushedAt");
-  return { at, repos };
+  return { at, repos, kept: answer?.kept ? `The dashboard keeps its report of the whole bench. Run phd git in ${ctx?.bench ?? "the folder of the bench"}` : null };
 }
 
 /** Which folder `phd index` walks: the project folder, or — in a bench (`facet`) — the app that IS the project. */
@@ -85,7 +88,8 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
     const shallow = (n, d) => ({ ...n, children: d >= 2 ? [] : n.children.map((c) => shallow(c, d + 1)) });
     index = { ...index, dirTree: shallow(index.dirTree, 0), docs: { files: index.docs.files.slice(0, 500), undocumentedDirs: index.docs.undocumentedDirs.slice(0, 200) } };
   }
-  await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target }, { timeoutMs });
+  // `bench`: asked for in the bench, so an app in `root` is what the person wants to see. Without it the dashboard keeps what it has.
+  await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target, ...(t.bench && { bench: t.bench }) }, { timeoutMs });
   sent.push("index");
   if (built.rust) { await api.put(`/api/projects/${id}/facets/rust`, { ...who(cfg), data: built.rust }, { timeoutMs }); sent.push("facets/rust"); }
   stamp(env, projectId, "indexedAt");

@@ -5,6 +5,7 @@ import { normalizeRepoUrl, type RepoHost } from "./repoUrl";
 import { getDevice, touchDevice } from "./devices";
 import { notYourDevice, speaksFor } from "./claude/sync";
 import { versionOnly } from "./projectIndex";
+import { appFolder } from "./projectPaths";
 import type { Principal } from "./auth/principal";
 
 /**
@@ -148,8 +149,8 @@ function cleanRepo(v: unknown): GitRepoState {
 }
 
 /**
- * Which device a report speaks for — checked against who sent it. → the id and REGISTERED name, or
- * the refusal to send back.
+ * Which device a report speaks for — checked against who sent it. → the id, the REGISTERED name and the
+ * folders of its projects, or the refusal to send back.
  *
  * >>> RULE (security review, round two: any write caller filed git state, facets and indexes under
  * any device id and name it liked): a report names a device the caller speaks for (`speaksFor` — a
@@ -157,15 +158,15 @@ function cleanRepo(v: unknown): GitRepoState {
  * that device is registered under, never one the request carries. `required: false` (index,
  * facets) also accepts a report that names no device; it is then shown with no device at all.
  */
-export async function reportingDevice(who: Principal, deviceId: unknown, required: boolean): Promise<{ deviceId: string | null; deviceName: string | null } | { status: number; error: string }> {
+export async function reportingDevice(who: Principal, deviceId: unknown, required: boolean): Promise<{ deviceId: string | null; deviceName: string | null; paths: Record<string, string> } | { status: number; error: string }> {
   const id = typeof deviceId === "string" ? deviceId.trim() : "";
-  if (!id) return required ? { status: 400, error: "deviceId is required — run `phd login` on this machine" } : { deviceId: null, deviceName: null };
+  if (!id) return required ? { status: 400, error: "deviceId is required — run `phd login` on this machine" } : { deviceId: null, deviceName: null, paths: {} };
   const device = await getDevice(id);
   if (!device) return { status: 404, error: "unknown device — run `phd login` on this machine" };
   if (!speaksFor(who, device)) return { status: 403, error: notYourDevice(who, device) };
   if (device.offline) return { status: 403, error: "Device is offline. Resume it in Devices." };
   touchDevice(device.id);
-  return { deviceId: device.id, deviceName: device.name };
+  return { deviceId: device.id, deviceName: device.name, paths: device.paths };
 }
 
 /** Store what one device reports for a project's repositories (replaces that device's last report). */
@@ -197,11 +198,13 @@ export async function listGitSnapshots(projectId: string): Promise<GitSnapshot[]
  *
  * >>> WHY the project's own is looked for in two ways (#card1579): a bench reports each app with its name. A computer that
  * linked only the app reports that one repository, without a name. It is the project's app, and no other one.
+ * Its folder can still say that it is another one: `apps/hr_tools` of a bench is `hr_tools` (#card1657).
  * >>> RULE: never "the first one". On a bench whose project app nobody had chosen that was Frappe's repository, with its pull requests.
  */
 export function repoIn(snap: GitSnapshot | null | undefined, app: string | null | undefined, own: string | null | undefined): GitRepoState | null {
   const mine = own?.trim() || null, want = app?.trim() || mine, repos = snap?.repos ?? [];
-  return repos.find((r) => (r.app ?? null) === want) ?? (want === mine ? repos.find((r) => !r.app) : null) ?? null;
+  const alone = repos.find((r) => !r.app), folder = mine && appFolder(alone?.root)?.app;
+  return repos.find((r) => (r.app ?? null) === want) ?? (want === (folder || mine) ? alone : null) ?? null;
 }
 
 export async function forgetDeviceData(projectId: string, deviceId: string): Promise<void> {

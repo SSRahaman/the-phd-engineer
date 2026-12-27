@@ -276,7 +276,7 @@ export async function startFakeDashboard(opts = {}) {
       if (body.path === null) delete device.paths[body.projectId];
       else if (typeof body.path === "string" && body.path.startsWith("/")) device.paths[body.projectId] = body.path.replace(/\/+$/, "");
       else return fail(res, 400, "path must be an absolute folder path");
-      fake.links.push({ deviceId: device.id, projectId: body.projectId, path: body.path });
+      fake.links.push({ deviceId: device.id, projectId: body.projectId, path: body.path, ...(body.root && { root: body.root }) });
       const { token: _t, ...shown } = device;
       return send(res, 200, { ok: true, device: shown });
     }
@@ -345,6 +345,9 @@ export async function startFakeDashboard(opts = {}) {
       if (what === "git/snapshot") {
         if (!DEVICE_ID.test(String(body?.deviceId ?? ""))) return fail(res, 400, "deviceId is required");
         if (!Array.isArray(body.repos)) return fail(res, 400, "repos (an array) is required");
+        // one app of the bench that this computer linked: the report of the whole bench stays (dashboard: src/lib/benchReports.ts)
+        const [only] = body.repos, folder = fake.devices.get(body.deviceId)?.paths[id];
+        if (project.framework === "frappe" && body.repos.length === 1 && !only.app && only.root?.startsWith(`${folder}/apps/`)) return send(res, 200, { ok: true, at: body.at, repos: 0, kept: true, ...own });
         fake.git.set(id, [...(fake.git.get(id) ?? []), body]);
         return send(res, 200, { ok: true, at: body.at ?? new Date().toISOString(), repos: body.repos.length, ...own });
       }

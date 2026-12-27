@@ -38,6 +38,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `mcp/uris.ts` | the `phd://` addresses of what a person can attach, built and taken apart in one place |
 | `mcp/summary.ts` | the tools counted for a person (reads, adds, can replace or remove, reaches the git host), from the same hints `tools/list` sends; the Connect screen shows it |
 | `devices.ts` · `deviceData.ts` | registered computers; what each pushed: git state, framework facets (Rust, Frappe) |
+| `benchReports.ts` | what a computer sends from the folder of one app never takes the place of the whole bench: its folder in Devices, its Git report, its index |
 | `claude/` | session sync (`sync.ts`), transcript parsing (`transcript.ts`), the session list (`sessions.ts`) |
 | `projectIndex.ts` | accepting a code index pushed by the agent |
 | `projectSop.ts` | the SOP steps in force in one place: the bench's, then what one app adds. Everything that instructs Claude reads them here; `.phd/SOP.md` holds the bench's part only |
