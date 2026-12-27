@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { FileText, FolderInput, FolderPlus, Plus, Star, Trash2, Upload, X } from "lucide-react";
 import { assetFolder } from "@/lib/assetKey";
-import { assetFileName } from "@/lib/fileName";
+import { assetFileName, lookedFor } from "@/lib/fileName";
 import { humanBytes } from "@/lib/fmt";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { failure, send as request } from "./board/api";
@@ -93,8 +93,8 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
   const failed = anyFailed(folders, assets);
   const folderList = folders.data ?? [];
   const all = assets.data ?? [];
-  const q = query.trim().toLowerCase();
-  const shown = all.filter((a) => a.folder === folder && (!q || a.name.toLowerCase().includes(q) || a.tags.some((t) => t.includes(q))));
+  const q = lookedFor(query.trim());
+  const shown = all.filter((a) => a.folder === folder && (!q || [a.name, ...a.tags].some((t) => lookedFor(t).includes(q))));
   const iconAssets = all.filter((a) => a.folder === "icons" && isImage(a));
   const iconFor = (scope: string, key: string) => icons.data?.find((i) => i.scope === scope && i.key === key)?.assetId ?? "";
 

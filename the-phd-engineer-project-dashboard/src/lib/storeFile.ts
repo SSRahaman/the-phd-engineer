@@ -14,8 +14,11 @@ import type { DriveNode } from "./store/types";
 */
 
 export const driveKey = (): string => `drive/${nanoid()}`;
-/** The folder and the app are not in it: a file that is moved keeps its storage name. */
-export const assetKey = (projectId: string, name: string): string => `assets/${projectId}/${nanoid()}/${name}`;
+/**
+ * The folder and the app are not in it: a file that is moved keeps its storage name. The file's name is there for people who
+ * look at the bucket, in plain letters: some disks take 255 bytes for one name, and a Bengali letter has three.
+ */
+export const assetKey = (projectId: string, name: string): string => `assets/${projectId}/${nanoid()}/${name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120)}`;
 
 /** Stores the bytes, then the row that names them. `save` answers null, or throws, when the row was not written. */
 export async function storeFile<T>(key: string, data: Buffer | string, contentType: string, save: () => Promise<T | null>): Promise<T | null> {

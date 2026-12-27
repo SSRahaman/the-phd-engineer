@@ -14,7 +14,8 @@ const MAX = 10 * 1024 * 1024; // 10 MB
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const url = new URL(req.url);
-  const folder = url.searchParams.get("folder") || undefined;
+  // The folder that an upload with this name goes into: the page asks here which names are taken there.
+  const asked = url.searchParams.get("folder"), folder = asked ? assetFolder(asked) || "assets" : undefined;
   return json(await (await getStore()).listAssets(id, folder, url.searchParams.get("app")));
 }
 
@@ -23,7 +24,7 @@ export async function GET(req: Request, ctx: Ctx) {
  * version: it keeps its id, so a logo or an icon shows the new picture, and what it held goes to the Bin (`replaced` in
  * the answer). `taken=both` leaves it alone and stores this one under the next free name.
  * >>> RESTRICTION: the object key is composed then path-guarded by the ObjectStore
- * (`safeKey`), and the filename is basename-only + character-stripped, so an
+ * (`safeKey`), and `assetKey` puts only plain letters of the name into it, so an
  * upload can never escape its `assets/{projectId}/` prefix. SVGs are sanitized
  * (scripts/handlers/foreignObject stripped) before storage; served sandboxed.
  * >>> RESTRICTION: the stored type comes from the name's extension only (lib/contentType). The

@@ -2,7 +2,7 @@ import { hasFramework } from "../frameworks";
 import "server-only";
 import { createHash } from "node:crypto";
 import { nanoid } from "nanoid";
-import { freeName } from "../fileName";
+import { freeName, lookedFor, short } from "../fileName";
 import { plural } from "../fmt";
 import { stripTags, withoutEndSlashes } from "../longText";
 import { imageKey } from "./bucketLayout";
@@ -693,7 +693,7 @@ export class RowStore implements DataStore {
      Deleting SNAPSHOTS the entity's raw rows; restore re-inserts them with their original ids,
      so the thing reappears exactly where it was (same lane + position, same parent). */
   private trashOp(kind: TrashEntry["kind"], entityId: string, label: string, projectId: string | null, origin: string | null, snapshot: Record<string, Row[]>, by = "you"): RowOp {
-    return { op: "insert", table: "trash", row: { id: id(), kind, entity_id: entityId, project_id: projectId, label: label.slice(0, 300), origin, snapshot: JSON.stringify(snapshot), deleted_by: by, deleted_at: now() } };
+    return { op: "insert", table: "trash", row: { id: id(), kind, entity_id: entityId, project_id: projectId, label: short(label, 300), origin, snapshot: JSON.stringify(snapshot), deleted_by: by, deleted_at: now() } };
   }
   /**
    * What a file held before another one of its name took its place: in the Bin, as a file of its own (#card1581). The file
@@ -1256,8 +1256,8 @@ export class RowStore implements DataStore {
   async listDrive(parentId: string | null) { return RowStore.driveOrder(await this.d.find("drive_nodes", { parent_id: parentId })).map(toDrive); }
   async listDriveFiles(limit: number) { return (await this.d.find("drive_nodes", { kind: "file" }, { limit })).map(toDrive); }
   async searchDrive(query: string, limit = 200) {
-    const q = query.toLowerCase();
-    return RowStore.driveOrder((await this.d.find("drive_nodes")).filter((r) => String(r.name ?? "").toLowerCase().includes(q))).slice(0, limit).map(toDrive);
+    const q = lookedFor(query);
+    return RowStore.driveOrder((await this.d.find("drive_nodes")).filter((r) => lookedFor(String(r.name ?? "")).includes(q))).slice(0, limit).map(toDrive);
   }
   async getDriveNode(nid: string) { const r = await this.d.get("drive_nodes", nid); return r ? toDrive(r) : null; }
   async findDriveFile(parentId: string | null, name: string) { const [r] = await this.filesNamed({ parent_id: parentId }, name); return r ? toDrive(r) : null; }

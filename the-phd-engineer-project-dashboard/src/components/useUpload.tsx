@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { WhenTaken } from "@/lib/fileName";
+import { asSeen, type WhenTaken } from "@/lib/fileName";
 import { plural } from "@/lib/fmt";
 import { toast } from "./Toaster";
 import { failure, type Reply } from "./board/api";
@@ -105,7 +105,7 @@ export function useUpload(): { upload: (files: File[], place: UploadPlace) => Pr
       }>
       <div className="stack">
         <p>{one ? "There is already a file with this name" : "There are already files with these names"} in {open?.label}:</p>
-        <ul className="bullets">{shown.map(({ given, name }) => <li key={name} className="mono">{given}{given !== name && <span className="muted">, here called {name}</span>}</li>)}</ul>
+        <ul className="bullets">{shown.map(({ given, name }) => <li key={name} className="mono">{given}{asSeen(given) !== name && <span className="muted">, here called {name}</span>}</li>)}</ul>
         {open && open.taken.length > shown.length && <p className="muted">and {open.taken.length - shown.length} more</p>}
         <p className="muted"><strong>Replace</strong> puts the older {one ? "file" : "files"} into the Bin. <strong>Keep both</strong> adds a number to the name of {one ? "the new file" : "each new file"}.</p>
       </div>

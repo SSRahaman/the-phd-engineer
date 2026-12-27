@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { ReactElement, ReactNode } from "react";
-import { assetFileName } from "../src/lib/fileName";
+import { assetFileName, driveFileName } from "../src/lib/fileName";
 
 /*
   The question before an upload (components/useUpload.tsx, #card1581): when it is asked, and what is sent after each answer.
@@ -52,10 +52,10 @@ const ui = await (async () => {
 })();
 
 /** The folder on the server, and what was sent to it. `list`: how it answers when the page looks into the folder. */
-let folder: string[], sent: string[], list: () => Promise<Response>, refuse: (name: string) => Response | null, now: Shown, leave: () => Promise<void>;
+let nameOf: (given: string) => string, folder: string[], sent: string[], list: () => Promise<Response>, refuse: (name: string) => Response | null, now: Shown, leave: () => Promise<void>;
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   if (init?.method !== "POST") return list();
-  const q = new URL(url, "http://localhost").searchParams, name = assetFileName(q.get("name")!), how = q.get("taken");
+  const q = new URL(url, "http://localhost").searchParams, name = nameOf(q.get("name")!), how = q.get("taken");
   const no = refuse(name);
   if (no) return no;
   sent.push(`${q.get("name")} ${how}`);
@@ -64,7 +64,7 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
   return Response.json({ replaced }, { status: 201 });
 }) as typeof fetch;
 beforeEach(async () => {
-  folder = ["logo.png", "my_plan.txt"]; sent = []; told.length = 0; list = async () => Response.json(folder); refuse = () => null;
+  nameOf = assetFileName; folder = ["logo.png", "my_plan.txt"]; sent = []; told.length = 0; list = async () => Response.json(folder); refuse = () => null;
   leave = await ui.show({ ...box }, (drawn) => { now = drawn; });
 });
 
@@ -73,7 +73,7 @@ const settle = () => ui.act(async () => { for (let i = 0; i < 20; i++) await new
 async function drop(...names: string[]) {
   const done: { receipt?: string | null } = {};
   await ui.act(async () => {
-    void now.upload(names.map((n) => new File(["words"], n)), { label: "pics", nameOf: assetFileName, list: "/list", namesIn: (a) => a as string[], to: (n) => `/upload?name=${encodeURIComponent(n)}` })
+    void now.upload(names.map((n) => new File(["words"], n)), { label: "pics", nameOf, list: "/list", namesIn: (a) => a as string[], to: (n) => `/upload?name=${encodeURIComponent(n)}` })
       .then((receipt) => { done.receipt = receipt; });
   });
   await settle();
@@ -172,4 +172,12 @@ test("files that did not arrive are told in one message for each reason, with th
 test("the question says the name that the person knows, and the one the file has here", async () => {
   await drop("my plan.txt", "logo.png");
   assert.match(question()!, /^2 names are taken\..* my plan\.txt , here called my_plan\.txt logo\.png Replace/);
+});
+
+// A Mac writes "ö" as two signs, and a narrow space before "PM" in the name of a screenshot.
+test("two names that look the same are not told as two (#card1606)", async () => {
+  nameOf = driveFileName; folder = ["Größe.png", "Screenshot 4.15 PM.png"];
+  await drop("Gro\u0308ße.png", "Screenshot 4.15\u202fPM.png");
+  assert.match(question()!, /^2 names are taken\./);
+  assert.doesNotMatch(question()!, /here called/);
 });
