@@ -47,6 +47,7 @@ const featuresRoute = await import("../src/app/api/projects/[id]/features/route"
 const boardsRoute = await import("../src/app/api/boards/route");
 const lanesRoute = await import("../src/app/api/columns/route");
 const notesRoute = await import("../src/app/api/projects/[id]/notes/route");
+const docsRoute = await import("../src/app/api/projects/[id]/docs/route");
 
 after(() => { mock.restoreAll(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -557,6 +558,23 @@ test("a note that was sent again under its old id is no restored one either (#ca
   await assert.rejects(store.restoreTrash(older), /newer/);
   assert.equal((await store.listTrash(5)).some((e) => e.id === older), true, "the older words are still in the Bin");
   assert.equal((await store.findNote(chosen))?.content, "the newer words");
+  await store.deleteProject(id);
+  await empty();
+});
+
+test("a project comes back also when an open page sent one of its notes or pages again meanwhile (#card1655)", async () => {
+  await empty();
+  const { id } = await makeProject(), chosen = (letter: string) => `new-${letter.repeat(24)}`;
+  const send = async (route: typeof notesRoute | typeof docsRoute, letter: string, content: string) =>
+    (await route.POST(new Request(`http://localhost/api/projects/${id}/x`, { method: "POST", headers: PAGE, body: JSON.stringify({ id: chosen(letter), title: `Title ${letter}`, content }) }), { params: Promise.resolve({ id }) })).status;
+  for (const [route, a, b] of [[notesRoute, "a", "b"], [docsRoute, "c", "d"]] as const) for (const letter of [a, b]) assert.equal(await send(route, letter, "the older words"), 201);
+  await store.deleteProject(id);
+  // The project in the Bin takes them, because it can come back. The page still had the id, as the answer to its first save was lost.
+  for (const [route, a, b] of [[notesRoute, "a", "b"], [docsRoute, "c", "d"]] as const) { assert.equal(await send(route, a, "the older words"), 201); assert.equal(await send(route, b, "the newer words"), 201); }
+  await store.restoreTrash(await entryOf(id));
+  const shown = (rows: Array<{ id: string; title: string; content: string }>) => rows.map((r) => `${r.title}: ${r.content}${r.id.startsWith("new-") ? "" : " (another id)"}`).sort();
+  assert.deepEqual(shown(await store.listNotes(id)), ["Title a: the older words", "Title b: the newer words", "Title b: the older words (another id)"]);
+  assert.deepEqual(shown(await store.listDocs(id)), ["Title c: the older words", "Title d: the newer words", "Title d: the older words (another id)"]);
   await store.deleteProject(id);
   await empty();
 });

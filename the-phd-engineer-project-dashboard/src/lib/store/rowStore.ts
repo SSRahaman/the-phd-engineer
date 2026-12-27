@@ -760,6 +760,12 @@ export class RowStore implements DataStore {
       };
       for (const [n, table] of tables.entries()) {
         const pk = pkOf(table), back = new Set(begun ? idsOf(await this.d.find(table, { [pk]: idsOf(snap[table], pk) }, { only: [pk] }), pk) : []);
+        // An open page can send its note or page again while the project is in the Bin. That one has the id then, and nobody can
+        // open or remove it there. So the older one gets another id, unless both say the same.
+        if (!begun && n && ID_COMES_AGAIN.has(table)) for (const sent of await this.d.find(table, { [pk]: idsOf(snap[table], pk).filter((rid) => rid.startsWith("new-")) })) {
+          const older = snap[table].find((r) => r[pk] === sent[pk])!;
+          if (older.title === sent.title && older.content === sent.content) back.add(String(sent[pk])); else older[pk] = id();
+        }
         rows: for (const row of snap[table] ?? []) {
           if (back.has(String(row[pk]))) continue;
           // The entity itself (first table) must not already be back; its children carry ids
