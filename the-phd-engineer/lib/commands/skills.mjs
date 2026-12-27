@@ -376,7 +376,7 @@ function printSynced(r, folder) {
       say(`  ${bad("✗")} ${name}  nothing was sent: ${plural(r.own.length, "file")} here ${r.own.length === 1 ? "is" : "are"} not part of the skill in the library`);
       list("not part of it: ", r.own.filter((p) => !r.ownAtCloud.includes(p)));
       list("the skill has another file of that name, which this small install left in the cloud: ", r.ownAtCloud);
-      return say(`      ${dim(`send ${r.own.length === 1 ? "it" : "them"} too:`)} phd skills sync ${r.name} --add     ${dim(`or move ${r.own.length === 1 ? "it" : "them"} out of the folder and run this again`)}`);
+      return say(`      ${dim(`send ${r.own.length === 1 ? "it" : "them"} too:`)} phd skills sync ${r.name} --add${r.leaving.length ? " --delete" : ""}     ${dim(`or move ${r.own.length === 1 ? "it" : "them"} out of the folder and run this again`)}`);
     case "both":
       say(`  ${bad("✗")} ${name}  changed here AND in the library since ${printable(r.from)}, so nothing was touched`);
       list("changed here: ", r.here.changed); list("missing here: ", r.here.missing); list("only here: ", r.here.added);

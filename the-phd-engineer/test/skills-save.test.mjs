@@ -462,6 +462,43 @@ test("not signed in, and a file is removed: the answer names every file that its
   assert.match(r.text, /It also takes out of the skill what is missing here: references\/guide\.md/);
 });
 
+test("two saves without a connection: the command of the second answer sends what both wrote, beside a file of the person's own (#card1561)", async () => {
+  const signedIn = (yes) => saveConfig({ url: fake.url, token: yes ? TEST_TOKEN : null, deviceId: DEVICE, deviceName: "desk" }, box.env);
+  /** Save each of these signed out, then run the command of the last answer. */
+  const later = async (...calls) => {
+    signedIn(false);
+    let r;
+    for (const call of calls) r = await save(call);
+    signedIn(true);
+    const command = /`phd skills ([^`]+)`/.exec(r.text)[1];
+    return { command, text: r.text, ran: await runCli(["skills", ...command.split(" ")], { env: box.env, cwd: box.root }) };
+  };
+  const again = async () => { rmSync(folder, { recursive: true, force: true }); fake.pending.clear(); fake.history.clear(); await installed(); writeTree(folder, { "mine.txt": "private\n" }); };
+
+  await again();
+  let r = await later({ files: list({ "topics/a.md": "a\n" }) }, { files: list({ "references/guide.md": "two\n" }) });
+  assert.deepEqual(waiting(), { ...V1, "topics/a.md": "a\n", "references/guide.md": "two\n" }, r.text + r.ran.stdout);
+  assert.match(r.ran.stdout, /only here, not part of the skill: mine\.txt/);
+
+  await again();
+  r = await later({ files: list({ "topics/a.md": "a\n" }) }, { files: list({ "topics/a.md": "better\n" }) });
+  assert.deepEqual(waiting(), { ...V1, "topics/a.md": "better\n" }, r.text + r.ran.stdout);
+
+  // a file the first call removed: the answer says what its command does with it, and which one takes it out
+  await again();
+  r = await later({ remove: ["old.md"] }, { files: list({ "references/guide.md": "two\n" }) });
+  assert.match(r.text, /^It puts back what is missing here: old\.md\. `phd skills sync field-notes --add --delete` takes that out of the skill instead\.$/m);
+  assert.match(r.ran.stdout, /put back, missing here: old\.md/);
+
+  // with nothing of Claude's to send, an --add would send the person's file: the command stops there, and the answer says so
+  await again();
+  r = await later({ remove: ["old.md"] });
+  assert.equal(r.command, "sync field-notes --delete");
+  assert.match(r.text, /^It stops first, and the person decides about files the skill does not have: mine\.txt$/m);
+  assert.match(r.ran.stdout, /not part of it: mine\.txt/);
+  assert.match(r.ran.stdout, /send it too: phd skills sync field-notes --add --delete/, "with the --delete that was typed: without it the file comes back");
+});
+
 test("a half-written file that a killed save left is gone after the next save, with its empty folder (#card1559)", async () => {
   await installed();
   writeTree(folder, { "topics/.phd-save-0123456789ab.tmp": "half a file\n" });

@@ -129,7 +129,7 @@ function target(dir, rel) {
   return { file, now };
 }
 
-/** What the folder will hold, checked as the library checks it. → what has to change on the disk, and `leftover`: temp files of a save that was killed. */
+/** What the folder will hold, checked as the library checks it. → what has to change on the disk, the names of the `files` after that, and `leftover`: temp files of a save that was killed. */
 function plan(dir, name, { writes, removes }) {
   const folder = there(dir) ? listFolder(dir) : { files: [], temps: [] };
   const here = new Map(folder.files.map((f) => [skillPathKey(f.path), f])), next = new Map(here), steps = [];
@@ -152,7 +152,7 @@ function plan(dir, name, { writes, removes }) {
   const reasons = skillMdProblems({ name, skillMd, size: guide.size });
   if (!reasons.length && guide.bytes) { const { error } = parseSkillFrontMatter(skillMd); if (error) reasons.push(`The front matter cannot be read: ${error}`); }
   if (reasons.length) throw new Refused(`SKILL.md would not be accepted. ${reasons.join(" ")}`);
-  return { steps, leftover: folder.temps };
+  return { steps, files: files.map((f) => f.path), leftover: folder.temps };
 }
 
 /** Do the steps. Every new file is complete on the disk before the first one takes its place. → where the old bytes are, or null. */
@@ -250,15 +250,17 @@ function sentWords(r, command, asked) {
 /**
  * Nothing could be sent now. What will the command do that the answer names, beside the files of this call?
  * → the lines that say so. They are kept as what the person was told, so the command sends these and nothing that came later.
+ * `strange`: files here that the skill does not have, as far as this computer knows.
  */
-function laterWords({ env, dir, which, marker, written, asked, removed }) {
+function laterWords({ env, dir, which, marker, written, asked, removed, strange, command }) {
   const mine = asKeys(written), local = marker && localState(dir, marker), left = marker && leftOut(env, dir, marker);
   const never = !marker && !lastSent(env, dir, which);
   const along = (never ? listFolder(dir).files.map((f) => f.path) : local?.changed ?? []).filter((p) => !mine.has(skillPathKey(p)) && !asked.has(skillPathKey(p)));
-  const lost = removed.length ? (local?.missing ?? []).filter((p) => !asked.has(skillPathKey(p)) && !left.has(skillPathKey(p))) : [];
+  const lost = (local?.missing ?? []).filter((p) => !asked.has(skillPathKey(p)) && !left.has(skillPathKey(p)));
   rememberTold(env, dir, which, { named: never ? along : [] });
   return [...(along.length ? [`That command also sends what was here before this call: ${some(along)}`] : []),
-    ...(lost.length ? [`It also takes out of the skill what is missing here: ${some(lost)}`] : [])];
+    ...(!lost.length ? [] : removed.length ? [`It also takes out of the skill what is missing here: ${some(lost)}`] : [`It puts back what is missing here: ${some(lost)}. \`${command} --delete\` takes that out of the skill instead.`]),
+    ...(marker && strange.length && !written.length ? [`It stops first, and the person decides about files the skill does not have: ${some(strange)}`] : [])];
 }
 
 /** A refusal, in words: what was done before it, why it stopped, that nothing else happened, and what to do. */
@@ -297,9 +299,11 @@ export async function saveSkill({ env, cfg, args }) {
       rememberTold(env, dir, which, { written });
       const out = [...(first ? [first] : []), wrote.length ? `Written in ${dir}: ${wrote.join(", ")}` : `No file had to be written in ${dir}`,
         ...(removed.length ? [`Removed: ${removed.join(", ")}`] : []), ...(backup ? [`Copies of the old files: ${backup}`] : [])];
-      // the sync asks for a word before a new file joins a skill the library has, or a missing one leaves it
-      const known = marker || lastSent(env, dir, which);
-      const command = `phd skills sync ${name}${known && work.steps.some((s) => !s.now) ? " --add" : ""}${removed.length ? " --delete" : ""}`;
+      // the sync asks for a word before a new file joins a skill the library has, or a missing one leaves it. Its --add covers
+      // what this tool wrote, in earlier calls too, and nothing of the person's: with nothing written it would send all of theirs
+      const sent = lastSent(env, dir, which), inSkill = asKeys([...Object.keys(marker?.files ?? {}), ...(Array.isArray(sent?.brought) ? sent.brought : [])]);
+      const strange = marker || sent ? work.files.filter((p) => !inSkill.has(skillPathKey(p))) : [];
+      const command = `phd skills sync ${name}${strange.length && written.length ? " --add" : ""}${removed.length ? " --delete" : ""}`;
       let ok = true;
       if (!offline) {
         try {
@@ -308,7 +312,7 @@ export async function saveSkill({ env, cfg, args }) {
           out.push(...sentWords(r, command, asked));
         } catch (e) { if (!(e instanceof ApiError)) throw e; offline = explain(e); }
       }
-      if (offline) out.push(`NOT sent to the library: ${offline.replace(/\.$/, "")}. \`${command}\` in a terminal sends it later.`, ...laterWords({ env, dir, which, marker, written, asked, removed }));
+      if (offline) out.push(`NOT sent to the library: ${offline.replace(/\.$/, "")}. \`${command}\` in a terminal sends it later.`, ...laterWords({ env, dir, which, marker, written, asked, removed, strange, command }));
       out.push("Claude Code loads the skill in its next session.");
       return { ok, text: out.join("\n") };
     });

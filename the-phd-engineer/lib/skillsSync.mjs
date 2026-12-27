@@ -121,6 +121,7 @@ function compare(wanted, here) {
  * @property {boolean} [pending]   `check`: this is what would happen; nothing was done
  * @property {string[]} [own]      files here that the skill does not have; they stay here
  * @property {string[]} [ownAtCloud]  those of them at the place of a library file that this small install left in the cloud
+ * @property {string[]} [leaving]  with `added`: missing files that `remove` takes out, once the word about the others is given
  * @property {boolean} [again]     with `updated`: one direction a run, so what is to be sent goes with the next one
  * @property {string[]} [missing]  published files that are not here, but for those a waiting version leaves out
  * @property {string[]} [gone]     files of the version that waits which are not here; they stay in the skill
@@ -221,7 +222,7 @@ async function bring(c) {
   const next = nextVersion(c, s), settled = next.digest === c.waits?.digest, toSend = !settled && next.digest !== pub?.digest;
   // >>> WHY a new file stops everything, before one file moves: SKILL.md may already name it, and a version whose
   // guide points at a file that stayed behind is worse than none. In a folder that was never sent, each file is one.
-  if (toSend && s.own.length && (!c.add || c.neverSent)) return { name, outcome: "added", isNew: !pub, to: pub?.label, ...names };
+  if (toSend && s.own.length && (!c.add || c.neverSent)) return { name, outcome: "added", isNew: !pub, to: pub?.label, leaving: s.leaving, ...names };
   const problem = toSend && guideProblem(c, next);
   if (problem) return problem;
   const restored = s.missing.filter((p) => !s.leaving.includes(p));
