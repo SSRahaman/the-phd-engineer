@@ -134,8 +134,16 @@ function Board({ state, isBench = false }: BoardProps) {
   const dragEndedAt = useRef(0);
   const dragCard = inHand ? board.cards.find((c) => c.id === inHand.cardId) ?? null : null;
 
-  // The project keeps its board mounted across tabs. Release an interrupted drag on tab exit.
-  useEffect(() => () => { if (dragging.current) release(); }, [release]);
+  /*
+    >>> RULE: leaving the board ends the drag as Escape does. dnd-kit goes on listening when its page is gone: the next
+    Space, typed on another tab, was swallowed and saved the card in the lane it had been carried to (#card1371). It
+    gives a drag up when the window changes its size, and there is no other way to tell it.
+  */
+  useEffect(() => () => {
+    if (!dragging.current) return;
+    release(); // the project keeps its board while another tab is shown
+    setTimeout(() => window.dispatchEvent(new Event("resize")));
+  }, [release]);
 
   /**
    * The cards a lane draws. The card in the hand counts as one more, or a lane at its limit would drop it from the
