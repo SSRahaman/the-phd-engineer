@@ -62,6 +62,7 @@ let lastRead = 0;
 let lastAnswer = 0;
 let wired = false;
 let lost = false;
+let away = false;
 let tries = 0;
 let triedAt = 0;
 let nextTry: ReturnType<typeof setTimeout> | undefined;
@@ -88,7 +89,7 @@ function open() {
   const es = new EventSource("/api/live");
   source = es;
   let answered = false;
-  es.onopen = () => { answered = true; lastAnswer = Date.now(); setStatus("live"); resync(); };
+  es.onopen = () => { answered = true; away = false; lastAnswer = Date.now(); setStatus("live"); resync(); };
   es.onerror = () => {
     if (es !== source) return;
     const over = !standing || es.readyState === EventSource.CLOSED;
@@ -98,7 +99,7 @@ function open() {
     if (!over) { setStatus("connecting"); return; }
     // Off: the server has answered and hung up. Closing here is what stops the browser's own retry.
     close();
-    if (lost) tryLater();
+    if (lost) { tryLater(); void sayAway(); }
   };
   es.addEventListener("release", (event) => {
     const id = (event as MessageEvent<string>).data;
@@ -130,11 +131,28 @@ function tryLater() {
   }, WAITS_S[tries] * 1000);
 }
 
+const ask = () => fetch("/api/live", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) });
+
+/**
+ * The feed did not open: is nobody there, or did the server refuse a sign-in that has expired? Only the first is said
+ * on the page, and not in the first seconds, because a laptop that wakes up has no network for a moment.
+ */
+async function sayAway() {
+  if (away || tries < 2) return;
+  const there = await ask().then(() => true, () => false);
+  if (there || !lost) return;                      // not `lost` any more: it was found meanwhile
+  away = true;
+  changed();
+}
+
 /** A request of the page reached nobody. Look for the server, so that the page reads again when it is there. */
 export function noAnswer(): void { if (!source) tryLater(); }
 
 /** Ask now: there is a reason not to wait for the next return. */
 function askNow() { tries = 0; lastRead = Date.now(); open(); }
+
+/** The person asks whether the server is back. */
+export function lookAgain(): void { lost = true; askNow(); }
 
 /** Off: the person is back at this page. Ask once, unless it was read a moment ago. */
 function comeBack() {
@@ -174,14 +192,15 @@ export function listen(fn: LiveListener, live: boolean): () => void {
 }
 
 /** Is the server there? It answers this without reading anything (HEAD in app/api/live/route.ts). */
-export const serverAnswers = (): Promise<boolean> =>
-  fetch("/api/live", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(10_000) }).then((r) => r.ok, () => false);
+export const serverAnswers = (): Promise<boolean> => ask().then((r) => r.ok, () => false);
 
-/** Be told when `liveStatus()` or `liveRevision()` changes. */
+/** Be told when `liveStatus()`, `liveRevision()` or `serverAway()` changes. */
 export function watchLive(fn: () => void): () => void {
   watchers.add(fn);
   return () => { watchers.delete(fn); };
 }
 export const liveStatus = (): LiveStatus => status;
+/** The server was looked for more than once and is not there. */
+export const serverAway = (): boolean => away;
 /** The latest release the server named, or null while it has not. */
 export const liveRevision = (): string | null => revision;

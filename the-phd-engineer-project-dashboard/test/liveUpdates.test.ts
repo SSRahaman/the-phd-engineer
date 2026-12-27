@@ -223,6 +223,34 @@ test("a request of the page that finds nobody has the server looked for, never w
   leave();
 });
 
+test("the page says that the server is away: not in the first seconds, not for a sign-in that expired, and not after it is back", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 35_000_000 });
+  const { listen, watchLive, serverAway, noAnswer, lookAgain } = await import("../src/lib/liveConnection");
+  const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  let head: () => Promise<Response> = () => Promise.reject(new TypeError("Failed to fetch"));
+  t.mock.method(globalThis, "fetch", () => head());
+  const fails = async () => { const es = FakeSource.made.at(-1)!; es.readyState = FakeSource.CLOSED; es.onerror?.(); await settle(); };
+  let told = 0;
+  FakeSource.made.length = 0;
+  const leave = listen(() => {}, false), unwatch = watchLive(() => { told += 1; });
+  noAnswer();
+  t.mock.timers.tick(1000); await fails();
+  assert.equal(serverAway(), false, "a laptop that wakes up has no network for a moment");
+  t.mock.timers.tick(2000); told = 0; await fails();
+  assert.equal(serverAway(), true);
+  assert.ok(told > 0, "the line on the screen is told");
+  // The person asks. While it is looked for, and after it failed again, the line stays.
+  lookAgain(); assert.equal(serverAway(), true); await fails(); assert.equal(serverAway(), true);
+  lookAgain(); answers(FakeSource.made.at(-1)!); assert.equal(serverAway(), false, "the server is back");
+
+  // The feed is refused, and the server is there: every part of the page says that the sign-in has expired.
+  head = () => Promise.resolve(new Response(null, { status: 401 }));
+  noAnswer();
+  for (const s of [1, 2, 4]) { t.mock.timers.tick(s * 1000); await fails(); }
+  assert.equal(serverAway(), false);
+  leave(); unwatch();
+});
+
 test("on: the page connects at once, lets go while hidden and reconnects when shown", async () => {
   const { listen } = await import("../src/lib/liveConnection");
   FakeSource.made.length = 0;

@@ -169,5 +169,5 @@ test("the sentence says what could not be loaded and why, with the button", () =
   const old = ui.html({ what: "The memory", ...failed, stale: true });
   assert.match(old, /class="notice notice-action" role="status"><p>The memory could not be read again\. You see what was loaded before\.<\/p><button/);
   assert.match(ui.html({ what: "The memory", ...failed, stale: true, status: 401 }), /could not be read again\. You do not have permission/, "trying again does not help here");
-  assert.match(ui.html({ what: "The memory", ...failed, busy: true }), /<button[^>]* disabled=""[^>]*>Trying again<\/button>/);
+  assert.match(ui.html({ what: "The memory", ...failed, busy: true }), /<button[^>]* aria-disabled="true"[^>]*>Trying again<\/button>/);
 });

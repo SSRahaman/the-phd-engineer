@@ -20,7 +20,8 @@ export function LoadFailed({ what, line, stale, status, busy, onRetry }: Failed 
   /** One line inside a panel, for a part of the page. Without it: a panel in place of the list. */
   line?: boolean;
 }) {
-  const again = <button type="button" className={line || stale ? "btn btn-sm" : "btn"} disabled={busy} onClick={onRetry}>{busy ? "Trying again" : "Try again"}</button>;
+  // Not `disabled` while it is asked again: a button that is loses the keyboard's place on the page.
+  const again = <button type="button" className={line || stale ? "btn btn-sm" : "btn"} aria-disabled={busy || undefined} onClick={onRetry}>{busy ? "Trying again" : "Try again"}</button>;
   if (stale) {
     // Trying again does not help a person whose sign-in has expired. Everyone else needs to know how old this is.
     const next = status === 401 || status === 403 ? why(status) : "You see what was loaded before.";
