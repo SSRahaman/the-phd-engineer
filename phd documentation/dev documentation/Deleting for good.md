@@ -8,7 +8,7 @@ A deleted thing goes to the Bin first and can be restored. This page says what h
 
 | Where | What |
 | --- | --- |
-| Tables | Every row of the project, with the Bin entry that holds them. Tasks from before the board, and what an open page saved while the project was in the Bin, such as a new board (`store.forgetProject`) |
+| Tables | Every row of the project, with the Bin entry that holds them. Tasks from before the board, and what an open page saved while the project was in the Bin, such as a new board, also when it was deleted again (`store.forgetProject`) |
 | Collections | Requests nobody sent yet, access given to guests, the project's folder on each computer, Git states, what computers found in the code, the list of used skills, the state of the documentation sync |
 | File store | `assets/<project>/`, `documentation/<project>/`, the prompt templates and the feature notes of the project and of each app |
 
@@ -53,7 +53,7 @@ Projects that were deleted for good before this release left their files and dra
 | | Before | Now |
 | --- | --- | --- |
 | Delete one card or note, 501 entries in the Bin | 506 | 1 to 4 |
-| Delete one project | the whole Bin | 27 to 30 |
+| Delete one project | the whole Bin | 28 to 31 |
 | A night with nothing to remove | up to 500 | 21 |
 
 A file or picture reads one row more for each deleted file or page of the same project, because one of them can have the same stored file.

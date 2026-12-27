@@ -200,8 +200,11 @@ test("an open page that saves for a project in the Bin, or for one that is gone,
   const link = { app_ref: "shop", connected_id: p.id, connected_app: "", created_at: AT, updated_at: AT };
   await store.rawWrite("app_connections", [{ ...link, id: "late-link", project_id: "another" }, { ...link, id: "late-self", project_id: p.id }]);
   await store.rawWrite("project_group_members", [{ id: "late-member", group_id: "g1", project_id: p.id, created_at: AT }]);
+  // One that the page deleted again has an entry of its own, and nothing could ever be restored from it.
+  const again = await store.createBoard({ projectId: p.id, title: "Deleted again" });
+  await store.deleteBoard(again.id);
   await purge(await entryOf(p.id));
-  assert.deepEqual([...(await heldBy([p.id, board.id, lane.id, card.id])).keys()], []);
+  assert.deepEqual([...(await heldBy([p.id, board.id, lane.id, card.id, again.id])).keys()], []);
 
   const put = (route: { PUT: (req: Request, c: typeof ctx) => Promise<Response> }, body: object) => route.PUT(new Request("http://localhost/api", { method: "PUT", headers: PAGE, body: JSON.stringify(body) }), ctx);
   assert.equal((await put(templateRoute, { before: "our rules" })).status, 404);
