@@ -80,8 +80,8 @@ export function isSafeMethod(method: string): boolean {
  */
 export const DEVICE_HEADER = "x-phd-device";
 
-/** The id of a computer, made by `phd`. */
-export const DEVICE_ID = /^[A-Za-z0-9._-]{6,80}$/;
+/** The id of a computer, made by `phd`. Never `__x__`: the store keeps such names for itself and throws, and every request that named one failed. */
+export const DEVICE_ID = /^(?!__.*__$)[A-Za-z0-9._-]{6,80}$/;
 
 /** What a computer that is marked offline in Devices is told, whatever it asks for (#card1433). `phd` shows the sentence as it is. */
 export const DEVICE_PAUSED = Object.freeze({ error: "Device is offline. Resume it in Devices.", code: "device_paused" });

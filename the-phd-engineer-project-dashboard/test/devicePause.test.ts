@@ -185,7 +185,7 @@ test("a computer that signed in with an access key is stopped too: phd names it 
     const claude = await ask(mcp.POST, "POST", "/api/mcp", { token: key, from: PC, body: rpc(7, "tools/call", { name: "phd_create_project", arguments: { name: "Not from here" } }) });
     assert.deepEqual([claude.status, await claude.json()], [403, { jsonrpc: "2.0", id: 7, error: { code: -32000, message: TOLD } }]);
     // The same key on another computer goes on, and a name that is none is no reason to fail.
-    for (const id of ["dev_other1", "", "a/b", "../devices", "x".repeat(500)]) assert.deepEqual(await statuses(id), free, id.slice(0, 20));
+    for (const id of ["dev_other1", "", "a/b", "../devices", "______", "__proto__", "x".repeat(500)]) assert.deepEqual(await statuses(id), free, id.slice(0, 20));
   });
   assert.deepEqual(await statuses(PC), free, "after Resume");
   assert.ok(!(await (await getStore()).listProjects()).some((p) => p.name === "Not from here"));
