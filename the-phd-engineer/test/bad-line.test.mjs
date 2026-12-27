@@ -380,6 +380,25 @@ test("the worker of a session's end is killed in the middle: the session is stil
   assert.equal(fake.sessions.get(SESSION_A)?.status, "ended");
 });
 
+test("the first session of a computer the dashboard does not know yet is kept for later too", async () => {
+  // no `phd login` here, only a token in the environment: this computer has no id before its first request
+  rmSync(path.join(box.configDir, "config.json"));
+  const env = { PHD_TOKEN: TEST_TOKEN, PHD_URL: fake.url };
+  await fake.close();
+  await andWorker("SessionEnd", { reason: "exit" }, { env });
+  await fake.comeBack();
+  await startAnother(1, { env });
+  assert.equal(fake.sessions.get(SESSION_A)?.status, "ended");
+
+  // its id belongs to another person's sign-in: registering gives it a new one, and then the line breaks
+  updateState((s) => { delete s.registered; }, box.env);
+  fake.failNext.push({ match: /^POST \/api\/devices$/, status: 403, body: { error: "this device belongs to another person" }, times: 1 }, { match: /claude\/sync/, status: 503, times: 1 });
+  const second = writeTranscript(box.claudeDir, { cwd: repo, sessionId: otherSession(2) });
+  await andWorker("SessionEnd", { reason: "exit", session_id: otherSession(2), transcript_path: second.file }, { env });
+  await startAnother(3, { env });
+  assert.equal(fake.sessions.get(otherSession(2))?.status, "ended");
+});
+
 test("after weeks without a connection: the newest sessions first, twenty at a time", async () => {
   await linkedAlready();
   const cfg = loadConfig({ env: box.env });

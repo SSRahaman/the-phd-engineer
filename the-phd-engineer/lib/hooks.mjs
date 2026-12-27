@@ -57,7 +57,7 @@ import path from "node:path";
 import { ApiError, isPaused } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
 import { clientFor } from "./client.mjs";
-import { loadConfig } from "./config.mjs";
+import { ensureDeviceIdentity, loadConfig } from "./config.mjs";
 import { isRegistered, registerDevice } from "./device.mjs";
 import { debug, debugOn, logTo } from "./log.mjs";
 import { waitLock } from "./lock.mjs";
@@ -275,9 +275,13 @@ export async function runWorker(env = process.env) {
     if (!cfg.url || !cfg.token) return;
     const api = clientFor(cfg, env, { timeoutMs: 30_000 });
     const uploads = !atStart && job.sessionId && job.transcript;
-    if (uploads) expectUpload(env, cfg, { ...job, file: job.transcript, ended: job.kind === "end" });
+    // >>> RULE: the note names this computer as the later look for it will: with an id also before the first sign-in
+    // here (PHD_TOKEN), and with the new one when registering gives it another.
+    const note = () => { cfg = loadConfig({ env, cwd: job.root }); if (uploads) expectUpload(env, cfg, { ...job, file: job.transcript, ended: job.kind === "end" }); };
+    ensureDeviceIdentity(env);
+    note();
 
-    const register = async () => { await registerDevice(api, env); cfg = loadConfig({ env, cwd: job.root }); done.did.push("device"); };
+    const register = async () => { await registerDevice(api, env); note(); done.did.push("device"); };
     if (!isRegistered(readState(env), cfg, env)) await register();
 
     const link = readState(env).links?.[job.root];
