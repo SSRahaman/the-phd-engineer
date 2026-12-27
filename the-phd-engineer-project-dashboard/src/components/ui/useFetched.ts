@@ -22,10 +22,10 @@ export function anyFailed(...lists: { failed: Failed | null }[]): Failed | null 
 }
 
 /**
- * `status` says why there is no answer, as in `Failed`. When nobody answered, the server is looked for, and a sign-in that has ended is said (lib/liveConnection.ts).
+ * `status` says why there is no answer, as in `Failed`, and `error` what the server said about it. When nobody answered, the server is looked for, and a sign-in that has ended is said (lib/liveConnection.ts).
  * `unwanted`: the caller gave this question up itself, so that nobody answered says nothing about the server.
  */
-export async function getJson<T>(url: string, cache?: RequestCache, unwanted?: AbortSignal): Promise<{ data: T; status: null } | { data: null; status: number }> {
+export async function getJson<T>(url: string, cache?: RequestCache, unwanted?: AbortSignal): Promise<{ data: T; status: null; error?: undefined } | { data: null; status: number; error: string | null }> {
   const line = new AbortController();
   // Only until the answer begins: a long list on a slow line takes its time to arrive.
   const limit = setTimeout(() => line.abort(), LIMIT_MS);
@@ -33,10 +33,11 @@ export async function getJson<T>(url: string, cache?: RequestCache, unwanted?: A
   try {
     const r = await fetch(url, { cache, signal: line.signal }).finally(() => clearTimeout(limit));
     if (r.status === 401) refused();
-    return r.ok ? { data: (await r.json()) as T, status: null } : { data: null, status: r.status };
+    if (r.ok) return { data: (await r.json()) as T, status: null };
+    return { data: null, status: r.status, error: ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? null };
   } catch {
     if (!unwanted?.aborted) noAnswer();
-    return { data: null, status: 0 };
+    return { data: null, status: 0, error: null };
   }
 }
 

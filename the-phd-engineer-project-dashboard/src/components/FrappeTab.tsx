@@ -2,6 +2,7 @@
 import { useState } from "react";
 import type { FrappeFacet } from "@/lib/deviceData";
 import { AppConnectionsPanel } from "./AppConnectionsPanel";
+import { refusal, send } from "./board/api";
 import { ServicesTable, useServices } from "./ServicesTable";
 import { toast } from "./Toaster";
 import { EmptyState } from "./ui/EmptyState";
@@ -30,13 +31,9 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
 
   async function choose(app: string) {
     setBusy(true);
-    const res = await fetch(`/api/projects/${projectId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ frappeApp: app }) }).catch(() => null);
+    const reply = await send("PATCH", `/api/projects/${projectId}`, { frappeApp: app });
     setBusy(false);
-    if (!res?.ok) {
-      const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-      toast(why || "The project app was not changed. Check the connection and try again.", "error");
-      return;
-    }
+    if (!reply.ok) { toast(refusal("The project app was not changed.", reply), "error"); return; }
     toast(`${app} is the project app. If it has no .claude folder, Claude creates one in the next session on a linked computer.`, "success");
     onChange?.(app);
     apps.reload();

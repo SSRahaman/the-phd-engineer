@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { normalizeRepoUrl } from "@/lib/repoUrl";
 import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
+import { refusal, send } from "./board/api";
 import { toast } from "./Toaster";
 import { Dropdown } from "./Dropdown";
 import { Field } from "./ui/Field";
@@ -31,10 +32,8 @@ export function accountsFor(repo: string, accounts: Account[]): Account[] {
  * `forgeCredentialId` null takes the account away. Answers what went wrong, in words, or null.
  */
 export async function saveAccount(projectId: string, choice: { app: string | null; repoUrl: string | null; forgeCredentialId: string | null }): Promise<string | null> {
-  const res = await fetch(`/api/projects/${projectId}/git/account`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(choice) }).catch(() => null);
-  if (res?.ok) return null;
-  const why = res ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-  return why || "The account was not changed. Check the connection and try again.";
+  const reply = await send("PUT", `/api/projects/${projectId}/git/account`, choice);
+  return reply.ok ? null : refusal("The account was not changed.", reply);
 }
 
 /** The account with this id in words. "" is a project without one. */

@@ -55,10 +55,6 @@ export const OWN_FETCH: Readonly<Record<string, string>> = {
   "src/components/project/SopTab.tsx": "reads a text and no JSON",
   "src/lib/icons/GcpGlyph.tsx": "an icon whose replacement cannot be read is drawn as it came, and that needs no word",
   "src/components/project/ProjectForm.tsx": "the code in the answer tells two kinds of 409 apart",
-  "src/components/ConnectionsPanel.tsx": "to be changed with the table of services (#card1611)",
-  "src/components/ForgeVault.tsx": "to be changed with the table of services (#card1611)",
-  "src/components/FrappeTab.tsx": "to be changed with the table of services (#card1611)",
-  "src/components/GitTab.tsx": "to be changed with the table of services (#card1611)",
 };
 
 /*

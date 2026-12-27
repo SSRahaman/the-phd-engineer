@@ -5,6 +5,7 @@ import type { GitRepoState } from "@/lib/deviceData";
 import { compareDevice } from "@/lib/codeReport";
 import { plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
+import { LONG_MS, refusal, send } from "./board/api";
 import { ConfirmButton } from "./ConfirmButton";
 import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
 import { Dropdown } from "./Dropdown";
@@ -16,7 +17,7 @@ import { Field } from "./ui/Field";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
 import { StatusDot } from "./ui/StatusDot";
-import { useFetched } from "./ui/useFetched";
+import { getJson, useFetched } from "./ui/useFetched";
 
 /*
   Git — what each of your machines last reported, and the pull requests on the forge.
@@ -48,7 +49,6 @@ interface Forge {
 }
 interface PrAnswer { forge: Forge; prs: Pr[]; error?: string }
 
-const JSON_HEADERS = { "content-type": "application/json" };
 const PUBLIC_API = ["https://api.github.com", "https://gitlab.com"];
 const PROVIDER: Record<string, string> = { github: "GitHub", gitlab: "GitLab" };
 const bare = (u: string) => u.replace(/^https?:\/\//, "");
@@ -68,13 +68,10 @@ function Device({ d, projectId, app }: { d: DeviceGit; projectId: string; app?: 
     const params = new URLSearchParams({ device: d.deviceId, at: d.at });
     if (app) params.set("app", app);
     setBusy(true); setCheck(null); setError("");
-    try {
-      const res = await fetch("/api/projects/" + projectId + "/git/report?" + params, { cache: "no-store" });
-      const body = await res.json();
-      if (!res.ok || !body.hash) setError(body.error ?? "GitHub could not confirm this branch.");
-      else setCheck(body);
-    } catch { setError("Could not reach GitHub. Try again."); }
-    finally { setBusy(false); }
+    const answer = await getJson<BranchCheck>("/api/projects/" + projectId + "/git/report?" + params, "no-store");
+    if (answer.data) setCheck(answer.data);
+    else setError(refusal("The branch was not checked.", { ok: false, ...answer }));
+    setBusy(false);
   }
   return (
     <section className="panel" aria-label={name}>
@@ -152,12 +149,11 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
   const [pin, setPin] = useState<{ id: string; label: string; repo: string } | null>(null);
   useLive({ areas: ["git", "index"], projectId }, () => { git.reload(); pulls.reload(); });
 
-  async function act(body: Record<string, unknown>, done: string) {
+  async function act(body: Record<string, unknown>, done: string, not: string) {
     setBusy(true);
-    const res = await fetch(`/api/projects/${projectId}/git`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ ...body, app: app ?? undefined }) }).catch(() => null);
-    const answer = res ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
+    const reply = await send("POST", `/api/projects/${projectId}/git`, { ...body, app: app ?? undefined }, LONG_MS);
     setBusy(false);
-    if (!res?.ok) { toast(answer?.error || "That did not go through. Check the connection and try again.", "error"); return; }
+    if (!reply.ok) { toast(refusal(not, reply), "error"); return; }
     toast(done, "success");
     setNewPr((p) => ({ ...p, title: "" }));
     pulls.reload();
@@ -275,7 +271,7 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
                   {canAct && (
                     <span className="row-end">
                       <ConfirmButton className="btn btn-sm" disabled={busy} question={`Squash and merge #${p.number}?`} confirmLabel="Merge"
-                        onConfirm={() => void act({ action: "pr-merge", number: p.number, method: "squash" }, `Merged #${p.number}.`)}>
+                        onConfirm={() => void act({ action: "pr-merge", number: p.number, method: "squash" }, `Merged #${p.number}.`, `#${p.number} was not merged.`)}>
                         <GitMerge size={14} aria-hidden /> Squash and merge
                       </ConfirmButton>
                     </span>
@@ -285,7 +281,7 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
             </ul>
           )}
           {canAct && forge && (
-            <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void act({ action: "pr-create", title: newPr.title, base: newPr.base }, "Pull request opened."); }}>
+            <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void act({ action: "pr-create", title: newPr.title, base: newPr.base }, "Pull request opened.", "The pull request was not opened."); }}>
               <input className="input grow" aria-label="Pull request title" placeholder={`Title, from ${forge.currentBranch ?? "the current branch"}`} value={newPr.title} onChange={(e) => setNewPr({ ...newPr, title: e.target.value })} />
               <input className="input w-short" aria-label="Base branch" value={newPr.base} onChange={(e) => setNewPr({ ...newPr, base: e.target.value })} />
               <button className="btn btn-primary" type="submit" disabled={busy || !newPr.title.trim() || !newPr.base.trim()}>Open pull request</button>

@@ -57,7 +57,7 @@ export function useUpload(): { upload: (files: File[], place: UploadPlace) => Pr
 
   async function send(files: File[], { label, nameOf, list, namesIn, to }: UploadPlace): Promise<string | null> {
     const names = files.map((f) => nameOf(f.name)), folder = await getJson<unknown>(list, "no-store");
-    if (folder.status !== null) { toast(failure("Nothing was uploaded.", { ok: false, error: null, ...folder }), "error"); return null; }
+    if (folder.status !== null) { toast(failure("Nothing was uploaded.", { ok: false, ...folder }), "error"); return null; }
     // The second of two files with one name is another file: nobody is asked about it, and it gets a number.
     const there = new Set(namesIn(folder.data)), asked = [...files.keys()].filter((i) => there.has(names[i]) && names.indexOf(names[i]) === i);
     const chosen = !asked.length ? "both" : !here.current ? "left"

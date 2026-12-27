@@ -3,6 +3,7 @@ import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { useState } from "react";
 import { Plus, Unlink } from "lucide-react";
 import type { ServiceRow } from "@/lib/services";
+import { refusal, send, type Reply } from "./board/api";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { MultiSelect } from "./MultiSelect";
@@ -31,13 +32,7 @@ type Group = { id: string; ref: string; name: string; description: string | null
 type Proj = { id: string; name: string; framework: string | null };
 type AppConn = { id: string; appRef: string; connectedApp: string | null; role: string | null; note: string | null; inbound: boolean; otherName: string; otherRootPath: string | null };
 
-const JSON_HEADERS = { "content-type": "application/json" };
 const EMPTY = { pick: "", role: "", note: "", apps: [] as string[] };
-
-async function send(url: string, method: string, body?: unknown): Promise<Record<string, unknown> | null> {
-  const res = await fetch(url, { method, headers: body ? JSON_HEADERS : undefined, body: body ? JSON.stringify(body) : undefined }).catch(() => null);
-  return res?.ok ? ((await res.json().catch(() => ({}))) as Record<string, unknown>) : null;
-}
 
 export function ConnectionsPanel({ project, onUpdate }: {
   project: { id: string; name: string; groupId: string | null; groupRole: string | null };
@@ -65,47 +60,54 @@ export function ConnectionsPanel({ project, onUpdate }: {
   async function connect() {
     if (!form || !picked) return;
     setBusy(true);
+    const stop = (reply: Reply) => { setBusy(false); toast(refusal("The projects were not connected.", reply), "error"); };
     const role = form.role.trim(), note = form.note.trim();
     // >>> RULE: the project PATCH reads "" as "clear" — always send strings, never null.
     let groupId = project.groupId;
     if (!groupId) {
-      const made = await send("/api/groups", "POST", { name: project.name });
-      groupId = typeof made?.id === "string" ? made.id : null;
-      if (groupId) { await send(`/api/projects/${project.id}`, "PATCH", { groupId, groupRole: "" }); onUpdate(); }
+      const made = await send<{ id: string }>("POST", "/api/groups", { name: project.name });
+      if (!made.data) return stop(made);
+      groupId = made.data.id;
+      const own = await send("PATCH", `/api/projects/${project.id}`, { groupId, groupRole: "" });
+      if (!own.ok) return stop(own);
+      onUpdate();
     }
-    const joined = groupId ? await send(`/api/projects/${picked.id}`, "PATCH", { groupId, groupRole: role, groupAppRef: form.apps.length === 1 ? form.apps[0] : "" }) : null;
-    if (!joined) { setBusy(false); toast("The projects were not connected. Check the connection and try again.", "error"); return; }
+    const joined = await send("PATCH", `/api/projects/${picked.id}`, { groupId, groupRole: role, groupAppRef: form.apps.length === 1 ? form.apps[0] : "" });
+    if (!joined.ok) return stop(joined);
+    const more: Reply[] = [];
     for (const app of form.apps) {
-      await send(`/api/projects/${picked.id}/connections`, "POST", { app, connectedId: project.id, role: role || undefined, note: note || undefined });
+      more.push(await send("POST", `/api/projects/${picked.id}/connections`, { app, connectedId: project.id, role: role || undefined, note: note || undefined }));
     }
     // >>> With no app chosen there is no app row to carry the note, so it is appended to the
     // group's description, never written over what earlier connections said.
     if (form.apps.length === 0 && note && groupId) {
       const existing = (current?.description ?? "").trim();
       const line = `**${picked.name}**: ${note}`;
-      await send(`/api/groups/${groupId}`, "PATCH", { description: existing ? `${existing}\n${line}` : line });
+      more.push(await send("PATCH", `/api/groups/${groupId}`, { description: existing ? `${existing}\n${line}` : line }));
     }
+    const lost = more.find((reply) => !reply.ok);
+    if (lost) toast(refusal(form.apps.length ? "The projects are connected, but not every app of the bench." : "The projects are connected, but what they share was not saved.", lost), "error");
     setBusy(false);
     setForm(null);
     reloadAll();
   }
   async function disconnect(m: ServiceRow) {
     setBusy(true);
-    const ok = await send(`/api/projects/${m.projectId}`, "PATCH", { groupId: "", groupRole: "", groupAppRef: "" });
+    const reply = await send("PATCH", `/api/projects/${m.projectId}`, { groupId: "", groupRole: "", groupAppRef: "" });
     setBusy(false);
-    if (!ok) { toast("That project was not disconnected. Try again.", "error"); return; }
+    if (!reply.ok) { toast(refusal("That project was not disconnected.", reply), "error"); return; }
     reloadAll();
   }
   async function disconnectApp(c: AppConn) {
-    const ok = await send(`/api/connections/${c.id}`, "DELETE");
-    if (!ok) { toast("That app was not disconnected. Try again.", "error"); return; }
+    const reply = await send("DELETE", `/api/connections/${c.id}`);
+    if (!reply.ok) { toast(refusal("That app was not disconnected.", reply), "error"); return; }
     appConns.reload();
   }
   async function leave() {
     setBusy(true);
-    const ok = await send(`/api/projects/${project.id}`, "PATCH", { groupId: "", groupRole: "" });
+    const reply = await send("PATCH", `/api/projects/${project.id}`, { groupId: "", groupRole: "" });
     setBusy(false);
-    if (!ok) { toast("This project is still in the group. Try again.", "error"); return; }
+    if (!reply.ok) { toast(refusal("This project is still in the group.", reply), "error"); return; }
     onUpdate();
     reloadAll();
   }

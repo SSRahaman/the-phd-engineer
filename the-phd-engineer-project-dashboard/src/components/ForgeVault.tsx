@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
 import { fmtDateTime } from "@/lib/fmt";
+import { refusal, send } from "./board/api";
 import { GithubHealthRow, useGithubHealth } from "./GithubHealth";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
@@ -63,16 +64,15 @@ export function ForgeVault() {
     setBusy(true);
     const { current, ...fields } = form;
     const url = "/api/settings/forge" + (current ? "/" + encodeURIComponent(current.id) : "");
-    const res = await fetch(url, { method: current ? "PATCH" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(test ? { ...fields, action: "test" } : fields) }).catch(() => null);
-    const answer = res ? ((await res.json().catch(() => null)) as { error?: string; username?: string; expiresAt?: string } | null) : null;
+    const reply = await send<{ username?: string; expiresAt?: string }>(current ? "PATCH" : "POST", url, test ? { ...fields, action: "test" } : fields), answer = reply.data;
     setBusy(false);
-    if (!res?.ok) { toast(answer?.error || "The provider did not accept that token.", "error"); return; }
+    if (!reply.ok) { toast(refusal(test ? "The token was not checked." : "The account was not saved.", reply), "error"); return; }
     if (test) { toast(`The token works${answer?.username ? ` for ${answer.username}` : ""}.${answer?.expiresAt ? " Expires " + fmtDateTime(answer.expiresAt) + "." : ""} It is not saved yet.`, "success"); return; }
     saved();
   }
   async function remove(id: string) {
-    const res = await fetch(`/api/settings/forge/${id}`, { method: "DELETE" }).catch(() => null);
-    if (!res?.ok) { toast("The credential was not removed. Try again.", "error"); return; }
+    const reply = await send("DELETE", `/api/settings/forge/${id}`);
+    if (!reply.ok) { toast(refusal("The account was not removed.", reply), "error"); return; }
     reload();
     health.reload();
   }
