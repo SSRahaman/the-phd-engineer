@@ -35,10 +35,10 @@ const LIMIT = 200;
 
 /** The security log (owners only): who did what to access, newest first. Read-only. */
 export function AuditTab() {
-  const { data, error, loaded } = useAccessList<{ entries: AuditEntry[] }>(`/api/access/audit?limit=${LIMIT}`);
+  const { data, error, loaded, reload } = useAccessList<{ entries: AuditEntry[] }>(`/api/access/audit?limit=${LIMIT}`);
   const entries = data?.entries ?? [];
   return (
-    <Section title="Audit" loaded={loaded} error={error} isEmpty={entries.length === 0} empty={<p className="muted">Nothing has been recorded yet.</p>}
+    <Section title="Audit" loaded={loaded} error={error} onRetry={reload} isEmpty={entries.length === 0} empty={<p className="muted">Nothing has been recorded yet.</p>}
       action={entries.length >= LIMIT ? <span className="meta">Latest {LIMIT} entries</span> : undefined}>
       <div className="table-card">
         <table className="table">

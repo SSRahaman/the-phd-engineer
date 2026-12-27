@@ -98,7 +98,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
 
   return (
     <div className="stack-lg">
-      <Section title="People" loaded={people.loaded} error={people.error} failure={failure} isEmpty={users.length === 0}
+      <Section title="People" loaded={people.loaded} error={people.error} onRetry={people.reload} failure={failure} isEmpty={users.length === 0}
         action={<button type="button" className="btn btn-primary" onClick={() => setInviting(true)}><Plus size={14} aria-hidden /> Invite person</button>}
         empty={<p className="muted">Nobody has an account yet.</p>}>
         <ul className="list">
@@ -125,7 +125,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
         </ul>
       </Section>
 
-      <Section title="Invitations" loaded={invites.loaded} error={invites.error} failure={inviteFailure} isEmpty={pending.length === 0}
+      <Section title="Invitations" loaded={invites.loaded} error={invites.error} onRetry={invites.reload} failure={inviteFailure} isEmpty={pending.length === 0}
         empty={<p className="muted">No invitation is waiting.</p>}>
         <ul className="list">
           {pending.map((i) => (

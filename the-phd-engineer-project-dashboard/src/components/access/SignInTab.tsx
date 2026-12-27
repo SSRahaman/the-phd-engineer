@@ -50,7 +50,7 @@ export function SignInTab() {
 
   return (
     <div className="stack-lg">
-      <Section title="Ways to sign in" loaded={loaded} error={error} failure={failure} isEmpty={!data}
+      <Section title="Ways to sign in" loaded={loaded} error={error} onRetry={reload} failure={failure} isEmpty={!data}
         empty={<p className="muted">The sign-in settings could not be read.</p>}>
         {data?.fallback && (
           <p className="note note-warn">None of the ways in that are switched on is set up any more, so email and password is on until one is.</p>
