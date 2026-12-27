@@ -113,7 +113,7 @@ An untouched page can reload by itself. After you interact with the dashboard, l
 
 **1. Choose the computer.** Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and look for **Update to … in Connect**. Use the computer named in that row. In the example below, only **Office Mac** needs an update.
 
-![Only Office Mac shows Update to 0.3.3 in Connect](screen%20shots/device-update.png)
+![Only Office Mac shows Update to 0.3.6 in Connect. The two other computers say whether background sync is on](screen%20shots/device-update.png)
 
 **2. Copy the first command.** On that computer, open [Connect](https://phd-engineer-322707862847.asia-south1.run.app/connect#agent) and refresh the page. Under **Download and install on macOS or Linux**, click **Copy command** (the two overlapping squares at the right edge of the first grey command box). A check mark confirms the copy.
 
