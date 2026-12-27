@@ -134,7 +134,8 @@ A production build, put together as the Mac kit does it, with sign-in, SQLite an
 | Back to the data from before, with the commands of the README, on SQLite and on PostgreSQL | The old project is there again, and the old files |
 | Killed before each kind of step that a restore makes, on SQLite, on PostgreSQL 19.0, and before each request that changes a bucket (stand-in for S3) | The dashboard has the old data or the new, and the next run ends well |
 | Two restores within one second | Each keeps what it replaced under a name of its own. Before, the second one took the data of the first for its own and stayed stuck |
-| Two names that differ only in capital letters, on this Mac's own disk | Refused by name, nothing written |
+| Two names that differ only in capital letters, or in the way an accent is typed, on this Mac's own disk | Refused by name, nothing written |
+| A cut backup for an empty PostgreSQL | Refused. The database stays empty, without a single table |
 
 The tests for PostgreSQL run where `PHD_TEST_DATABASE_URL` names a throwaway server, and are skipped elsewhere.
 
