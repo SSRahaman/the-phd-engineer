@@ -7,7 +7,7 @@ import { getObjectStore, objectsDir, pgTarget, sqliteFile } from "../store";
 import { SETTINGS } from "../store/collections";
 import type { DocStore } from "../store/docs";
 import { FsObjectStore } from "../store/fsObjects";
-import { dashboardName, jsonProblem, openPg, schemaName, type PgDb } from "../store/postgres/pool";
+import { connectPg, dashboardName, ensureSchema, jsonProblem, schemaName, type PgDb, type Sql } from "../store/postgres/pool";
 import { PgDocStore } from "../store/postgres/docs";
 import { PgRows } from "../store/postgres/rows";
 import type { RowDriver } from "../store/rows";
@@ -175,7 +175,8 @@ function postgresPlace({ url, schema }: { url: string; schema: string }): Databa
   const fresh = `${schema.slice(0, 31)}_restoring`;
   const drivers = (db: PgDb) => ({ rows: new PgRows(() => Promise.resolve(db)), docs: new PgDocStore(() => Promise.resolve(db), NOTHING_EXPIRES) });
   const counts = async (db: PgDb) => dataCounts(drivers(db).rows, await db.all<{ coll: string; n: number }>(COLLECTIONS(db.docs)));
-  const connect = (to: string) => openPg(url, to, "phd-restore");
+  const connect = (to: string) => connectPg(url, to, "phd-restore");
+  const isThere = async (q: Sql) => (await q.get("SELECT 1 AS n FROM pg_namespace WHERE nspname = $1", schema)) !== undefined;
   const alone = async (db: PgDb) => {
     const other = await db.get<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND application_name = $1", dashboardName(schema));
     if (other?.n) throw new Error(IN_USE);
@@ -186,28 +187,35 @@ function postgresPlace({ url, schema }: { url: string; schema: string }): Databa
     async look() {
       const db = await connect(schema);
       try {
+        // Asked before the tables are made: a backup that is refused must not leave any.
+        if (!(await isThere(db))) return null;
         await alone(db);
+        await ensureSchema(db);
         return { ...(await counts(db)), restored: await drivers(db).docs.get<Restored>(SETTINGS, RESTORED) };
       } finally { await db.close(); }
     },
     async build() {
-      const old = await connect(schema);
-      await old.run(`DROP SCHEMA IF EXISTS ${schemaName(fresh)} CASCADE`).finally(() => old.close());
       const db = await connect(fresh);
+      try {
+        await db.run(`DROP SCHEMA IF EXISTS ${schemaName(fresh)} CASCADE`);
+        await ensureSchema(db);
+      } catch (e) { await db.close().catch(() => {}); throw e; }
       return {
         ...drivers(db),
         counts: () => counts(db),
         async replace(mark) {
           const kept = `${schema.slice(0, 15)}_${(REPLACED + mark).replace(/-/g, "_").toLowerCase()}`;
           await alone(db);
-          await db.tx(async (q) => {
+          const there = await db.tx(async (q) => {
             // The lock that a dashboard takes when it starts (`ensureSchema`).
             await q.get("SELECT pg_advisory_xact_lock(hashtext($1))", `phd-schema:${schema}`);
-            await q.run(`ALTER SCHEMA ${schemaName(schema)} RENAME TO ${schemaName(kept)}`);
+            const old = await isThere(q);
+            if (old) await q.run(`ALTER SCHEMA ${schemaName(schema)} RENAME TO ${schemaName(kept)}`);
             await q.run(`ALTER SCHEMA ${schemaName(fresh)} RENAME TO ${schemaName(schema)}`);
+            return old;
           });
           await db.close();
-          return `the schema ${kept} of the same database`;
+          return there ? `the schema ${kept} of the same database` : null;
         },
         async discard() { await db.run(`DROP SCHEMA IF EXISTS ${schemaName(fresh)} CASCADE`).finally(() => db.close()); },
       };

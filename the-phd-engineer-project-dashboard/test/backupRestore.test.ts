@@ -239,27 +239,33 @@ test("and into a bucket of Google Cloud Storage", async () => {
 
 test("PostgreSQL takes the same backup, empty and filled", { skip: !PG_URL && PG_SKIP }, async () => {
   const schema = freshSchema("restore"), env = at("pg", { PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: PG_URL, PHD_PG_SCHEMA: schema });
-  const { default: pg } = await import("pg");
+  const { default: pg } = await import("pg"), db = new pg.Client({ connectionString: PG_URL });
+  const schemas = async () => (await db.query<{ nspname: string }>("SELECT nspname FROM pg_namespace WHERE nspname LIKE $1 ORDER BY 1", [`${schema.slice(0, 15)}%`])).rows.map((r) => r.nspname);
+  await db.connect();
   try {
+    const cut = path.join(dir, "cut.tar.gz");
+    writeFileSync(cut, readFileSync(old.backup).subarray(0, 9000));
+    assert.equal((await start(env, RESTORE, [cut])).code, 1);
+    assert.deepEqual(await schemas(), [], "a backup that is not whole changes nothing, not even an empty database");
     for (const filled of [false, true]) {
       const { code, out } = await start(env, RESTORE, both(filled ? ["--replace"] : []), PASSPHRASE);
       assert.equal(code, 0, out);
       await assertSameWorkspace(env);
+      assert.equal(/What was here before/.test(out), filled, out);
+      assert.equal((await schemas()).length, filled ? 2 : 1, "what was there is kept, and nothing else is left");
     }
     // One that runs is noticed. One in another schema of the same database is another dashboard.
     const { openPg } = await import("../src/lib/store/postgres/pool");
     for (const [running, ends, says] of [[schema, 1, /is using this database now/], [`${schema}_b`, 0, /The backup is loaded/]] as const) {
-      const db = await openPg(PG_URL, running);
+      const open = await openPg(PG_URL, running);
       try {
         const { code, out } = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
         assert.equal(code, ends, out);
         assert.match(out, says);
-      } finally { await db.close(); }
+      } finally { await open.close(); }
     }
   } finally {
-    const db = new pg.Client({ connectionString: PG_URL });
-    await db.connect();
-    for (const { nspname } of (await db.query("SELECT nspname FROM pg_namespace WHERE nspname LIKE $1", [`${schema.slice(0, 15)}%`])).rows) await db.query(`DROP SCHEMA IF EXISTS "${nspname}" CASCADE`);
+    for (const name of await schemas()) await db.query(`DROP SCHEMA IF EXISTS "${name}" CASCADE`);
     await db.end();
   }
 });
