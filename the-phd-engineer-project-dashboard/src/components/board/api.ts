@@ -3,6 +3,8 @@
   caller has to remember that a failed fetch throws while a failed request does not.
 */
 
+import { PROJECT_GONE } from "@/lib/projectGone";
+
 /** When to stop waiting: a line that hangs gives no error of its own. The server's slowest start is about 10 seconds. */
 export const LIMIT_MS = 30_000;
 
@@ -28,6 +30,7 @@ export async function send<T = unknown>(method: "POST" | "PUT" | "PATCH" | "DELE
 
 /** What to tell the person when a request did not go through: what happened, then what to do. */
 export function failure(what: string, reply: Reply): string {
+  if (reply.error === PROJECT_GONE) return PROJECT_GONE;
   if (reply.status === 0) return `${what} The server could not be reached. Check the connection and try again.`;
   if (reply.status === 401 || reply.status === 403) return `${what} You do not have permission for this, or your sign-in has expired.`;
   if (reply.status === 404) return `${what} This was deleted meanwhile. Copy any text you need, then load the page again.`;
