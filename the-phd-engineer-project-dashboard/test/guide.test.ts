@@ -13,6 +13,7 @@ const { renderMarkdown } = await import("../src/lib/markdown");
 const { buildTools } = await import("../src/app/api/mcp/tools");
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const files = (dir: string, ending: RegExp) => readdirSync(new URL(dir, import.meta.url), { recursive: true, encoding: "utf8" }).filter((f) => ending.test(f)).map((f) => dir + f);
 const all = guideMarkdown();
 
 test("every section has its own address and belongs to one unbroken group", () => {
@@ -44,7 +45,6 @@ test("every phd command in the Guide is one the agent has", () => {
 
 test("every button and tab that a guide says to choose or open is on a screen", () => {
   // GUIDE.md told people to tick "Install on every linked device" long after that box was gone.
-  const files = (dir: string, ending: RegExp) => readdirSync(new URL(dir, import.meta.url), { recursive: true, encoding: "utf8" }).filter((f) => ending.test(f)).map((f) => dir + f);
   const plain = (text: string) => text.replaceAll("&amp;", "&").replace(/&apos;|&rsquo;|’/g, "'").replace(/\s+/g, " ");
   const screens = plain(files("../src/", /\.tsx?$/).filter((f) => !f.endsWith("lib/guide.ts")).concat(files("../deploy/", /\.(sh|html|mjs|command)$/)).map(read).concat(GUIDE.map((s) => s.title)).join(" "));
   const elsewhere = new Set([
@@ -90,12 +90,25 @@ test("a section and the user page beside it have the same steps and the same com
   // One picture with numbers serves both. A step that is changed in one place only sends half of the readers wrong.
   const steps = (text: string) => [...text.matchAll(/^#{2,3} (\d+\. .+)$/gm)].map((m) => m[1]);
   const commands = (text: string) => [...text.matchAll(/^ *```\w*\n([^]*?)^ *```$/gm)].map((m) => m[1].replace(/^ +/gm, "").trim());
+  // The last number of each list, under each heading. The page may explain more below, in lists or under headings of its own.
+  const lists = (part: string) => [...part.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])).filter((n, i, all) => n >= (all[i + 1] ?? 0));
+  const under = (text: string) => new Map(text.split(/^#{2,3} /m).slice(1).map((part) => [part.split("\n", 1)[0], lists(part.slice(part.indexOf("\n")))] as const));
   for (const [id, file] of [["services", "13-several-services.md"], ["frappe", "14-frappe-bench.md"], ["mobile", "15-mobile-app-and-frappe.md"]]) {
     const section = GUIDE.find((s) => s.id === id)!.body, page = read(`../../phd documentation/user documentation/${file}`), there = new Set(commands(page));
     assert.deepEqual(steps(page), steps(section), file);
     assert.ok(commands(section).length > 5, `${file}: the commands are found`);
     assert.deepEqual(commands(section).filter((command) => !there.has(command)), [], file);
+    const onPage = under(page), both = [...under(section)].filter(([heading, here]) => here.length && onPage.get(heading)?.length);
+    assert.ok(both.length > 3, `${file}: the lists are found`);
+    for (const [heading, here] of both) assert.deepEqual(onPage.get(heading)!.slice(0, here.length), here, `${file}, ${heading}: each list has as many steps`);
   }
+});
+
+test("whoever types phd git account reads what three steps in place of the check mark mean", () => {
+  // In a folder that is not on GitHub yet the line shows how to get it there, and no check mark. A text that promises only the check mark leaves its reader there.
+  const pages = files("../../phd documentation/user documentation/", /^[^/]+\.md$/), texts = [...GUIDE.map((s) => [s.title, s.body]), ...pages.map((f) => [f, read(f)])].filter(([, text]) => /^ *phd git account \S+$/m.test(text));
+  assert.ok(texts.length > 5, "the texts are found");
+  for (const [name, text] of texts) assert.match(text, /three steps/, name);
 });
 
 test("the lines that give a service its own repository keep its passwords out of Git", () => {
