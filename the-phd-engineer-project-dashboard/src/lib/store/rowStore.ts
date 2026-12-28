@@ -451,8 +451,11 @@ export class RowStore implements DataStore {
     >>> RULE: its older entries stay as they are. What was deleted before is not among these rows, and it was in no
     entry any more when the project came back: a card, or the older version of a file. While the project is in the bin, a
     restore of one says to restore the project first. They go when the project is deleted for good (`forgetProject`).
+    >>> RULE: the project's own row goes last, and only as it was read. Somebody can rename it or choose its account in this
+    moment, and the bin would hold the older one (#card1675). Then all of it is read again. `cut` is the entry of a try that was
+    refused half way: more than 400 rows go in several commits on Firestore.
   */
-  async deleteProject(pid: string) {
+  async deleteProject(pid: string, tries = 5, cut?: Row): Promise<void> {
     const project = await this.d.get("projects", pid);
     if (!project) return;
     const boards = await this.d.find("boards", { project_id: pid });
@@ -464,16 +467,32 @@ export class RowStore implements DataStore {
     const conns = new Map<string, Row>();
     for (const r of [...(await this.d.find("app_connections", { project_id: pid })), ...(await this.d.find("app_connections", { connected_id: pid }))]) conns.set(r.id as string, r);
     // >>> NOT drive_nodes: the Drive is GLOBAL — a project owns its assets, not the Drive.
-    const snapshot: Record<string, Row[]> = { projects: [project], boards, board_columns: cols, cards, card_moves: moves, ...owned, app_connections: [...conns.values()] };
+    const left: Record<string, Row[]> = { projects: [project], boards, board_columns: cols, cards, card_moves: moves, ...owned, app_connections: [...conns.values()] };
+    const snapshot = cut ? RowStore.withGone(left, cut) : left;
     const members = await this.d.find("project_group_members", { project_id: pid });
-    await this.d.write([
-      this.trashOp("project", pid, String(project.name || "Project"), null, `${plural(boards.length, "board")} · ${plural(cards.length, "card")} · ${plural(owned.project_notes.length, "note")}`, snapshot),
-      ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), ...this.del("boards", boards),
-      ...PROJECT_OWNED.flatMap((t) => this.del(t, owned[t])),
-      ...this.del("app_connections", [...conns.values()]), ...this.del("project_group_members", members),
-      { op: "delete", table: "projects", id: pid },
-    ]);
-    await this.placeLate(cols);
+    const entry = this.trashOp("project", pid, String(project.name || "Project"), null, `${plural(snapshot.boards.length, "board")} · ${plural(snapshot.cards.length, "card")} · ${plural(snapshot.project_notes.length, "note")}`, snapshot);
+    try {
+      await this.d.write([
+        ...(cut ? this.del("trash", [cut]) : []), entry,
+        ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), ...this.del("boards", boards),
+        ...PROJECT_OWNED.flatMap((t) => this.del(t, owned[t])),
+        ...this.del("app_connections", [...conns.values()]), ...this.del("project_group_members", members),
+        RowStore.delAsRead("projects", project),
+      ]);
+    } catch (e) {
+      if (!isStaleDoc(e) || tries <= 1) throw e;
+      const half = "row" in entry && (await this.d.get("trash", String(entry.row.id)));
+      return this.deleteProject(pid, tries - 1, half || cut);
+    }
+    await this.placeLate(snapshot.board_columns);
+  }
+  /** The rows that are `left` of a project, and with them those that only the entry `cut` still has. */
+  private static withGone(left: Record<string, Row[]>, cut: Row): Record<string, Row[]> {
+    const before = JSON.parse(String(cut.snapshot)) as Record<string, Row[]>;
+    return Object.fromEntries(Object.entries(left).map(([table, rows]) => {
+      const here = new Set(rows.map((r) => r.id));
+      return [table, [...rows, ...(before[table] ?? []).filter((r) => !here.has(r.id))]];
+    }));
   }
   /** Every lane, card and history row under a set of boards. */
   private async boardContents(boardIds: string[]): Promise<{ cols: Row[]; cards: Row[]; moves: Row[] }> {
@@ -1204,8 +1223,8 @@ export class RowStore implements DataStore {
     }
   }
   /**
-   * Delete a file's row as it was read. >>> RULE: a new version can come in this moment, and it has a storage name of its own. The
-   * entry in the Bin would name the older one, and nothing the newer.
+   * Delete a row as it was read, and refuse if it was changed. >>> RULE: a new version of a file can come in this moment, and it has
+   * a storage name of its own. The entry in the Bin would name the older one, and nothing the newer.
    */
   private static delAsRead(table: string, r: Row): RowOp { return { op: "delete", table, id: String(r.id), expectedUpdatedAt: str(r.updated_at) ?? undefined }; }
   async setProjectLogo(projectId: string, assetId: string | null) {

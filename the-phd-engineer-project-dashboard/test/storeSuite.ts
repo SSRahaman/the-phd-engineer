@@ -517,6 +517,17 @@ export function storeSuite(h: StoreHarness): void {
     }
   });
 
+  t("a project that gets another name and account while somebody deletes it comes back with them (#card1675)", async (store, driver) => {
+    const { id } = await store.createProject({ name: "Atlas", slug: "atlas" });
+    await new RowStore(beforeWrite(driver, () => store.updateProject(id, { name: "Harbour", forgeCredentialId: "account-2" }))).deleteProject(id);
+    assert.equal(await store.getProject(id), null);
+    const [entry, ...others] = await store.listTrash();
+    assert.deepEqual([entry.label, others], ["Harbour", []]);
+    await store.restoreTrash(entry.id);
+    const back = (await store.getProject(id))!;
+    assert.deepEqual([back.name, back.forgeCredentialId, (await store.listBoards(id)).map((b) => b.title)], ["Harbour", "account-2", ["Harbour board"]]);
+  });
+
   t("a card that comes into the last lane of a board while it is deleted is in the Bin, and comes back after its lane", async (store, driver) => {
     const board = (await store.createBoard({ title: "Spike" })).id, [last, ...others] = await store.listColumns(board);
     for (const lane of others) await store.deleteColumn(lane.id);
