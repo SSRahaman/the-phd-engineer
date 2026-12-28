@@ -1,0 +1,13 @@
+$ phd docs sync
+  ✓ Read 2 files on this computer  (3 files left out)
+  ✓ Compared: 0 files already the same, 2 files to send (66 B)
+  ✓ Went through 2 changes
+Synced · 2 files · 2 uploaded · 0 downloaded
+Local 2026-12-28T10:07:19.553Z · Cloud 2026-12-28T10:07:19.683Z · /Users/alex/Work/website
+Context 2026-12-28T10:07:19.691Z · /Users/alex/.config/phd/documentation/0a1b2c3d/context.json
+
+  Not sent to the dashboard (3)
+    dev documentation/plan.png — a picture belongs in user documentation/screen shots
+    user documentation/What is new?.md — a name cannot have ?
+    user documentation/ideas.txt — a page needs a name that ends in .md
+    Rename or move a file to send it.

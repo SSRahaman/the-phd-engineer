@@ -54,6 +54,8 @@ import disconnectChoose from "./disconnect-choose.webp";
 import disconnectChooseDark from "./disconnect-choose.dark.webp";
 import disconnectCommand from "./disconnect-command.webp";
 import disconnectCommandDark from "./disconnect-command.dark.webp";
+import docsNotSent from "./docs-not-sent.webp";
+import docsNotSentDark from "./docs-not-sent.dark.webp";
 import docsRead from "./docs-read.webp";
 import docsReadDark from "./docs-read.dark.webp";
 import doctorFix from "./doctor-fix.webp";
@@ -173,6 +175,7 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/devices-update.webp": { light: devicesUpdate, dark: devicesUpdateDark },
   "/guide/disconnect-choose.webp": { light: disconnectChoose, dark: disconnectChooseDark },
   "/guide/disconnect-command.webp": { light: disconnectCommand, dark: disconnectCommandDark },
+  "/guide/docs-not-sent.webp": { light: docsNotSent, dark: docsNotSentDark },
   "/guide/docs-read.webp": { light: docsRead, dark: docsReadDark },
   "/guide/doctor-fix.webp": { light: doctorFix, dark: doctorFixDark },
   "/guide/doctor-good.webp": { light: doctorGood, dark: doctorGoodDark },

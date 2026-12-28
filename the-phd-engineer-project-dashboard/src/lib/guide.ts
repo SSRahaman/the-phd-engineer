@@ -1701,6 +1701,16 @@ To see it in the dashboard, open the project, then **Knowledge → Docs**, and c
 
 **To skip skill checks even when Claude starts**, run \`phd skills auto off\` from any folder. Use \`phd skills auto on\` to allow them again. You can always check marked skills once with \`phd skills sync\`.
 
+### If a file is not sent
+
+1. Under **Not sent to the dashboard**, read the line of the file. It says why the file stays on your computer.
+2. In Finder, give the file another name or move it. A page needs a name that ends in \`.md\`. A picture belongs in **user documentation**, in the folder **screen shots**.
+3. In the project folder, run \`phd docs sync\` again.
+
+![Terminal after phd docs sync with three files under Not sent to the dashboard, each with the reason](/guide/docs-not-sent.webp)
+
+**You should see** the list without that file. Files that do not belong in the dashboard can stay where they are.
+
 ### If two copies differ
 
 If you and the dashboard both changed a page, the sync leaves that file alone and names it. The other files are done.

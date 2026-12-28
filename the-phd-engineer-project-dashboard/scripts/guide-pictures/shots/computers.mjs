@@ -45,6 +45,7 @@ const computers = {
     { name: "doctor-good", terminal: "doctor-good" },
     { name: "doctor-fix", terminal: "doctor-fix" },
     { name: "sync-once", terminal: "sync-once" },
+    { name: "docs-not-sent", terminal: "docs-not-sent" },
     {
       name: "devices-update", open: "/devices", size: [560, 760], rewrite: [SEEN],
       marks: [{ target: `Update to ${AGENT} in Connect`, number: 1, side: "after" }],

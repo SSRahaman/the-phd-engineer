@@ -183,6 +183,8 @@ phd documentation/
 7. Open **Knowledge → Docs**. Check the page under **For developers**, then the one under **For users**. **Refresh status** shows the latest report of each computer.
 8. Open the same project on another linked computer. The new pages arrive when you start Claude Code there. Use `phd docs pull` to get them at once.
 
+![Terminal after phd docs sync with three files under Not sent to the dashboard, each with the reason](screen%20shots/docs-not-sent.webp)
+
 Use Markdown text and PNG, JPEG, GIF or WebP screenshots. Keep each page under 100,000 characters and each picture under 5.5 MB. A larger file is left out and named, and the others still sync. Remove sensitive details from pictures first.
 
 ## Link one page to another
