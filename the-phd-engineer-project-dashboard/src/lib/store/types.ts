@@ -791,7 +791,7 @@ export interface DataStore {
   updateAsset(id: string, patch: { tags?: string[] }): Promise<Asset | null>;
   /** Puts an asset into another folder. Its bytes stay where they are. Throws `StaleDoc` when it has changed since `seen`. */
   moveAsset(id: string, toFolder: string, seen: Asset): Promise<Asset | null>;
-  deleteAsset(id: string, who?: DoneBy): Promise<void>;
+  deleteAsset(id: string, who?: DoneBy): Promise<boolean>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<Project | null>;
   setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<Project | null>;
 
@@ -844,7 +844,7 @@ export interface DataStore {
   /** New bytes for this one file, whatever its name and folder are now. The caller deletes the older ones. Throws `StaleDoc` when it has changed since `seen`. */
   editDriveFile(seen: DriveNode, next: { key: string; contentType: string; size: number }): Promise<DriveNode | null>;
   updateDriveNode(id: string, patch: { name?: string; color?: string | null; parentId?: string | null }): Promise<DriveNode | null>;
-  deleteDriveNode(id: string, who?: DoneBy): Promise<void>;
+  deleteDriveNode(id: string, who?: DoneBy): Promise<boolean>;
 
   // boards + columns + cards (kanban)
   listBoards(projectId?: string): Promise<Board[]>;

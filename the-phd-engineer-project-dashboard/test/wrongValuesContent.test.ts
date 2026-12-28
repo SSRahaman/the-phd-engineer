@@ -247,6 +247,8 @@ test("what is deleted twice is deleted, and what never was there is not found", 
     ["columns", "lane", () => store.createColumn({ boardId: at.board, title: "Twice" })],
     ["boards", "board", () => store.createBoard({ title: "Twice" })],
     ["projects", "project", () => store.createProject({ name: "Twice", slug: "twice" })],
+    ["assets", "file", () => store.upsertAsset({ ...p, folder: "icons", name: "twice.png", key: "assets/twice", contentType: "image/png", size: 1 })],
+    ["drive", "file or folder", () => store.createDriveFolder({ parentId: null, name: "Twice", color: null, addedBy: "you" })],
     // A group does not go to the Bin, and no page deletes one. A page of the documentation answered 404 before, and its tab takes that as done.
     ["groups", "group", () => store.createGroup({ name: "Twice" }), 404],
     ["docs", "page", () => store.createDoc({ ...p, kind: "dev", title: "Twice", content: "Words", appRef: null }), 404],

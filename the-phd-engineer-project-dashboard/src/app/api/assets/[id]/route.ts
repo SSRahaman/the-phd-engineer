@@ -60,8 +60,7 @@ async function edit(req: Request, ctx: Ctx) {
  */
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
-  const { id } = await ctx.params, store = await getStore();
-  if (!(await store.getAsset(id))) return fail("This was deleted already. Load the page again.", 404);
-  await store.deleteAsset(id, doneBy(req));
+  const { id } = await ctx.params;
+  if (!(await (await getStore()).deleteAsset(id, doneBy(req)))) return fail("There is no such file. Nothing was deleted.", 404);
   return json({ ok: true, binned: true });
 }

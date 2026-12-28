@@ -1248,17 +1248,18 @@ export class RowStore implements DataStore {
       return { ...seen, folder: toFolderPath, updatedAt: set.updated_at };
     });
   }
-  async deleteAsset(aid: string, who?: DoneBy, tries = 5): Promise<void> {
+  async deleteAsset(aid: string, who?: DoneBy, tries = 5): Promise<boolean> {
     // >>> The OBJECT BYTES are deliberately NOT removed here — they stay until the bin entry is
     // purged, so a restored asset still resolves to its file.
     const r = await this.d.get("project_assets", aid);
-    if (!r) return;
+    if (!r) return this.inBin(aid);
     try {
       await this.d.write([this.trashOp("asset", aid, String(r.name || "Asset"), str(r.project_id), `${r.folder}${r.app_ref ? ` · ${r.app_ref}` : ""}`, { project_assets: [r] }, who), RowStore.delAsRead("project_assets", r)]);
     } catch (e) {
       if (isStaleDoc(e) && tries > 1) return this.deleteAsset(aid, who, tries - 1);
       throw e;
     }
+    return true;
   }
   /**
    * Delete a row as it was read, and refuse if it was changed. >>> RULE: a new version of a file can come in this moment, and it has
@@ -1504,10 +1505,10 @@ export class RowStore implements DataStore {
     }
   }
   /** `cut` is the entry of a try that was refused half way. */
-  async deleteDriveNode(nid: string, who?: DoneBy, tries = 5, cut?: Row): Promise<void> {
+  async deleteDriveNode(nid: string, who?: DoneBy, tries = 5, cut?: Row): Promise<boolean> {
     // Snapshot the WHOLE subtree and keep every file's bytes until purge.
     const left = await this.subtreeRows(nid);
-    if (!left.length) return;
+    if (!left.length) return this.inBin(nid);
     const root = left[0], gone = cut ? await this.goneWith(cut, left) : [], rows = [...left, ...gone];
     const entry = this.trashOp("drive", nid, String(root.name || "Drive item"), null, `${await this.placeOf(root)}${root.kind === "folder" ? ` · folder with ${plural(rows.length - 1, "item")}` : ""}`, { drive_nodes: rows }, who);
     try {
@@ -1524,6 +1525,7 @@ export class RowStore implements DataStore {
     const folders = rows.filter((r) => r.kind === "folder").map((r) => String(r.id));
     const late = folders.length ? await this.d.find("drive_nodes", { parent_id: folders }, { only: ["id"] }) : [];
     for (const { id: lateId } of late) await this.deleteDriveNode(String(lateId), who, tries - 1);
+    return true;
   }
 
   /**

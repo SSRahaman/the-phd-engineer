@@ -59,9 +59,8 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const subtree = await store.driveSubtree(id);
-  if (!subtree.length) return fail("This was deleted already. Load the page again.", 404);
   // >>> Bytes stay until the bin entry is purged, so a restored file still resolves. The store
   // snapshots the whole subtree (root first) before removing the rows.
-  await store.deleteDriveNode(id, doneBy(req)); // FK ON DELETE CASCADE removes descendant rows
+  if (!(await store.deleteDriveNode(id, doneBy(req)))) return fail("There is no such file or folder. Nothing was deleted.", 404);
   return json({ ok: true, removed: subtree.length, binned: true });
 }
