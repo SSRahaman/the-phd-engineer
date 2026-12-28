@@ -429,6 +429,22 @@ test("phd setup --update says why a folder was not sent, and stops when nobody a
   assert.equal(fake.url, url);
 });
 
+test("phd setup --update asks a dashboard that does not answer for three folders and not for thirty, and says all the same what is open", async () => {
+  installed();
+  neglect();
+  for (const n of [1, 2, 3, 4, 5]) { fake.projects.push({ id: `p_${n}`, ref: `proj1${n}`, name: `Site ${n}`, framework: null, frappeApp: null, repoUrl: null }); folder(`site-${n}`, `p_${n}`); change(`p_${n}`, (p) => { p.indexedAt = "2026-12-20T10:00:00.000Z"; }); }
+  fake.failNext.push({ match: /projects\/p_\d\/index$/, status: 503, body: { error: "busy" }, times: 99 });
+  let out = await update();
+  assert.deepEqual(out.split("Your linked folders")[1].match(/^ {2}[✓○-] \S+/gmu), ["  ✓ shop-bench", "  ○ site-1", "  ○ site-2", "  ○ site-3"]);
+  assert.match(out, /! The others were not looked at: the dashboard does not answer\. Run phd setup --update again later\n/);
+  assert.match(out, OPEN);
+  // signed out half way: the same for what was found before
+  fake.failNext.length = 0;
+  fake.failNext.push({ match: /projects\/p_\d\/index$/, status: 401, body: { error: "unauthorized" }, times: 99 });
+  out = await update();
+  assert.match(out, /! The others were not looked at: .*phd login/); assert.match(out, OPEN);
+});
+
 /* ── what only a person decides ── */
 
 const OPEN = /passwords of this bench are in its Git repository/, LEFT = /hr_tools has a \.phd\.json that is left over from an older phd/;

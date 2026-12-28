@@ -162,7 +162,7 @@ The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every co
 **When it looks:**
 
 - At a session start, after the pages. After an answer, with the state of Git, so once a minute at most. Both in the worker that the hooks start anyway.
-- At the end of `phd setup --update`, which the command on **Connect** runs. There each linked folder gets one line, and a person sees what was sent.
+- At the end of `phd setup --update`, which the command on **Connect** runs. There each linked folder gets one line, and a person sees what was sent. After three folders in a row without an answer it says so and leaves the others, as each would wait for its whole time.
 - A session in the folder of a product also looks after the benches in it (`lookedAfter`). Nobody opens a session in the bench then.
 
 **What must stay so:**

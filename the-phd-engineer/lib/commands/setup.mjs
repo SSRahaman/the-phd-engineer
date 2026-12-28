@@ -20,7 +20,7 @@ import { linkedBench } from "../services.mjs";
 import { HOOK_EVENTS, hooksStatus, installHooks, uninstallHooks } from "../settings.mjs";
 
 import { repoRoot } from "../git.mjs";
-import { setupDocs } from "../documentation.mjs";
+import { LOST_AFTER, passing, setupDocs } from "../documentation.mjs";
 import { endUnaskedSync, startReceiver, SWITCHED_OFF } from "../receiver.mjs";
 import { readState } from "../state.mjs";
 import { openPoints, upkeep } from "../upkeep.mjs";
@@ -113,7 +113,10 @@ async function linkedFolders(env, cfg) {
   const api = clientFor(cfg, env), line = liveLine(), open = [];
   const nameOf = (l) => printable(path.basename(l.root)), wide = Math.max(...links.map((l) => shownWidth(nameOf(l))));
   say("  Your linked folders");
+  let silent = 0;
   for (const l of links) {
+    // each of them would wait for its whole time, and the command on Connect ends with this one
+    if (silent >= LOST_AFTER) { say(warn("  ! The others were not looked at: the dashboard does not answer. Run phd setup --update again later")); break; }
     const { root, projectId } = l, p = readState(env).projects[projectId] ?? {};
     let mark = ok("✓"), text;
     line.show(`  ${nameOf(l)}: looking…`);
@@ -125,8 +128,10 @@ async function linkedFolders(env, cfg) {
           : r.shown ? `the dashboard shows it as it is on ${printable(r.shown)}. phd index in that folder sends this one`
           : r.never ? "it has no code index in the dashboard yet. phd index in that folder sends one"
             : r.away ? "its apps are not there at the moment" : r.busy ? "another phd is sending it at this moment" : "nothing has changed";
+      silent = 0;
     } catch (e) {
-      if (hopeless(e)) { line.clear(); return say(warn(`  ! The others were not looked at: ${explain(e)}`)); }
+      if (hopeless(e)) { line.clear(); say(warn(`  ! The others were not looked at: ${explain(e)}`)); break; }
+      silent = passing(e) ? silent + 1 : 0;
       mark = warn("○"); text = `not sent: ${e?.status === 404 ? "its project is not in this dashboard. It can be in the Bin there" : explain(e)}`;
     }
     line.clear();
