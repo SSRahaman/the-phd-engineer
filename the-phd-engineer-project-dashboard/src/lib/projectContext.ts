@@ -140,9 +140,13 @@ export async function projectContext(id:string, app:string|null = null, { list =
 /**
  * A conversation as the copy on a computer lists it: what it is, and nothing that its next piece or time changes.
  * With its last activity in the copy, every piece made a new version, and each linked computer loaded all of it again (#card1568).
+ * The account of its person is for the server alone (whoDidIt.ts). It stood here up to release 5, and leaves with the
+ * conversations that have it: taken out of those, it would make a new version of every copy too (#card1719).
  */
 const listed = ({ id, projectId, userId, deviceId, deviceName, devices, gitBranch, title, model, startedAt }: ClaudeSession) =>
-  ({ id, projectId, userId, deviceId, deviceName, devices, gitBranch, title, model, startedAt });
+  ({ id, projectId, ...(startedAt < NO_ACCOUNT_SINCE && { userId }), deviceId, deviceName, devices, gitBranch, title, model, startedAt });
+/** Later than release 5 (28 Dec 2026), so nothing that a computer has already changes. */
+const NO_ACCOUNT_SINCE = "2027-01-01";
 
 /** A computer reports its Git state after each turn. In the copy the report has its day only: with the time, one with nothing new in it made a new version too. */
 const dated = <T extends { at: string }>(report: T): T => ({ ...report, at: report.at.slice(0, 10) });

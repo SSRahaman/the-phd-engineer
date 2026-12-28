@@ -5,7 +5,6 @@ import { plural } from "@/lib/fmt";
 import { Cloud, Laptop, RefreshCw } from "lucide-react";
 import { failure, send } from "../board/api";
 import { CopyButton } from "../ui/CopyButton";
-import { canManageDevice } from "../devices/canManage";
 import { useRuntime } from "../RuntimeProvider";
 import { useLive } from "@/lib/useLive";
 import { toast } from "../Toaster";
@@ -13,7 +12,9 @@ import { LoadFailed } from "../ui/LoadFailed";
 import { useFetched } from "../ui/useFetched";
 
 type DeviceReport = {
-  recent?:boolean; id:string; name:string; userId:string|null; hostname:string|null; root:string;
+  recent?:boolean; id:string; name:string; hostname:string|null; root:string;
+  /** May the reader pause it? Left out by the release before: the button shows, and the server decides. */
+  manage?:boolean;
   status:string; detail?:string; offline?:boolean; branch?:string; commit?:string;
   checkedAt?:string; localAt?:string; contextAt?:string; count?:number;
   contextVersion?:string; version?:string;
@@ -22,7 +23,6 @@ type Status = {devices:DeviceReport[]; latest:string|null; files:{updatedAt:stri
 const date = (v?:string|null) => v ? new Date(v).toLocaleString() : "—";
 
 function Device({d, data, refresh}:{d:DeviceReport; data:Status; refresh:()=>void}) {
-  const manage = canManageDevice(useRuntime(),d.userId);
   const [busy,setBusy] = useState(false);
   const recent = d.recent === true;
   const state = d.offline ? "Marked offline" : recent ? "Online" : "No recent report";
@@ -45,7 +45,7 @@ function Device({d, data, refresh}:{d:DeviceReport; data:Status; refresh:()=>voi
       <div className="hint">Last check · {date(d.checkedAt)}</div>
       {d.detail && <p className="error-text sync-path">{d.detail}</p>}
     </div>
-    {manage && <button type="button" className="btn btn-sm" disabled={busy} title="Affects this computer across all projects" onClick={()=>void toggle()}>{d.offline ? "Resume device" : "Mark offline"}</button>}
+    {d.manage !== false && <button type="button" className="btn btn-sm" disabled={busy} title="Affects this computer across all projects" onClick={()=>void toggle()}>{d.offline ? "Resume device" : "Mark offline"}</button>}
   </li>;
 }
 

@@ -3,7 +3,7 @@ import { caller, doneBy, fail, json, readJson, withBody } from "@/lib/api";
 import { getDocStore, getObjectStore, getStore } from "@/lib/store";
 import { isStaleDoc, isTaken } from "@/lib/store/rows";
 import { reportingDevice } from "@/lib/deviceData";
-import { getDevice, listDevices } from "@/lib/devices";
+import { deviceRefusal, getDevice, listDevices } from "@/lib/devices";
 import { publish } from "@/lib/live";
 import { deleted, digest, docPath, entry, fileId, imageKey, manifest, matchesImage, parseFile, pathTaken, removePage, reports } from "@/lib/docs/projectSync";
 
@@ -54,7 +54,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const linked = devices.filter(d => d.paths?.[id]);
   const rows = linked.map(d => {
     const last = history.find(h => h.id === d.id && h.root === d.paths[id]);
-    return { ...last, recent: !!last && Date.now()-Date.parse(String(last.checkedAt)) < 180000, userId:d.userId, offline: d.offline, hostname: d.hostname, name: d.name, id: d.id, root: d.paths[id],
+    return { ...last, recent: !!last && Date.now()-Date.parse(String(last.checkedAt)) < 180000, manage: deviceRefusal(who, d) === null, offline: d.offline, hostname: d.hostname, name: d.name, id: d.id, root: d.paths[id],
       status: !last ? "No report" : last.status !== "Synced" ? last.status : last.version === summary.version && last.contextVersion === snap.version ? "Synced" : "Cloud changed" };
   });
   return json({ ...summary, contextVersion:snap.version, devices: rows, ref: project.ref });

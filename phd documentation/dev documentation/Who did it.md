@@ -41,6 +41,13 @@ An account id is made of the e-mail address (`userIdFor`). Whoever has a list of
 
 `test/whoDidIt.test.ts` looks through every answer it got for an account or an address.
 
+Two answers had one until release 5 (#card1719):
+
+- **The status of the documentation** said whose computer each one is, so that the page could offer **Mark offline**. Now the server says whether the reader may do that (`manage`). A tab from before does not find the account and shows the button to everybody. The server refuses whoever may not.
+- **The copy of a project** had it beside each conversation. No `phd` since 0.3.2 reads it there, but without it every copy would be a new one, and every linked computer would load it again as a whole. So only a conversation that starts in 2027 or later goes without (`listed` in `src/lib/projectContext.ts`), and the older ones leave the copy with time.
+
+`GET /api/claude/sessions` still names the account of a conversation. `phd pull` compares it with the one of its own person, in every version up to 0.3.8.
+
 ## The name of a person
 
 - **Who changes it.** An owner everybody’s, under **Access → People**. Each person their own, in the menu of their account at the bottom left, because only owners see **People** (`NameDialog.tsx` in `src/components/access`). `PATCH /api/access/users/ID` takes `{ name }` from the person of that account, and everything else from an owner only. **Access → Audit** has a line for each change.
