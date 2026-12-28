@@ -173,12 +173,18 @@ test("a worktree in which a person ran phd link speaks for the project, until ph
   await pc.claude("Stop", tree);
   assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [tree, ["dev documentation/Checkout.md"], [tree]]);
 
+  // over a symbolic link it is the same folder
+  symlinkSync(pc.box.root, path.join(pc.box.root, "way"));
+  page(tree, "Cart.md", "# Cart\n");
+  await pc.claude("Stop", path.join(pc.box.root, "way", "shop next"));
+  assert.deepEqual(pc.pages(), ["dev documentation/Cart.md", "dev documentation/Checkout.md"]);
+
   await pc.phd(own, "link");
   pc.fake.git.clear();
   page(tree, "Payment.md", "# Payment\n");
   assert.match((await pc.claude("SessionStart", tree, { source: "startup" })).says, NOTE);
   await pc.claude("Stop", tree);
-  assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [own, ["dev documentation/Checkout.md"], []]);
+  assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [own, ["dev documentation/Cart.md", "dev documentation/Checkout.md"], []]);
 });
 
 test("phd link --unlink in a worktree leaves the place to the repository's own folder, or gives it back", async () => {

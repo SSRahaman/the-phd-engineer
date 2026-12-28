@@ -141,16 +141,15 @@ export async function benchScope(linkRoot, cwd) {
  * folder of its own, or one that is not linked to this project.
  */
 export async function placeOf({ cfg, env, root, projectId }) {
-  const links = readState(env).links ?? {};
-  if (links[root]?.byHand) return root;
+  const links = readState(env).links ?? {}, names = (dir) => Object.keys(links).filter((at) => links[at].projectId === projectId && sameFolder(at, dir));
+  if (names(root).some((at) => links[at].byHand)) return root;      // also over a symbolic link: what a person decided is about the folder, not about its name
   const own = await ownFolder(root);
   if (!own) return root;
   const { link } = activeLink(own, cfg), linked = link?.project === projectId;
   const { bench, app } = linked ? await benchScope(link.root, own) : {};
   if (app) return bench;      // an app with the `.phd.json` of its bench: the bench has the place
   // As this computer calls that folder already: another way to it is another folder for the dashboard. And the branch there can be older than its `.phd.json`
-  const known = Object.keys(links).find((at) => links[at].projectId === projectId && sameFolder(at, own));
-  return known ?? (linked ? link.root : root);
+  return names(own)[0] ?? (linked ? link.root : root);
 }
 
 /**
