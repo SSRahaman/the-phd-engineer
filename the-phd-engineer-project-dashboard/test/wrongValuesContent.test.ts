@@ -13,6 +13,7 @@ const savedNote = (id: string) => store.findNote(id);
 const DOC = /^doc must be \{ tabs: .* Nothing was saved\.$/, WAS = /^was must hold what you read before, as texts: .* Nothing was saved\.$/;
 const TEXT = (field: string) => new RegExp(`^${field} must be a text\\. Nothing was saved\\.$`), SWITCH = (field: string) => new RegExp(`^${field} must be true or false\\. Nothing was saved\\.$`);
 const STATUS = /^status must be one of: planned, in_progress, done\. Nothing was saved\.$/, SCOPE = /^scope must be one of: module, section, option\. Nothing was saved\.$/;
+const NO_APP = /^That is not the name of an app\. Nothing was saved\.$/;
 const PAGES = [{ id: "p1", html: "<h1>Till</h1><p>Old words</p>" }, { id: "p2", html: "<p>Second page</p>" }];
 
 // A test and not a `before`: those of one file begin together, and this one needs what the one of `wrongWorld.ts` makes.
@@ -71,6 +72,9 @@ refuses([
   ["a `base` that is a number", "PATCH", "notes/[id]", "plain", { content: "New words", base: 5 }, TEXT("base")],
 
   // 4 and 11. The fields of a project. The bench has the apps frappe and shop.
+  ...["../../etc", "shop/till", "shop\\till", ".."].map((frappeApp): Row => [`the app ${frappeApp}`, "PATCH", "projects/[id]", "bench", { frappeApp }, NO_APP]),
+  ["an app of the group outside the bench", "PATCH", "projects/[id]", "bench", { groupAppRef: "../shop" }, NO_APP],
+  ["a new project with an app outside the bench", "POST", "projects", "none", { name: "Outside", framework: "frappe", benchPath: "/bench", frappeApp: "../../etc" }, NO_APP],
   ["an app with other capitals", "PATCH", "projects/[id]", "bench", { frappeApp: "Shop" }, /^The app is called "shop" here, and not "Shop"\. Nothing was saved\.$/],
   ["an app of the group with other capitals", "PATCH", "projects/[id]", "bench", { groupAppRef: "SHOP" }, /^The app is called "shop" here, and not "SHOP"\. Nothing was saved\.$/],
   ["a colour in words", "PATCH", "projects/[id]", "bench", { brandColor: "cornflower blue" }, /^The brand colour must be a hex value such as #2f5bd3\. Nothing was saved\.$/],
@@ -210,6 +214,7 @@ test("`phd link` names the app before the list of the bench is there, and a wron
   assert.deepEqual([fresh.status, fresh.body.frappeApp, fresh.body.benchPath, fresh.body.description], [201, "Till", "/till", " Words.\n"], fresh.error);
   const id = fresh.body.id as string, app = (frappeApp: string) => ask("PATCH", "projects/[id]", id, { frappeApp }).then((r) => r.status);
   assert.equal(await app("Till_app"), 200, "no computer has said which apps there are");
+  assert.equal(await app("till-shop"), 200, "`phd link` sends the name of the folder, also one that Frappe would not give");
   assert.equal(await app("Till"), 200);
   await saveFacet(id, "frappe", { deviceId: "d1", deviceName: "Laptop", data: { bench: "/till", sites: [], apps: [{ name: "till" }] } });
   assert.deepEqual([await app("Till"), await app("till"), await app("Till"), await app("new_app")], [200, 200, 400, 200], "what is stored may be sent again");

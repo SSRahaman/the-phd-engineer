@@ -30,5 +30,7 @@ export function wrongProjectText(body: object): Response | null {
   // First, because "cornflower blue" is not a colour that is too long.
   if (texts.brandColor?.trim() && !/^#[0-9a-f]{3,8}$/i.test(texts.brandColor.trim())) return fail("The brand colour must be a hex value such as #2f5bd3. Nothing was saved.");
   for (const field of PROJECT_TEXTS) { const long = tooLong(MOST[field][0], texts[field]?.trim(), MOST[field][1]); if (long) return long; }
+  // An app is one folder in `apps`. >>> WHY not `isAppName`: `phd link` sends the name of the folder, also one that Frappe itself would not give.
+  for (const field of ["frappeApp", "groupAppRef"] as const) if (/[\\/]|^\.+$/.test(texts[field]?.trim() ?? "")) return fail("That is not the name of an app. Nothing was saved.");
   return null;
 }
