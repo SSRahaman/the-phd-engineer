@@ -5,9 +5,10 @@
  */
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { dashboard } from "./claudeCalls";
 const { handleMessage } = await import("../src/lib/mcp/rpc");
-const { buildTools, serverCard } = await import("../src/app/api/mcp/tools");
+const { MCP_INSTRUCTIONS, buildTools, serverCard } = await import("../src/app/api/mcp/tools");
 const { getObjectStore, resetStores } = await import("../src/lib/store");
 const { saveFacet } = await import("../src/lib/deviceData");
 const { getDoc } = await import("../src/lib/resources");
@@ -198,6 +199,20 @@ test("the limit that a schema names is the limit of the route: one letter more i
   }
   assert.deepEqual(unnamed, []);
   assert.ok(checked.length >= 30, `${checked.length} limits: ${checked.join(", ")}`);
+});
+
+test("the skill and the instructions name only tools that exist, and fields that they take", async () => {
+  const { LOCAL_TOOLS } = await import("../../the-phd-engineer/lib/mcp.mjs") as { LOCAL_TOOLS: { name: string; inputSchema: { properties?: object } }[] };
+  const takes = new Map([...tools, ...LOCAL_TOOLS].map((t) => [t.name, Object.keys(t.inputSchema.properties ?? {})])), wrong: string[] = [];
+  const text = readFileSync(new URL("../../the-phd-engineer/SKILL.md", import.meta.url), "utf8") + MCP_INSTRUCTIONS;
+  let fields = 0;
+  // `phd_move_card { card, lane, from, note }`, or `phd_update_card` (title, …).
+  for (const [, name, braces, round] of text.matchAll(/\b(phd_[a-z_]+)(?: \{ ([^}]*) \}|` \((title[^)]*)\))?/g)) {
+    if (!takes.has(name)) wrong.push(name);
+    for (const [field] of (braces ?? round ?? "").matchAll(/[a-zA-Z]+/g)) { fields++; if (!takes.get(name)?.includes(field)) wrong.push(`${name} ${field}`); }
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(fields >= 5, `the pattern finds fields: ${fields}`);
 });
 
 test("phd_log keeps whose words they are, as the rules of a project ask Claude to say it", async () => {
