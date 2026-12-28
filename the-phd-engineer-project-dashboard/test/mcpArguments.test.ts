@@ -238,3 +238,11 @@ test("a place in a lane is a whole number, and a wrong one moves nothing", async
   for (const position of [-1, 1.5, "first"]) assert.deepEqual(await claude("phd_move_card", { card: card.id, lane: "Testing", position }).then((a) => [a.failed, a.text]), [true, "`position` must be a whole number. Nothing was done."]);
   assert.equal((await store.getCard(card.id))!.columnId, lane.id);
 });
+
+test("how many sessions, turns or files there should be is a whole number too, and a wrong one is said back", async () => {
+  const { claude } = await dashboard("memory");
+  for (const [tool, field, more] of [["phd_list_sessions", "limit", {}], ["phd_get_session", "turns", { sessionId: "none" }], ["phd_list_files", "limit", {}]] as const) for (const number of [5.5, -1]) {
+    assert.deepEqual(await claude(tool, { ...more, [field]: number }).then((a) => [a.failed, a.text]), [true, `\`${field}\` must be a whole number. Nothing was done.`], `${tool} ${number}`);
+  }
+  assert.equal((await claude("phd_list_sessions", { limit: 0 })).failed, false, "nothing, as before, is the usual number");
+});
