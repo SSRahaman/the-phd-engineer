@@ -88,8 +88,8 @@ an answer of Claude (once a minute at most) and at the end of `phd setup --updat
 
 - **A Frappe bench:** its apps, versions, branches, addresses and sites, as soon as one of them changes.
 - **The code index:** after an update of `phd`. On a bench also when an app of your own came or went, and when somebody chose
-  another project app in the dashboard. In the folder of a product around the bench that is heard once a day. After other changes
-  of the code, run `phd index`.
+  another project app in the dashboard. In the folder of a product around the bench that is heard with the next change in the
+  bench, at the latest on the next day. After other changes of the code, run `phd index`.
 
 When nothing changed, nothing is sent. A bench on a disk that is not plugged in is not reported as empty. Of two folders of
 one project, the one that sent last goes on: run `phd index` in the other to change that. It is the same with two computers: an

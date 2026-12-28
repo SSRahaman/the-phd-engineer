@@ -79,7 +79,7 @@ function Device({ d, projectId, app }: { d: DeviceGit; projectId: string; app?: 
         <h2 className="section-title">{name}</h2>
         <span className="meta">Reported <RelativeTime iso={d.at} /></span>
       </header>
-      {!r.isRepo ? <p className="muted">This folder is not a git repository on that device.</p> : (
+      {r.elsewhere ? <p className="muted">This app is linked to another dashboard. Its commits and changed files stay there.</p> : !r.isRepo ? <p className="muted">This folder is not a git repository on that device.</p> : (
         <div className="stack">
           <div className="stack-sm">
             <div className="cluster">

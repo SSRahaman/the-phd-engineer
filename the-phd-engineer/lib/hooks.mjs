@@ -388,6 +388,11 @@ export async function runWorker(env = process.env) {
       // to the phone app only when somebody works in this folder again.
       for (const folder of await lookedAfter({ cfg, env, root: job.root, projectId: job.projectId })) {      // from the folder of a product, the bench in it too
         try {
+          // The table names the branch and the changed files of each app, and nobody opens a session in that bench (#card1715).
+          const apps = folder.root !== job.root && claimSlot(folder.projectId, "gitAt", GIT_GAP_MS, env) && await pushGit({ api, cfg, env, ...folder, changedOnly: true });
+          if (apps && !apps.same) done.did.push(`git:${apps.repos.length}`);
+        } catch (e) { log("git", folder.root, e.message); }
+        try {
           const lists = await pushAppApis({ api, cfg, env, ...folder, changedOnly: true });
           for (const a of lists) if (a.failed) log("app-api", a.failed); else done.did.push(`api:${a.app}`);
         } catch (e) { log("app-api", folder.root, e.message); }

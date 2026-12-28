@@ -50,7 +50,7 @@ test("a group has one row for each project, with what its newest computer said",
   assert.deepEqual([of, canChoose, rows.map((r) => [r.name, r.own])], ["group", true, [["Shop backend", false], ["Shop website", true]]]);
   assert.deepEqual(rows[0], {
     projectId: backend.id, app: null, name: "Shop backend", ref: backend.ref, role: "backend", own: false, stock: false, version: null, project: null, needsApp: false,
-    folder: "/shop/backend", webUrl: "https://github.com/demo-work/backend", account: { state: "chosen", login: "demo-work" }, isRepo: true,
+    folder: "/shop/backend", webUrl: "https://github.com/demo-work/backend", account: { state: "chosen", login: "demo-work" }, isRepo: true, elsewhere: false,
     branch: "orders", changed: 3, openCards: 3, reported: { by: "Laptop", at: "2026-12-27T10:00:00.000Z" }, others: [{ computer: "Laptop", folder: "/shop/backend", login: "Demo-Private" }],
   });
   assert.deepEqual(only(rows[1], "folder", "webUrl", "account", "branch", "changed", "openCards", "reported", "others"),
@@ -206,6 +206,17 @@ test("an app with an address that is not called origin has a repository, and one
   await store.deleteProject(gone.id);
   const rows = (await read(p.id, "apps")).rows;
   assert.deepEqual(rows.map((r) => [r.name, r.webUrl, r.project]), [["notes_app", "https://github.com/demo-work/notes_app", null], ["sales_app", "https://github.com/demo-work/sales_app", null], ["school_app", "https://github.com/demo-school/school_app", { id: alone.id, name: "School alone" }]]);
+});
+
+test("an app that is linked to another dashboard keeps its row, and the row says so (#card1715)", async () => {
+  const p = await project("Bench with a client");
+  await store.updateProject(p.id, { framework: "frappe" });
+  await report(p.id, "Laptop", "2026-12-28T10:00:00.000Z", [{ app: "client_app", root: "/bench/apps/client_app", branch: "main", elsewhere: true, remoteUrl: "https://github.com/demo-client/client_app" }, { app: "sales_app", root: "/bench/apps/sales_app", branch: "main", statusKnown: true, elsewhere: "yes" }]);
+  const rows = (await read(p.id, "apps")).rows;
+  assert.deepEqual(rows.map((r) => only(r, "name", "elsewhere", "changed", "webUrl")), [
+    { name: "client_app", elsewhere: true, changed: null, webUrl: "https://github.com/demo-client/client_app" },
+    { name: "sales_app", elsewhere: false, changed: 0, webUrl: null },
+  ]);
 });
 
 test("the row of a bench in a group has the address of its project app when an older agent sends none", async () => {

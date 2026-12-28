@@ -46,6 +46,8 @@ export interface ServiceRow {
   account: ChosenAccount;
   /** False when the folder on the computer is no Git repository. */
   isRepo: boolean;
+  /** An app that is linked to another dashboard. Its commits and changed files stay there. */
+  elsewhere: boolean;
   branch: string | null;
   /** Files changed and not committed. Null when nobody knows. */
   changed: number | null;
@@ -163,7 +165,7 @@ function draftOf(p: Project, app: string | null, snaps: GitSnapshot[], apps: Ben
   return {
     projectId: p.id, app, stock: known?.stock ?? false, version: known?.version ?? null, project: null, needsApp: open, ...more,
     folder: repo?.root ?? appCodeRoot(p, app), webUrl, accountId: known?.stock ? null : accountId,
-    isRepo: repo?.isRepo ?? true, branch: repo ? repo.branch : known?.branch ?? null,
+    isRepo: repo?.isRepo ?? true, elsewhere: !!repo?.elsewhere, branch: repo ? repo.branch : known?.branch ?? null,
     changed: repo && (repo.statusKnown || repo.changedCount > 0) ? repo.changedCount : null,
     reported: sent && { by: sent.by, at: sent.at }, others: [],
     // >>> RULE: only a computer that is in this very repository. A copy (a fork) is pushed with an account of its own, and the
