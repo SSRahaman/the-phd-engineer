@@ -84,6 +84,7 @@ test("a bench with stock apps only has an empty index, and phd index says what t
   const linked = await run("index");
   assert.doesNotMatch(linked, /no app of your own/i, "it has one, and phd follows no link");
   assert.match(linked, /hr_tools: a link to a folder somewhere else, so it is not in the index\. Move the folder itself into apps, then run phd index again/);
+  assert.equal("leftOut" in fake.index.get(fake.projects.find((p) => p.name === "New bench").id), false, "said here only: such a folder can belong to another dashboard");
 });
 
 test("a project with a folder apps that is no bench sends its own repository and its whole index (#card1667)", async () => {

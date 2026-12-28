@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { load, told } from "./screen";
 
-/* A longer text that is pasted: a field says what it did not take, and an editor takes every picture of it (#card1796). */
-const { watchPaste } = await load({ watchPaste: "@/components/ui/pasteFits" }) as unknown as { watchPaste(): () => void };
+/* A longer text that is pasted or typed: a field says what it did not take, and an editor takes every picture of it (#card1796, #card1801). */
+const { watchLimits } = await load({ watchLimits: "@/components/ui/fieldLimits" }) as unknown as { watchLimits(): () => void };
 
 test("a field with a limit says when the end of a pasted text is missing", () => {
   let paste: (e: object) => void = () => assert.fail("nobody listens");
   Object.assign(document, { addEventListener: (name: string, fn: typeof paste) => { if (name === "paste") paste = fn; } });
-  const end = watchPaste();
+  const end = watchLimits();
   const says = (text: string, field: object, more: object = {}) => { told.length = 0; paste({ target: field, clipboardData: { getData: () => text }, ...more }); return told[0]; };
   const field = { value: "", maxLength: 120, selectionStart: 0, selectionEnd: 0 };
   assert.equal(says("x".repeat(155), field), "What you pasted is too long for this field, which takes 120 characters. The last 35 are not in it.");
@@ -22,7 +22,26 @@ test("a field with a limit says when the end of a pasted text is missing", () =>
   for (const [what, other] of [["no limit", { ...field, maxLength: -1 }], ["no field", {}], ["only to read", { ...field, readOnly: true }]] as const) assert.equal(says("x".repeat(500), other), undefined, what);
   assert.equal(says("x".repeat(500), field, { defaultPrevented: true }), undefined, "the field did something else with it");
   end();
-  assert.match(readFileSync(new URL("../src/components/AppShell.tsx", import.meta.url), "utf8"), /useEffect\(watchPaste, \[\]\);/);
+  assert.match(readFileSync(new URL("../src/components/AppShell.tsx", import.meta.url), "utf8"), /useEffect\(watchLimits, \[\]\);/);
+});
+
+test("a field that is full says it once, until there is room again", () => {
+  let type: (e: object) => void = () => assert.fail("nobody listens");
+  Object.assign(document, { addEventListener: (name: string, fn: typeof type) => { if (name === "beforeinput") type = fn; } });
+  const end = watchLimits(), field = { value: "x".repeat(299), maxLength: 300, selectionStart: 299, selectionEnd: 299 };
+  const says = (inputType = "insertText", on: object = field) => { told.length = 0; type({ target: on, inputType }); return told[0]; };
+  assert.equal(says(), undefined, "the last letter fits");
+  Object.assign(field, { value: "x".repeat(300), selectionStart: 300, selectionEnd: 300 });
+  assert.equal(says("deleteContentBackward"), undefined);
+  assert.equal(says(), "This field is full. It takes 300 characters.");
+  assert.equal(says(), undefined, "one message, not one for each key");
+  field.selectionStart = 290;
+  assert.equal(says(), undefined, "it takes the place of what is selected");
+  field.selectionStart = 300;
+  assert.match(says("insertLineBreak"), /full/, "and full again");
+  assert.equal(says("insertFromPaste", { ...field }), undefined, "a pasted text has its own message");
+  assert.equal(says("insertText", { ...field, maxLength: -1 }), undefined, "no limit");
+  end();
 });
 
 test("an editor takes every picture that is pasted, and says when one arrived too late", () => {

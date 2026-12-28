@@ -61,7 +61,8 @@ end to end; anything only written is listed under **Not verified**.
   does not know, or a value that it cannot use, is named in the answer, and nothing is done. A field
   that is `null` counts as left out, and a text is stored as it was sent.
 - Claude replaces no text that a person has just written: not in a card, an SOP step or a project, and
-  not in a cheatsheet, a work prompt or the notes on a product. It gets the present text instead.
+  not in a cheatsheet, a work prompt or the notes on a product. It gets the present text instead. The same
+  goes for a tag of a file and a colour of a project that it would take away.
 - What a person attaches to a conversation and starts like a command: the guide, a project's
   brief, a published skill and its files (MCP resources), and two prompts (`use_skill`,
   `start_work`). Both only read.
@@ -78,7 +79,8 @@ end to end; anything only written is listed under **Not verified**.
   is the request in it, and in front of a long pasted text it is what they wrote themselves.
 - `phd`, the device agent (`../the-phd-engineer`): login, setup, link, index, git, sync, pull,
   hooks, stdio MCP proxy. Since 0.3.6 it asks in the background only where a person switched that on,
-  and loses nothing without a word on a bad line. What one of its limits leaves out it says in one line.
+  and loses nothing without a word on a bad line. What one of its limits leaves out it says in one line, and
+  **Code** shows the same.
 - Work in a second copy of a repository (`git worktree`, which Claude Code makes by itself) reaches
   the dashboard after the merge, and not before. Its conversation is stored as always.
 

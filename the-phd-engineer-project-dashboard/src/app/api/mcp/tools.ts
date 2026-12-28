@@ -61,7 +61,7 @@ import { LIMIT_DEFAULT, LIMIT_MAX, type SearchAnswer } from "@/lib/search/answer
 import { searchForModel } from "@/lib/search/forModel";
 import { activeFirst, countLanes } from "@/lib/boardLanes";
 import { contextForModel, type Context } from "@/lib/contextForModel";
-import type { BoardInfo, Cheatsheet, ResolvedRef, SopStep } from "@/lib/store/types";
+import type { BoardInfo, Cheatsheet, PaletteColor, ResolvedRef, SopStep } from "@/lib/store/types";
 import { cardText } from "@/lib/sanitize";
 import { moveCard, replaceText, textVersion } from "./edits";
 
@@ -919,24 +919,38 @@ export function buildTools(via: Via): McpTool[] {
       name: "phd_tag_asset",
       title: "Tag an asset",
       destructive: true,
-      description: "Set an asset's search tags. Replaces its list of tags.",
-      inputSchema: schema({ assetId: s.str("the asset's id"), tags: s.list("the full list of tags", { type: "string", maxLength: 40 }, 30) }, ["assetId", "tags"]),
+      description: "Set an asset's search tags. Replaces its list of tags. When a tag that is there would go, pass `tagsVersion` too; a refusal names it.",
+      inputSchema: schema({ assetId: s.str("the asset's id"), tags: s.list("the full list of tags", { type: "string", maxLength: 40 }, 30), tagsVersion: s.str("needed when a tag goes: the tagsVersion that a refusal names") }, ["assetId", "tags"]),
       run: (a) => {
         const id = need(a, "assetId"), tags = list(a, "tags");
         if (!tags) throw new ToolError("`tags` must be the full list of tags, like [\"one\", \"two\"]. An empty list takes them all off. Nothing was done.");
-        return call(patchAsset, "PATCH", `/api/assets/${id}`, { params: { id }, body: { tags } });
+        let there: string[] = [];
+        return replaceText({
+          what: "The list of tags", field: "tagsVersion", version: opt(a, "tagsVersion"), next: tags.join("\n"),
+          get free() { return there.every((tag) => tags.includes(tag)); },      // nobody's tag goes
+          present: async () => (there = (await (await getStore()).getAsset(id))?.tags ?? []).join("\n"),
+          save: () => call(patchAsset, "PATCH", `/api/assets/${id}`, { params: { id }, body: { tags, tagsWas: there } }),
+        });
       },
     },
     {
       name: "phd_set_palette",
       title: "Replace the colour palette",
-      description: "Replace the project's colour palette.",
+      description: "Replace the project's colour palette. When a colour that is there would go or change, pass `paletteVersion` too; a refusal names it.",
       destructive: true,
-      inputSchema: schema({ projectId: PROJECT, palette: s.list("the colours", { type: "object", properties: { name: { type: "string", maxLength: 40 }, color: { type: "string", description: "hex, like #2f6fed" } }, required: ["name", "color"] }, 40) }, ["projectId", "palette"]),
+      inputSchema: schema({ projectId: PROJECT, palette: s.list("the colours", { type: "object", properties: { name: { type: "string", maxLength: 40 }, color: { type: "string", description: "hex, like #2f6fed" } }, required: ["name", "color"] }, 40), paletteVersion: s.str("needed when a colour goes or changes: the paletteVersion that a refusal names") }, ["projectId", "palette"]),
       run: async (a) => {
         const id = await pid(a);
         if (!Array.isArray(a.palette)) throw new ToolError("`palette` must be a list of { name, color }. Nothing was done.");
-        return call(setPalette, "POST", `/api/projects/${id}/palette`, { params: { id }, body: { palette: a.palette } });
+        const lines = (colours: unknown[]) => colours.map((c) => { const { name, color } = (c ?? {}) as Partial<PaletteColor>; return `${String(color).trim().toLowerCase()} ${String(name ?? "").trim()}`; });
+        const next = lines(a.palette);
+        let seen: PaletteColor[] = [], there: string[] = [];
+        return replaceText({
+          what: "The palette", field: "paletteVersion", version: opt(a, "paletteVersion"), next: next.join("\n"),
+          get free() { return there.every((colour) => next.includes(colour)); },      // nobody's colour goes
+          present: async () => { seen = (await (await getStore()).getProjectInfo(id))?.palette ?? []; there = lines(seen); return there.join("\n"); },
+          save: () => call(setPalette, "POST", `/api/projects/${id}/palette`, { params: { id }, body: { palette: a.palette, was: seen } }),
+        });
       },
     },
     {

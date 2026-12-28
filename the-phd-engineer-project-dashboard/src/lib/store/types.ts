@@ -791,12 +791,12 @@ export interface DataStore {
    * stored already (`storeFile`). What the file held before is in the Bin then, as a file of its own.
    */
   upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null } & Partial<DoneBy>): Promise<Asset & Replaced>;
-  updateAsset(id: string, patch: { tags?: string[] }): Promise<Asset | null>;
+  updateAsset(id: string, patch: { tags?: string[] }, tagsWas?: string[]): Promise<Asset | null>;
   /** Puts an asset into another folder. Its bytes stay where they are. Throws `StaleDoc` when it has changed since `seen`. */
   moveAsset(id: string, toFolder: string, seen: Asset): Promise<Asset | null>;
   deleteAsset(id: string, who?: DoneBy): Promise<boolean>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<Project | null>;
-  setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<Project | null>;
+  setProjectPalette(projectId: string, palette: PaletteColor[], was?: PaletteColor[]): Promise<Project | null>;
 
   // icon configs (module / section / option → an uploaded icon)
   listIconConfig(projectId: string): Promise<IconConfig[]>;

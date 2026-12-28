@@ -23,6 +23,9 @@ export function formatAge(ms) {
   return `${Math.round(s / 86400)} d`;
 }
 
+/** "1 file", "3 files". Many: with an "s", or as given. */
+export const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 /** The first 8 hex of a commit; a map built outside git has none. */
 export const sha8 = (commit) => (commit ? String(commit).slice(0, 8) : "no-git");
 

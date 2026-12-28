@@ -46,7 +46,7 @@ export default async function ProjectDetail({ params }: Props) {
         project={{ ...servedProject(project, admin), forgeCredentialId: admin ? project.forgeCredentialId : null, appAccounts: admin ? project.appAccounts : {} }}
         canAssignAccounts={admin}
         board={board}
-        index={stamp && { deviceName: stamp.deviceName, at: stamp.at, fileCount: stamp.fileCount }}
+        index={stamp && { deviceName: stamp.deviceName, at: stamp.at, fileCount: stamp.fileCount, leftOut: stamp.leftOut }}
         hasRust={hasFramework(project.framework, "rust") || rust !== null}
       />
     </div>

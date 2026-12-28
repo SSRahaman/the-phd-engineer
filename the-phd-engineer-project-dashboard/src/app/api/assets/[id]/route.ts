@@ -5,6 +5,8 @@ import { fileHeaders } from "@/lib/contentType";
 import { doneBy, json, fail, guard, readJson, notText, withBody, tooLong, wrongTags } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
+/** Which tags there were: any list of texts, because one from before the limits can hold more of them, or longer ones. */
+const isTexts = (list: unknown): boolean => Array.isArray(list) && list.every((t) => typeof t === "string");
 /** The page shows this as it is. */
 const DELETED = "This was deleted meanwhile. Load the page again.";
 
@@ -24,7 +26,8 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 /**
- * Update an asset: set `tags` (searchable), move it to `folder`, or both. Its bytes stay where they are. Body: { tags?, folder? }.
+ * Update an asset: set `tags` (searchable), move it to `folder`, or both. Its bytes stay where they are. Body: { tags?, tagsWas?, folder? }.
+ * `tagsWas` are the tags the edit started from: 409, and nothing saved, when they are others by now.
  */
 export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
@@ -33,8 +36,9 @@ async function edit(req: Request, ctx: Ctx) {
   const store = await getStore();
   const asset = await store.getAsset(id);
   if (!asset) return fail(DELETED, 404);
-  const b = await readJson<{ tags?: string[]; folder?: string }>(req, { tags: 1, folder: 1 });
+  const b = await readJson<{ tags?: string[]; tagsWas?: string[]; folder?: string }>(req, { tags: 1, tagsWas: 1, folder: 1 });
   const wrong = notText(b, "folder") ?? tooLong("The folder name", b.folder, 120) ?? wrongTags(b.tags, 30, 40); if (wrong) return wrong;
+  if (!isTexts(b.tagsWas ?? [])) return fail("tagsWas must be a list of texts. Nothing was saved.");
 
   const folder = b.folder == null ? null : assetFolder(b.folder);
   if (folder === "") return fail(NO_FOLDER);
@@ -47,8 +51,8 @@ async function edit(req: Request, ctx: Ctx) {
     catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed this file. Load the page again.", 409); throw err; }
   }
   if (b.tags) {
-    const saved = await store.updateAsset(id, { tags: b.tags }); if (!saved) return fail(DELETED, 404);
-    now = saved;
+    try { const saved = await store.updateAsset(id, { tags: b.tags }, b.tagsWas ?? undefined); if (!saved) return fail(DELETED, 404); now = saved; }
+    catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed the tags of this file. Load the page again.", 409); throw err; }
   }
   return json(now);
 }

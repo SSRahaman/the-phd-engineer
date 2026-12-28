@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 
 const root = path.resolve(import.meta.dirname, "..");
-interface Shown { framework: string; fileCount: number }
+interface Shown { framework: string; fileCount: number; leftOut?: string[] }
 /* The page as it is drawn first, before a list has arrived. Its address comes from the test and not from a browser. */
 const draw = await (async () => {
   const { build } = await import("esbuild");
@@ -17,9 +17,9 @@ const draw = await (async () => {
         import { createElement } from "react";
         import { renderToStaticMarkup } from "react-dom/server";
         import { CodeTab } from "@/components/project/CodeTab";
-        export const draw = (sub, { framework, fileCount }) => { globalThis.openTab = sub;
+        export const draw = (sub, { framework, fileCount, leftOut }) => { globalThis.openTab = sub;
           const project = { id: "p1", framework, frappeApp: null, indexedAt: "2026-12-27T10:00:00.000Z", dirTree: { name: "frappe-bench", path: "", size: 0, files: fileCount, children: [] }, libraries: [], techStack: [], features: [] };
-          return renderToStaticMarkup(createElement(CodeTab, { project, index: { fileCount, at: project.indexedAt, deviceName: "Laptop" }, hasRust: false, onChanged() {} })); };`,
+          return renderToStaticMarkup(createElement(CodeTab, { project, index: { fileCount, at: project.indexedAt, deviceName: "Laptop", leftOut }, hasRust: false, onChanged() {} })); };`,
       resolveDir: root, loader: "tsx", sourcefile: "code.tsx",
     },
     bundle: true, write: false, format: "cjs", platform: "node", jsx: "automatic", logLevel: "silent",
@@ -35,6 +35,16 @@ const draw = await (async () => {
     return (createRequire(import.meta.url)(path.join(dir, "ui.cjs")) as { draw(sub: string, shown: Shown): string }).draw;
   } finally { rmSync(dir, { recursive: true, force: true }); }
 })();
+
+test("a very large project says on each list of the index what is not in it (#card1801)", () => {
+  const leftOut = ["The index names 24 of 31 features and 500 of 812 documents", ".phd-features.json: entry 2 (Billing) has no list, so it is not in the index"];
+  const says = (sub: string, more: object = { leftOut }) => /<p class="hint">(This is not the whole project[^<]*)</.exec(draw(sub, { framework: "nextjs", fileCount: 9, ...more }))?.[1];
+  for (const sub of ["features", "stack", "directory"]) {
+    assert.equal(says(sub), `This is not the whole project. ${leftOut.join(". ")}.`, sub);
+    assert.equal(says(sub, {}), undefined, `${sub} of a project that is whole`);
+  }
+  assert.equal(says("git"), undefined, "Git has a report of its own");
+});
 
 test("a bench with stock apps only says what to do next, and never to run phd index once more", () => {
   const says = (sub: string, shown: Shown) => draw(sub, shown).includes("No app of your own was found in this bench.");

@@ -31,7 +31,7 @@ import { SopTab } from "./SopTab";
   same when the reader comes back to it. One source, so two tabs can never disagree about it.
 */
 
-export interface IndexInfo { deviceName: string | null; at: string; fileCount: number }
+export interface IndexInfo { deviceName: string | null; at: string; fileCount: number; leftOut?: string[] }
 
 const TABS = [
   { id: "overview", label: "Overview" },

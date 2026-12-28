@@ -214,8 +214,8 @@ export class RowStore implements DataStore {
   private async patch(table: string, rid: string, patch: Row, was?: Row): Promise<Row | null> {
     const cur = await this.d.get(table, rid);
     if (!cur) return null;
-    // "" and null both say that nothing is there.
-    const seen = Object.entries(was ?? {}), holds = (col: string, words: unknown) => (cur[col] || null) === (words || null);
+    // "", null and an empty list all say that nothing is there.
+    const words = (v: unknown) => (v === "[]" ? null : v || null), seen = Object.entries(was ?? {}), holds = (col: string, saw: unknown) => words(cur[col]) === words(saw);
     if (seen.some(([col, saw]) => !holds(col, saw) && !holds(col, patch[col]))) throw new StaleDoc();
     return this.unlessGone(table, rid, async () => {
       await this.d.write([{ op: "update", table, id: rid, patch, expectedUpdatedAt: seen.length ? (cur.updated_at as string) ?? null : undefined }]);
@@ -1240,10 +1240,10 @@ export class RowStore implements DataStore {
     }
     return { row: next, replaced: !!there };
   }
-  async updateAsset(aid: string, patch: { tags?: string[] }) {
+  async updateAsset(aid: string, patch: { tags?: string[] }, tagsWas?: string[]) {
     const set: Row = { updated_at: now() };
     if (patch.tags !== undefined) set.tags = JSON.stringify(patch.tags);
-    const next = await this.patch("project_assets", aid, set);
+    const next = await this.patch("project_assets", aid, set, tagsWas && { tags: JSON.stringify(tagsWas) });
     return next ? toAsset(next) : null;
   }
   async moveAsset(aid: string, toFolderPath: string, seen: Asset) {
@@ -1275,8 +1275,8 @@ export class RowStore implements DataStore {
     const next = await this.patch("projects", projectId, { logo_asset_id: assetId });
     return next ? toProject(next) : null;
   }
-  async setProjectPalette(projectId: string, palette: PaletteColor[]) {
-    const next = await this.patch("projects", projectId, { palette_json: JSON.stringify(palette) });
+  async setProjectPalette(projectId: string, palette: PaletteColor[], was?: PaletteColor[]) {
+    const next = await this.patch("projects", projectId, { palette_json: JSON.stringify(palette), updated_at: now() }, was && { palette_json: JSON.stringify(was) });
     return next ? toProject(next) : null;
   }
 

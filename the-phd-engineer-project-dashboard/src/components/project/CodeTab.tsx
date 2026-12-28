@@ -19,7 +19,8 @@ import { RustTab } from "./RustTab";
 
   >>> Everything here was computed on a device and pushed. The line under the sub-tabs says how
   old the index is and which device sent it; git, Frappe and Rust carry their own stamp because a
-  different device may have sent each.
+  different device may have sent each. Below it stands what the limits of `phd` left out of a very large
+  project (#card1801): the lists look complete without it.
 */
 
 export function CodeTab({ project: p, index, hasRust, onChanged }: { project: Project; index: IndexInfo | null; hasRust: boolean; onChanged: () => void }) {
@@ -44,6 +45,7 @@ export function CodeTab({ project: p, index, hasRust, onChanged }: { project: Pr
           <span className="meta push-end">{index.fileCount.toLocaleString("en-US")} files, indexed <RelativeTime iso={index.at} /> by {index.deviceName ?? "a device"}</span>
         )}
       </div>
+      {indexed && index?.leftOut && <p className="hint">This is not the whole project. {index.leftOut.join(". ")}.</p>}
 
       {sub === "features" && (noOwnApp ? <NoOwnApp /> : <FeaturesTab project={p} />)}
       {sub === "stack" && <StackTab projectId={p.id} libraries={p.libraries} tech={p.techStack} />}

@@ -69,7 +69,8 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
   `test/mcpOnce.test.ts`. The dev page `Claude calls.md` has the whole behaviour.
 - **A move or an edit names what it started from** (`edits.ts`): `from` for a move, `bodyVersion` for a
   card's description, `textVersion` for an SOP step, a project's texts, a cheatsheet, the work prompt or the notes
-  on a cloud product. If that is not how things are now, nothing is written and the answer says how they are. The
+  on a cloud product, and `tagsVersion` or `paletteVersion` when a tag of a file or a colour would go. If that is
+  not how things are now, nothing is written and the answer says how they are. The
   tool looks first, and the route compares once more as it writes, because someone can write in between. An empty
   place, or the words that are there already, ask for no version. A new tool that replaces a text goes through
   `replaceText()`, and the tool that reads the text gives its version.

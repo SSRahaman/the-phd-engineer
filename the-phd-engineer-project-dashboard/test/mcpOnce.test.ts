@@ -324,9 +324,9 @@ test("a tool that sets something runs every time, and where to look is a tool th
   for (const t of writers()) if (t.adds) assert.ok(readers.has(t.adds.look), `${t.name}: ${t.adds.look}`);
   // Set A, set B, set A: the third call is the same as the first, and it is meant.
   const { store, project, claude } = await dashboard("memory");
-  const set = (color: string) => claude("phd_set_palette", { projectId: project.id, palette: [{ name: "Ink", color }] });
-  await set("#111111"); await set("#222222"); await set("#111111");
-  assert.equal((await store.getProjectInfo(project.id))!.palette![0].color, "#111111");
+  const files = await Promise.all(["a.png", "b.png"].map((name) => store.upsertAsset({ projectId: project.id, folder: "assets", name, key: name, contentType: "image/png", size: 1 })));
+  for (const at of [0, 1, 0]) assert.equal((await claude("phd_set_icon", { projectId: project.id, scope: "module", key: "till", assetId: files[at].id })).failed, false);
+  assert.equal((await store.listIconConfig(project.id))[0].assetId, files[0].id);
 });
 
 test("the tool Claude is told to look with shows what was added, however large the project is", async () => {
