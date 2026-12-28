@@ -116,7 +116,7 @@ Only an owner can do this. The dashboard uses the account to show pull requests.
 
 **You should see** both login names in the table. The folder around the two, here **my-shop**, can stay without an address and without an account.
 
-Git sends the code from this computer, so tell it too. Does Terminal also show a line with `credential.helper`? Type that line in the same folder. Then Git remembers the token, and Claude can send code too.
+Git sends the code from this computer, so tell it too. If Terminal answers with a line that has `credential.helper` in it, type that line too, in the same folder. Then Git remembers the token, and Claude can send code as well.
 
 1. Go into the folder of the Frappe app.
 
