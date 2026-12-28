@@ -71,10 +71,12 @@ test("a project keeps its name and a card its title, and null for the app of a c
 test("where an empty text is refused, one of only spaces is not taken", async () => {
   const doc = await (await getStore()).createDoc({ projectId: project, kind: "dev", title: "A page", content: "Words" }), said: Record<string, string[]> = {};
   for (const [method, route, id, body, fields] of [...rows, ["PATCH", "docs/[id]", doc.id, { title: "A page" }, ["title"]] as Row]) for (const field of fields) {
-    said[`${route} ${field}`] = await Promise.all(["", " \n\t "].map(async (text) => {
+    // One after the other: of two edits of one page at the same moment the second one can answer 409, which says nothing about its text.
+    said[`${route} ${field}`] = [];
+    for (const text of ["", " \n\t "]) {
       const r = await send(method, route, id, { ...body, [field]: text });
-      return r.ok ? "taken" : `${r.status} ${((await r.json()) as { error: string }).error}`;
-    }));
+      said[`${route} ${field}`].push(r.ok ? "taken" : `${r.status} ${((await r.json()) as { error: string }).error}`);
+    }
   }
   assert.deepEqual(Object.entries(said).filter(([, [none, spaces]]) => none !== "taken" && spaces === "taken"), []);
   for (const [one, words] of Object.entries({ "projects/[id]/memory content": "content is required", "projects/[id]/log action": "action is required", "projects/[id]/roadmap title": "title is required", "projects/[id]/docs title": "title is required",
