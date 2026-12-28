@@ -6,7 +6,7 @@ import { assetKey, holds, storeFile } from "@/lib/storeFile";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { SVG, typeForName } from "@/lib/contentType";
 import { tell } from "@/lib/live";
-import { doneBy, json, fail, guard, projectGone } from "@/lib/api";
+import { doneBy, json, fail, guard, projectGone, wrongQuery, notOneOf } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const MAX = 10 * 1024 * 1024; // 10 MB
@@ -39,11 +39,12 @@ export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
-  const url = new URL(req.url);
-  // App-scope: the same folder and name in another app of a bench is another file.
-  const app = url.searchParams.get("app")?.trim() || null, strange = await wrongApp(id, app); if (strange) return strange;
+  const url = new URL(req.url), taken = url.searchParams.get("taken") ?? undefined;
+  // App-scope: the same folder and name in another app of a bench is another file. `Both` replaced the file that was to stay.
+  const app = url.searchParams.get("app")?.trim() || null;
+  const strange = wrongQuery(req, "app", "folder", "name", "taken") ?? notOneOf("taken", taken, ["both", "replace"]) ?? await wrongApp(id, app); if (strange) return strange;
   const folder = assetFolder(url.searchParams.get("folder") || "") || "assets";
-  const asked = assetFileName(url.searchParams.get("name") || ""), both = url.searchParams.get("taken") === "both";
+  const asked = assetFileName(url.searchParams.get("name") || ""), both = taken === "both";
 
   const buf = Buffer.from(await req.arrayBuffer());
   if (buf.length === 0) return fail("The file is empty.");

@@ -42,7 +42,7 @@ async function add(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   // `role` is what the other project is to this app, `appRole` what this app is to that one.
-  const b = await readJson<{ app?: string; connectedId?: string; connectedApp?: string; role?: string; appRole?: string; note?: string }>(req);
+  const b = await readJson<{ app?: string; connectedId?: string; connectedApp?: string; role?: string; appRole?: string; note?: string }>(req, { app: 1, connectedId: 1, connectedApp: 1, role: 1, appRole: 1, note: 1 });
   const wrong = notText(b, "app", "connectedId", "connectedApp", "role", "appRole", "note"); if (wrong) return wrong;
 
   const note = cleanText(b.note);

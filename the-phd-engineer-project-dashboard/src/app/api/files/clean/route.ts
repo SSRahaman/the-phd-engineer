@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson<{ project?: unknown; olderThanDays?: unknown }>(req);
+    const body = await readJson<{ project?: unknown; olderThanDays?: unknown }>(req, { project: 1, olderThanDays: 1 });
     const wrong = notWhole("olderThanDays", body.olderThanDays, 0, MAX_DAYS, "Nothing was deleted."); if (wrong) return wrong;
     if (body.project !== undefined && (typeof body.project !== "string" || !body.project)) return fail('project must be the id of a project, or "_none" for the pictures of no project. Nothing was deleted.');
     const days = body.olderThanDays === undefined ? (await getFileSettings()).attachmentRetentionDays : Number(body.olderThanDays);

@@ -8,8 +8,8 @@ import { benchRoot } from "@/lib/projectPaths";
 import { withoutEndSlashes } from "@/lib/longText";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
-import { doneBy, json, fail, guard, principalOf, readJson, withBody } from "@/lib/api";
-import { PROJECT_TEXTS, wrongProjectText } from "@/lib/projectTexts";
+import { doneBy, json, fail, guard, principalOf, readJson, withBody, wrongQuery } from "@/lib/api";
+import { PROJECT_FIELDS, PROJECT_TEXTS, wrongProjectText } from "@/lib/projectTexts";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -38,7 +38,7 @@ export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<Record<string, string> & { was?: unknown }>(req);
+  const b = await readJson<Record<string, string> & { was?: unknown }>(req, PROJECT_FIELDS);
   const was = (b.was && typeof b.was === "object" ? b.was : {}) as Record<string, unknown>;
   const patch: Record<string, string | null> = {};
   const wrong = wrongProjectText(b); if (wrong) return wrong;
@@ -173,7 +173,7 @@ async function edit(req: Request, ctx: Ctx) {
 
 /** Move the project to the bin (restorable). What devices pushed about it stays until the bin entry is purged. */
 export async function DELETE(req: Request, ctx: Ctx) {
-  const denied = await guard(req); if (denied) return denied;
+  const denied = await guard(req) ?? wrongQuery(req); if (denied) return denied;
   const { id } = await ctx.params;
   await (await getStore()).deleteProject(id, doneBy(req));
   return json({ ok: true });

@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   const hold = await reserveAttempts(WINDOW, [[`consent:${p.userId ?? "local"}`, APPROVALS]]);
   if (!hold.granted) return tooMany(WINDOW, "You have approved too many app connections in the last hour");
   try {
-    const body = await readJson<Record<string, unknown>>(req);
+    const body = await readJson(req, { client_id: 1, redirect_uri: 1, state: 1, scope: 1, code_challenge: 1, code_challenge_method: 1, resource: 1, response_type: 1, approve: 1 });
     const q: Record<string, string | undefined> = {};
     for (const k of ["client_id", "redirect_uri", "state", "scope", "code_challenge", "code_challenge_method", "resource", "response_type"]) {
       if (typeof body[k] === "string") q[k] = body[k] as string;

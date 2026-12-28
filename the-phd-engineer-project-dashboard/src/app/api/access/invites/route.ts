@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const p = await person(req, "admin");
   if (p instanceof Response) return p;
   try {
-    const body = await readJson<{ email?: unknown; role?: unknown }>(req);
+    const body = await readJson<{ email?: unknown; role?: unknown }>(req, { email: 1, role: 1 });
     const email = normalizeEmail(body.email);
     if (!email) return fail("enter a valid email address");
     if (await findUserByEmail(email)) return fail("that person already has an account", 409);

@@ -8,7 +8,7 @@ export async function POST(req: Request) {
   if (actor instanceof Response) return actor;
   if (!fromOurPages(req)) return fail("Cross-site request refused.", 403);
   return withBody(async () => {
-    const body = await readJson(req, 8192);
+    const body = await readJson(req, { accessToken: 1, label: 1, source: 1, repo: 1 }, 8192);
     return saveGithubCredential({ token: body?.accessToken, method: "oauth", label: body?.label,
       repo: body?.source === "settings" ? undefined : (body?.repo ?? null) });
   });

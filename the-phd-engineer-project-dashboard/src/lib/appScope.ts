@@ -1,6 +1,6 @@
 import "server-only";
 import { fail, longApp } from "./api";
-import { getFrappeFacet, knownApps, type FrappeFacet } from "./deviceData";
+import { everyApp, getFrappeFacet, type FrappeFacet } from "./deviceData";
 import { hasFramework } from "./frameworks";
 import { getStore } from "./store";
 import type { DataStore, Project } from "./store/types";
@@ -43,13 +43,16 @@ export async function scopeOf(store: DataStore, id: string, asked?: string | nul
 /** The most apps of one bench that a computer reports (deviceData.ts). Behind a full list there can be more. */
 const MOST_APPS = 80;
 /** So many names fit into a sentence that a person reads. */
-const NAMED = 12;
+const NAMED = 8;
 /**
  * The answer to the name of an app that a project does not have, or null. `of` is the project in that sentence, when it is another one.
  * >>> WHY: a step for "Shop" in a bench with the app `shop` was stored, and no page and no session ever showed it (#card1797). A
  * connection for an app that is not there would stand in Claude's context as a fact.
  * A bench that no computer has reported takes any name of the right form: a project can be made on a phone, and the server
  * cannot look into `apps/`. `id` null: the caller does not know the project, so only the form is looked at.
+ * >>> RULE: an app of ANY computer passes, and so does the project's own one, whatever the last list says (`everyApp`). The list
+ * is looked at first, because it is one read and nearly always enough. Always leave a way out in the sentence: `phd` lists no
+ * app that is a link to a folder somewhere else.
  */
 export async function wrongApp(id: string | null, app: string | null | undefined, of = "this project"): Promise<Response | null> {
   const name = app?.trim();
@@ -57,12 +60,13 @@ export async function wrongApp(id: string | null, app: string | null | undefined
   const long = longApp(name); if (long) return long;
   if (!/^[a-z][a-z0-9_]*$/i.test(name)) return fail("invalid app name: it has letters, digits and _ only, like shop_floor. Nothing was saved.");
   if (!id) return null;
-  const apps = await knownApps(id);
-  if (apps.includes(name) || apps.length >= MOST_APPS) return null;
+  const bench = await getFrappeFacet(id), listed = bench?.apps ?? [];
+  if (listed.some((a) => a.name === name) || listed.length >= MOST_APPS) return null;
+  const project = await (await getStore()).getProjectInfo(id), apps = project ? await everyApp(project, bench) : [];
+  if (!project || apps.includes(name)) return null;
   const known = apps.slice(0, NAMED).join(", ") + (apps.length > NAMED ? ` and ${apps.length - NAMED} more` : "");
-  if (apps.length) return fail(`The app "${name}" is not in ${of}. Nothing was saved. It has ${known}. Is the app new? Then run \`phd index\` in its bench first.`);
-  const project = await (await getStore()).getProjectInfo(id);
-  return project?.framework && !hasFramework(project.framework, "frappe") ? fail(`The app "${name}" is not in ${of}, because it has no apps. Leave the app out. Nothing was saved.`) : null;
+  if (listed.length) return fail(`The app "${name}" is not in ${of}. Nothing was saved. It has ${known}. Is the app new? Then run \`phd index\` in its bench, or leave the app out.`);
+  return project.framework && !hasFramework(project.framework, "frappe") ? fail(`The app "${name}" is not in ${of}, because it has no apps. Leave the app out. Nothing was saved.`) : null;
 }
 
 /** The entries of one place, as a page lists and edits them. `order` puts them in one row when they carry two names. */

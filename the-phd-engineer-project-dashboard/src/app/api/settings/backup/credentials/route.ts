@@ -21,7 +21,7 @@ async function answer(req: Request): Promise<Response> {
   if (actor instanceof Response) return actor;
   if (!fromOurPages(req)) return json({ error: "Cross-site request refused." }, 403);
   return withBody(async () => {
-    const { passphrase } = (await readJson(req, 4096)) ?? {};
+    const { passphrase } = (await readJson<{ passphrase?: unknown }>(req, { passphrase: 1 }, 4096)) ?? {};
     const problem = passphraseProblem(passphrase);
     if (problem) return json({ error: problem, code: "weak_passphrase" }, 400);
     const made = await credentialsFile(passphrase as string, publicOrigin(req));

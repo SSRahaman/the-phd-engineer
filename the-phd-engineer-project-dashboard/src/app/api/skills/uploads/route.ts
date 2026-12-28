@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     const p = await caller(req, "write");
     if (p instanceof Response) return p;
     if (p.deviceId && (await getDevice(p.deviceId))?.offline) return fail("Device is offline. Resume it in Devices.", 403);
-    const start = await announceUpload(await readJson(req), ownerKey(p));
+    const start = await announceUpload(await readJson(req, { name: 1, note: 1, files: 1, page: 1, more: 1, manifestId: 1 }), ownerKey(p));
     return json(start, "manifestId" in start ? 202 : start.unchanged ? 200 : 201);
   });
 }

@@ -32,7 +32,7 @@ async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
-  const b = await readJson<{ content?: string; author?: string; app?: string }>(req);
+  const b = await readJson<{ content?: string; author?: string; app?: string }>(req, { content: 1, author: 1, app: 1 });
   const wrong = notText(b, "content", "author", "app"); if (wrong) return wrong;
   if (!b.content?.trim()) return fail("content is required");
   const actor = b.author?.trim() || actorOf(req);

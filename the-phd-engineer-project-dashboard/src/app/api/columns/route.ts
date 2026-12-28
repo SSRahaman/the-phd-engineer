@@ -5,7 +5,7 @@ import { json, fail, guard, notText, readJson, withBody, tooLong } from "@/lib/a
 export const POST = (req: Request) => withBody(() => add(req));
 async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const body = await readJson<{ boardId?: string; title?: string; color?: string }>(req);
+  const body = await readJson<{ boardId?: string; title?: string; color?: string }>(req, { boardId: 1, title: 1, color: 1 });
   const wrong = notText(body, "boardId", "title", "color"); if (wrong) return wrong;
   if (!body.boardId || !body.title?.trim()) return fail("boardId and title are required");
   const long = tooLong("The title", body.title, 120) ?? tooLong("The colour", body.color, 40); if (long) return long;

@@ -1,4 +1,4 @@
-import { fail, json, person } from "@/lib/api";
+import { fail, json, person, wrongQuery } from "@/lib/api";
 import { publish } from "@/lib/live";
 import { currentSessionId } from "@/lib/auth/authenticate";
 import { audit } from "@/lib/auth/audit";
@@ -49,6 +49,7 @@ export async function GET(req: Request) {
 export async function DELETE(req: Request) {
   const p = await person(req);
   if (p instanceof Response) return p;
+  const strange = wrongQuery(req, "user"); if (strange) return strange;
   if (!p.userId) return json({ ok: true, ended: 0 });
   const t = await target(req, p);
   if (t instanceof Response) return t;

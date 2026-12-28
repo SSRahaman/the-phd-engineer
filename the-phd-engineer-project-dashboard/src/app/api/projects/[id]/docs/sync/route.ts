@@ -65,7 +65,7 @@ async function reportDevice(req: Request, ctx: Ctx, save: boolean) {
   if (who instanceof Response) return who;
   const { id } = await ctx.params;
   return withBody(async () => {
-    const b = await readJson<Record<string, unknown>>(req);
+    const b = await readJson(req, "any");
     const device = await reportingDevice(who, b.deviceId, true);
     if ("error" in device) return fail(device.error, device.status);
     const deviceId = device.deviceId!;

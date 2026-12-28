@@ -41,7 +41,7 @@ export async function DELETE(req: Request) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson<{ ids?: { kind?: unknown; id?: unknown }[]; force?: unknown }>(req);
+    const body = await readJson<{ ids?: { kind?: unknown; id?: unknown }[]; force?: unknown }>(req, { ids: 1, force: 1 });
     if (!Array.isArray(body.ids)) return fail("ids must be a list of { kind, id }. Nothing was deleted.");
     if (body.ids.length > MOST_FILES) return fail(`These are ${body.ids.length.toLocaleString("en")} files, and ${MOST_FILES.toLocaleString("en")} is the most in one call. Nothing was deleted.`, 413);
     const wrong = body.ids.findIndex((f) => typeof f?.id !== "string" || !f.id || !KINDS.includes(f.kind as FileKind));

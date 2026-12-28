@@ -15,7 +15,7 @@ export async function POST(req: Request) {
   if (!fromOurPages(req)) return fail("Cross-site request refused.", 403);
   if (await methodSwitchedOff("github")) return fail(SIGN_IN_MESSAGE.method_off, 403);
   return withBody(async () => {
-    const { idToken, accessToken } = (await readJson(req, 16 * 1024)) ?? {};
+    const { idToken, accessToken } = (await readJson<{ idToken?: unknown; accessToken?: unknown }>(req, { idToken: 1, accessToken: 1 }, 16 * 1024)) ?? {};
     if (typeof idToken !== "string" || typeof accessToken !== "string" || !/^[a-zA-Z0-9_.-]{8,1024}$/.test(accessToken))
       return fail("Start GitHub sign-in again.");
     const hold = await reserveAttempts(900, [[`github-popup:${throttleAddress(clientIp(req))}`, 40]]);

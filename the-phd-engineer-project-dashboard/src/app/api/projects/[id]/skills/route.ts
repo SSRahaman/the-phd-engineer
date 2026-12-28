@@ -24,7 +24,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   return skillRoute(async () => {
-    const b = await readJson<{ name?: unknown; shown?: unknown }>(req);
+    const b = await readJson<{ name?: unknown; shown?: unknown }>(req, { name: 1, shown: 1 });
     // The name itself is checked where it is stored (`setUsedSkill`), so no caller can skip it.
     if (typeof b.name !== "string" || typeof b.shown !== "boolean") return fail("name and shown (true or false) are required");
     if (!(await (await getStore()).getProjectInfo(id))) return fail("project not found", 404);

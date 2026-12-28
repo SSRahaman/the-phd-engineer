@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   if (actor instanceof Response) return actor;
   if (!fromOurPages(req)) return fail("Cross-site request refused.", 403);
   return withBody(async () => {
-    const body = await readJson(req, 512);
+    const body = await readJson<{ id?: unknown }>(req, { id: 1 }, 512);
     if (typeof body?.id !== "string" || !/^[\w-]{1,128}$/.test(body.id)) return fail("Choose a saved GitHub account.");
     const statuses = await githubStatuses(body.id);
     return statuses.length ? answer(statuses) : fail("Saved GitHub account not found.", 404);

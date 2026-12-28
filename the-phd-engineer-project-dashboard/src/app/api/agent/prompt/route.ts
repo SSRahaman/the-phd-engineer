@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson<{ projectId?: unknown; sessionId?: unknown; prompt?: unknown; deviceId?: unknown; app?: unknown }>(req);
+    const body = await readJson<{ projectId?: unknown; sessionId?: unknown; prompt?: unknown; deviceId?: unknown; app?: unknown }>(req, "any");
     const projectId = typeof body.projectId === "string" ? body.projectId : "";
     const sessionId = typeof body.sessionId === "string" && /^[A-Za-z0-9._-]{8,120}$/.test(body.sessionId) ? body.sessionId : null;
     const app = body.app === null || (typeof body.app === "string" && /^[a-z][a-z0-9_]*$/i.test(body.app)) ? body.app : undefined;

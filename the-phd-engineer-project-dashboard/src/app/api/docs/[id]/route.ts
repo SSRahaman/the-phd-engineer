@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { doneBy, json, fail, guard, readJson, withBody, tooLong, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, withBody, tooLong, notText, wrongQuery } from "@/lib/api";
 import { isStaleDoc } from "@/lib/store/rows";
 import { removePage } from "@/lib/docs/projectSync";
 
@@ -14,13 +14,13 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
   if (!doc) return fail("Page not found",404);
   try {
     if (remove) {
-      const base = new URL(req.url).searchParams.get("base");
+      const base = new URL(req.url).searchParams.get("base"), strange = wrongQuery(req, "base"); if (strange) return strange;
       if (base !== null && base !== doc.updatedAt) return conflict();
       await removePage(doc, doc.updatedAt, doneBy(req));
       return json({ok:true});
     }
     if (doc.imageHash) return fail("Replace the screenshot from your Git checkout.");
-    const b = await readJson<{base?: string; title?: string; content?: string; kind?: unknown; app?: unknown}>(req);
+    const b = await readJson<{base?: string; title?: string; content?: string; kind?: unknown; app?: unknown}>(req, { base: 1, title: 1, content: 1, kind: 1, app: 1 });
     const wrong = notText(b, "title", "content", "base"); if (wrong) return wrong;
     if ((b.kind !== undefined && b.kind !== doc.kind) || (b.app !== undefined && (b.app || null) !== doc.appRef)) return fail("A page keeps its kind and its app. Add a new page there instead. Nothing was saved.");
     const patch: { title?: string; content?: string } = {};

@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 export const POST = (req: Request) => withBody(() => add(req));
 async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const body = await readJson<{ title?: string; projectId?: string }>(req);
+  const body = await readJson<{ title?: string; projectId?: string }>(req, { title: 1, projectId: 1 });
   const wrong = notText(body, "title", "projectId"); if (wrong) return wrong;
   if (!body.title?.trim()) return fail("title is required");
   const long = tooLong("The title", body.title, 200); if (long) return long;

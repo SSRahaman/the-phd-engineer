@@ -25,7 +25,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (p instanceof Response) return p;
   const { id } = await ctx.params;
   try {
-    const body = await readJson<{ role?: unknown; disabled?: unknown; name?: unknown }>(req);
+    const body = await readJson<{ role?: unknown; disabled?: unknown; name?: unknown }>(req, { role: 1, disabled: 1, name: 1 });
     // >>> RULE: with anything else beside the name it is an owner's to decide, and nobody hears here who has an account.
     const denied = p.userId === id && Object.keys(body ?? {}).join() === "name" ? null : await person(req, "admin");
     if (denied instanceof Response) return denied;

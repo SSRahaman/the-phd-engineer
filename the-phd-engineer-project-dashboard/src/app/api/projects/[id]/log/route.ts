@@ -34,7 +34,7 @@ async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
-  const b = await readJson<{ action?: string; actor?: string; sessionId?: string }>(req);
+  const b = await readJson<{ action?: string; actor?: string; sessionId?: string }>(req, { action: 1, actor: 1, sessionId: 1 });
   const wrong = notText(b, "action", "actor", "sessionId"); if (wrong) return wrong;
   if (!b.action?.trim()) return fail("action is required");
   const actor = canonicalActor(b.actor);

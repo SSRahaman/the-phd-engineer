@@ -23,7 +23,7 @@ async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
-  const b = await readJson<{ text?: string; dirRef?: string; skillRef?: string; app?: string }>(req);
+  const b = await readJson<{ text?: string; dirRef?: string; skillRef?: string; app?: string }>(req, { text: 1, dirRef: 1, skillRef: 1, app: 1 });
   const wrong = notText(b, "dirRef", "skillRef", "app"); if (wrong) return wrong;
   if (typeof b.text !== "string" || !b.text.trim()) return fail("text is required");
   const long = tooLong("The step", b.text, SOP_MAX_TEXT) ?? tooLong("The folder", b.dirRef, 1000) ?? tooLong("The name of the skill", b.skillRef, 200) ?? await wrongApp(id, b.app); if (long) return long;

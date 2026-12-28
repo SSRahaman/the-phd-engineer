@@ -226,7 +226,7 @@ test("attack: a member who saves the project changes no app's account or reposit
   for (const principal of [MEMBER, OWNER]) {
     for (const body of [{ appAccounts: evil }, { app_accounts: JSON.stringify(evil) }, { appAccounts: "" }, { repoUrl: "https://github.com/victim-org/prod-private", description: "x" }, { frappeApp: "school_app" }]) {
       const res = await projectRoute.PATCH(req(`/api/projects/${id}`, principal, "PATCH", body), ctx(id));
-      assert.equal(res.status, 200);
+      assert.equal(res.status, "appAccounts" in body || "app_accounts" in body ? 400 : 200, JSON.stringify(body));
       assert.deepEqual((await project(id)).appAccounts, kept, JSON.stringify(body));
     }
   }

@@ -28,7 +28,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const refused = deviceRefusal(p, existing);
   if (refused) return fail(refused, 403);
   return withBody(async () => {
-    const body = await readJson<{ name?: string; paths?: unknown; offline?: unknown }>(req);
+    const body = await readJson<{ name?: string; paths?: unknown; offline?: unknown }>(req, { name: 1, paths: 1, offline: 1 });
     const odd = wrongPaths(body.paths), wrong = notText(body, "name") ?? tooLong("The name", body.name?.trim(), 80) ?? (odd ? fail(odd) : null)
       ?? (body.offline === undefined || typeof body.offline === "boolean" ? null : fail("offline must be true or false. Nothing was saved."));
     if (wrong) return wrong;

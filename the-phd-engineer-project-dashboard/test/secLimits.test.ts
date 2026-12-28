@@ -247,7 +247,7 @@ type BodyErrorLike = InstanceType<typeof BodyError>;
 
 test("readJson: a chunked body past a JSON route's 8 MB is refused with 413 after reading about 8 MB", async () => {
   const { stream, meter } = source(20_000_000);
-  const e = await refusal(readJson(routeRequest("/api/projects", stream)));
+  const e = await refusal(readJson(routeRequest("/api/projects", stream), "any"));
   assert.equal(e.status, 413);
   assert.match(e.message, /8 MB/);
   assert.ok(meter.pulled <= MAX_JSON_BODY + CHUNK, `read ${meter.pulled} bytes`);
@@ -255,7 +255,7 @@ test("readJson: a chunked body past a JSON route's 8 MB is refused with 413 afte
 
 test("readJson: a public route's body is held to 64 KB without any help from the proxy", async () => {
   const { stream, meter } = source(1_000_000);
-  const e = await refusal(readJson(routeRequest("/api/auth/login", stream)));
+  const e = await refusal(readJson(routeRequest("/api/auth/login", stream), "any"));
   assert.equal(e.status, 413);
   assert.match(e.message, /64 KB/);
   assert.ok(meter.pulled <= PUBLIC_LIMIT + CHUNK, `read ${meter.pulled} bytes`);
@@ -264,11 +264,11 @@ test("readJson: a public route's body is held to 64 KB without any help from the
 test("readJson: ordinary bodies still parse — chunked, with a BOM, and a large sync piece with its own limit", async () => {
   const enc = new TextEncoder();
   const one = (bytes: Uint8Array) => new ReadableStream<Uint8Array>({ start(c) { c.enqueue(bytes); c.close(); } });
-  assert.deepEqual(await readJson(routeRequest("/api/auth/login", one(enc.encode('{"email":"a@example.com","password":"pw"}')))), { email: "a@example.com", password: "pw" });
-  assert.deepEqual(await readJson(routeRequest("/api/projects", one(enc.encode('﻿{"name":"é"}')))), { name: "é" });
+  assert.deepEqual(await readJson(routeRequest("/api/auth/login", one(enc.encode('{"email":"a@example.com","password":"pw"}'))), "any"), { email: "a@example.com", password: "pw" });
+  assert.deepEqual(await readJson(routeRequest("/api/projects", one(enc.encode('﻿{"name":"é"}'))), "any"), { name: "é" });
   const big = enc.encode(JSON.stringify({ chunk: "x".repeat(20_000_000) }));
-  const got = await readJson<{ chunk: string }>(routeRequest("/api/claude/sync", one(big)), MAX_UPLOAD_BODY);
+  const got = await readJson<{ chunk: string }>(routeRequest("/api/claude/sync", one(big)), "any", MAX_UPLOAD_BODY);
   assert.equal(got.chunk.length, 20_000_000);
-  const bad = await refusal(readJson(routeRequest("/api/projects", one(enc.encode("{nope")))));
+  const bad = await refusal(readJson(routeRequest("/api/projects", one(enc.encode("{nope"))), "any"));
   assert.equal(bad.status, 400);
 });

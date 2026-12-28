@@ -28,6 +28,6 @@ export async function PUT(req: Request, ctx: Ctx) {
   return skillRoute(async () => {
     const p = await caller(req, "write");
     if (p instanceof Response) return p;
-    return json(await putText((await ctx.params).name, await readJson(req), whoFor(p, req)));
+    return json(await putText((await ctx.params).name, await readJson(req, { files: 1, remove: 1, note: 1, mode: 1 }), whoFor(p, req)));
   });
 }

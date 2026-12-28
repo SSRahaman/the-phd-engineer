@@ -60,7 +60,7 @@ export async function PUT(req: Request) {
   if (!me) return fail("unauthorized", 401);
   let body: unknown;
   try {
-    body = await readJson(req);
+    body = await readJson(req, { methods: 1, multipleSessions: 1, maxSessions: 1, sessionDays: 1 });
   } catch (e) {
     if (e instanceof BodyError) return fail(e.message, e.status);
     throw e;

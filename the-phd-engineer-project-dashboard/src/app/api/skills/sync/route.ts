@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   return skillRoute(async () => {
     const p = await caller(req, "read");
     if (p instanceof Response) return p;
-    const body = await readJson<{ deviceId?: unknown; installed?: unknown }>(req);
+    const body = await readJson<{ deviceId?: unknown; installed?: unknown }>(req, "any");
     const named = typeof body.deviceId === "string" ? body.deviceId : null;
     if (p.deviceId && named && named !== p.deviceId) return fail("this sign-in belongs to another machine — run `phd login` on this machine to give it its own", 403);
     const deviceId = p.deviceId ?? named;

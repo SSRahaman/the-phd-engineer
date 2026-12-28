@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { fail, person, readJson, withBody } from "@/lib/api";
+import { fail, person, readJson, withBody, wrongQuery } from "@/lib/api";
 import { draftKey } from "@/lib/promptTemplate";
 import { getDocStore, getStore } from "@/lib/store";
 import { PROMPT_DRAFTS } from "@/lib/store/collections";
@@ -34,11 +34,11 @@ export async function GET(req: Request, ctx: Context) {
 }
 
 export async function PUT(req: Request, ctx: Context) {
-  const at = await scope(req, ctx);
+  const at = wrongQuery(req, "app=") ?? await scope(req, ctx);
   if (at instanceof Response) return at;
   const { key, projectId } = at;
   return withBody(async () => {
-    const parsed = input.safeParse(await readJson(req));
+    const parsed = input.safeParse(await readJson(req, { text: 1, revision: 1 }));
     if (!parsed.success) return fail("Invalid draft or more than 120,000 characters.");
     const { text, revision } = parsed.data;
     const store = await getDocStore();

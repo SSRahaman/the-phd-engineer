@@ -13,7 +13,7 @@ export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ text?: string; textWas?: string; dirRef?: string | null; skillRef?: string | null }>(req);
+  const b = await readJson<{ text?: string; textWas?: string; dirRef?: string | null; skillRef?: string | null }>(req, { text: 1, textWas: 1, dirRef: 1, skillRef: 1 });
   const wrong = notText(b, "dirRef", "skillRef"); if (wrong) return wrong;
   if (b.text !== undefined && (typeof b.text !== "string" || !b.text.trim())) return fail("text cannot be empty");
   const long = tooLong("The step", b.text, SOP_MAX_TEXT) ?? tooLong("The folder", b.dirRef, 1000) ?? tooLong("The name of the skill", b.skillRef, 200); if (long) return long;

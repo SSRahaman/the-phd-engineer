@@ -14,7 +14,7 @@ export const POST = (req: Request, ctx: Ctx) => withBody(() => save(req, ctx));
 async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ palette?: ({ name?: unknown; color?: unknown } | null)[] }>(req);
+  const b = await readJson<{ palette?: ({ name?: unknown; color?: unknown } | null)[] }>(req, { palette: 1 });
   if (!Array.isArray(b.palette)) return fail("palette must be an array of { name, color }");
   const many = tooMany("colours", b.palette.length, 40); if (many) return many;
   const palette: PaletteColor[] = [];

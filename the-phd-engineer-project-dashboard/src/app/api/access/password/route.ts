@@ -51,7 +51,7 @@ export async function PUT(req: Request) {
   const hold = await reserveAttempts(WINDOW, [[`pw:${user.id}`, 8]]);
   if (!hold.granted) return tooMany(WINDOW);
   try {
-    const body = await readJson<{ current?: unknown; next?: unknown }>(req);
+    const body = await readJson<{ current?: unknown; next?: unknown }>(req, { current: 1, next: 1 });
     const problem = passwordProblem(body.next);
     if (problem) { await hold.release(); return fail(problem); }
     const current = typeof body.current === "string" ? body.current : "";

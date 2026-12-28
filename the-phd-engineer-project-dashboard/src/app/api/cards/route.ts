@@ -22,7 +22,7 @@ import { CARD_KINDS, CARD_PRIORITIES, type Card, type CardKind } from "@/lib/sto
 export const POST = (req: Request) => withBody(() => add(req));
 async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const b = await readJson<{ columnId?: string; boardId?: string; projectId?: string; lane?: string; title?: string; body?: string; tags?: string[]; app?: string; kind?: string | null; priority?: string }>(req);
+  const b = await readJson<{ columnId?: string; boardId?: string; projectId?: string; lane?: string; title?: string; body?: string; tags?: string[]; app?: string; kind?: string | null; priority?: string }>(req, { columnId: 1, boardId: 1, projectId: 1, lane: 1, title: 1, body: 1, tags: 1, app: 1, kind: 1, priority: 1 });
   const wrong = notText(b, "columnId", "boardId", "projectId", "lane", "title", "body", "app"); if (wrong) return wrong;
   const title = (b.title ?? "").trim();
   if (!title) return fail("title is required");

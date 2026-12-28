@@ -1,7 +1,7 @@
 import { entriesOf, scopeOf, wrongApp } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { newPageId } from "@/lib/noteDoc";
-import { noteFields, noteTooLong, wrongDoc, type NoteBody } from "@/lib/noteFields";
+import { NOTE_FIELDS, noteFields, noteTooLong, wrongDoc, type NoteBody } from "@/lib/noteFields";
 import { isStaleDoc, isTaken } from "@/lib/store/rows";
 import { chosenId, json, fail, guard, projectGone, notText, readJson, withBody } from "@/lib/api";
 
@@ -25,7 +25,7 @@ async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
-  const b = await readJson<NoteBody & { app?: string; format?: string; id?: string }>(req);
+  const b = await readJson<NoteBody & { app?: string; format?: string; id?: string }>(req, { ...NOTE_FIELDS, app: 1, format: 1, id: 1 });
   const wrong = notText(b, "title", "content", "header", "footer", "app") ?? wrongDoc(b); if (wrong) return wrong;
   if (!b.title?.trim()) return fail("title is required");
   if (b.format != null && b.format !== "doc" && b.format !== "md") return fail('format must be "doc" or "md". Nothing was saved.');

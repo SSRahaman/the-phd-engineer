@@ -15,7 +15,7 @@ export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ role?: unknown; note?: unknown; inbound?: unknown; was?: { role?: unknown; note?: unknown } | null }>(req);
+  const b = await readJson<{ role?: unknown; note?: unknown; inbound?: unknown; was?: { role?: unknown; note?: unknown } | null }>(req, { role: 1, note: 1, inbound: 1, was: 1 });
   const wrong = notText(b, "role", "note"); if (wrong) return wrong;
   const note = cleanText(b.note);
   const role = cleanText(b.role).trim(), long = tooLong("The note", note, MAX_APP_NOTE) ?? tooLong("The role", role, 80); if (long) return long;

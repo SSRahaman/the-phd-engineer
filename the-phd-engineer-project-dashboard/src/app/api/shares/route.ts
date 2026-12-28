@@ -1,6 +1,6 @@
 import { audit } from "@/lib/auth/audit";
 import { randomUUID } from "node:crypto";
-import { fail, json, person, readJson, withBody } from "@/lib/api";
+import { fail, json, person, readJson, withBody, wrongQuery } from "@/lib/api";
 import { getDocStore, getStore } from "@/lib/store";
 import { SHARES } from "@/lib/store/collections";
 import { googleEnabled, grantId, grantInput, grantTitle, type Grant } from "@/lib/sharing";
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   if (who instanceof Response) return who;
   return withBody(async () => {
     if (!await googleEnabled()) return fail("Enable Google sign-in before sharing.", 409);
-    const input = grantInput.safeParse(await readJson(req, 4096));
+    const input = grantInput.safeParse(await readJson(req, { type: 1, targetId: 1, email: 1, audience: 1, app: 1, pageId: 1, download: 1 }, 4096));
     if (!input.success) return fail("Check the Google email address and selection.");
     const title = await grantTitle(input.data);
     if (!title) return fail("Select an existing item that contains documentation or a valid project or folder.", 404);
@@ -49,7 +49,7 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const who = await person(req, "admin");
   if (who instanceof Response) return who;
-  const id = grantId.safeParse(new URL(req.url).searchParams.get("id"));
+  const id = grantId.safeParse(new URL(req.url).searchParams.get("id")), strange = wrongQuery(req, "id"); if (strange) return strange;
   if (!id.success) return fail("Invalid access ID");
   const docs = await getDocStore();
   const old = await docs.get<Grant>(SHARES, id.data);

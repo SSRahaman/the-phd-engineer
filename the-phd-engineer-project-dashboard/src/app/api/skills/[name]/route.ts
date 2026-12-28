@@ -18,7 +18,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   return skillRoute(async () => {
     const p = await ownerCaller(req);
     if (p instanceof Response) return p;
-    const body = await readJson<{ tags?: unknown; autoInstall?: unknown }>(req);
+    const body = await readJson<{ tags?: unknown; autoInstall?: unknown }>(req, { tags: 1, autoInstall: 1 });
     return json(await patchSkill((await ctx.params).name, { tags: body?.tags, autoInstall: body?.autoInstall }, whoOf(p)));
   });
 }

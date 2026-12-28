@@ -16,7 +16,7 @@ async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
-  const b = await readJson<{ scope?: string; key?: string; assetId?: string }>(req);
+  const b = await readJson<{ scope?: string; key?: string; assetId?: string }>(req, { scope: 1, key: 1, assetId: 1 });
   const wrong = notText(b, "key", "assetId"); if (wrong) return wrong;
   if (!SCOPES.includes(b.scope as typeof SCOPES[number])) return fail("scope must be module, section, or option");
   if (!b.key?.trim() || !b.assetId?.trim()) return fail("key and assetId are required");

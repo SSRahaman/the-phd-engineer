@@ -8,7 +8,7 @@ const HEX = /^#[0-9a-fA-F]{3,8}$/;
 export const POST = (req: Request) => withBody(() => add(req));
 async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const b = await readJson<{ parentId?: string | null; name?: string; color?: string }>(req);
+  const b = await readJson<{ parentId?: string | null; name?: string; color?: string }>(req, { parentId: 1, name: 1, color: 1 });
   const wrong = notText(b, "name", "parentId", "color"); if (wrong) return wrong;
   const name = asSeen(b.name || ""), long = tooLong("The name", name, 120); if (long) return long;
   if (!name) return fail("a folder name is required");

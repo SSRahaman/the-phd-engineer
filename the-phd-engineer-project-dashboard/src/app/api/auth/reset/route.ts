@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   if (await methodSwitchedOff("password")) return json({ error: SIGN_IN_MESSAGE.method_off, code: "method_off" }, 403);
   let body: { email?: unknown };
   try {
-    body = await readJson<{ email?: unknown }>(req);
+    body = await readJson<{ email?: unknown }>(req, { email: 1 });
   } catch (e) {
     if (e instanceof BodyError) return fail(e.message, e.status);
     throw e;

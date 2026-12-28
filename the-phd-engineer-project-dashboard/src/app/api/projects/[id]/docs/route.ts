@@ -22,7 +22,7 @@ async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
-  const b = await readJson<{ kind?: string; title?: string; content?: string; app?: string; id?: string }>(req);
+  const b = await readJson<{ kind?: string; title?: string; content?: string; app?: string; id?: string }>(req, { kind: 1, title: 1, content: 1, app: 1, id: 1 });
   const wrong = notText(b, "title", "content", "app"); if (wrong) return wrong;
   if (!b.title?.trim()) return fail("title is required");
   const long = tooLong("The title", b.title, 200) ?? tooLong("The page", b.content, 100_000, "Split it into shorter pages.") ?? await wrongApp(id, b.app); if (long) return long;

@@ -38,7 +38,7 @@ export async function GET(req: Request) {
 export const POST = (req: Request) => withBody(() => add(req));
 async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const b = await readJson<{ name?: string; rootPath?: string; framework?: string | string[]; frameworks?: string[]; frappeApp?: string; benchPath?: string; repoUrl?: string; forgeCredentialId?: string; description?: string }>(req);
+  const b = await readJson<{ name?: string; rootPath?: string; framework?: string | string[]; frameworks?: string[]; frappeApp?: string; benchPath?: string; repoUrl?: string; forgeCredentialId?: string; description?: string }>(req, { name: 1, rootPath: 1, framework: 1, frameworks: 1, frappeApp: 1, benchPath: 1, repoUrl: 1, forgeCredentialId: 1, description: 1 });
   const wrong = wrongProjectText(b); if (wrong) return wrong;
   const name = (b.name ?? "").trim();
   if (!name) return fail("name is required");

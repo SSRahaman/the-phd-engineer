@@ -62,7 +62,7 @@ export async function POST(req: Request) {
   if (!on.password) return json({ error: SIGN_IN_MESSAGE.method_off, code: "method_off" }, 403);
   let body: { email?: unknown; password?: unknown };
   try {
-    body = await readJson<{ email?: unknown; password?: unknown }>(req);
+    body = await readJson<{ email?: unknown; password?: unknown }>(req, { email: 1, password: 1 });
   } catch (e) {
     if (e instanceof BodyError) return fail(e.message, e.status);
     throw e;

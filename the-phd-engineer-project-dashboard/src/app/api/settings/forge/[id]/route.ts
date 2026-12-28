@@ -13,7 +13,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (!fromOurPages(req)) return fail("Cross-site request refused.", 403);
   const { id } = await ctx.params;
   return withBody(async () => {
-    const body = await readJson(req, 8192);
+    const body = await readJson(req, { host: 1, serverUrl: 1, label: 1, tokenType: 1, token: 1, action: 1 }, 8192);
     if (body?.host !== undefined && body.host !== "github") return fail("Choose a GitHub account.");
     return saveGithubCredential({ id, method: body?.tokenType, token: body?.token,
       label: body?.label, checkOnly: body?.action === "test" });

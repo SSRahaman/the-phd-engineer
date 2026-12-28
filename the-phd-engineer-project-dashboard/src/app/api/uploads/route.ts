@@ -1,4 +1,4 @@
-import { caller, fail, json } from "@/lib/api";
+import { caller, fail, json, wrongQuery } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { MAX_IMAGE_BYTES, attachmentUrl, imageExt, saveAttachment } from "@/lib/attachments";
@@ -18,7 +18,7 @@ import { MAX_SVG_BYTES, SVG_TOO_LARGE } from "@/lib/sanitize";
 export async function POST(req: Request) {
   const p = await caller(req);
   if (p instanceof Response) return p;
-  const q = new URL(req.url).searchParams;
+  const q = new URL(req.url).searchParams, strange = wrongQuery(req, "name=", "project", "source"); if (strange) return strange;
   const name = q.get("name") || "";
   const ext = imageExt(name, req.headers.get("content-type") || "");
   if (!ext) return fail("only image uploads are allowed here (png, jpg, gif, webp, svg)");

@@ -16,7 +16,7 @@ async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
-  const b = await readJson<{ path?: string }>(req);
+  const b = await readJson<{ path?: string }>(req, { path: 1 });
   const wrong = notText(b, "path"); if (wrong) return wrong;
   const long = tooLong("The folder name", b.path, 120); if (long) return long;
   const path = assetFolder(b.path || "");

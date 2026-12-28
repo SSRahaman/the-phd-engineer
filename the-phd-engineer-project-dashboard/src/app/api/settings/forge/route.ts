@@ -36,7 +36,7 @@ export async function GET(req: Request) {
 export const POST = (req: Request) => withBody(() => add(req));
 async function add(req: Request) {
   const denied = await guard(req, "admin"); if (denied) return denied;
-  const b = await readJson<{ label?: string; host?: string; tokenType?: string; token?: string; action?: string; serverUrl?: string }>(req);
+  const b = await readJson<{ label?: string; host?: string; tokenType?: string; token?: string; action?: string; serverUrl?: string }>(req, { label: 1, host: 1, tokenType: 1, token: 1, action: 1, serverUrl: 1 });
   const wrong = notText(b, "label") ?? tooLong("The name", b.label?.trim(), 80); if (wrong) return wrong;
   const host = b.host === "gitlab" ? "gitlab" : b.host === "github" ? "github" : null;
   if (!host) return fail("host must be github or gitlab");

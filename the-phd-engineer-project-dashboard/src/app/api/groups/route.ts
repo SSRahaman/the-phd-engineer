@@ -19,7 +19,7 @@ export async function GET() {
 export const POST = (req: Request) => withBody(() => add(req));
 async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const b = await readJson<{ name?: string; description?: string }>(req);
+  const b = await readJson<{ name?: string; description?: string }>(req, { name: 1, description: 1 });
   const wrong = notText(b, "name", "description"); if (wrong) return wrong;
   if (!b.name?.trim()) return fail("name is required");
   const description = cleanText(b.description);

@@ -10,7 +10,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const { id } = await ctx.params;
   if (!(await getAttachment(id))) return fail("no such file", 404);
   return withBody(async () => {
-    const body = await readJson<{ projectId?: unknown }>(req);
+    const body = await readJson<{ projectId?: unknown }>(req, { projectId: 1 });
     const projectId = typeof body.projectId === "string" && body.projectId ? body.projectId : null;
     if (projectId && !(await (await getStore()).getProjectInfo(projectId))) return fail("no such project", 404);
     if (!(await setAttachmentProject(id, projectId))) return fail("no such file", 404);   // deleted in this moment

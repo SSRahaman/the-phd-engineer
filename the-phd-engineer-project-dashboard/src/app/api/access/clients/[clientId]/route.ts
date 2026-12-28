@@ -1,4 +1,4 @@
-import { json, person } from "@/lib/api";
+import { fail, json, person, wrongQuery } from "@/lib/api";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
 import { disconnectClient, getClient } from "@/lib/auth/oauthServer";
@@ -8,8 +8,10 @@ import { hasScope } from "@/lib/auth/principal";
 export async function DELETE(req: Request, ctx: { params: Promise<{ clientId: string }> }) {
   const p = await person(req);
   if (p instanceof Response) return p;
-  const { clientId } = await ctx.params;
-  const everyone = new URL(req.url).searchParams.get("all") === "1" && hasScope(p, "admin");
+  const all = new URL(req.url).searchParams.get("all"), strange = wrongQuery(req, "all"); if (strange) return strange;
+  if (all !== null && all !== "1") return fail("all takes 1, for everybody's access. Nothing was done.");
+  const { clientId } = await ctx.params, everyone = all === "1";
+  if (everyone && !hasScope(p, "admin")) return fail('forbidden — the access of other people needs the "admin" permission', 403);
   const revoked = await disconnectClient(clientId, everyone ? undefined : p.userId);
   const c = await getClient(clientId);
   audit("oauth.disconnect", { actor: p.name, userId: p.userId, detail: `${c?.name ?? clientId} (${revoked} token(s))` });

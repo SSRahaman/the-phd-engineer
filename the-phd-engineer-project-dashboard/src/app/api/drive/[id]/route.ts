@@ -31,7 +31,7 @@ export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ name?: string; color?: string | null; parentId?: string | null }>(req);
+  const b = await readJson<{ name?: string; color?: string | null; parentId?: string | null }>(req, { name: 1, color: 1, parentId: 1 });
   const wrong = notText(b, "name", "parentId", "color"); if (wrong) return wrong;
   const patch: { name?: string; color?: string | null; parentId?: string | null } = {};
   // Every sign may stand in it, but in the form that an upload stores (#card1606). Under a name that only looks the same, the

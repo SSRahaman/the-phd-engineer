@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   const hold = await reserveAttempts(WINDOW, [[`join:${throttleAddress(clientIp(req))}`, LIMIT]]);
   if (!hold.granted) return tooMany(WINDOW);
   try {
-    const body = await readJson<{ code?: unknown; name?: unknown; password?: unknown }>(req);
+    const body = await readJson<{ code?: unknown; name?: unknown; password?: unknown }>(req, { code: 1, name: 1, password: 1 });
     const r = await joinWithInvite(req, body);
     if (!r.ok) {
       if (r.error !== "invite_invalid") await hold.release();

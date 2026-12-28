@@ -19,7 +19,7 @@ export async function PATCH(req: Request) {
   return skillRoute(async () => {
     const p = await ownerCaller(req);
     if (p instanceof Response) return p;
-    const body = await readJson(req);
+    const body = await readJson<{ names?: unknown; autoInstall?: unknown }>(req, { names: 1, autoInstall: 1 });
     return json(await setSkillAutoSync(body?.names, body?.autoInstall, whoOf(p)));
   });
 }

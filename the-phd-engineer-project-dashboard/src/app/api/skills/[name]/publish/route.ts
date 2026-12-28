@@ -12,6 +12,6 @@ export async function POST(req: Request, ctx: Ctx) {
   return skillRoute(async () => {
     const p = await ownerCaller(req);
     if (p instanceof Response) return p;
-    return json(await publishVersion((await ctx.params).name, seqOf(await readJson(req)), whoOf(p)));
+    return json(await publishVersion((await ctx.params).name, seqOf(await readJson(req, { seq: 1 })), whoOf(p)));
   });
 }

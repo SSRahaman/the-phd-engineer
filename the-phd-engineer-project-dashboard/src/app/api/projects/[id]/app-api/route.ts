@@ -31,7 +31,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const project = await (await getStore()).getProjectInfo(id);
   if (!project) return fail("project not found", 404);
   return withBody(async () => {
-    const b = await readJson<{ deviceId?: unknown; data?: { apart?: unknown } | null }>(req), sent = cleanAppApi(b.data);
+    const b = await readJson<{ deviceId?: unknown; data?: { apart?: unknown } | null }>(req, "any"), sent = cleanAppApi(b.data);
     if (!sent) return fail("data needs `app`: the name of an app that is not one of Frappe's own");
     const device = await reportingDevice(who, b.deviceId, false);
     if ("error" in device) return fail(device.error, device.status);

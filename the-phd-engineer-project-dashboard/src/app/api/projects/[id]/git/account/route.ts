@@ -26,7 +26,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const who = await person(req, "admin"); if (who instanceof Response) return who;
   const { id } = await ctx.params;
   return withBody(async () => {
-    const b = await readJson<{ app?: unknown; repoUrl?: unknown; forgeCredentialId?: unknown }>(req, 8192);
+    const b = await readJson<{ app?: unknown; repoUrl?: unknown; forgeCredentialId?: unknown }>(req, { app: 1, repoUrl: 1, forgeCredentialId: 1 }, 8192);
     const account = b.forgeCredentialId, app = b.app ?? null;
     if (account !== null && (typeof account !== "string" || !account)) return fail("Choose an account, or choose that there is none.");
     if (app !== null && !isAppName(app)) return fail("That is not the name of an app.");

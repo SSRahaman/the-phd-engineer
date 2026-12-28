@@ -31,7 +31,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   if (!(await getSession(id))) return fail("no such session", 404);
   return withBody(async () => {
-    const body = await readJson<{ name?: string | null; starred?: unknown }>(req);
+    const body = await readJson<{ name?: string | null; starred?: unknown }>(req, { name: 1, starred: 1 });
     const name = notText(body, "name") ?? tooLong("The name", body.name?.trim(), 120); if (name) return name;
     const store = await getStore();
     if (body.name !== undefined) await store.setClaudeSessionName(id, body.name?.trim() || null);

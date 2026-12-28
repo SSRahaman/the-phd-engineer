@@ -25,7 +25,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const who = await caller(req); if (who instanceof Response) return who;
   const { id } = await ctx.params;
   return withBody(async () => {
-    const b = await readJson<{ index?: unknown; deviceId?: unknown; root?: string; bench?: unknown }>(req);
+    const b = await readJson<{ index?: unknown; deviceId?: unknown; root?: string; bench?: unknown }>(req, "any");
     const index = cleanIndex(b.index);
     if (typeof index === "string") return fail(index);
     const info = await (await getStore()).getProjectInfo(id);

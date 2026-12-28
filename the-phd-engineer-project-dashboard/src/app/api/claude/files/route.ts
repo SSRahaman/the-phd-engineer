@@ -13,7 +13,7 @@ export async function PUT(req: Request) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson<{ deviceId?: unknown; files?: unknown }>(req);
+    const body = await readJson<{ deviceId?: unknown; files?: unknown }>(req, "any");
     const deviceId = typeof body.deviceId === "string" && DEVICE_ID.test(body.deviceId) ? body.deviceId : null;
     const device = deviceId ? await getDevice(deviceId) : null;
     if (!deviceId || !device) return fail("unknown device — run `phd login` on this machine", 404);

@@ -38,7 +38,7 @@ async function save(req: Request, ctx: Ctx) {
   const name = await resolveName(code);
   if (!name) return fail("unknown product code", 404);
 
-  const b = await readJson<{ markdown?: string; was?: string }>(req);
+  const b = await readJson<{ markdown?: string; was?: string }>(req, { markdown: 1, was: 1 });
   if (typeof b.markdown !== "string") return fail("markdown is required");
   const long = tooLong("The text", b.markdown, 200_000); if (long) return long;
   if (b.was !== undefined && savedSince(b.was, (await getDoc(code)) ?? docTemplate(name), b.markdown)) return fail("These notes have changed. Keep your text and open the latest version.", 409);

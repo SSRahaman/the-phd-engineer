@@ -75,7 +75,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ provider: stri
   const hold = await reserveAttempts(WINDOW, [[`setup:${throttleAddress(clientIp(req))}`, 10]]);
   if (!hold.granted) return tooMany(WINDOW);
   try {
-    const body = await readJson<{ setupCode?: unknown }>(req);
+    const body = await readJson<{ setupCode?: unknown }>(req, { setupCode: 1 });
     if (await isClaimed()) { await hold.release(); return fail(SIGN_IN_MESSAGE.already_claimed, 409); }
     if (!setupCodeOk(body.setupCode)) return fail(SIGN_IN_MESSAGE.setup_code, 400);
     await hold.release();

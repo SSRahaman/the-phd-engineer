@@ -32,7 +32,7 @@ export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ title?: string }>(req);
+  const b = await readJson<{ title?: string }>(req, { title: 1 });
   const wrong = notText(b, "title"); if (wrong) return wrong;
   const title = (b.title ?? "").trim();
   if (!title) return fail("title is required");

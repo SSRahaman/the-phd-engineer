@@ -15,6 +15,9 @@ type Field = keyof typeof MOST;
 /** Every one of them. `framework` can be a list too, and `frameworkInput` reads it. */
 export const PROJECT_TEXTS = Object.keys(MOST) as Field[];
 
+/** The names of all fields that an edit of a project takes, for `readJson`. */
+export const PROJECT_FIELDS = Object.fromEntries([...PROJECT_TEXTS, "framework", "frameworks", "was"].map((name) => [name, 1 as const]));
+
 /** The answer to a project with a text that cannot be stored as it is, or null. A new project and an edit both ask it. */
 export function wrongProjectText(body: object): Response | null {
   const texts = body as Partial<Record<Field, string | null>>;

@@ -21,7 +21,7 @@ export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ name?: unknown; description?: unknown; was?: { description?: unknown } | null }>(req);
+  const b = await readJson<{ name?: unknown; description?: unknown; was?: { description?: unknown } | null }>(req, { name: 1, description: 1, was: 1 });
   const wrong = notText(b, "name", "description"); if (wrong) return wrong;
   const patch: { name?: string; description?: string | null } = {};
   if (b.name !== undefined) {

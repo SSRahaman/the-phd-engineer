@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson<{ deviceId?: unknown; projectId?: unknown; path?: unknown; remoteUrl?:unknown }>(req);
+    const body = await readJson<{ deviceId?: unknown; projectId?: unknown; path?: unknown; remoteUrl?:unknown }>(req, "any");
     const deviceId = typeof body.deviceId === "string" ? body.deviceId : "";
     const projectId = typeof body.projectId === "string" ? body.projectId : "";
     const project = projectId ? await (await getStore()).getProjectInfo(projectId) : null;

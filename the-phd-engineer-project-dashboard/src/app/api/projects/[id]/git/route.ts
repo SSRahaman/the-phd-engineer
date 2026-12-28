@@ -53,7 +53,7 @@ async function act(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const p = await (await getStore()).getProjectInfo(id);
   if (!p) return fail("project not found", 404);
-  const body = await readJson<{ action?: string; title?: string; prBody?: string; base?: string; head?: string; number?: unknown; method?: "merge" | "squash" | "rebase"; app?: string }>(req);
+  const body = await readJson<{ action?: string; title?: string; prBody?: string; base?: string; head?: string; number?: unknown; method?: "merge" | "squash" | "rebase"; app?: string }>(req, { action: 1, title: 1, prBody: 1, base: 1, head: 1, number: 1, method: 1, app: 1 });
   const actor = actorOf(req);
   const who = actor === "ai" ? "Claude" : "You";
 

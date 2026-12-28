@@ -77,7 +77,7 @@ let nextIp = 1;
 /** Each sign-in from its own address, so the throttles never get in the way of what is tested. */
 const signIn = (who: { email: string; password: string }, ip = `10.9.${Math.floor(nextIp / 250)}.${(nextIp++ % 250) + 1}`) => login.POST(new Request(`${SITE}/api/auth/login`, {
   method: "POST", headers: { "content-type": "application/json", origin: SITE, "x-forwarded-for": ip, "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Chrome/130" },
-  body: JSON.stringify(who),
+  body: JSON.stringify({ email: who.email, password: who.password }),
 }));
 const sessionCookie = (r: Response) => r.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("phd_session="))!;
 const cookieValue = (c: string) => decodeURIComponent(c.slice("phd_session=".length));

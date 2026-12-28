@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   const p = await caller(req, "read");
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson<{ cwd?: unknown; deviceId?: unknown; remoteUrl?: unknown }>(req);
+    const body = await readJson<{ cwd?: unknown; deviceId?: unknown; remoteUrl?: unknown }>(req, "any");
     if (typeof body.deviceId === "string") touchDevice(body.deviceId);
     const hit = await resolveProject(body);
     if (!hit) return json({ project: null, via: null });

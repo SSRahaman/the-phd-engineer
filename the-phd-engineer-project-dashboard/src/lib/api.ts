@@ -216,7 +216,21 @@ function tooLargeBody(max: number): BodyError {
   return new BodyError(413, `This is too large. At most ${sizeLabel(max)} can be sent at once. Nothing was saved.`);
 }
 
-export async function readJson<T extends object = Record<string, unknown>>(req: Request, max = bodyLimit(req)): Promise<T> {
+/** The names of the fields that a route takes. The compiler says which one of `T` is missing here. */
+export type Takes<T> = { readonly [K in keyof T & string]-?: 1 };
+
+/** `phd` sent this. Its version can be older or newer than the server's, so it may send a name that the server does not know. */
+const fromPhd = (req: Request) => !!req.headers.get("user-agent")?.startsWith("phd-agent/");
+const unknownName = (name: string, takes: string[]) =>
+  `This address does not know ${/^[\w.-]{1,60}$/.test(name) ? `\`${name}\`` : "one of the names"}. It takes ${takes.join(", ") || "none"}. Nothing was done.`;
+
+/**
+ * The body of a request, a JSON object. `takes`: the names of all fields that this route knows.
+ * >>> RULE: another name is refused, and never left out without a word (#card1797). `projectId` in place of `project` deleted the
+ * unused pictures of every project for good, and a key that was asked for with `scopes: ["read"]` could write. A field that is
+ * null says nothing, so nothing is lost with it. `"any"` is for what only a computer's `phd` sends (`fromPhd`).
+ */
+export async function readJson<T extends object = Record<string, unknown>>(req: Request, takes: NoInfer<Takes<T>> | "any", max = bodyLimit(req)): Promise<T> {
   // >>> Reject an oversized body BEFORE buffering it — a multi-hundred-MB payload would otherwise be
   // read fully into memory before any per-field slice() cap applies. The limit is the path's (see
   // readText); the transcript sync passes its own, larger one.
@@ -227,7 +241,25 @@ export async function readJson<T extends object = Record<string, unknown>>(req: 
   }
   // Every route reads fields. `null` has none, and to a list or a number they all look left out (#card1720).
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BodyError(400, "The request must be a JSON object. Nothing was saved.");
+  const strange = takes === "any" || fromPhd(req) ? undefined : Object.entries(body).find(([name, value]) => value != null && !Object.hasOwn(takes, name));
+  if (strange) throw new BodyError(400, unknownName(strange[0], Object.keys(takes)));
   return body as T;
+}
+
+/**
+ * The answer to a part of the address that is not known or empty, or null: `?userId=` in place of `?user=`. `parent=` in `takes`
+ * says that this one may be empty.
+ * >>> RULE: whatever deletes or changes only what its address names asks this first. Left out, the narrower wish became the wider
+ * one: the own browsers were signed out, and the prompt of the whole project was gone (#card1797).
+ */
+export function wrongQuery(req: Request, ...takes: string[]): Response | null {
+  if (fromPhd(req)) return null;
+  const names = takes.map((name) => name.replace("=", ""));
+  for (const [name, value] of new URL(req.url).searchParams) {
+    if (!names.includes(name)) return fail(unknownName(name, names));
+    if (!value.trim() && !takes.includes(`${name}=`)) return fail(`\`${name}\` has no value. Nothing was done.`);
+  }
+  return null;
 }
 
 /**
@@ -261,6 +293,20 @@ export function notText<T extends object>(body: T, ...fields: (keyof T & string)
 export function notOneOf(field: string, value: unknown, allowed: readonly string[], clears = false): Response | null {
   if (value === undefined || allowed.includes(value as string) || (clears && (value === null || value === ""))) return null;
   return fail(`${field} must be one of: ${allowed.join(", ")}${clears ? " (or empty for none)" : ""}. Nothing was saved.`);
+}
+
+/** The answer to a switch that is neither true nor false, or null. Left out is left out. "false" in quotes counted as true. */
+export const notSwitch = (field: string, value: unknown): Response | null =>
+  value === undefined || typeof value === "boolean" ? null : fail(`${field} must be true or false. Nothing was saved.`);
+
+/**
+ * The answer to a `was` that is no object with texts under names of `fields`, or null. It holds what somebody read before they wrote.
+ * >>> RULE: one that cannot be used is refused. It passed for none, and the words that a colleague had saved meanwhile were gone (#card1409).
+ */
+export function wrongWas(was: unknown, ...fields: string[]): Response | null {
+  if (was == null) return null;
+  const right = typeof was === "object" && !Array.isArray(was) && Object.entries(was).every(([name, value]) => fields.includes(name) && (value === null || typeof value === "string"));
+  return right ? null : fail(`was must hold what you read before, as texts: ${fields.join(", ")}. Nothing was saved.`);
 }
 
 /** The answer to anything but a whole number of `from` to `to`, or null. Digits in quotes are one. Left out is left out. */

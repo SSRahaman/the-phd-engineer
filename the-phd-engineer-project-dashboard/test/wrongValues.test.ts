@@ -3,85 +3,17 @@
  * unused pictures deleted them all at once, and a key asked for with the permission "readonly" could write. Every row below is
  * refused with a sentence that says what happened to it, and everything that is stored is as before.
  */
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-const dir = mkdtempSync(join(tmpdir(), "phd-wrong-"));
-process.env.PHD_DB_BACKEND = "memory";
-process.env.PHD_OBJECTS_BACKEND = "fs";
-process.env.PHD_DATA_DIR = dir;
-process.env.PHD_SECRET = "test-secret-for-wrong-values";
-process.env.PHD_AUTH = "required";
-delete process.env.PHD_GCS_BUCKET;
-
-const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
-const { createUser } = await import("../src/lib/auth/users");
+const { at, ask, DELETED, documents, DONE, refuses, SAVED, store } = await import("./wrongWorld");
+type Row = import("./wrongWorld").Row;
 const { listLiveTokens } = await import("../src/lib/auth/tokens");
-const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
-const { saveFacet } = await import("../src/lib/deviceData");
-const { getAttachment, saveAttachment } = await import("../src/lib/attachments");
-const { getDevice, registerDevice } = await import("../src/lib/devices");
-const { localPrincipal } = await import("../src/lib/auth/principal");
+const { saveFacet, saveGitSnapshot } = await import("../src/lib/deviceData");
+const { getAttachment } = await import("../src/lib/attachments");
+const { getDevice } = await import("../src/lib/devices");
 const { SKILL_LIMITS } = await import("../src/lib/skills/contract");
 
-const store = await getStore();
-const ada = (await createUser({ email: "ada@example.com", name: "Ada", role: "owner", passwordHash: null }))!;
-const signed = signPrincipal({ kind: "user", userId: ada.id, name: ada.name, email: ada.email, role: "owner", scopes: ["read", "write", "admin"], tokenId: null, deviceId: null });
-const at: Record<string, string> = { none: "" };
-type Reply = { status: number; error: string; body: Record<string, unknown> };
-
-/** Calls the route as Ada, who may do everything. `query` stands behind the address. */
-async function ask(method: string, route: string, id: string, sent: unknown, query = ""): Promise<Reply> {
-  const handler = (await import(`../src/app/api/${route}/route`))[method] as (r: Request, c: unknown) => Promise<Response>;
-  const req = new Request(`http://localhost:4300/api/${route.replace(/\[\w+\]/, encodeURIComponent(id))}${query}`,
-    { method, headers: { "content-type": "application/json", [PRINCIPAL_HEADER]: signed }, body: typeof sent === "string" ? sent : JSON.stringify(sent) });
-  const r = await handler(req, { params: Promise.resolve({ id, name: id }) });
-  const body = await r.json() as Record<string, unknown>;
-  return { status: r.status, error: String(body.error ?? (body.message ?? "")), body };
-}
-
-before(async () => {
-  const bench = await store.createProject({ name: "Shop bench", slug: "bench" }), site = await store.createProject({ name: "Site", slug: "site" });
-  await store.updateProject(bench.id, { framework: "frappe" });
-  await store.updateProject(site.id, { framework: "nextjs" });
-  await saveFacet(bench.id, "frappe", { deviceId: "d1", deviceName: "Laptop", data: { bench: "/bench", sites: [], apps: [{ name: "frappe", core: true }, { name: "shop", modules: ["till", "stock"] }] } });
-  const lanes = await store.listColumns((await store.listBoards(bench.id))[0].id);
-  const card = await store.createCard({ columnId: lanes[0].id, title: "A card", priority: "high", tags: ["till"], appRef: "shop" });
-  const doc = await store.createDoc({ projectId: bench.id, kind: "dev", title: "A page", content: "Words", appRef: null });
-  const plan = await store.addRoadmapItem({ projectId: bench.id, title: "Later", detail: "Words", status: "planned", appRef: null });
-  const logo = await store.upsertAsset({ projectId: bench.id, folder: "assets", name: "logo.png", key: "k", contentType: "image/png", size: 1 });
-  const picture = await saveAttachment({ bytes: Buffer.from("GIF89a-nobody-shows-this"), ext: "gif", name: "loose.gif", uploadedBy: "you", source: "paste" });
-  await registerDevice({ id: "dev-made-up-mac", name: "Studio", agentVersion: "0.3.9" }, localPrincipal());
-  const { linkDevicePath } = await import("../src/lib/devices");
-  await linkDevicePath("dev-made-up-mac", bench.id, "/Users/ada/shop-bench");
-  const bob = (await createUser({ email: "bob@example.com", name: "Bob", role: "member", passwordHash: null }))!;
-  Object.assign(at, { bench: bench.id, site: site.id, lane: lanes[0].id, other: lanes[1].id, card: card.id, doc: doc.id, plan: plan.id, logo: logo.id, picture: picture.id, mac: "dev-made-up-mac", bob: bob.id, skill: "till-rules" });
-  const made = await ask("PUT", "skills/[name]/text", at.skill, { files: [{ path: "SKILL.md", content: "---\nname: till-rules\ndescription: How the till counts. Use it for the till.\n---\n# Till\n" }] });
-  assert.equal(made.status, 200, made.error);
-});
-after(async () => { await resetStores(); rmSync(dir, { recursive: true, force: true }); });
-
-/** All documents, in every database: each named collection, and the ones that have a part for each project, computer or skill. */
-async function documents(): Promise<[name: string, rows: unknown[]][]> {
-  const docs = await getDocStore(), parts = [at.bench, at.site, at.mac, at.skill];
-  const all = await import("../src/lib/store/collections"), inParts = Object.values(all).filter((c) => typeof c === "function");
-  const names = [...all.FLAT_COLLECTIONS, ...inParts.flatMap((name) => parts.map((part) => name(part)))];
-  const found = await Promise.all(names.map(async (name): Promise<[string, unknown[]]> => [name, await docs.query(name)]));
-  return found.filter(([, rows]) => rows.length);
-}
-/** Everything that is stored: the rows of all tables, all documents, and the files. */
-async function everything(): Promise<string> {
-  const { d } = store as unknown as { d: import("../src/lib/store/rows").RowDriver & { tables(): Promise<string[]> } };
-  const tables = await Promise.all((await d.tables()).map(async (name) => [name, await d.find(name, {})]));
-  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => [f.name, readFileSync(join(f.parentPath, f.name), "base64")]);
-  return JSON.stringify([tables, await documents(), files]);
-}
-
-const SAVED = /Nothing was saved\.$/, DELETED = /Nothing was deleted\.$/;
-/** What it is, method, route, the name of the id in `at`, the body, and what the sentence says. */
-const REFUSED: [what: string, method: string, route: string, id: string, body: unknown, says: RegExp, query?: string][] = [
+refuses([
   ["an age in words", "POST", "files/clean", "none", { olderThanDays: "a year" }, /^olderThanDays must be a whole number.*Nothing was deleted\.$/],
   ["an age below zero", "POST", "files/clean", "none", { olderThanDays: -1 }, DELETED],
   ["half a day, which became 0", "POST", "files/clean", "none", { olderThanDays: 0.5 }, DELETED],
@@ -130,9 +62,9 @@ const REFUSED: [what: string, method: string, route: string, id: string, body: u
     ["projects/[id]/memory", "POST", { content: "A fact" }], ["projects/[id]/roadmap", "POST", { title: "Later" }], ["projects/[id]/sop", "POST", { text: "Test it" }],
     ["projects/[id]/docs", "POST", { title: "New", content: "Words" }], ["projects/[id]/notes", "POST", { title: "New", content: "Words" }], ["projects/[id]/template", "PUT", { before: "Begin" }],
   ] as const).flatMap(([route, method, body]) => [
-    [`an app that the bench does not have (${route})`, method, route, "bench", { ...body, app: "Shop" }, /^The app "Shop" is not in this project\. Nothing was saved\. It has frappe, shop\./],
+    [`an app that the bench does not have (${route})`, method, route, "bench", { ...body, app: "Shop" }, /^The app "Shop" is not in this project\. Nothing was saved\. It has shop, frappe\./],
     [`an app in a project without apps (${route})`, method, route, "site", { ...body, app: "shop" }, /because it has no apps\. Leave the app out\. Nothing was saved\.$/],
-  ] as [string, string, string, string, unknown, RegExp][]),
+  ] as Row[]),
   ["an app that the bench does not have", "POST", "cards", "none", { projectId: "BENCH", title: "New", app: "Shop" }, /^The app "Shop" is not in this project\./],
   ["an app that the bench does not have", "PATCH", "cards/[id]", "card", { app: "Shop" }, /^The app "Shop" is not in this project\./],
   ["an app that the bench does not have", "PUT", "projects/[id]/features", "bench", { docs: { till: { purpose: "Counts" } } }, /^The app "Shop" is not in this project\./, "?app=Shop"],
@@ -140,21 +72,25 @@ const REFUSED: [what: string, method: string, route: string, id: string, body: u
   ["an app that the bench does not have", "POST", "projects/[id]/connections", "bench", { app: "Shop", connectedId: "SITE" }, /^The app "Shop" is not in this project\./],
   ["an app at the other end that is not there", "POST", "projects/[id]/connections", "bench", { app: "shop", connectedId: "SITE", connectedApp: "till" }, /^The app "till" is not in Site, because it has no apps\./],
   ["a name that no app can have", "POST", "projects/[id]/memory", "bench", { content: "A fact", app: "my-shop" }, /letters, digits and _ only.*Nothing was saved\.$/],
-];
-/** The body with the ids that `before` made. */
-const filled = (body: unknown) => (typeof body === "string" ? body : JSON.parse(JSON.stringify(body).replace(/"(OTHER|LANE|BENCH|SITE)"/g, (_, name: string) => JSON.stringify(at[name.toLowerCase()]))));
-
-let now = "";     // what the test before found at its end: reading all of it takes a moment in a real database
-for (const [what, method, route, id, body, says, query] of REFUSED) test(`${method} ${route}: ${what} is refused, and nothing changes`, async () => {
-  const was = now || await everything();
-  const r = await ask(method, route, at[id], filled(body), query);
-  assert.ok(r.status === 400 || r.status === 413, `answered ${r.status}: ${JSON.stringify(r.body).slice(0, 200)}`);
-  assert.match(r.error, says);
-  assert.ok(r.error.length < 300, "`phd` cuts a sentence after 300 characters");
-  // The number of tries to make a key is counted, and given back. That is no change of the workspace.
-  now = await everything();
-  if (route !== "access/tokens") assert.equal(now, was);
-});
+  // A part of the address under another name, or an empty one: the wider thing happened, or the name was not asked for.
+  ["one entry of the Bin in the address", "DELETE", "trash", "none", undefined, /^This empties the whole Bin.*Nothing was deleted\.$/, "?id=x"],
+  ["one entry of the Bin in a body", "DELETE", "trash", "none", { id: "x" }, DELETED],
+  ["a person under a wrong name", "DELETE", "access/sessions", "none", undefined, /^This address does not know `userId`\. It takes user\. Nothing was done\.$/, "?userId=x"],
+  ["no person", "DELETE", "access/sessions", "none", undefined, /^`user` has no value\. Nothing was done\.$/, "?user="],
+  ["everybody in other words", "DELETE", "access/clients/[clientId]", "none", undefined, /^all takes 1.*Nothing was done\.$/, "?all=true"],
+  ["an app under a wrong name", "DELETE", "projects/[id]/template", "bench", undefined, DONE, "?App=shop"],
+  ["an app without its name", "DELETE", "projects/[id]/template", "bench", undefined, DONE, "?app="],
+  ["an app under a wrong name", "PUT", "projects/[id]/features", "bench", { docs: { till: { purpose: "Counts" } } }, DONE, "?App=shop"],
+  ["one app of a project", "DELETE", "projects/[id]", "bench", undefined, DONE, "?app=shop"],
+  ["the version of a page under a wrong name", "DELETE", "docs/[id]", "doc", undefined, DONE, "?Base=x"],
+  ["a folder under a wrong name", "POST", "drive/upload", "none", "bytes", /^This address does not know `parentId`\. It takes parent, name, taken\./, "?name=a.md&parentId=x"],
+  ["both files, written with a capital", "POST", "drive/upload", "none", "bytes", /^taken must be one of: both, replace\. Nothing was saved\.$/, "?name=a.md&taken=Both"],
+  ["both files, written with a capital", "POST", "projects/[id]/assets", "bench", "bytes", SAVED, "?name=a.png&taken=Both"],
+  ["a project under a wrong name", "POST", "uploads", "none", "GIF89a", DONE, "?name=a.gif&projectId=x"],
+  // The same in a body, where the most was lost. `test/unreadableBody.test.ts` sends one to every route.
+  ["a project under a wrong name, which meant all", "POST", "files/clean", "none", { olderThanDays: 0, projectId: "BENCH" }, /^This address does not know `projectId`\. It takes project, olderThanDays\. Nothing was done\.$/],
+  ["permissions under a wrong name", "POST", "access/tokens", "none", { name: "CI", scopes: ["read"] }, DONE],
+]);
 
 test("no key was made on the way", async () => {
   assert.deepEqual((await listLiveTokens({})).tokens, []);
@@ -181,6 +117,21 @@ test("a card keeps an app that its bench has lost, and a bench that no computer 
   const fresh = await store.createProject({ name: "From a phone", slug: "fresh" });
   await store.updateProject(fresh.id, { framework: "frappe" });
   assert.equal((await ask("POST", "projects/[id]/memory", fresh.id, { content: "A fact", app: "shop" })).status, 201);
+});
+
+test("an app of any computer counts, and so does the project's own one: two people have other apps in their benches", async () => {
+  const two = await store.createProject({ name: "Two benches", slug: "two" }), fact = (app: string) => ask("POST", "projects/[id]/memory", two.id, { content: "A fact", app });
+  await store.updateProject(two.id, { framework: "frappe", frappeApp: "till" });
+  await store.setAppAccount(two.id, "loans", { repoUrl: "https://github.com/example/loans", forgeCredentialId: "a-saved-account" });
+  for (const [deviceId, names] of [["d1", ["frappe", "shop"]], ["d2", ["frappe", "hr_tools"]]] as const) {
+    await saveGitSnapshot(two.id, { deviceId, repos: names.map((app) => ({ root: `apps/${app}`, app, branch: "main" })) });
+    await saveFacet(two.id, "frappe", { deviceId, deviceName: deviceId, data: { bench: "/bench", sites: [], apps: names.map((name) => ({ name, core: name === "frappe" })) } });
+  }
+  // The second computer sent its list last. `till` is the project's own app, and no list names it: `phd` lists no link to a folder elsewhere.
+  for (const app of ["hr_tools", "shop", "till", "loans"]) assert.equal((await fact(app)).status, 201, app);
+  assert.equal((await fact("Shop")).error, 'The app "Shop" is not in this project. Nothing was saved. It has till, hr_tools, frappe, shop, loans. Is the app new? Then run `phd index` in its bench, or leave the app out.');
+  await store.updateProject(two.id, { framework: "nextjs" });
+  assert.equal((await fact("shop")).status, 201, "the apps are still there after the kind of the project was changed by mistake");
 });
 
 test("a picture gets its folder and its tags in one call: the tags were left out", async () => {

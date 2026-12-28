@@ -33,7 +33,7 @@ async function edit(req: Request, ctx: Ctx) {
   const store = await getStore();
   const asset = await store.getAsset(id);
   if (!asset) return fail(DELETED, 404);
-  const b = await readJson<{ tags?: string[]; folder?: string }>(req);
+  const b = await readJson<{ tags?: string[]; folder?: string }>(req, { tags: 1, folder: 1 });
   const wrong = notText(b, "folder") ?? tooLong("The folder name", b.folder, 120) ?? wrongTags(b.tags, 30, 40); if (wrong) return wrong;
 
   let now = asset;

@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
 import { wrongApp } from "@/lib/appScope";
 import { featuresView, notShown, saveFeatureDocs, type FeatureDoc } from "@/lib/featuresView";
-import { json, fail, guard, readJson, withBody, notText, tooLong, tooMany } from "@/lib/api";
+import { json, fail, guard, readJson, withBody, notText, tooLong, tooMany, wrongQuery } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const FIELDS = ["purpose", "useCases", "navigation"];
@@ -31,8 +31,8 @@ async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const app = new URL(req.url).searchParams.get("app");
-  const strange = await wrongApp(id, app); if (strange) return strange;
-  const b = await readJson<{ docs?: Record<string, FeatureDoc> }>(req);
+  const strange = wrongQuery(req, "app") ?? await wrongApp(id, app); if (strange) return strange;
+  const b = await readJson<{ docs?: Record<string, FeatureDoc> }>(req, { docs: 1 });
   if (!b.docs || typeof b.docs !== "object" || Array.isArray(b.docs)) return fail("docs (a { tag: { purpose, useCases, navigation } } map) is required");
   const many = tooMany("features", Object.keys(b.docs).length, 200); if (many) return many;
   const docs: Record<string, FeatureDoc> = {};

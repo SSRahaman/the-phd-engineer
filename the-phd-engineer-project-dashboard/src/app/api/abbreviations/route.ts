@@ -10,7 +10,7 @@ export async function GET() {
 export const POST = (req: Request) => withBody(() => save(req));
 async function save(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const b = await readJson<{ key?: string; value?: string }>(req);
+  const b = await readJson<{ key?: string; value?: string }>(req, { key: 1, value: 1 });
   const wrong = notText(b, "key", "value"); if (wrong) return wrong;
   const key = (b.key || "").trim().replace(/^\$/, "");
   if (!key) return fail("key is required (letters, numbers, underscore) — used as $key");

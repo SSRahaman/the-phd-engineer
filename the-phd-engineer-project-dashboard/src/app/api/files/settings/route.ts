@@ -19,7 +19,7 @@ export async function PUT(req: Request) {
   const p = await caller(req, "admin");
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson<{ attachmentRetentionDays?: unknown; binRetentionDays?: unknown }>(req);
+    const body = await readJson<{ attachmentRetentionDays?: unknown; binRetentionDays?: unknown }>(req, { attachmentRetentionDays: 1, binRetentionDays: 1 });
     const wrong = notWhole("attachmentRetentionDays", body.attachmentRetentionDays, 0, MAX_DAYS) ?? notWhole("binRetentionDays", body.binRetentionDays, 0, MAX_DAYS);
     if (wrong) return wrong;
     const settings = await saveFileSettings(body);

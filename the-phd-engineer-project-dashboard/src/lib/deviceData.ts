@@ -8,6 +8,7 @@ import { notYourDevice, speaksFor } from "./claude/sync";
 import { versionOnly } from "./projectIndex";
 import { appFolder } from "./projectPaths";
 import type { Principal } from "./auth/principal";
+import type { Project } from "./store/types";
 
 /**
  * Facts about a project that only the machine holding its code can know.
@@ -372,9 +373,21 @@ export async function getRustFacet(projectId: string): Promise<RustFacet | null>
   return { ...facet, dependencies: (facet.dependencies ?? []).map((d) => ({ ...d, version: versionOnly(d.version ?? null) })) };
 }
 
-/** The app names a bench is known to hold — from the last device report. Empty when none has reported. */
+/** The app names in the list of the bench that a computer sent last. Empty when none has. Another computer can have others: `everyApp`. */
 export async function knownApps(projectId: string): Promise<string[]> {
   return (await getFrappeFacet(projectId))?.apps.map((a) => a.name) ?? [];
+}
+
+/**
+ * Every app that a project has on any of its computers, and the ones that somebody chose something for. The own apps of `facet`
+ * come first, Frappe's own after them.
+ * >>> WHY not the list of the bench alone: it is the one of the computer that sent it last. Two people can have different apps in
+ * their benches of one project, and each of them would hear that the other one's app does not exist (#card1797).
+ */
+export async function everyApp(p: Pick<Project, "id" | "frappeApp" | "appAccounts">, facet: FrappeFacet | null): Promise<string[]> {
+  const listed = [...(facet?.apps ?? [])].sort((a, b) => Number(a.core) - Number(b.core)).map((a) => a.name);
+  const sent = (await listGitSnapshots(p.id)).flatMap((s) => (s.repos ?? []).flatMap((r) => r.app ?? []));
+  return [...new Set([...(p.frappeApp ? [p.frappeApp] : []), ...listed, ...sent, ...Object.keys(p.appAccounts)])];
 }
 
 /* ── who indexed the project, and when ──────────────────────────────────────────────────────── */

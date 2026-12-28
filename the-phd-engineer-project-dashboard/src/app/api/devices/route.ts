@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson(req);
+    const body = await readJson(req, "any");
     const d = await registerDevice(body, p);
     if ("error" in d) return fail(d.error, d.status);
     publish({ area: "devices", action: "update", projectId: null, entityId: d.id, by: d.name });

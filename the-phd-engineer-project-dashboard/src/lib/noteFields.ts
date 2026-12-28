@@ -1,9 +1,12 @@
-import { fail, tooLong, tooMany, wrongTags } from "./api";
+import { fail, tooLong, tooMany, wrongTags, type Takes } from "./api";
 import { flattenDoc, headingOf, normalizeDoc } from "./noteDoc";
 import { sanitizeHtml } from "./sanitize";
 
 /** What a caller sends of a note. */
 export interface NoteBody { title?: string; content?: string; pinned?: boolean; doc?: unknown; header?: string; footer?: string; tags?: string[]; pageNumbers?: boolean }
+
+/** The names of these fields, for `readJson`. */
+export const NOTE_FIELDS: Takes<NoteBody> = { title: 1, content: 1, pinned: 1, doc: 1, header: 1, footer: 1, tags: 1, pageNumbers: 1 };
 
 /** How much of a document the search reads. */
 const SEARCHED = 200_000;

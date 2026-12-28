@@ -25,7 +25,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const who = await caller(req); if (who instanceof Response) return who;
   const { id } = await ctx.params;
   return withBody(async () => {
-    const b = await readJson<{ deviceId?: unknown; at?: string; repos?: unknown }>(req);
+    const b = await readJson<{ deviceId?: unknown; at?: string; repos?: unknown }>(req, "any");
     if (typeof b.deviceId !== "string" || !b.deviceId.trim()) return fail("deviceId is required");
     if (!Array.isArray(b.repos)) return fail("repos (an array) is required");
     const project = await (await getStore()).getProjectInfo(id);

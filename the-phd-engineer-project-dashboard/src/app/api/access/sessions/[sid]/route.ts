@@ -1,4 +1,4 @@
-import { fail, json, person } from "@/lib/api";
+import { fail, json, person, wrongQuery } from "@/lib/api";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
 import { hasScope } from "@/lib/auth/principal";
@@ -13,6 +13,7 @@ import { getUser } from "@/lib/auth/users";
 export async function DELETE(req: Request, ctx: { params: Promise<{ sid: string }> }) {
   const p = await person(req);
   if (p instanceof Response) return p;
+  const strange = wrongQuery(req, "user"); if (strange) return strange;
   const { sid } = await ctx.params;
   if (!p.userId) return fail("no such session", 404);
   const asked = new URL(req.url).searchParams.get("user");

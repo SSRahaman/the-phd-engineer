@@ -3,7 +3,7 @@ import { wrongApp } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { textWords } from "@/lib/sanitize";
-import { json, fail, guard, notText, readJson, actorOf, withBody, tooLong } from "@/lib/api";
+import { json, fail, guard, notText, readJson, actorOf, withBody, tooLong, wrongQuery } from "@/lib/api";
 import { tell } from "@/lib/live";
 import { withStandingRules } from "@/lib/standingRules";
 import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
@@ -71,7 +71,7 @@ export const PUT = (req: Request, ctx: Ctx) => withBody(() => save(req, ctx));
 async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ before?: string; after?: string; beforeWas?: string; afterWas?: string; app?: string }>(req);
+  const b = await readJson<{ before?: string; after?: string; beforeWas?: string; afterWas?: string; app?: string }>(req, { before: 1, after: 1, beforeWas: 1, afterWas: 1, app: 1 });
   const wrong = notText(b, "before", "after", "app"); if (wrong) return wrong;
   if (b.before === undefined && b.after === undefined) return fail("nothing to save — send `before` and/or `after`");
   const long = tooLong("The part before the request", b.before, 100_000) ?? tooLong("The part after the request", b.after, 100_000) ?? await wrongApp(id, b.app); if (long) return long;
@@ -89,7 +89,9 @@ async function save(req: Request, ctx: Ctx) {
 /** Discard edits and go back to the generated draft. */
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
-  const { id } = await ctx.params;
-  try { return json(await resetTemplate(id, new URL(req.url).searchParams.get("app"))); }
+  const { id } = await ctx.params, app = new URL(req.url).searchParams.get("app");
+  // No `wrongApp` here: the words for an app that the bench has lost can go too.
+  const strange = wrongQuery(req, "app"); if (strange) return strange;
+  try { return json(await resetTemplate(id, app)); }
   catch (e) { return noProject(e); }
 }

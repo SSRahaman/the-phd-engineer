@@ -1,7 +1,7 @@
 import { getObjectStore } from "@/lib/store";
 import { GCP_ICON_CODES } from "@/lib/icons/gcpIcons";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
-import { json, fail, guard } from "@/lib/api";
+import { json, fail, guard, wrongQuery } from "@/lib/api";
 
 /**
  * Which Google Cloud product icons have had their ARTWORK replaced by the owner.
@@ -37,7 +37,7 @@ export async function GET() {
  * products), and the SVG is sanitized before storage.
  */
 export async function POST(req: Request) {
-  const denied = await guard(req); if (denied) return denied;
+  const denied = await guard(req) ?? wrongQuery(req, "code"); if (denied) return denied;
   const code = new URL(req.url).searchParams.get("code") || "";
   if (!GCP_ICON_CODES.has(code)) return fail(`unknown icon code "${code}" — icons can be re-skinned, not renamed or added`);
   const buf = Buffer.from(await req.arrayBuffer());
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
 
 /** DELETE ?code=… — drop the override and fall back to Google's shipped artwork. */
 export async function DELETE(req: Request) {
-  const denied = await guard(req); if (denied) return denied;
+  const denied = await guard(req) ?? wrongQuery(req, "code"); if (denied) return denied;
   const code = new URL(req.url).searchParams.get("code") || "";
   if (!GCP_ICON_CODES.has(code)) return fail("unknown icon code");
   await getObjectStore().delete(KEY(code));

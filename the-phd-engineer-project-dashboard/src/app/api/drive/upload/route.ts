@@ -5,7 +5,7 @@ import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { SVG, typeForName } from "@/lib/contentType";
 import { MAX_UPLOAD_BODY, sizeLabel } from "@/lib/auth/policy";
 import { tell } from "@/lib/live";
-import { doneBy, json, fail, guard, intoFolder } from "@/lib/api";
+import { doneBy, json, fail, guard, intoFolder, wrongQuery, notOneOf } from "@/lib/api";
 import type { DriveNode } from "@/lib/store/types";
 import { readPrincipal } from "@/lib/auth/principal";
 import { withAdders } from "@/lib/whoDidIt";
@@ -25,9 +25,11 @@ import { withAdders } from "@/lib/whoDidIt";
  */
 export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
-  const url = new URL(req.url);
+  const url = new URL(req.url), taken = url.searchParams.get("taken") ?? undefined;
+  // `Both` replaced the file that was to stay beside the new one. An empty parent is the top of the Drive.
+  const strange = wrongQuery(req, "parent=", "name", "taken") ?? notOneOf("taken", taken, ["both", "replace"]); if (strange) return strange;
   const parentId = url.searchParams.get("parent") || null;
-  const asked = driveFileName(url.searchParams.get("name") || ""), both = url.searchParams.get("taken") === "both";
+  const asked = driveFileName(url.searchParams.get("name") || ""), both = taken === "both";
 
   const buf = Buffer.from(await req.arrayBuffer());
   if (buf.length === 0) return fail("The file is empty.");

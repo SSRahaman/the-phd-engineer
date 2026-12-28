@@ -52,7 +52,7 @@ export async function POST(req: Request) {
   const hold = await reserveAttempts(WINDOW, [[`apikey:${p.userId ?? "local"}`, NEW_PER_HOUR]]);
   if (!hold.granted) return tooMany(WINDOW, "You have tried to create too many API tokens in the last hour");
   try {
-    const body = await readJson<{ name?: unknown; scope?: unknown; expiresInDays?: unknown }>(req);
+    const body = await readJson<{ name?: unknown; scope?: unknown; expiresInDays?: unknown }>(req, { name: 1, scope: 1, expiresInDays: 1 });
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) { await hold.release(); return fail("give the token a name, so you can tell it apart later"); }
     // >>> RULE: a key that can do more, or works for longer, than somebody asked for is worse than none (#card1797).

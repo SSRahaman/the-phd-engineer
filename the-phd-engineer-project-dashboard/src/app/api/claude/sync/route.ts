@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   if (p instanceof Response) return p;
   return withBody(async () => {
     // The caller, not a name: a piece is only accepted from its device's own token or from that device's owner.
-    const r = await applySync(await readJson<SyncInput>(req, MAX_UPLOAD_BODY), p);
+    const r = await applySync(await readJson<SyncInput>(req, "any", MAX_UPLOAD_BODY), p);
     if (r.ok) return json(r);
     if (r.status === 409) return json({ error: "offset mismatch", expectedOffset: r.expectedOffset, ...(r.busy ? { busy: true } : {}) }, 409);
     return r.code ? json({ error: r.error, code: r.code }, r.status) : fail(r.error, r.status);

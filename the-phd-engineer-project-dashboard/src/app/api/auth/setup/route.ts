@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const hold = await reserveAttempts(WINDOW, [[`setup:${throttleAddress(clientIp(req))}`, 10]]);
   if (!hold.granted) return tooMany(WINDOW);
   try {
-    const body = await readJson<{ setupCode?: unknown; name?: unknown; email?: unknown; password?: unknown }>(req);
+    const body = await readJson<{ setupCode?: unknown; name?: unknown; email?: unknown; password?: unknown }>(req, { setupCode: 1, name: 1, email: 1, password: 1 });
     const r = await claimWithPassword(req, body);
     if (!r.ok) {
       if (r.error !== "setup_code") await hold.release();

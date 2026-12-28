@@ -36,7 +36,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const project = await store.getProjectInfo(id);
   if (!project) return fail("project not found", 404);
   return withBody(async () => {
-    const b = await readJson<{ deviceId?: unknown; data?: unknown }>(req);
+    const b = await readJson<{ deviceId?: unknown; data?: unknown }>(req, "any");
     if (!b.data || typeof b.data !== "object") return fail("data is required");
     const device = await reportingDevice(who, b.deviceId, false);
     if ("error" in device) return fail(device.error, device.status);

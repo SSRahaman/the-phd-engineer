@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   if (!hold.granted) return tooMany(WINDOW);
   let approval: Reservation | null = null;
   try {
-    const body = await readJson<{ user_code?: unknown; approve?: unknown; name?: unknown }>(req);
+    const body = await readJson<{ user_code?: unknown; approve?: unknown; name?: unknown }>(req, { user_code: 1, approve: 1, name: 1 });
     const approve = body.approve === true;
     if (approve) {
       approval = await reserveAttempts(APPROVE_WINDOW, [[`devapprove:${p.userId ?? "local"}`, APPROVALS_PER_HOUR]]);

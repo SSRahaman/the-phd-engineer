@@ -18,7 +18,7 @@ async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ note?: string; rework?: boolean; toColumnId?: string }>(req);
+  const b = await readJson<{ note?: string; rework?: boolean; toColumnId?: string }>(req, { note: 1, rework: 1, toColumnId: 1 });
   const wrong = notText(b, "note", "toColumnId"); if (wrong) return wrong;
   const note = b.note ? cardText(b.note) : "";
   if (!note.trim()) return fail("note is required");
