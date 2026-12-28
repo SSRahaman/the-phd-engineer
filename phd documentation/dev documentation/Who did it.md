@@ -49,7 +49,7 @@ Removing a person deletes the account, and the name with it. `keepName` writes t
 
 They have no account (28 Dec 2026). They belong to the first person up to the day the second account was made. After that day nobody knows, and the page says **A person**. So a workspace of one person goes on saying **You** everywhere.
 
-People who left count too. For somebody removed since release 5, `formerPeople` knows since when they were here. Of a removal before that, only the audit tells, and not since when. Then nothing can be said about any older entry. The audit forgets it after 180 days, so it is written into `formerPeople` as unknown.
+People who left count too. For somebody removed since release 5, `formerPeople` knows since when they were here. Of a removal before that, only the audit tells: `user.delete`, and `user.create` with the day the account was made. It forgets both after 180 days, so what it knows is written into `formerPeople` the first time (`fromAudit`). When the removal is there and that day is not, nothing can be said about any older entry.
 
 ## What it costs
 
@@ -58,7 +58,7 @@ People who left count too. For somebody removed since release 5, `formerPeople` 
 | only the reader and Claude | none |
 | somebody else | one for each of these people, in a minute |
 | somebody who was removed | one more, for `formerPeople` |
-| older entries | in a minute the two oldest accounts, `formerPeople`, and each removal that is still in the audit |
+| older entries | in a minute the two oldest accounts, `formerPeople`, and each removal that is still in the audit. Once for each of these people, the day their account was made |
 
 Each server keeps what it looked up for a minute (`KEPT_MS`). There is no list of people.
 

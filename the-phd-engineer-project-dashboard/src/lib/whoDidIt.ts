@@ -65,8 +65,9 @@ async function readName(docs: DocStore, id: string): Promise<string | null> {
 }
 
 const FORMER = "formerPeople";
-/** Who was removed, by account: their name at that time, and since when they had an account. Null: it was not kept. */
-interface Former { people: Record<string, { name: string | null; since: string | null }> }
+/** Who was removed: their name at that time, and since when they had an account. Null: nobody knows any more. */
+interface Gone { name: string | null; since: string | null }
+interface Former { people: Record<string, Gone> }
 
 const remember = (docs: DocStore, id: string, name: string | null, since: string | null) =>
   changeDoc<Former>(docs, SETTINGS, FORMER, (now) => {
@@ -88,18 +89,27 @@ async function firstPerson(): Promise<First | null> {
   return now.first ??= answered(readFirst(now.docs));
 }
 
+/** Of somebody who was removed: the audit has the day and the name of each account that was made. Fewer than the removals: it has forgotten the first. */
+async function fromAudit(docs: DocStore, id: string, removals: number): Promise<Gone> {
+  const made = await docs.query<{ at: string; actor: string | null }>(AUDIT, { where: [["event", "==", "user.create"], ["userId", "==", id]] });
+  made.sort((a, b) => a.at.localeCompare(b.at));
+  return { name: made.at(-1)?.actor ?? null, since: made.length < removals ? null : made[0].at };
+}
+
 async function readFirst(docs: DocStore): Promise<First | null> {
   const [users, former, removals] = await Promise.all([
     docs.query<UserDoc>(USERS, { orderBy: ["createdAt", "asc"], limit: 2 }),
     docs.get<Former>(SETTINGS, FORMER),
     docs.query<{ detail: string | null }>(AUDIT, { where: [["event", "==", "user.delete"]], limit: 100 }),
   ]);
-  const gone = former?.people ?? {};
-  // Who was removed before their name was kept is only in the audit, and not since when they were here. The audit forgets it
-  // after 180 days. Then these entries would be the first person's again, so it is written down.
-  const unknown = new Set(removals.map((r) => userIdFor(r.detail ?? "")).filter((id) => !gone[id]));
-  for (const id of unknown) await remember(docs, id, null, null);
-  if (unknown.size || Object.values(gone).some((p) => p.since === null)) return null;
+  // Who was removed before their name was kept is only in the audit. It forgets that after 180 days, and then these entries
+  // would be the first person's again. So it is written down.
+  const gone = { ...former?.people }, before = removals.map((r) => userIdFor(r.detail ?? "")).filter((id) => !gone[id]);
+  for (const id of new Set(before)) {
+    const { name, since } = gone[id] = await fromAudit(docs, id, before.filter((b) => b === id).length);
+    await remember(docs, id, name, since);
+  }
+  if (Object.values(gone).some((p) => p.since === null)) return null;
   const since = new Map([...users.map((u) => [u.id, u.createdAt] as const), ...Object.entries(gone).map(([id, p]) => [id, p.since!] as const)]);
   const [first, second] = [...since].sort(([, a], [, b]) => a.localeCompare(b));
   return first ? { id: first[0], until: second?.[1] ?? "9999" } : null;

@@ -22,7 +22,7 @@ delete process.env.PHD_GCS_BUCKET;
 
 const { readsOf } = await import("./readMeter");
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
-const { createUser, getUser, patchUser, scopesForRole } = await import("../src/lib/auth/users");
+const { createUser, getUser, patchUser, scopesForRole, userIdFor } = await import("../src/lib/auth/users");
 const { audit } = await import("../src/lib/auth/audit");
 const { contextSnapshot } = await import("../src/lib/projectContext");
 const { getStore, getDocStore, resetStores } = await import("../src/lib/store");
@@ -264,6 +264,28 @@ test("a removal from before the names were kept leaves the older entries to nobo
   for (const row of await docs.query(AUDIT, {})) await docs.delete(AUDIT, row.id);
   aMinuteLater();
   assert.equal((await memoryOf(asha))["From before"], null);
+});
+
+test("the audit knows since when somebody was here who was removed before the names were kept", async () => {
+  const docs = await getDocStore(), store = await getStore(), mia = userIdFor("mia@example.com");
+  const clear = async () => { await docs.delete(SETTINGS, "formerPeople"); for (const row of await docs.query(AUDIT, {})) await docs.delete(AUDIT, row.id); };
+  const came = () => audit("user.create", { actor: "Mia Sen", userId: mia, detail: "member mia@example.com (invitation link)" });
+  const left = () => audit("user.delete", { actor: "Asha Rao", userId: asha.id, detail: "mia@example.com" });
+  await clear();
+  aMinuteLater();
+  came();
+  aMinuteLater();
+  await store.addMemory({ projectId: project, content: "After Mia came", author: "you" });
+  await store.addMemory({ projectId: project, content: "By Mia, after going back to release 4 she was removed", author: "you", personId: mia });
+  left();
+  aMinuteLater();
+  const read = async () => { const m = await memoryOf(asha); return [m["From before"], m["After Mia came"], m["By Mia, after going back to release 4 she was removed"]]; };
+  assert.deepEqual(await read(), [undefined, null, "Mia Sen"], "Asha was alone until Mia came");
+  await clear();
+  // Here twice, and the audit has forgotten the first time: what is left in it says too late a day.
+  left(); came(); left();
+  aMinuteLater();
+  assert.deepEqual(await read(), [null, null, "Mia Sen"]);
 });
 
 /* ── what goes out, and what it costs ── */
