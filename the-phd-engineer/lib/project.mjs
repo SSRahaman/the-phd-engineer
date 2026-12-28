@@ -65,9 +65,9 @@ function nearest(dir, notes) {
 /**
  * The link of this very folder. Undefined: it has none. Null: it has one that says nothing.
  * >>> RULE (#card1715): Git is asked only about a folder that had a link, as the notes of this computer say. An app of a bench and a service
- * without a project of its own have none either, and there no hook waits for Git before its request.
+ * without a project of its own have none either, and there no hook waits for Git before its request. `ask` false: the note counts, as when Git is silent.
  */
-function linkIn(dir, notes) {
+function linkIn(dir, notes, ask = true) {
   const file = path.join(dir, LINK_FILE);
   if (there(file)) {
     const claim = claimIn(readOwnFile(file, dir));    // null for a link out of this folder: "not linked", like an unreadable file
@@ -75,7 +75,7 @@ function linkIn(dir, notes) {
   }
   const noted = notes && there(path.join(dir, ".git")) ? noteOf(notes(), dir) ?? noteOf(notes(), homeOf(dir)) : null;
   if (!noted) return undefined;
-  const found = onBranches(dir, LINK_FILE);
+  const found = ask ? onBranches(dir, LINK_FILE) : null;
   if (!found) return { root: dir, file, ...noted, branch: null };
   if (!found.length) return undefined;
   const claims = found.map((b) => ({ ...b, ...claimIn(b.text) })).filter((c) => c.project), link = claims.find((c) => sameLink(c, noted)) ?? claims[0];
@@ -91,15 +91,22 @@ function linkIn(dir, notes) {
 export const one = (dir) => dir.normalize("NFC");
 /** What this computer noted about the link of this very folder, or null. `project` is null when only the code index of the folder around it says that there was one. */
 function noteOf({ links, projects }, dir) {
+  if (!dir) return null;
   const [, own] = Object.entries(links ?? {}).find(([at, l]) => l.projectId && one(at) === one(dir)) ?? [];
   if (own) return { project: own.projectId, url: own.url ?? "" };
   return Object.values(projects).some((p) => foldersApart(p).some((at) => one(at) === one(dir))) ? { project: null, url: "" } : null;
 }
 /** The folders that the last code index of a project left out, because they had a link of their own (`pushIndex` in lib/push.mjs). */
 export const foldersApart = ({ told, apart } = {}) => (told?.root && apart ? apart.map((rel) => path.join(told.root, rel)) : []);
-/** The notes name the repository's own folder. In a second working copy (`git worktree`) `.git` is a file that says where that one is. */
+/**
+ * The notes name the repository's own folder. In a second working copy (`git worktree`) `.git` is a file that says where that one is. Null in any
+ * other folder, and in a copy inside that very folder, where Claude Code makes them: the folder around it is the next one, and Git need not be asked.
+ */
 function homeOf(dir) {
-  try { return path.resolve(dir, /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+\s*$/.exec(readFileSync(path.join(dir, ".git"), "utf8"))?.[1] ?? "."); } catch { return dir; }
+  try {
+    const at = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+\s*$/.exec(readFileSync(path.join(dir, ".git"), "utf8"))?.[1], home = at && path.resolve(dir, at);
+    return home && !one(dir).startsWith(one(home) + path.sep) ? home : null;
+  } catch { return null; }
 }
 
 /**
@@ -108,9 +115,9 @@ function homeOf(dir) {
  * these files, and `git switch` stops at each one that Git does not know here, also when it says the very same.
  */
 export const onlyOnBranch = (link) => link?.branch !== undefined;
-/** For a sentence: where that link is, and what a person does to have its file here. */
+/** For a sentence: where that link is, and what a person does to have its file here. >>> RULE: it says that everything comes along. Into an old release branch nobody wants that by surprise. */
 export const branchOf = ({ branch }) => (branch ? `the branch ${printable(branch)}` : "another branch");
-export const bringsLink = ({ branch }) => (branch ? `run git merge ${spoken(printable(branch))}` : "merge that branch");
+export const bringsLink = ({ branch }) => `${branch ? `run git merge ${spoken(printable(branch))}` : "merge that branch"}. That brings all other work of that branch here too`;
 
 /**
  * The link this machine will ACT on.
@@ -246,11 +253,14 @@ export function forgetLink(env, root) {
   updateState((s) => { if (s.links) delete s.links[root]; }, env);
 }
 
-/** Roots in state that are STILL linked to this dashboard: on the disk, and with `env` also on another branch (`branch`, as in `findLink`). → [{ root, projectId }] */
-export function knownLinks(state, cfg, env) {
+/**
+ * Roots in state that are STILL linked to this dashboard: on the disk, and with `env` also on another branch (`branch`, as in `findLink`). → [{ root, projectId }]
+ * `near(root)` false: this folder is only one of the others on this computer, so its note counts and Git is not asked.
+ */
+export function knownLinks(state, cfg, env, near = () => true) {
   const out = [];
   for (const root of Object.keys(state.links ?? {})) {
-    const link = linkIn(root, env && (() => state));
+    const link = linkIn(root, env && (() => state), near(root));
     if (!link?.project || (link.url && cfg.url && !sameDashboard(link.url, cfg.url))) continue;
     out.push({ root, projectId: link.project, ...(onlyOnBranch(link) && { branch: link.branch }) });
   }

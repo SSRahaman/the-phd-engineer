@@ -121,7 +121,9 @@ test("a client's folder on a branch from before its link stays on this computer,
   const asked = await pc.phd(at(), "sync", "--session", sessionId);
   assert.match(asked.said, /linked to another dashboard \(https:\/\/client-dashboard\.example\.com\), so nothing was sent/);
   assert.equal(fake.sessions.size, 0);
-  assert.match((await pc.phd(client, "status")).said, /this folder linked to another dashboard/);
+  // each of them named `phd link`, and that one changes nothing on this branch
+  assert.match((await pc.phd(client, "status")).said, /this folder linked to another dashboard \(https:\S+\)\n    link +from the branch main\. This branch has no \.phd\.json, and it needs none\n/);
+  assert.match((await pc.phd(client, "index")).said, /this folder's \.phd\.json on the branch main names another dashboard[\s\S]*phd link +\(link this folder to a project on \S+\. Run it on that branch\)/);
   pc.untouched(client);
 });
 
@@ -177,7 +179,21 @@ test("nothing asks Git about a folder that never had a link, and only one that h
     return existsSync(log) ? readFileSync(log, "utf8") : "";
   };
   for (const cwd of [plain, app, path.join(app, "hr"), at("website"), at()]) assert.equal(await asked(cwd), "", cwd);
-  assert.match(await asked(pc.older(at("backend"))), /for-each-ref/);
+  const backend = pc.older(at("backend"));
+  assert.match(await asked(backend), /for-each-ref/);
+  // a worktree of Claude Code gets the answer of the folder around it, and this one has the file again
+  pc.git(backend, "switch", "-q", "main");
+  const inside = path.join(backend, ".claude/worktrees/plan");
+  pc.git(backend, "worktree", "add", "-q", "-b", "plan", inside, "older");
+  assert.equal(await asked(inside), "");
+  // the start of a session asks only about the folders of its own product
+  pc.git(at("website"), "add", "-A"); pc.git(at("website"), "commit", "-q", "-m", "link"); pc.git(at("website"), "switch", "-q", "older");
+  for (const [cwd, asks] of [[bench, false], [at(), true]]) {
+    await pc.claude("SessionStart", cwd, { source: "startup" });
+    rmSync(log, { force: true });
+    assert.match((await pc.claude("SessionStart", cwd, { source: "startup", slow: noting })).text, /standing brief/);
+    assert.equal(existsSync(log) && /for-each-ref/.test(readFileSync(log, "utf8")), asks, cwd);
+  }
 });
 
 test("Git that does not answer costs a second at most: the note of this computer counts, and never the folder around", async () => {
@@ -218,6 +234,16 @@ test("a link that somebody took out counts as before: the folder belongs to the 
   pc.git(website, "branch", "feature");
   pc.git(website, "rm", "-q", LINK); pc.commit(website, "take the link out");
   assert.equal(says(website), id());
+  // and with it for everybody: `feature` still has the file, and on each older branch it brought the link back
+  pc.git(website, "switch", "-q", "older");
+  assert.match((await pc.phd(website, "status")).said, /this folder Shop #proj\d /);
+  // a branch that is not the usual one speaks only for itself
+  const tools = pc.repository(at("tools"));
+  await pc.phd(tools, "link", "--create", "Tools"); pc.commit(tools);
+  pc.git(tools, "switch", "-q", "-c", "trial"); pc.git(tools, "rm", "-q", LINK); pc.commit(tools, "try it without");
+  assert.equal(says(tools), id());
+  pc.git(tools, "switch", "-q", "older");
+  assert.match((await pc.phd(tools, "status")).said, /this folder Tools /);
   // no branch has it any more
   const gone = pc.repository(at("gone"));
   await pc.phd(gone, "link", "--create", "Gone");
@@ -261,7 +287,7 @@ test("every command says which branch has the link, and none of them writes into
 
   const link = await pc.phd(backend, "link");
   assert.equal(link.code, 0);
-  assert.match(link.said, /This folder is linked to Shop backend #proj\d already, by the branch main\. There is nothing to do here\.\n +To have the file \.phd\.json on this branch too, run git merge main\.\n/);
+  assert.match(link.said, /This folder is linked to Shop backend #proj\d already, by the branch main\. There is nothing to do here\.\n +To have the file \.phd\.json on this branch too, run git merge main\. That brings all other work of that branch here too\.\n/);
   for (const args of [["--project", "Shop"], ["--create", "Another"]]) {
     const r = await pc.phd(backend, "link", ...args);
     assert.equal(r.code, 1);
@@ -280,7 +306,7 @@ test("every command says which branch has the link, and none of them writes into
   assert.ok(existsSync(at("website", LINK)) && existsSync(at(LINK)), "nor is another one of them taken out");
   const docs = await pc.phd(backend, "docs", "sync");
   assert.equal(docs.code, 1);
-  assert.match(docs.said, /The link of this folder is on the branch main, not on this one, so its pages wait\. To bring it here, run git merge main\. Then run phd docs sync\./);
+  assert.match(docs.said, /The link of this folder is on the branch main, not on this one, so its pages wait until you are on that branch\. To bring it here, run git merge main\. That brings all other work of that branch here too\. Then run phd docs sync\./);
   assert.deepEqual({ ...fake.projects }, before, "no project came or went");
   assert.equal([...fake.devices.values()][0].paths[pc.id("backend")], backend, "and Devices still names the folder");
   pc.untouched(backend);
