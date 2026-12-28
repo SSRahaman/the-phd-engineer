@@ -19,7 +19,7 @@ type Ctx = { params: Promise<{ code: string }> };
  */
 export async function GET(_req: Request, ctx: Ctx) {
   const { code: raw } = await ctx.params;
-  const code = decodeURIComponent(raw).toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  const code = raw.toLowerCase().replace(/[^a-z0-9_-]/g, "");
   if (!PRIMITIVE_ICON_CODES.has(code)) return fail("unknown icon code", 404);
   const path = PRIMITIVE_SVG[code] ?? PRIMITIVE_SVG.box;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" color="#334155">${path}</svg>`;

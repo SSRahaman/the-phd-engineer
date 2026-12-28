@@ -10,6 +10,10 @@ what it takes and what it answers.
 A change of one thing by its id answers 404 when that thing is gone, also when somebody deletes it while the change is
 on its way. `test/lateEdits.test.ts` holds the routes to it.
 
+An address can name anything. Under an id that cannot exist (`__x__`, `a/b`) nothing is found, and a delete has nothing to do:
+never an error of the server. Next has decoded a parameter before a route gets it. Do not decode it again, a `%` in it fails
+then. `test/strangeIds.test.ts` asks every address that has a parameter (#card1720).
+
 What is saved under a name (an icon, a cheatsheet, an abbreviation) is found by that name. Gone before, it is stored as
 new. Deleted in that very moment, the answer is 404 with a sentence that says to try again (`unlessDeleted` in
 `src/lib/api.ts`).

@@ -1,6 +1,6 @@
 import "server-only";
 import { getDocStore } from "../store";
-import type { DocRow } from "../store/docs";
+import { isSafeDocKey, type DocRow } from "../store/docs";
 import { DEVICE_CODES, OAUTH_CLIENTS, OAUTH_CODES, TOKENS } from "../store/collections";
 import { audit, countAttempt, retryAfter } from "./audit";
 import { newUserCode, normalizeUserCode, pkceChallenge, publicId, randomHex, safeEqual, sha256hex } from "./crypto";
@@ -462,5 +462,6 @@ export async function listConnectedClientsComplete(filter: { userId?: string | n
 
 /** Disconnect an app: revoke every live token it holds — everyone's (`userId` undefined) or one person's. */
 export async function disconnectClient(clientId: string, userId?: string | null): Promise<number> {
+  if (!isSafeDocKey(clientId)) return 0;
   return revokeTokensWhere("clientId", clientId, userId === undefined ? {} : { userId });
 }

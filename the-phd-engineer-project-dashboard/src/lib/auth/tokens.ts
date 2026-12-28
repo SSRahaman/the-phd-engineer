@@ -1,6 +1,6 @@
 import "server-only";
 import { getDocStore } from "../store";
-import type { DocQuery, DocRow } from "../store/docs";
+import { isSafeDocKey, type DocQuery, type DocRow } from "../store/docs";
 import { TOKENS } from "../store/collections";
 import { publicId, randomHex, sha256hex } from "./crypto";
 import { evictCredential } from "./credentialCache";
@@ -119,6 +119,7 @@ export async function touchToken(id: string): Promise<void> {
 }
 
 export async function findTokenByTid(tid: string): Promise<Token | null> {
+  if (!isSafeDocKey(tid)) return null;
   const rows = await (await getDocStore()).query<TokenDoc>(TOKENS, { where: [["tid", "==", tid]], limit: 1 });
   return rows[0] ?? null;
 }

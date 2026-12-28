@@ -13,7 +13,7 @@ type Ctx = { params: Promise<{ code: string }> };
  */
 export async function GET(req: Request, ctx: Ctx) {
   const { code: raw } = await ctx.params;
-  const code = safeCode(decodeURIComponent(raw));
+  const code = safeCode(raw);
   const name = await resolveName(code);
   if (!name) return fail("unknown product code", 404);
 
@@ -33,7 +33,7 @@ export const PUT = (req: Request, ctx: Ctx) => withBody(() => save(req, ctx));
 async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { code: raw } = await ctx.params;
-  const code = safeCode(decodeURIComponent(raw));
+  const code = safeCode(raw);
   if (!isValidCode(code)) return fail("bad product code");
   const name = await resolveName(code);
   if (!name) return fail("unknown product code", 404);
@@ -51,7 +51,7 @@ async function save(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { code: raw } = await ctx.params;
-  const code = safeCode(decodeURIComponent(raw));
+  const code = safeCode(raw);
   if (GCP_ICON_BY_CODE.has(code)) return fail("built-in products can't be removed — clear their notes instead");
   await removeCustom(code);
   return json({ code, removed: true });
