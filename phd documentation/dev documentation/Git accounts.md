@@ -78,7 +78,7 @@ The general settings of the person are never written.
 
 ## The apps of a bench
 
-The dashboard answers for the project and for each app of your own that a computer has sent (`GET /api/agent/accounts`). An app that is missing in that list is new, and nothing is chosen for it yet (`chosenFor`). The repository of the project is the one of another app. Until 28 Dec 2026 `phd git account <login name>` offered it to every new app of a linked bench, and whoever followed the steps sent the new app to the wrong place (#card1609).
+The dashboard answers for the project and for each app of your own that a computer has sent (`GET /api/agent/accounts`). The answer also names the project app of a bench, see [Linking a folder](Linking%20a%20folder.md), "A bench reports itself". An app that is missing in that list is new, and nothing is chosen for it yet (`chosenFor`). The repository of the project is the one of another app. Until 28 Dec 2026 `phd git account <login name>` offered it to every new app of a linked bench, and whoever followed the steps sent the new app to the wrong place (#card1609).
 
 ## The word before a push
 

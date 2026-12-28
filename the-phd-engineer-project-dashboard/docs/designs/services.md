@@ -128,7 +128,7 @@ bench: name, reference, role, folder, repository, account, branch, changed files
 
 ### For the agent
 
-- `GET /api/agent/accounts?project=<id>` → `{ "project": { "repository": "github.com/demo-work/backend", "account": "demo-work" },
+- `GET /api/agent/accounts?project=<id>` → `{ "frappeApp": null, "project": { "repository": "github.com/demo-work/backend", "account": "demo-work" },
   "apps": { "sales_app": { "repository": "…", "account": "…" } } }`. `account` is a login name, or null when none is chosen.
 - The brief of a session (`/api/agent/briefing`) has `project.gitAccount` for the project, or for the app it was asked for.
 - A repository in the Git snapshot may carry `account`: the login name that this folder asks for, or null.

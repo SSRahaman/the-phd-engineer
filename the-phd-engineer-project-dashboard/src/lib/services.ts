@@ -231,7 +231,7 @@ export interface GitAccount { repository: string | null; account: string | null 
 const bare = (webUrl: string | null) => webUrl?.replace(/^https?:\/\//, "") ?? null;
 
 /** What `phd git account` compares a folder with: the project, and each app of a bench that is not Frappe's own. */
-export async function agentAccounts(projectId: string): Promise<{ project: GitAccount; apps: Record<string, GitAccount> } | null> {
+export async function agentAccounts(projectId: string): Promise<{ frappeApp: string | null; project: GitAccount; apps: Record<string, GitAccount> } | null> {
   const p = await (await getStore()).getProjectInfo(projectId);
   if (!p) return null;
   const [facet, snaps] = await Promise.all([isBench(p) ? getFrappeFacet(p.id) : null, listGitSnapshots(p.id)]);
@@ -242,7 +242,8 @@ export async function agentAccounts(projectId: string): Promise<{ project: GitAc
   const apps = all.filter((a) => !a.stock).map((a) => ({ name: a.name, ...placeOf(p, a.name, all) }));
   const tell = await readAccounts([own.accountId, ...apps.map((a) => a.accountId)]);
   const say = (x: { webUrl: string | null; accountId: string | null }): GitAccount => ({ repository: bare(x.webUrl), account: tell(x.accountId).login });
-  return { project: say(own), apps: Object.fromEntries(apps.map((a) => [a.name, say(a)])) };
+  // `phd` asks this of every service of a product once a day. No report of a bench goes up from that folder, whose answer would name the project app.
+  return { frappeApp: p.frappeApp || null, project: say(own), apps: Object.fromEntries(apps.map((a) => [a.name, say(a)])) };
 }
 
 /**

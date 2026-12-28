@@ -127,7 +127,7 @@ test("the project app stands in the repository its computer reported when the be
   await store.updateProject(p.id, { forgeCredentialId: (await account("demo-bench")).id });
   assert.deepEqual([await row("apps"), await row("group")], [["https://github.com/demo-work/sales_app", null], ["https://github.com/demo-work/sales_app", null]]);
   const bench = { repository: "github.com/demo-work/whole-bench", account: "demo-bench" };
-  assert.deepEqual(await agentAccounts(p.id), { project: bench, apps: { sales_app: { repository: "github.com/demo-work/sales_app", account: null } } }, "the folder of the bench keeps its own");
+  assert.deepEqual(await agentAccounts(p.id), { frappeApp: "sales_app", project: bench, apps: { sales_app: { repository: "github.com/demo-work/sales_app", account: null } } }, "the folder of the bench keeps its own");
   await store.setAppAccount(p.id, "sales_app", { repoUrl: "https://github.com/demo-work/sales_app", forgeCredentialId: (await account("demo-work")).id });
   assert.deepEqual([await row("apps"), await row("group")], [["https://github.com/demo-work/sales_app", "demo-work"], ["https://github.com/demo-work/sales_app", "demo-work"]]);
 });
@@ -176,7 +176,7 @@ test("an account stays with the app it was chosen for when another app becomes t
   assert.deepEqual(await rows(), after);
   assert.deepEqual(await rows("group"), [[p.name, true, at("notes_app"), null]], "in the table of a group, the bench is its project app");
   const notes = { repository: "github.com/demo-work/notes_app", account: null };
-  assert.deepEqual(await agentAccounts(p.id), { project: notes, apps: { notes_app: notes, sales_app: { repository: "github.com/demo-work/sales_app", account: "demo-work" } } }, "a computer hears the same");
+  assert.deepEqual(await agentAccounts(p.id), { frappeApp: "notes_app", project: notes, apps: { notes_app: notes, sales_app: { repository: "github.com/demo-work/sales_app", account: "demo-work" } } }, "a computer hears the same");
   // An older agent reports no address that is called `upstream`. The list of the bench has it.
   await report(p.id, "Laptop", "2026-12-27T11:00:00.000Z", repos().map((r) => ({ ...r, remoteUrl: undefined })));
   await saveFacet(p.id, "frappe", { data: { bench: "/bench", apps: repos().map(({ app: name, remoteUrl }) => ({ name, remoteUrl })) } });

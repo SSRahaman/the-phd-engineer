@@ -298,6 +298,32 @@ test("the project app that a person chooses in the dashboard has its code index 
   assert.equal(fake.index.get("p_bench").root, bench);
 });
 
+test("a session in the folder of a product hears of the project app of its bench once a day, without a question more", async () => {
+  const shop = makeRepo(path.join(box.root, "Shop"), box.env, { "README.md": "Shop\n", ".phd.json": linkFile("p_shop") });
+  fake.projects.push({ id: "p_shop", ref: "proj4", name: "Shop", framework: "other", frappeApp: null, repoUrl: null });
+  linked(shop, "p_shop");
+  bench = makeBench("Shop/shop-bench");
+  fake.accounts = {};
+  try {
+    await look();
+    await worker("SessionStart", shop);
+    assert.equal(fake.index.get("p_bench").root, bench, "nobody chose one: the whole bench");
+    fake.projects.find((p) => p.id === "p_bench").frappeApp = "sales_app";
+    sent();
+    await worker("SessionStart", shop);
+    assert.deepEqual(fake.requests.filter((q) => q.path === "/api/agent/accounts"), [], "it was asked today");
+    for (const id of ["p_shop", "p_bench"]) change(id, (p) => { p.gitAccounts.at = new Date(Date.now() - 25 * 3_600_000).toISOString(); });
+    await worker("SessionStart", shop);
+    assert.equal(fake.requests.filter((q) => q.path === "/api/agent/accounts").length, 2, "each project once, as before");
+    assert.equal(fake.index.get("p_bench").root, path.join(bench, "apps", "sales_app"));
+    // a dashboard from before that does not name it: the choice stays
+    fake.tellsApp = false;
+    for (const id of ["p_shop", "p_bench"]) change(id, (p) => { p.gitAccounts.at = new Date(Date.now() - 25 * 3_600_000).toISOString(); });
+    await worker("SessionStart", shop);
+    assert.equal(known().frappeApp, "sales_app");
+  } finally { fake.accounts = null; }
+});
+
 test("a session in the folder of a product looks after the bench in it, and after nothing else", async () => {
   // the way `phd link --all` leaves it: the product, a phone app and the bench each have a project
   const shop = makeRepo(path.join(box.root, "Shop"), box.env, { "README.md": "Shop\n", ".phd.json": linkFile("p_shop") });
