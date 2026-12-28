@@ -6,7 +6,7 @@
  *
  * >>> RULE: no timer, no process that stays, nothing that starts background sync. It is asked by the workers that a session start and an
  * answer start anyway (lib/hooks.mjs), and by `phd setup --update`. `upkeep` never runs in the hook itself: a disk can be slow. `openPoints`
- * does, once a day, beside the brief and in the time that is left.
+ * and `laterServices` do, beside the brief and in the time that is left.
  * >>> RULE: nothing changed, nothing sent. What was sent is noted in state.json (`told` in lib/push.mjs), by whatever command sent it.
  */
 import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
@@ -16,12 +16,12 @@ import { passing } from "./documentation.mjs";
 import { isBench, scanBench } from "./index/frappe.mjs";
 import { olderVersion } from "./install.mjs";
 import { waitLock } from "./lock.mjs";
-import { printable } from "./log.mjs";
+import { debug, printable } from "./log.mjs";
 import { passwordsInGit, sameFolder, takesTooMuch } from "./masterRepo.mjs";
 import { lockDir } from "./paths.mjs";
-import { knownLinks, placeOf } from "./project.mjs";
+import { activeLink, knownLinks, placeOf } from "./project.mjs";
 import { appsTold, benchMark, importCache, ownApps, pushBench, pushIndex, told as note } from "./push.mjs";
-import { holds, linkedBench, ownLink } from "./services.mjs";
+import { holds, linkedBench, listed, newServices, ownLink } from "./services.mjs";
 import { claimSlot, projectState, readState, updateState } from "./state.mjs";
 
 const DAY_MS = 24 * 3600_000;
@@ -136,3 +136,34 @@ export async function openPoints(root, projectId, cfg) {
   ].filter(Boolean).join(", and ");
   return what ? { bench, what } : null;
 }
+
+/** The new services of one linked folder (`newServices`), in words. Null: none, or the folder cannot be looked through. `phd link --all` says why. */
+export async function newIn({ root, projectId, cwd = root, cfg, env }) {
+  const rels = await newServices(root, { cfg, env }).catch((e) => { debug("new services:", e?.message); return []; });
+  if (!rels.length) return null;
+  const product = printable(readState(env).projects[projectId]?.name ?? path.basename(root)), one = rels.length === 1;
+  const here = rels.find((rel) => holds(path.join(root, rel), cwd));
+  return {
+    root, projectId,
+    what: `${listed(rels.map((rel) => printable(rel)))} ${one ? "is" : "are"} new in ${product} and ${one ? "has" : "have"} no project yet`,
+    here: here && `this folder has no project of its own yet. What is written here goes to ${product}`,
+    note: here && `${printable(here)} is new in ${product} and has no project of its own yet. Cards, log entries and memory that you write here go to ${product}. Tell the person, and offer to run phd link --all --check in ${printable(root)} and to show them that plan. It changes nothing. To link the folder, the person runs phd link --all there and answers. Never answer y for them, and never use --yes.`,
+  };
+}
+
+/**
+ * A service that came into a linked product later (#card1715), asked from any folder in it: for the person `what`, or `here` when `cwd` is
+ * in the new folder, and `note` for Claude there. Or null. It never rejects.
+ * >>> RULE: nothing is linked from here. A project, a Git repository and a connection are made when the person says yes.
+ */
+export async function laterServices({ root, cwd = root, cfg, env }) {
+  for (let dir = root; ;) {
+    const { link } = activeLink(dir, cfg);
+    if (!link) return null;
+    const found = await newIn({ root: link.root, projectId: link.project, cwd, cfg, env });
+    dir = path.dirname(link.root);
+    if (found || dir === link.root) return found;
+  }
+}
+/** What a person does about it. The command shows the plan first and asks. */
+export const linkNew = ({ root }) => `Run phd link --all in ${printable(root)}. It shows what it would do first`;

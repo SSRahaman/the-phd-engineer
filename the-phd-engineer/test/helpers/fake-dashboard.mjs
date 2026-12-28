@@ -23,6 +23,10 @@ const MAX_UPLOAD_BODY = 32_000_000;
 const DEVICE_ID = /^[A-Za-z0-9._-]{6,80}$/;
 const SESSION_ID = /^[A-Za-z0-9._-]{8,120}$/;
 
+/** What the server says to a token that may only read, and what it counts in a project that nobody has touched. */
+const READ_ONLY = 'forbidden — this needs the "write" permission';
+const NOTHING = { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, ownPages: 0, texts: 0, other: 0 };
+
 /** Two names with one short form are one name to the server (`slugify` in its src/app/api/projects/route.ts). */
 const shortForm = (name) => name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || name.toLowerCase();
 
@@ -62,6 +66,9 @@ export async function startFakeDashboard(opts = {}) {
     cutNext: [],             // [{ match: RegExp, times }]: the request IS carried out, and its answer breaks off half way
     onWrite: null,           // (entry, "before" | "after") => "cut": the connection ends there, before a write is carried out or after it and before its answer
     groups: [],              // { id, ref, name, description }; who is in one stands on the project, as on the server
+    holds: new Map(),        // project id → what `GET /api/projects/<id>/contents` counts there (the dashboard's src/lib/projectContents.ts), such as `{ cards: 3 }`; `null` instead of the map is a dashboard from before that route
+    bin: [],                 // the projects that were deleted, in that order
+    readOnly: false,         // the token may only read
     carries: Infinity,       // a line too bad for a large request: one with more bytes never arrives, and the connection is gone
     busyOnce: new Set(),     // session ids whose next upload is answered `409 { busy: true }`
     slowDownOnce: false,     // the next token poll is answered `slow_down`
@@ -268,6 +275,7 @@ export async function startFakeDashboard(opts = {}) {
       return send(res, 200, shown);
     }
 
+    if (fake.readOnly && req.method !== "GET" && path !== "/api/agent/resolve") return fail(res, 403, READ_ONLY, { code: "forbidden" });
     if (path === "/api/projects" && req.method === "GET") return send(res, 200, fake.projects);
     if (path === "/api/projects" && req.method === "POST") {
       const name = String(body?.name ?? "").trim();
@@ -290,6 +298,19 @@ export async function startFakeDashboard(opts = {}) {
       if (other.length) return fail(res, 409, "Someone changed this project after you began. Choose which text to keep.", { code: "changed", now: Object.fromEntries(other.map((k) => [k, p[k] ?? ""])) });
       Object.assign(p, patch);
       return send(res, 200, p);
+    }
+    // The server answers the same for a project that is not there. Its folder on each computer stays until the Bin is emptied.
+    if (oneProject && req.method === "DELETE") {
+      const at = fake.projects.findIndex((x) => x.id === oneProject[1]);
+      if (at >= 0) fake.bin.push(...fake.projects.splice(at, 1));
+      return send(res, 200, { ok: true });
+    }
+    const contentsOf = /^\/api\/projects\/([^/]+)\/contents$/.exec(path);
+    if (contentsOf && req.method === "GET" && fake.holds) {
+      const id = contentsOf[1];
+      if (!fake.projects.some((x) => x.id === id)) return fail(res, 404, "project not found");
+      const folders = [...fake.devices.values()].filter((d) => d.paths[id]).map((d) => ({ deviceId: d.id, computer: d.name, path: d.paths[id] }));
+      return send(res, 200, { ...NOTHING, pages: fake.docs.size, conversations: [...fake.sessions.values()].filter((x) => x.projectId === id).length, folders, ...fake.holds.get(id) });
     }
     if (path === "/api/groups" && req.method === "GET") return send(res, 200, fake.groups.map((g) => ({ ...g, members: fake.projects.filter((p) => p.groupId === g.id).map((p) => ({ id: p.id, name: p.name, ref: p.ref, role: p.groupRole ?? null, framework: p.framework, app: p.groupAppRef ?? null })) })));
     if (path === "/api/groups" && req.method === "POST") {

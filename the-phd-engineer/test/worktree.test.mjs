@@ -190,9 +190,10 @@ test("a worktree in which a person ran phd link speaks for the project, until ph
 test("phd link --unlink in a worktree leaves the place to the repository's own folder, or gives it back", async () => {
   const pc = await computer(), own = await pc.linked("shop"), { id } = pc.project("shop");
   await pc.phd(own, "index");
-  for (const [branch, byHand] of [["one", false], ["two", true]]) {
+  for (const [branch, byHand, forgotten] of [["one", false], ["two", true], ["three", true, true]]) {
     const tree = pc.worktree(own, branch, path.join(pc.box.root, branch));
     if (byHand) { await pc.phd(tree, "link"); await pc.phd(tree, "index"); }
+    if (forgotten) updateState((s) => { delete s.links[own]; }, pc.env);      // as on a new computer: only Git knows of that folder
     assert.equal(pc.device().paths[id], byHand ? tree : own);
     assert.match(await pc.phd(tree, "link", "--unlink"), new RegExp(`The folder of this project on this computer is ${own}\n`));
     assert.equal(pc.device().paths[id], own, "without a folder the dashboard refuses every page of the project from this computer");

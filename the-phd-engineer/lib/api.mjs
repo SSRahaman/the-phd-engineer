@@ -159,7 +159,7 @@ export const fromDisk = (e) => !(e instanceof ApiError) && Object.hasOwn(DISK, e
 
 /** The project that `.phd.json` names is in the Bin, or was removed for good. `phd link --all` says the same of a service. A 404 without these words is a dashboard that does not know the question. */
 export const isGone = (e) => e instanceof ApiError && e.status === 404 && /^(project not found|no such project)$/i.test(e.body?.error ?? "");
-export const GONE = { what: "the project of this folder is not in the dashboard any more", way: 'take it back from the Bin there. For another one: phd link --project <ref>, or phd link --create "<name>"' };
+export const GONE = { what: "the project of this folder is not in the dashboard any more", way: 'take it back from the Bin there. For another one: phd link --project <ref>, or phd link --create "<name>". If the link was a mistake: phd unlink' };
 
 /** Turn any failure into one short, token-free sentence with the next step. */
 export function explain(e) {

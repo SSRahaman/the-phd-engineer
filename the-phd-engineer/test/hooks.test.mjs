@@ -5,7 +5,7 @@
  */
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { LIVE_GAP_MS } from "../lib/liveTick.mjs";
@@ -365,6 +365,21 @@ test("server down: every event exits 0 inside the budget with nothing on stdout 
   saveConfig({ url: "http://127.0.0.1:9" }, box.env);
   const r = await hook("SessionStart", { source: "startup" });
   assert.deepEqual([r.code, r.stdout, r.stderr], [0, "", ""]);
+});
+
+test("a Git that does not answer costs Claude neither the rules nor the digest", async () => {
+  // As on a disk in the network, or on a computer that has too much to do. The worker (PHD_HOOK_PAYLOAD) has time and gets the real one.
+  const bin = path.join(box.root, "slow"), real = process.env.PATH.split(path.delimiter).map((p) => path.join(p, "git")).find(existsSync);
+  writeTree(bin, { git: `#!/bin/sh\n[ -n "$PHD_HOOK_PAYLOAD" ] || exec sleep 8\nexec "${real}" "$@"\n` });
+  chmodSync(path.join(bin, "git"), 0o755);
+  const slow = { env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` } };
+  const start = await hook("SessionStart", { source: "startup" }, slow);
+  assert.match(start.stdout, /1\. Read the card before you start\./);
+  assert.ok(start.ms < 5000, `the notes about this disk get the time that is left, and no more (${start.ms} ms)`);
+  fake.feedback.push("The total still ignores the discount.");
+  const prompt = await hook("UserPromptSubmit", { prompt: "Fix the total" }, slow);
+  assert.match(prompt.stdout, /The total still ignores the discount\./);
+  assert.deepEqual(fake.prompts.map((p) => p.prompt), ["Fix the total"]);
 });
 
 test("a 401, a 500, garbage on stdin, an unknown event, not signed in: still exit 0 and silent; PHD_DEBUG=1 explains without the token", async () => {

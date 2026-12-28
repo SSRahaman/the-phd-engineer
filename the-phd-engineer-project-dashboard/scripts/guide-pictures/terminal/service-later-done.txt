@@ -1,0 +1,13 @@
+  ✓ backend       My product backend #proj4
+  ✓ booking       My product booking #proj9 · new project
+  ✓ desktop app   My product desktop app #proj8
+  ✓ mobile app    My product mobile app #proj5
+  ✓ website       My product website #proj6
+  ✓ This folder   My product #proj7 · .gitignore leaves out booking too
+  ✓ Connected as My product
+
+  Next
+    All services in one table         https://your-dashboard.example.com/projects/BJzLzpaclVeW
+    The GitHub account of a service   choose it in that table
+    Start Claude Code                 here to work on several services, or in the folder of one service
+    Commit                            the new files in each folder, such as .phd.json and CLAUDE.md, for your other computers

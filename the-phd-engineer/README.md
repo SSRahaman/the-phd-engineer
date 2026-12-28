@@ -46,6 +46,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link. It is for the whole repository: a folder inside one never moves a link that is there |
 | `phd link --all [--check] [--yes]` | a folder with several services, or a Frappe bench, in one go. It shows the plan and asks first — see below |
+| `phd unlink ["<folder>" …] [--all] [--check]` | take out what was linked by mistake. In the folder of a product it shows the linked folders, and you choose. It asks what happens with the project, shows the plan and waits for `y`. Your files stay as they are — see below |
 | `phd setup --update` | bring the skill copy in `~/.claude` and the hooks to this version, where `setup` put them before; adds nothing, starts nothing. Then it looks at each folder that is linked here and sends what the dashboard does not have, with one line for each. The install command on Connect ends with it |
 | `phd setup --remove` | take out exactly what `setup` added |
 | `phd logout` | forget and revoke this machine's token. A token that was made under Access → Tokens is only forgotten: revoke it there |
@@ -472,7 +473,7 @@ On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never
 | hooks do nothing | folder not linked (`phd link`), not signed in (`phd login`), or `.phd.json` names another dashboard. `PHD_DEBUG=1 phd hook SessionStart < /dev/null` shows why; the detached worker logs to `~/.config/phd/hook.log` when `PHD_DEBUG=1`. |
 | `unauthorized` | token revoked or expired → `phd login` |
 | `Device is offline. Resume it in Devices.` | somebody chose **Mark offline** for this computer → open **Devices** in the dashboard and choose **Resume device**. Signing in again does not help. Sessions that end in the meantime are sent afterwards, with the next Claude session or by `phd sync` |
-| `the project of this folder is not in the dashboard any more` | it is in the Bin, or was removed for good → take it back from the Bin, or link the folder to another project: `phd link --project <ref>`, `phd link --create "<name>"` |
+| `the project of this folder is not in the dashboard any more` | it is in the Bin, or was removed for good → take it back from the Bin, or link the folder to another project: `phd link --project <ref>`, `phd link --create "<name>"`. If the link was a mistake: `phd unlink` |
 | `This is a second working copy (git worktree) of …` | the pages of a project come from one folder of this computer, the repository's own → merge the branch. The next answer of Claude in the folder that is named sends them, or `phd docs sync` there. Who works in a worktree beside the repository for good runs `phd link` in it once, and it takes the place |
 | `unknown device` | the dashboard forgot this device → `phd login` (or any `phd link` / `phd sync`) |
 | MCP "not registered — … inside a session" | Claude Code refuses registrations made from within a session → run `phd setup` in a normal terminal, or the printed manual step |

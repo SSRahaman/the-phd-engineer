@@ -39,6 +39,7 @@ Something else? Find the row that matches what you see.
 | `phd: command not found` | Use the commands below. The last one makes every new Terminal window find the agent. |
 | The approval code is no longer valid | Start `phd login` again using the address shown on Connect. Approve only the new code that matches your terminal. |
 | “The dashboard did not accept this machine's token” | The sign-in of this computer has ended, or someone chose **Revoke** for it. Run `phd login` and approve the computer again. |
+| Claude shows the rules of the master project in a new service | The folder has no project of its own yet. Run `phd link --all` in the master folder. [Add a service later](13-several-services.md#add-a-service-later) shows each step. |
 | Claude cannot see a project | Run `phd status` inside its folder. Check the project name, then run `phd doctor`. If the folder is unlinked, run `phd link` and select the existing project. Reopen Claude Code. |
 | “The project of this folder is not in the dashboard any more” | The project is in the Bin, or was removed for good. Open [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin) and choose **Restore**. For another project, run `phd link --project` with its short name, such as `proj1`. |
 | Claude wrote a page, and **Knowledge → Docs** does not show it | Claude Code can work in a second copy of the folder, for one branch. Its pages reach the dashboard when that branch is merged. Ask Claude to merge it, then run `phd docs sync` in the folder of the project. |

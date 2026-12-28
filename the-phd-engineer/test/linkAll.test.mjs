@@ -537,7 +537,7 @@ test("phd link in an app whose bench is linked stops, and an app that took the p
   // what phd 0.3.6 and older did there
   writeFileSync(path.join(app, ".phd.json"), JSON.stringify({ project: id, url: fake.url }));
   updateState((s) => { s.links[app] = { projectId: id, url: fake.url, posted: true }; }, env);
-  applySop(app, id, { sopMarkdown: "# The rules of the bench", sopHash: "h" }, env);
+  applySop(app, id, { sopMarkdown: "<!-- Managed by the PhD Engineer dashboard (phd). -->\n# The rules of the bench", sopHash: "h" }, env);
   assert.match(git(app, env, "status", "--short"), /\.phd\.json[\s\S]*CLAUDE\.md/);
   let r = await run(["--all", "--check"], top);
   assert.match(r.stdout, /stock_app +a part of this bench's project/);
@@ -689,7 +689,7 @@ test("phd link in a new service of a linked master folder never takes the projec
   const till = service("Shop/till");
   r = await run(["--project", "Shop"], till);
   assert.equal(r.code, 1, r.stdout);
-  assert.match(r.stderr, /Shop #proj4 is linked to .*Shop, the folder around this one\. A project has one folder on each computer\. Nothing was changed\n +fix: phd link --all in [\s\S]*phd link --create "<name>" +a project of its own for this folder\n +phd link --unlink in .*Shop +if the link of that folder is the wrong one/);
+  assert.match(r.stderr, /Shop #proj4 is linked to .*Shop, the folder around this one\. A project has one folder on each computer\. Nothing was changed\n +fix: phd link --all in [\s\S]*phd link --create "<name>" +a project of its own for this folder\n +phd unlink in .*Shop +if the link of that folder is the wrong one/);
   for (const answers of [[null], ["n", null]]) {      // Ctrl+C, as the question advises, or Ctrl+D
     r = await talkToCli(["link"], { env, cwd: till, answers });
     assert.doesNotMatch(r.stdout, /\d\. Shop #proj4/);
@@ -1049,7 +1049,7 @@ test("the project of a service is in the Bin: it is left out, with what to do, a
   fake.projects = fake.projects.filter((p) => p.name !== "Shop web"); fake.reset();
   let r = await run(["--all", "--yes"], at("Shop"));
   assert.match(r.stdout, /web +left out: its \.phd\.json names a project that is not in this dashboard/);
-  assert.match(r.stdout, /  web: take its project back from the Bin in the dashboard\. For a new one, run phd link --create "<name>" in that folder\.\n/);
+  assert.match(r.stdout, /  web: take its project back from the Bin in the dashboard\. For a new one, run phd link --create "<name>" in that folder\. If the link was a mistake, run phd unlink "web" here\.\n/);
   assert.match(r.stdout, /Everything else is linked already\. Nothing was changed\./);
   assert.deepEqual([r.code, writes(fake)], [0, []]);
   // in the folder itself each command says the same, and none of them calls the link a good one (#card1665)
@@ -1315,7 +1315,7 @@ test("two windows at the same time, or a plan that has grown old, make no second
   assert.equal((await run(["--all", "--check"], top)).code, 0);
   let r = await run(["--all", "--yes"], top);
   assert.equal(r.code, 1, r.stdout);
-  assert.match(r.stderr, /phd link --all is at work in another window already\. Nothing was changed here\n +fix: wait until it is done, then run phd link --all again\. It does what is left/);
+  assert.match(r.stderr, /phd link --all or phd unlink is at work in another window already\. Nothing was changed here\n +fix: wait until it is done, then run phd link --all again\. It does what is left/);
   assert.deepEqual(writes(fake), []);
   assert.deepEqual(photo(top), before);
   first.release();

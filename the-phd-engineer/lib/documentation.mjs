@@ -46,6 +46,22 @@ export function setupDocs(root, create = true) {
   return base;
 }
 
+/**
+ * Take away the folders that `setupDocs` made, as far as nothing is in them. Never through a link. → was there one?
+ * `look`: only say so.
+ */
+export function removeEmptyDocs(root, {look = false} = {}) {
+  const base = path.join(root,top), gone = new Set();
+  if (!stat(base)?.isDirectory()) return false;
+  for (const dir of [...[...folders].reverse().map(part => path.join(base,part)), base]) {
+    if (!stat(path.dirname(dir))?.isDirectory() || !stat(dir)?.isDirectory()) continue;
+    if (fs.readdirSync(dir).some(name => !gone.has(path.join(dir,name)))) continue;
+    if (!look) fs.rmdirSync(dir);
+    gone.add(dir);
+  }
+  return gone.size > 0;
+}
+
 function allowed(p) {
   if (typeof p !== "string" || p.length > 512 || p !== p.normalize("NFC") || /[\\:<>"|?*\x00-\x1f\x7f]/u.test(p)) return false;
   const parts = p.split("/");
@@ -155,6 +171,26 @@ export function forgetContexts(env) {
     if (ent.isDirectory()) attempt(copy,() => fs.rmSync(copy,{force:true}));     // Finder leaves a file there
   }
   return left;
+}
+
+/**
+ * How many pages of the project does this folder not have, or not in the same words? Only reads, here and there.
+ * >>> RULE: a folder that cannot be read has none of them. `phd unlink` keeps the project then, and no page is lost (#card1716).
+ */
+export async function pagesOnlyThere({api,cfg,root,projectId}) {
+  const there = cloudFiles(await api.get("/api/projects/" + encodeURIComponent(projectId) + "/docs/sync",{query:{manifest:1,deviceId:cfg.deviceId}}));
+  let here = new Map();
+  try { here = scan(setupDocs(root,false)).files; } catch { /* no folder, or something in it that phd does not sync */ }
+  return [...there].filter(([p,f]) => here.get(p)?.hash !== f.hash).length;
+}
+
+/** The copy of one folder that is not linked any more. For versions.json and backups/ the RULE above holds: linked again, it goes on from there. */
+export const forgetContext = (cfg, projectId, root, env) => fs.rmSync(copyFile(cfg,projectId,root,env),{force:true});
+
+/** Do `work` while no sync of this folder runs. A session that ended a moment ago can still be bringing its pages and rules. */
+export async function betweenSyncs({cfg,env,root,projectId}, work) {
+  const lock = await waitLock(path.join(lockDir(env),"docs-" + checkoutKey(cfg,projectId,root)),{waitMs:8000,staleMs:120000});
+  try { return await work(); } finally { lock?.release(); }
 }
 
 /** Did the request fail in a way that can pass by itself: no answer, a busy or restarting server? */
