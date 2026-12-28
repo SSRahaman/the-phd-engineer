@@ -34,13 +34,30 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 
 **A folder with several services.** Each service keeps its own conversations. Run these commands in the folder of the service. To send those of every linked folder on this Mac at once, run `phd sync --all`.
 
-**It says 0 on this machine.** Check where you started Claude Code. A conversation belongs to the folder in which you typed `claude`. When that folder has no project, the conversation stays on this Mac, also when Claude works in a linked folder later. Conversations from Codex or the Claude website do not appear here. The `~/.claude/skills` folder holds instructions and tools. Claude Code stores conversation files in `~/.claude/projects`.
+**It says 0 on this machine.** Check where you started Claude Code. A conversation belongs to the folder in which you typed `claude`. When that folder has no project, the conversation stays on this Mac, and Claude Code [says so](#if-claude-code-says-that-a-conversation-is-not-saved). Conversations from Codex or the Claude website do not appear here. The `~/.claude/skills` folder holds instructions and tools. Claude Code stores conversation files in `~/.claude/projects`.
 
 **A conversation has 0 turns.** Claude can save a session record without any messages.
 
 **It is still missing.** Run `phd doctor`. It checks the sign-in and the connection to Claude Code, and names the command that repairs each problem. Then open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices). If your Mac is marked offline, choose **Resume device**.
 
 **To check the next automatic upload**, start a **new Claude Code session** in the linked folder. Ask a short question and wait for the reply. Then load **Sessions** again.
+
+## If Claude Code says that a conversation is not saved
+
+You started Claude Code in a folder that has no project, and Claude works in the folder of a project now. The conversation stays on this Mac. Claude Code says so under your question, once a day.
+
+![A line below a question in Claude Code says that this conversation is not saved, because Claude was started in the folder My product, which has no project](screen%20shots/session-not-saved.webp)
+
+Do you want to keep the conversations of that folder in the dashboard? Then give it a project.
+
+1. Open Terminal in the folder that the line names. To get there, type `cd` and a space, drag the folder from Finder into Terminal and press **Return**.
+2. Type the command that the line names and press **Return**. It is `phd link --all` for a folder with several services in it, and `phd link` for any other.
+3. Read what Terminal shows, and answer it. After `phd link --all`, type `y` and press **Return**. [Several services in one folder](13-several-services.md) explains the list.
+4. Go back to Claude Code and ask your next question.
+
+**You should see** the whole conversation in [Sessions](https://phd-engineer-322707862847.asia-south1.run.app/sessions), in the project of that folder.
+
+**Is the folder private?** Then do nothing. Its conversations stay on this Mac. What you ask while Claude works in the folder of a project stands under **Activity** of that project, as before.
 
 ## If you worked without a connection
 

@@ -134,6 +134,7 @@ const claude = {
     // The conversation goes from the Office Mac to the Home Mac.
     { name: "phd-sync", terminal: "phd-sync", rewrite: [["alex@home-mac", "alex@office-mac"]] },
     { name: "phd-pull", terminal: "phd-pull" },
+    { name: "session-not-saved", terminal: "session-not-saved", folder: "My product" },
     {
       name: "claude-log", open: (w) => `/projects/${w.site.id}?tab=activity`, size: [1040, 800],
       marks: [{ target: "Activity" }],

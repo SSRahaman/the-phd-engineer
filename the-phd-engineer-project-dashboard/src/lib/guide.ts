@@ -323,11 +323,26 @@ A conversation that ended without a connection is sent later. It goes by itself 
 
 Do this within 30 days. After that, Claude Code deletes its own conversation files.
 
+### If a conversation is not saved
+
+A conversation belongs to the folder in which you started Claude Code. If that folder has no project, the conversation stays on your computer. When Claude then works in the folder of a project, Claude Code says so under your question, once a day.
+
+![A line below a question in Claude Code says that this conversation is not saved, because Claude was started in the folder My product, which has no project](/guide/session-not-saved.webp)
+
+Do you want to keep the conversations of that folder here? Then give it a project.
+
+1. Open Terminal in the folder that the line names. On a Mac, type \`cd\` and a space, drag the folder from Finder into Terminal and press Return.
+2. Type the command that the line names and press Return. It is \`phd link --all\` for a folder with several services in it, and \`phd link\` for any other.
+3. Read what Terminal shows, and answer it. After \`phd link --all\`, type \`y\` and press Return.
+4. Go back to Claude Code and ask your next question.
+
+**You should see** the whole conversation in [Sessions](/sessions), in the project of that folder.
+
+Is the folder private? Then do nothing. Its conversations stay on your computer.
+
 ### Keep in mind
 
-A conversation holds everything Claude read, including parts of your files. Give access to this dashboard only to people who may see your code. Keep passwords out of conversations.
-
-It is saved in the project of the folder where you started Claude Code. If that folder has no project, the conversation stays on your computer, also when Claude works in a linked folder later.`,
+A conversation holds everything Claude read, including parts of your files. Give access to this dashboard only to people who may see your code. Keep passwords out of conversations.`,
   },
   {
     id: "files",
@@ -1984,6 +1999,7 @@ Something else? Look for the words you see.
 | [Devices](/devices) still shows an old version | Run the first command from [Connect](/connect) on that computer, then restart Claude Code |
 | **unknown option** or **unknown command** in Terminal | \`phd\` on this computer is older than the instructions. Update it with the first command from [Connect](/connect), then try again |
 | Conversations are missing here | Run \`phd sync\` in the project folder. Before that, \`phd status\` says how many are **not sent yet** |
+| **this conversation is not saved in the dashboard** in Claude Code | You started Claude Code in a folder that has no project. To give it one, see [Read and continue conversations](/guide?section=sessions), under **If a conversation is not saved** |
 | **diverged** in Terminal | One conversation went on in two places. \`phd sync\` prints how to keep this computer's lines, and how to keep the dashboard's |
 | **The dashboard did not answer** when Claude Code starts | You are offline, or the server was asleep. Claude works with the copy on this computer. See [Your rules](/guide?section=sop), under **If the dashboard does not answer** |
 | **The dashboard stopped answering after … files** | The files it counts are done. Check your connection and run the same command again. It goes on from there |

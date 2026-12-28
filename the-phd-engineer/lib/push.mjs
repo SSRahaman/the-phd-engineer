@@ -244,8 +244,12 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   if (facet) appsTold(env, projectId, facet);
   told(env, projectId, root, { phd: agentVersion(), ...(facet && { own: ownApps(facet), app: frappeApp }) });
   updateState((s) => { delete projectState(s, projectId).indexTriedAt; }, env);      // it got through, so the next one waits for nothing (lib/upkeep.mjs)
-  // and this with the services: one that got a project of its own since then is still in the index that went up
-  updateState((s) => { projectState(s, projectId).apart = built.apart.map((rel) => rel.normalize("NFC")); }, env);      // the disk of a Mac can write a name in two ways
+  // and this with the services: one that got a project of its own since then is still in the index that went up.
+  // >>> WHY one that is gone stays in the list: its sessions are not this project's, and nothing else says so (`hadOwnProject` in lib/sessions.mjs)
+  updateState((s) => {
+    const known = projectState(s, projectId), gone = (known.apart ?? []).filter((rel) => !existsSync(path.join(root, rel)));
+    known.apart = [...new Set([...built.apart.map((rel) => rel.normalize("NFC")), ...gone])];      // the disk of a Mac can write a name in two ways
+  }, env);
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, changedOnly, timeoutMs });
   if (apis.some((a) => !a.failed)) sent.push("app-api");

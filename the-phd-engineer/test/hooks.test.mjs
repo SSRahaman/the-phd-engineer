@@ -12,8 +12,8 @@ import { LIVE_GAP_MS } from "../lib/liveTick.mjs";
 import { tryLock } from "../lib/lock.mjs";
 import { installHooks } from "../lib/settings.mjs";
 import { ensureImport, removeImport } from "../lib/sop.mjs";
-import { readState } from "../lib/state.mjs";
-import { cleanup, makeRepo, runCli, sandbox, sleep, until, writeTree } from "./helpers/fixtures.mjs";
+import { readState, updateState } from "../lib/state.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, sleep, until, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { appendLines, SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
 
@@ -362,6 +362,47 @@ test("a conversation stays on this computer when Claude was started in a folder 
   await hook("Stop", {}, { cwd: secret });
   assert.ok((await workerDone("stop")).did.some((d) => d.startsWith("sync:ok")));
   assert.equal(fake.sessions.get(SESSION_A).projectId, "p_shop");
+});
+
+test("the person reads once a day that such a conversation is not saved, and which command changes it (#card1797)", async () => {
+  const NOT_SAVED = "PhD Engineer: this conversation is not saved in the dashboard, because Claude was started in";
+  const product = path.join(box.root, "My product"), service = makeRepo(path.join(product, "website"), box.env, { ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
+  const notes = path.join(box.root, "notes"), client = makeRepo(path.join(box.root, "client"), box.env, { ".phd.json": JSON.stringify({ project: "p_x", url: "https://other.example.com" }) });
+  writeTree(notes, { "ideas.md": "# Ideas\n" });
+  const line = async (event, projectDir, cwd = service, extra = {}) => { const r = await hook(event, { prompt: "count the till", ...extra }, { projectDir, cwd }); assert.deepEqual([r.code, r.stderr], [0, ""]); return JSON.parse(r.stdout); };
+  const nextDay = () => updateState((s) => { for (const p of Object.values(s.projects)) delete p.unsavedAt; }, box.env);
+  for (const [began, says] of [
+    [product, ` ${product}, which has no project. To give that folder one, run phd link --all in it. It shows what it would do first.`],
+    [notes, ` ${notes}, which has no project. To give that folder one, run phd link in it.`],
+    [client, ` ${client}, which belongs to another dashboard.`],
+    [box.env.HOME, " your home folder. Start it in the folder of a project, and it is saved."],
+    [path.join(box.root, "old name"), ` ${path.join(box.root, "old name")}, which is not there any more.`],
+  ]) {
+    nextDay();
+    const first = await line("UserPromptSubmit", began);
+    assert.deepEqual([first.systemMessage, /Read the card before you start/.test(first.hookSpecificOutput.additionalContext)], [NOT_SAVED + says, true], began);
+    assert.deepEqual(Object.keys(await line("UserPromptSubmit", began)), ["hookSpecificOutput"], "said today");
+    // a conversation that was compacted has its brief again, and the line with it
+    nextDay();
+    assert.equal((await line("SessionStart", began, service, { source: "compact" })).systemMessage, NOT_SAVED + says);
+  }
+  // on a full disk the line is lost, and nothing else
+  nextDay();
+  chmodSync(box.configDir, 0o500);
+  try { assert.deepEqual(Object.keys(await line("UserPromptSubmit", product)), ["hookSpecificOutput"]); } finally { chmodSync(box.configDir, 0o700); }
+  // started in a linked folder, nothing is said
+  for (const cwd of [service, notes]) assert.deepEqual(Object.keys(await line("UserPromptSubmit", service, cwd)), ["hookSpecificOutput"]);
+
+  // the folder gets its project while the conversation runs: then all of it is saved there
+  const { file } = writeTranscript(box.claudeDir, { cwd: product, count: 4 });
+  fake.projects.push({ id: "p_product", ref: "proj2", name: "My product", framework: null, frappeApp: null, repoUrl: null });
+  writeFileSync(path.join(product, ".phd.json"), JSON.stringify({ project: "p_product", url: fake.url }));
+  git(product, box.env, "init", "-q", "-b", "main");
+  assert.deepEqual(Object.keys(await line("UserPromptSubmit", product)), ["hookSpecificOutput"]);
+  await hook("Stop", { transcript_path: file }, { projectDir: product, cwd: service });
+  assert.ok((await workerDone("stop")).did.some((d) => d.startsWith("sync:ok")));
+  assert.equal(fake.sessions.get(SESSION_A).projectId, "p_product");
+  fake.projects.pop();
 });
 
 test("a repo whose .phd.json names ANOTHER dashboard gets nothing — the token is not sent there", async () => {

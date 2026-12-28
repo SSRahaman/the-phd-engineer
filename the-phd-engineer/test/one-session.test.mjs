@@ -5,7 +5,7 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { handleMessage } from "../lib/mcp.mjs";
@@ -83,11 +83,18 @@ for (const way of Object.keys(ways)) {
     }
   });
 
-  test(`${way}: a session that names no folder is sent from its own, as with phd sync, and from no other`, async () => {
-    // a first question with a long text in it: the line before the message holds all of it, and no folder
+  test(`${way}: a first question with a long text or a picture in it does not hide the folder, which stands behind it`, async () => {
     const sessionId = randomUUID(), file = transcriptPath(box.claudeDir, at("blog"), sessionId);
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ type: "queue-operation", operation: "enqueue", sessionId, content: "x".repeat(300_000) }) + "\n" + line(0, { cwd: at("blog"), sessionId }));
+    writeFileSync(file, JSON.stringify({ type: "queue-operation", operation: "enqueue", sessionId, content: "x".repeat(300_000) }) + "\n" + behind("y".repeat(2_000_000), { cwd: at("blog"), sessionId }));
+    const r = await ask(way, sessionId);
+    assert.deepEqual([r.refused, r.project], [false, "p_blog"], r.said);
+  });
+
+  test(`${way}: a session that names no folder is sent from its own, as with phd sync, and from no other`, async () => {
+    const sessionId = randomUUID(), file = transcriptPath(box.claudeDir, at("blog"), sessionId);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ type: "queue-operation", operation: "enqueue", sessionId, content: "x".repeat(300_000) }) + "\n");
     const no = await ask(way, sessionId);
     assert.deepEqual([no.refused, no.project, no.sent], [true, undefined, 0], no.said);
     assert.match(no.said, /This session does not say in which folder it ran, so phd cannot tell its project, and nothing was sent\. Ask for it in the folder of its project\.$/);
@@ -161,6 +168,50 @@ test("a session is found by its id from a folder without a link too, and one tha
   rmSync(path.join(box.claudeDir, "projects"), { recursive: true });
   assert.match((await ask("phd_sync_session", away)).said, /is not on this computer, so nothing was sent\./);
 });
+
+test("two folders with one name for Claude Code: the conversation of the one without a link stays here, also behind a picture", async () => {
+  // `lone-api` and `lone/api` are both `…-lone-api` below ~/.claude/projects
+  const linked = makeRepo(at("lone-api"), box.env, linkFile("p_blog")), other = at("lone/api"), sessionId = randomUUID(), file = transcriptPath(box.claudeDir, other, sessionId);
+  mkdirSync(other, { recursive: true });
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, behind("private ".repeat(50_000), { cwd: other, sessionId }));
+  assert.equal(file, transcriptPath(box.claudeDir, linked, sessionId));
+  const { stdout } = await runCli(["sync", "--no-files"], { env: box.env, cwd: linked });
+  assert.equal(fake.sessions.has(sessionId), false, stdout);
+});
+
+test("a service that is renamed or moved away does not give its sessions to the product around it: phd sync, its id, or a hook", async () => {
+  const phd = async (...args) => { const r = await runCli(args, { env: box.env, cwd: shop }); return r.code === 0 ? r.stdout : assert.fail(r.stdout + r.stderr); };
+  // what this computer knows of each: a session went to its project, phd linked it, and the code index left out the folder of a client
+  const paid = makeRepo(path.join(shop, "paid"), box.env, linkFile("p_backend")), stock = makeRepo(path.join(shop, "stock"), box.env), client = makeRepo(path.join(shop, "client"), box.env, linkFile("p_shop", OTHER));
+  const sent = wrote(paid);
+  assert.equal((await ask("phd sync --session", sent.sessionId)).project, "p_backend");
+  assert.equal((await runCli(["link", "--project", "p_backend"], { env: box.env, cwd: stock })).code, 0);
+  await phd("index");
+  const left = [stock, client].map((dir) => ({ dir, ...wrote(dir) }));
+  appendLines(sent.file, { cwd: paid, sessionId: sent.sessionId });
+  for (const dir of [paid, stock, client]) renameSync(dir, `${dir}-new`);
+  await phd("index");      // SKILL.md tells Claude to, after a folder has moved
+  fake.reset();
+  const stdout = await phd("sync", "--no-files");
+  for (const { sessionId } of left) assert.equal(fake.sessions.has(sessionId), false, stdout);
+  assert.equal(fake.calls("/api/claude/sync").filter((q) => q.body.sessionId === sent.sessionId).length, 0, "nor is one moved that was in its project already");
+  for (const { dir, sessionId, file } of [...left, { dir: paid, ...sent }]) {
+    for (const way of Object.keys(ways)) {
+      const r = await ask(way, sessionId);
+      assert.notEqual(r.project, "p_shop", `${way}: ${r.said}`);
+      // the one that was sent goes on to its own project, which is linked here
+      if (dir !== paid) assert.match(r.said, /That folder is not there any more, so phd cannot tell its project, and nothing was sent\./);
+    }
+    // Claude still runs in the folder that had this name
+    const input = JSON.stringify({ session_id: sessionId, transcript_path: file, cwd: dir, hook_event_name: "SessionStart", source: "resume" });
+    const hook = await runCli(["hook", "SessionStart"], { env: { ...box.env, CLAUDE_PROJECT_DIR: dir }, cwd: shop, input });
+    assert.deepEqual([hook.code, hook.stdout], [0, ""], `a hook takes ${dir} for the product`);
+  }
+});
+
+/** A question as Claude Code writes it: its text comes before the folder. */
+const behind = (text, { cwd, sessionId }) => JSON.stringify({ type: "user", message: { role: "user", content: text }, cwd, sessionId }) + "\n";
 
 /** A session in a second working copy beside the repository, which goes away after the merge. */
 function inWorktree(branch) {

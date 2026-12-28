@@ -76,16 +76,23 @@ const inPlace = (t) => t.dir === encodeCwd(t.cwd);
 
 const jsonString = (raw) => { try { return JSON.parse(`"${raw}"`); } catch { return null; } };
 
-/** `cwd` (and the branch) a transcript was recorded in — from its first lines, without parsing megabytes. */
+/**
+ * `cwd` (and the branch) a transcript was recorded in — from its first lines, without parsing megabytes.
+ * >>> RULE (#card1797): it reads on until a folder is named. In a line it stands behind the text of the message, and a first question with a
+ * picture in it is longer than the first piece. `shop/api` without a link then counted for the linked `shop-api`, because Claude Code has one
+ * name for both, and the conversation was sent.
+ */
 export function transcriptHead(file) {
   let fd;
   try { fd = openSync(file, "r"); } catch { return { cwd: null, gitBranch: null }; }
   try {
-    const buf = Buffer.alloc(262_144);
-    const text = buf.toString("utf8", 0, readSync(fd, buf, 0, buf.length, 0));
-    const cwd = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(text);
-    const branch = /"gitBranch":"((?:[^"\\]|\\.)*)"/.exec(text);
-    return { cwd: cwd ? jsonString(cwd[1]) : null, gitBranch: branch ? jsonString(branch[1]) || null : null };
+    for (let size = 262_144; ; size *= 4) {
+      const buf = Buffer.alloc(size), n = readSync(fd, buf, 0, size, 0), text = buf.toString("utf8", 0, n);
+      const cwd = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(text);
+      if (!cwd && n === size && size <= MAX_LINE_BYTES) continue;
+      const branch = /"gitBranch":"((?:[^"\\]|\\.)*)"/.exec(text);
+      return { cwd: cwd ? jsonString(cwd[1]) : null, gitBranch: branch ? jsonString(branch[1]) || null : null };
+    }
   } finally { closeSync(fd); }
 }
 
@@ -119,6 +126,23 @@ export function listTranscripts(env = process.env, { dirs = null } = {}) {
 }
 
 const within = (inner, outer) => inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep);
+const one = (dir) => dir.normalize("NFC");
+
+/**
+ * A folder that is gone counts for the linked one around it (`link`), as a worktree does after the merge. Had it a project of its own? What this
+ * computer remembers says so: where the session went before, the link of the folder, and what the last code index of `link` left out for that reason.
+ *
+ * >>> RULE (#card1797): then its sessions are not those of the folder around it. After a service was renamed or moved away, `phd sync` there and
+ * each hook of a session that still ran took them for the product, also those of a client's folder that was linked to another dashboard.
+ */
+export function hadOwnProject(state, { cwd, sessionId }, link) {
+  if (existsSync(cwd)) return false;
+  const sent = state.sessions[sessionId]?.projectId, { told, apart } = state.projects[link.project] ?? {};
+  const was = (dir) => one(dir) !== one(link.root) && within(one(dir), one(link.root)) && within(one(cwd), one(dir));
+  return (!!sent && sent !== link.project)
+    || Object.entries(state.links ?? {}).some(([dir, l]) => l.projectId && (l.projectId !== link.project || (link.url && !sameDashboard(l.url, link.url))) && was(dir))
+    || (told?.root === link.root && !!apart?.some((rel) => was(path.join(link.root, rel))));
+}
 
 /**
  * Transcripts of sessions that ran in `root` or a folder inside it.
@@ -131,12 +155,13 @@ const within = (inner, outer) => inner === outer || inner.startsWith(outer.endsW
  * or an app with a project of its own, keeps its sessions. One that belongs to another dashboard is never sent to this one.
  */
 export function transcriptsForRoot(env, root) {
-  const names = bothNames(root), one = (dir) => dir.normalize("NFC");
+  const names = bothNames(root);
   let dirs;
   try { dirs = readdirSync(claudeProjectsDir(env), { withFileTypes: true }).filter((d) => d.isDirectory() && names.some((n) => d.name === n || d.name.startsWith(n + "-"))).map((d) => d.name); } catch { return []; }
-  const known = readState(env).sessions, mine = findLink(root);
+  const state = readState(env), mine = findLink(root);
   const sameLink = (l) => l?.project === mine?.project && (!l?.url || !mine.url || sameDashboard(l.url, mine.url));
-  const found = listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(one(t.cwd), one(root)) && sameLink(findLink(t.cwd)) : names.includes(t.dir))).map((t) => ({ ...t, cwd: t.cwd ?? root }));
+  const itsOwn = (t) => { const l = findLink(t.cwd); return sameLink(l) && !(l && hadOwnProject(state, t, l)); };
+  const found = listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(state.sessions, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(one(t.cwd), one(root)) && itsOwn(t) : names.includes(t.dir))).map((t) => ({ ...t, cwd: t.cwd ?? root }));
   if (names.length === 1) return found;
   return found.filter((t) => inPlace(t) || !found.some((o) => o.sessionId === t.sessionId && inPlace(o)));
 }
@@ -165,7 +190,7 @@ export function sessionById(env, cfg, sessionId, root = null) {
   if (!t || noted) return t && { ...t, ...noted };
   if (!t.cwd) throw new Fail("This session does not say in which folder it ran, so phd cannot tell its project, and nothing was sent. Ask for it in the folder of its project.");
   const { link, found } = activeLink(t.cwd, cfg), ran = `This session ran in ${printable(t.cwd)}. That folder is`;
-  if (link) return { ...t, root: link.root, projectId: link.project };
+  if (link && !hadOwnProject(state, t, link)) return { ...t, root: link.root, projectId: link.project };
   const gone = !found && !existsSync(t.cwd), asked = root && activeLink(root, cfg).link;
   const before = gone && [...(asked ? [{ root: asked.root, projectId: asked.project }] : []), ...knownLinks(state, cfg)].find((l) => l.projectId === state.sessions[sessionId]?.projectId);
   if (before) return { ...t, ...before };
