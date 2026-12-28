@@ -62,7 +62,7 @@ function Manage({ type, targetId, app, kind, page }: Target) {
         pageId: selection === "page" ? page?.id : null, download,
       } : {}) });
     setBusy(false);
-    if (!reply.ok) { setError(refusal("Access was not changed.", reply)); return; }
+    if (!reply.ok && !(id && reply.status === 404)) { setError(refusal("Access was not changed.", reply)); return; }      // 404: revoked already, as this person wanted
     setEmail("");
     setDownload(false);
     reload();
@@ -112,7 +112,7 @@ export function GuestLinks() {
   const { data, failed, reload } = useFetched<{enabled: boolean; grants: Access[]}>("/api/shares");
   async function revoke(id: string) {
     const reply = await send("DELETE", "/api/shares?id=" + id);
-    if (!reply.ok) { toast(refusal("The link was not revoked.", reply), "error"); return; }
+    if (!reply.ok && reply.status !== 404) { toast(refusal("The link was not revoked.", reply), "error"); return; }      // as above
     toast("Access revoked.", "success");
     reload();
   }

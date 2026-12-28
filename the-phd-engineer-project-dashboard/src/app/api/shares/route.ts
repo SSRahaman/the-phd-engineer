@@ -53,9 +53,8 @@ export async function DELETE(req: Request) {
   if (!id.success) return fail("Invalid access ID");
   const docs = await getDocStore();
   const old = await docs.get<Grant>(SHARES, id.data);
-  if (old) {
-    await docs.delete(SHARES, id.data);
-    audit("guest.revoke", { actor: who.name, userId: who.userId, detail: old.email + " · " + old.type + " · " + old.title });
-  }
+  if (!old) return fail("This access was revoked already. Load the page again.", 404);
+  await docs.delete(SHARES, id.data);
+  audit("guest.revoke", { actor: who.name, userId: who.userId, detail: old.email + " · " + old.type + " · " + old.title });
   return json({ revoked: true });
 }

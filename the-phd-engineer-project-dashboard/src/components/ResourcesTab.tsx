@@ -166,7 +166,7 @@ function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
   }
   async function removeProduct() {
     const reply = await send("DELETE", url);
-    if (!reply.ok) return toast(failure("The product was not removed.", reply), "error");
+    if (!reply.ok && reply.status !== 404) return toast(failure("The product was not removed.", reply), "error");      // 404: it is gone, as this person wanted
     clearDrafts(owner, `resource/${entry.code}`);
     onBack();
   }

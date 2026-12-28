@@ -4,10 +4,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { at, ask, DONE, everything, refuses, SAVED, store } = await import("./wrongWorld");
+const { at, ask, DELETED, DONE, everything, refuses, SAVED, store } = await import("./wrongWorld");
 const { getAttachment, setAttachmentProject } = await import("../src/lib/attachments");
 const { cleanPath, getDevice, linkDevicePath } = await import("../src/lib/devices");
+const { asSeen } = await import("../src/lib/fileName");
 
+at.product = "gcp:cloud_run";
 const folder = (letters: number) => `/${"a".repeat(letters - 1)}`;
 const skillMd = "---\nname: till-rules\ndescription: How the till counts. Use it for the till.\n---\n# Till\n";
 
@@ -26,6 +28,23 @@ refuses([
   ["more folders than a computer has", "PATCH", "devices/[id]", "mac", { paths: Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`p${i}`, "/x"])) }, /^These are 501 folders, and 500 is the most\. Nothing was saved\.$/],
   ["a name of spaces", "PATCH", "devices/[id]", "mac", { name: "   " }, SAVED],
   ["a switch in words", "PATCH", "devices/[id]", "mac", { offline: "yes" }, /^offline must be true or false\. Nothing was saved\.$/],
+
+  // The Drive. The first ones are settled by the names that a route takes, and stand here because files were lost with them.
+  ["both files, in another word", "POST", "drive/upload", "none", "bytes", SAVED, "?name=a.md&taken=keep"],
+  ["a folder under another name", "POST", "drive/upload", "none", "bytes", DONE, "?name=a.md&folder=x"],
+  ["a folder under another name", "POST", "drive/folder", "none", { name: "Plans", parent: "x" }, DONE],
+  ["words under another name, which made an empty file", "POST", "drive/doc", "none", { name: "plan", text: "My words" }, DONE],
+  ["words with no name", "POST", "drive/doc", "none", { content: "My words" }, SAVED],
+  ["words under a name of spaces", "POST", "drive/doc", "none", { name: "  ", content: "My words" }, /^The name is empty\. Nothing was saved\.$/],
+  ["an earlier text that is no text", "POST", "drive/doc", "none", { name: "plan", content: "My words", was: ["Older words"] }, /^was must be a text\. Nothing was saved\.$/],
+  ["an earlier text that is no text", "PUT", "resources/[code]", "product", { markdown: "My words", was: 5 }, /^was must be a text\. Nothing was saved\.$/],
+  ["a name of spaces", "PATCH", "drive/[id]", "none", { name: "  " }, /^The name is empty\. Nothing was saved\.$/],
+  ["a folder's name that is too long", "POST", "drive/folder", "none", { name: "n".repeat(161) }, /^The name is too long: 161 characters, and 160 is the most\. Nothing was saved\.$/],
+  ["a file's name that is too long with its ending", "POST", "drive/doc", "none", { name: "n".repeat(159), content: "Words" }, /^The name is too long: 162 characters, and 160 is the most\. Nothing was saved\. Its ending \.md counts too\.$/],
+
+  // Switches.
+  ["a deletion of what is used, in words", "DELETE", "files", "none", { ids: [{ kind: "asset", id: "LOGO" }], force: "no" }, DELETED],
+  ["auto-sync in words", "PATCH", "skills/[name]", "skill", { autoInstall: "on" }, SAVED],
 
   // A skill. Its request waits for the owner, who would review a version without one of the two texts.
   ["two files of one path", "PUT", "skills/[name]/text", "skill", { files: [{ path: "a.md", content: "First" }, { path: "a.md", content: "Second" }] }, /^a\.md .*twice.*Nothing was saved\.$/],
@@ -85,6 +104,36 @@ test("what `phd` sends by itself is stored whole or left out, and never cut: a f
   assert.equal((await ask("POST", "agent/link", "", { deviceId: "dev-unknown", projectId: at.site, path: folder(4097) })).status, 404);
 });
 
+test("one number for every name in the Drive: 160 letters, for a new folder, a new name and a document with its ending", async () => {
+  const name = "ü".repeat(160);
+  const made = await ask("POST", "drive/folder", "", { name, parentId: null, color: null });
+  assert.deepEqual([made.status, made.body.name], [201, asSeen(name)]);
+  assert.equal((await ask("PATCH", "drive/[id]", String(made.body.id), { name: "n".repeat(160) })).status, 200);
+  const doc = await ask("POST", "drive/doc", "", { name: "n".repeat(157), content: "Words", parentId: String(made.body.id) });
+  assert.deepEqual([doc.status, doc.body.name], [201, `${"n".repeat(157)}.md`]);
+  // Keep both puts a number on top of the 160. The page sends that name along with an edit.
+  const two = await ask("POST", "drive/upload", "", "Words", `?name=${"n".repeat(157)}.md&taken=both&parent=${made.body.id}`), id = String(two.body.id);
+  assert.ok(String(two.body.name).length > 160, String(two.body.name));
+  const edit = await ask("POST", "drive/doc", "", { id, name: two.body.name, content: "Better words", was: "Words", parentId: made.body.id });
+  assert.deepEqual([edit.status, edit.body.id, edit.body.name], [201, id, two.body.name], edit.error);
+});
+
+test("a star is set and taken away, and in words it is refused", async () => {
+  const { getDocStore } = await import("../src/lib/store"), { CLAUDE_SESSIONS } = await import("../src/lib/store/collections");
+  const id = "11111111-2222-4333-8444-555555555555", star = (body: object) => ask("PATCH", "claude/sessions/[id]", id, body);
+  await (await getDocStore()).create(CLAUDE_SESSIONS, id, { projectId: at.bench, deviceId: at.mac, title: "Till", lastAt: "2026-12-01T00:00:00.000Z", turns: 1 });
+  const starred = async () => (await store.listClaudeSessionMarks([id]))[0]?.starred ?? false;
+  assert.equal((await star({ starred: true })).status, 200);
+  for (const wrong of ["no", 0, null]) {
+    const r = await star({ starred: wrong, name: "New name" });
+    assert.deepEqual([r.status, r.error], [400, "starred must be true or false. Nothing was saved."]);
+  }
+  assert.equal(await starred(), true);
+  assert.equal((await store.listClaudeSessionMarks([id]))[0]?.name ?? null, null, "the name beside it was not saved either");
+  assert.equal((await star({ starred: false })).status, 200);
+  assert.equal(await starred(), false);
+});
+
 test("a call that takes a file out of a skill is sent again after its answer was lost: it is no new version and no error", async () => {
   const put = (body: object) => ask("PUT", "skills/[name]/text", at.skill, body);
   const first = await put({ files: [{ path: "SKILL.md", content: skillMd }, { path: "old.md", content: "Old" }], mode: "replace" });
@@ -97,4 +146,14 @@ test("a call that takes a file out of a skill is sent again after its answer was
   // Other words in the same call are another call, and the file that it names is not there.
   assert.match((await put({ ...call, files: [{ path: "new.md", content: "Newer" }] })).error, /^old\.md is not in this skill/);
   assert.equal((await put({ files: [{ path: "a.md", content: "A" }], remove: ["new.md", "new.md"] })).status, 200, "named twice, and there");
+});
+
+test("DELETE of what is not there answers 404 with a sentence, and changes nothing", async () => {
+  const none = "0".repeat(32), was = await everything();
+  for (const [route, id, query] of [["drive/[id]", none, ""], ["assets/[id]", none, ""], ["resources/[code]", "gcp:no_such_product", ""], ["shares", "", `?id=${none}`], ["devices/[id]", "dev-not-there", ""]] as const) {
+    const r = await ask("DELETE", route, id, undefined, query);
+    assert.equal(r.status, 404, `${route} answered ${r.status}`);
+    assert.match(r.error, /^[A-Z].*\.$/, route);
+  }
+  assert.equal(await everything(), was);
 });

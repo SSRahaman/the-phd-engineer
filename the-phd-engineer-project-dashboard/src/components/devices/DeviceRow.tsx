@@ -81,7 +81,7 @@ export function DeviceRow({ device: d }: { device: DeviceRowData }) {
     setBusy(true);
     const reply = await send<Removed>("DELETE", `/api/devices/${d.id}`);
     setBusy(false);
-    if (!reply.ok) { toast(failure("The device was not removed.", reply), "error"); return; }
+    if (!reply.ok && reply.status !== 404) { toast(failure("The device was not removed.", reply), "error"); return; }      // 404: it is gone, as this person wanted
     if (reply.data?.openKey || reply.data?.alsoOut?.length) { setRemoved(reply.data); return; }   // the list is read again when the window closes
     toast(`${d.name} was removed and signed out.`, "success");
     refresh();

@@ -73,6 +73,8 @@ function NodeIcon({ n, size }: { n: Node; size: number }) {
   if (isText(n)) return <FileText size={size} aria-hidden />;
   return <FileIcon size={size} aria-hidden />;
 }
+/** The longest name in the Drive, with its ending: the same for a new folder, a new file and another name. */
+const NAME = 160;
 /** Its time is in the address: the browser keeps a file for a while, and gave the older one after a new version. */
 const address = (n: Node) => `/api/drive/${n.id}/raw?v=${encodeURIComponent(n.updatedAt)}`;
 
@@ -181,14 +183,15 @@ export function DriveManager() {
   }
   async function remove(n: Node) {
     const reply = await request("DELETE", `/api/drive/${n.id}`, undefined, LONG_MS);
-    if (!reply.ok) { toast(failure(`${n.name} was not deleted.`, reply), "error"); return; }
+    // 404: somebody else deleted it before, or the answer to the first press was lost. It is gone, as this person wanted.
+    if (!reply.ok && reply.status !== 404) { toast(failure(`${n.name} was not deleted.`, reply), "error"); return; }
     if (preview?.node.id === n.id) setPreview(null);
     clearDrafts(owner, `drive/${n.id}`);
     reload();
   }
 
   const nameOf = (n: Node) => renaming?.id === n.id ? (
-    <input autoFocus className="input input-sm" aria-label={`New name for ${n.name}`} value={renaming.name} readOnly={renaming.busy}
+    <input autoFocus className="input input-sm" aria-label={`New name for ${n.name}`} value={renaming.name} maxLength={NAME} readOnly={renaming.busy}
       onChange={(e) => setRenaming({ id: n.id, name: e.target.value })} onBlur={() => void rename(n)}
       onKeyDown={(e) => { if (e.key === "Enter") void rename(n); if (e.key === "Escape") setRenaming(null); }} />
   ) : null;
@@ -217,8 +220,8 @@ export function DriveManager() {
         actions={
           <>
             {parentId && !searching && <ShareAccess type="folder" targetId={parentId} />}
-            <PromptButton className="btn" label="Folder name" placeholder="Folder name" submitLabel="Create" onSubmit={addFolder}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
-            <PromptButton className="btn" label="File name" placeholder="File name" defaultValue="Untitled.md" submitLabel="Create" onSubmit={addDoc}><Plus size={14} aria-hidden /> New markdown file</PromptButton>
+            <PromptButton className="btn" label="Folder name" placeholder="Folder name" maxLength={NAME} submitLabel="Create" onSubmit={addFolder}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
+            <PromptButton className="btn" label="File name" placeholder="File name" defaultValue="Untitled.md" maxLength={NAME} submitLabel="Create" onSubmit={addDoc}><Plus size={14} aria-hidden /> New markdown file</PromptButton>
             <button type="button" className="btn btn-primary" onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Upload</button>
             <input ref={picker} type="file" hidden multiple onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void upload(files); e.target.value = ""; }} />
           </>

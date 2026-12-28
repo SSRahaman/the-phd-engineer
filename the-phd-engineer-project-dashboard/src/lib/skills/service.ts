@@ -382,7 +382,7 @@ export async function publishAll(who: Who): Promise<{ published: { name: string;
 export async function setSkillAutoSync(input: unknown, enabled: unknown, who: Who) {
   requireOwner(who);
   if (!Array.isArray(input) || !input.length || input.length > 2000 || typeof enabled !== "boolean")
-    throw skillError("bad_request", "Choose published skills and whether to enable auto-sync.");
+    throw skillError("bad_request", "Choose published skills and whether to enable auto-sync. Nothing was saved.");
   const names = [...new Set(input.map(requireName))];
   const store = await getDocStore();
   const failed: string[] = [];
@@ -415,7 +415,7 @@ export async function patchSkill(name: string, change: { tags?: unknown; autoIns
     patch.tags = tags;
   }
   if (change.autoInstall !== undefined) {
-    if (typeof change.autoInstall !== "boolean") throw skillError("bad_request", "autoInstall is true or false.");
+    if (typeof change.autoInstall !== "boolean") throw skillError("bad_request", "autoInstall must be true or false. Nothing was saved.");
     patch.autoInstall = change.autoInstall;
     if (change.autoInstall !== skill.autoInstall) audit("skill.auto_install", { actor: who.name, userId: who.userId, detail: `${skill.name}: ${change.autoInstall ? "auto-sync enabled" : "manual only"}` });
   }

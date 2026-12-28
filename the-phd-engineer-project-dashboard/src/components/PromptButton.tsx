@@ -12,12 +12,14 @@ import { useFocusBack } from "./ui/useFocusBack";
   >>> Answered or given up, the button takes the focus back, as in ConfirmButton.tsx (#card1721). Not from somebody who went on
   to another field while the server was working.
 */
-export function PromptButton({ onSubmit, label, placeholder, defaultValue = "", submitLabel = "Save", className = "btn", children }: {
+export function PromptButton({ onSubmit, label, placeholder, defaultValue = "", maxLength, submitLabel = "Save", className = "btn", children }: {
   onSubmit: (value: string) => void | Promise<boolean>;
   /** What is being asked for — the input's accessible name. */
   label: string;
   placeholder?: string;
   defaultValue?: string;
+  /** What the server takes. The shell tells of a paste that is longer (ui/pasteFits.ts). */
+  maxLength?: number;
   submitLabel?: string;
   className?: string;
   children: ReactNode;
@@ -44,7 +46,7 @@ export function PromptButton({ onSubmit, label, placeholder, defaultValue = "", 
   };
   return (
     <span ref={part} className="cluster">
-      <input ref={field} className="input input-sm w-short" autoFocus aria-label={label} placeholder={placeholder} value={value} readOnly={busy}
+      <input ref={field} className="input input-sm w-short" autoFocus aria-label={label} placeholder={placeholder} maxLength={maxLength} value={value} readOnly={busy}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit(); } if (e.key === "Escape") { e.stopPropagation(); if (!busy) close(); } }} />
       <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void submit()}>{submitLabel}</button>
