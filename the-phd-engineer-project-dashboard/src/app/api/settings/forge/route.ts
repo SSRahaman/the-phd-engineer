@@ -4,7 +4,7 @@ import { accountsInUse } from "@/lib/appAccounts";
 import { getStore } from "@/lib/store";
 import { tokenTail } from "@/lib/secret";
 import { validateForgeToken, envToken, bindingOrigin, sealForgeToken, credentialsWithOrigin } from "@/lib/forgeAuth";
-import { json, fail, guard, readJson, withBody, notText, tooLong } from "@/lib/api";
+import { json, fail, guard, readJson, withBody, notOneOf, notText, tooLong } from "@/lib/api";
 
 /*
   >>> RULE: the vault is an admin's. The proxy already holds /api/settings to admin when sign-in is
@@ -32,17 +32,20 @@ export async function GET(req: Request) {
  * (to confirm it works + capture the username), then AES-256-GCM encrypted together with that
  * origin — the only place it will ever be sent. The raw token is never returned.
  * `tokenType` = fine-grained | classic (GitHub) | pat (GitLab).
+ * `action: "test"` only checks the token. >>> RULE: any other word there is refused. "Test" was meant as a check, and the token
+ * was saved (#card1797).
  */
 export const POST = (req: Request) => withBody(() => add(req));
 async function add(req: Request) {
   const denied = await guard(req, "admin"); if (denied) return denied;
   const b = await readJson<{ label?: string; host?: string; tokenType?: string; token?: string; action?: string; serverUrl?: string }>(req, { label: 1, host: 1, tokenType: 1, token: 1, action: 1, serverUrl: 1 });
-  const wrong = notText(b, "label") ?? tooLong("The name", b.label?.trim(), 80); if (wrong) return wrong;
-  const host = b.host === "gitlab" ? "gitlab" : b.host === "github" ? "github" : null;
-  if (!host) return fail("host must be github or gitlab");
-  if (typeof b.token !== "string" || b.token.trim().length < 8) return fail("a valid token is required");
+  const wrong = notText(b, "label", "serverUrl") ?? tooLong("The name", b.label?.trim(), 80) ?? notOneOf("host", b.host ?? null, ["github", "gitlab"])
+    ?? (b.host === "gitlab" ? notOneOf("tokenType", b.tokenType, ["pat"]) : null) ?? notOneOf("action", b.action, ["test"]);
+  if (wrong) return wrong;
+  const host = b.host as "github" | "gitlab";
+  if (typeof b.token !== "string" || b.token.trim().length < 8) return fail("Enter a valid token. Nothing was saved.");
   const bound = bindingOrigin(host, b.serverUrl);
-  if ("error" in bound) return fail(bound.error);
+  if ("error" in bound) return fail(`${bound.error} Nothing was saved.`);
   if (host === "github" && b.tokenType === "oauth") return fail("Use Connect GitHub for OAuth.");
   if (host === "github") return saveGithubCredential({
     token: b.token, method: b.tokenType ?? "fine-grained", label: b.label, checkOnly: b.action === "test",

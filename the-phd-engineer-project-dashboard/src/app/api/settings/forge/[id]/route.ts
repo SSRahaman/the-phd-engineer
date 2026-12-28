@@ -1,6 +1,7 @@
 import { getStore } from "@/lib/store";
-import { json, guard, fail, person, readJson, withBody } from "@/lib/api";
+import { json, guard, fail, person, readJson, withBody, notOneOf, notText } from "@/lib/api";
 import { fromOurPages } from "@/lib/auth/http";
+import { bindingOrigin } from "@/lib/forgeAuth";
 import { forgetGithubStatus } from "@/lib/githubHealth";
 import { saveGithubCredential } from "@/lib/githubCredentials";
 
@@ -13,10 +14,12 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (!fromOurPages(req)) return fail("Cross-site request refused.", 403);
   const { id } = await ctx.params;
   return withBody(async () => {
-    const body = await readJson(req, { host: 1, serverUrl: 1, label: 1, tokenType: 1, token: 1, action: 1 }, 8192);
-    if (body?.host !== undefined && body.host !== "github") return fail("Choose a GitHub account.");
-    return saveGithubCredential({ id, method: body?.tokenType, token: body?.token,
-      label: body?.label, checkOnly: body?.action === "test" });
+    const body = await readJson<{ host?: unknown; serverUrl?: string; label?: unknown; tokenType?: unknown; token?: unknown; action?: unknown }>(req, { host: 1, serverUrl: 1, label: 1, tokenType: 1, token: 1, action: 1 }, 8192);
+    const wrong = notOneOf("host", body.host, ["github"]) ?? notText(body, "serverUrl") ?? notOneOf("action", body.action, ["test"]);
+    if (wrong) return wrong;
+    const bound = bindingOrigin("github", body.serverUrl);
+    if ("error" in bound) return fail(`${bound.error} Nothing was saved.`);
+    return saveGithubCredential({ id, method: body.tokenType, token: body.token, label: body.label, checkOnly: body.action === "test" });
   });
 }
 

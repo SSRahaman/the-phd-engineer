@@ -1,4 +1,4 @@
-import { fail, person, readJson, withBody } from "@/lib/api";
+import { fail, notOneOf, person, readJson, withBody } from "@/lib/api";
 import { fromOurPages } from "@/lib/auth/http";
 import { saveGithubCredential } from "@/lib/githubCredentials";
 
@@ -9,7 +9,8 @@ export async function POST(req: Request) {
   if (!fromOurPages(req)) return fail("Cross-site request refused.", 403);
   return withBody(async () => {
     const body = await readJson(req, { accessToken: 1, label: 1, source: 1, repo: 1 }, 8192);
-    return saveGithubCredential({ token: body?.accessToken, method: "oauth", label: body?.label,
-      repo: body?.source === "settings" ? undefined : (body?.repo ?? null) });
+    // The panel of the accounts names no repository. One that is named is always checked.
+    return notOneOf("source", body.source, ["settings"]) ?? saveGithubCredential({ token: body.accessToken, method: "oauth", label: body.label,
+      repo: body.repo ?? (body.source === "settings" ? undefined : null) });
   });
 }

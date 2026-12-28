@@ -3,25 +3,42 @@
  * program that asked for "readonly" could write, a limit of one browser was no limit, and the token of a private server went to
  * gitlab.com. `wrongWorld.ts` has the workspace that every row leaves as it was.
  */
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-const { ask, at, documents, DONE, refuses, SAVED } = await import("./wrongWorld");
+const { ask, at, documents, DONE, refuses, SAVED, store } = await import("./wrongWorld");
 const { startSession } = await import("../src/lib/auth/sessions");
 const { findTokenByRaw, mintToken } = await import("../src/lib/auth/tokens");
 const { pkceChallenge } = await import("../src/lib/auth/crypto");
+const { sealForgeToken } = await import("../src/lib/forgeAuth");
 const oauth = await import("../src/lib/auth/oauthServer");
 const deviceCode = await import("../src/app/api/oauth/device/code/route"), token = await import("../src/app/api/oauth/token/route");
 
+type Body = Record<string, unknown>;
 const BACK = "http://localhost:7777/callback", VERIFIER = "v".repeat(64);
 /** What the consent page sends. "CLIENT" is the id of the app, as `refuses` fills it in. */
 const CONSENT = { client_id: "CLIENT", redirect_uri: BACK, response_type: "code", scope: "read", code_challenge: pkceChallenge(VERIFIER), code_challenge_method: "S256", state: "s", approve: true };
 
+/** What a program sends to `/api/oauth`. */
+const post = (handler: (r: Request) => Promise<Response>, sent: Body, type = "application/json") => handler(new Request("https://phd.example.com/api/oauth", {
+  method: "POST", headers: { "content-type": type }, body: type === "application/json" ? JSON.stringify(sent) : new URLSearchParams(sent as Record<string, string>).toString(),
+}));
+
+/** GitHub and GitLab: whoever is asked is written down, and says that every token is right. */
+const realFetch = globalThis.fetch;
+const asked: string[] = [];
+globalThis.fetch = (async (url: string | URL | Request) => {
+  asked.push(String(url));
+  return Response.json({ id: 7, login: "ada-dev", username: "ada-dev" }, { headers: { "x-oauth-scopes": "repo" } });
+}) as typeof fetch;
+after(() => { globalThis.fetch = realFetch; });
+
 before(async () => {
   const app = await oauth.registerClient({ name: "An app", redirectUris: [BACK], ip: null });
+  const account = await store.createForgeCredential({ label: "Work", host: "github", tokenType: "classic", tokenEnc: sealForgeToken("a-made-up-token", "https://api.github.com", "7"), tokenTail: "oken", username: "ada-dev" });
   assert.ok("client" in app);
   for (let i = 0; i < 2; i++) await startSession(at.bob, new Request("https://phd.example.com/login"));
   await mintToken({ kind: "oauth_refresh", name: "An app", userId: at.bob, scopes: ["read"], clientId: app.client.id, family: "fam_bob" });
-  at.client = app.client.id;
+  Object.assign(at, { client: app.client.id, account: account.id });
 });
 
 refuses([
@@ -34,6 +51,18 @@ refuses([
   ["a switch in words", "PUT", "access/sign-in", "none", { sessionDays: 7, multipleSessions: "no" }, SAVED],
   ["a limit of one browser", "PUT", "access/sign-in", "none", { sessionDays: 7, maxSessions: 1 }, SAVED],
   ["a sign-in of a year", "PUT", "access/sign-in", "none", { maxSessions: 3, sessionDays: 365 }, SAVED],
+  // Accounts at GitHub and GitLab.
+  ["the address of the own server, misspelt", "POST", "settings/forge", "none", { host: "gitlab", tokenType: "pat", token: "glpat-made-up", serverurl: "https://git.example.com" }, DONE],
+  ["the address of the own server as a list", "POST", "settings/forge", "none", { host: "gitlab", tokenType: "pat", token: "glpat-made-up", serverUrl: ["https://git.example.com"] }, SAVED],
+  ["a check, written with a capital", "POST", "settings/forge", "none", { host: "gitlab", tokenType: "pat", token: "glpat-made-up", action: "Test" }, SAVED],
+  ["a check in another word", "POST", "settings/forge", "none", { host: "github", tokenType: "classic", token: "ghp_made_up", action: "check" }, SAVED],
+  ["a kind of token that GitLab does not have", "POST", "settings/forge", "none", { host: "gitlab", tokenType: "classic", token: "glpat-made-up" }, SAVED],
+  ["a kind of token that GitHub does not have", "POST", "settings/forge", "none", { host: "github", tokenType: "pat", token: "ghp_made_up" }, SAVED],
+  ["another provider", "POST", "settings/forge", "none", { host: "GitHub", tokenType: "classic", token: "ghp_made_up" }, SAVED],
+  ["a check, written with a capital", "PATCH", "settings/forge/[id]", "account", { tokenType: "classic", token: "ghp_made_up", action: "Test" }, SAVED],
+  ["another provider", "PATCH", "settings/forge/[id]", "account", { host: "gitlab", tokenType: "classic", token: "ghp_made_up" }, SAVED],
+  ["another server", "PATCH", "settings/forge/[id]", "account", { serverUrl: "https://git.example.com", tokenType: "classic", token: "ghp_made_up" }, SAVED],
+  ["the settings, written with a capital", "POST", "settings/forge/github", "none", { source: "Settings", accessToken: "gho_made_up" }, SAVED],
   // What every route does since `readJson` and `wrongQuery` know the names (lib/api.ts).
   ["permissions under a wrong name", "POST", "access/tokens", "none", { name: "CI", scopes: ["read"] }, DONE],
   ["an end under a wrong name", "POST", "access/tokens", "none", { name: "CI", scope: "read", expiresIn: 7 }, DONE],
@@ -46,11 +75,9 @@ refuses([
   ["days under a wrong name beside a right one", "PUT", "files/settings", "none", { binRetentionDays: 365, attachmentRetention: 0 }, DONE],
 ]);
 
-/* ── what a program may do ── */
+test("nobody was asked with one of these tokens", () => assert.deepEqual(asked, []));
 
-const post = (handler: (r: Request) => Promise<Response>, sent: Record<string, unknown>, type = "application/json") => handler(new Request("https://phd.example.com/api/oauth", {
-  method: "POST", headers: { "content-type": type }, body: type === "application/json" ? JSON.stringify(sent) : new URLSearchParams(sent as Record<string, string>).toString(),
-}));
+/* ── what a program may do ── */
 
 test("a permission that nobody knows is no permission, and what programs send by themselves asks for nothing", () => {
   for (const scope of ["readonly", "READ", "read-only", "admin", "readonly offline_access", '["read"]', ["read"], 5, true, {}]) assert.equal(oauth.parseScope(scope), null, JSON.stringify(scope));

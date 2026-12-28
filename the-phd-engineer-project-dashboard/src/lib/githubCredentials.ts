@@ -21,7 +21,7 @@ type Input = { id?: string; token: unknown; method: unknown; label?: unknown; ch
 
 /** Validate before changing anything. The old token may have already expired. */
 export async function saveGithubCredential({ id, token: raw, method, label, checkOnly, repo }: Input) {
-  if (method !== "classic" && method !== "fine-grained" && method !== "oauth") return fail("Choose a GitHub access method.");
+  if (method !== "classic" && method !== "fine-grained" && method !== "oauth") return fail("tokenType must be one of: fine-grained, classic, oauth. Nothing was saved.");
   if (method === "oauth" && !firebaseGithubClient()) return fail("GitHub OAuth is unavailable.", 409);
   const words = { label: label as string | undefined }, wrong = notText(words, "label") ?? tooLong("The name", words.label?.trim(), 80); if (wrong) return wrong;
   const token = typeof raw === "string" ? raw.trim() : "";
