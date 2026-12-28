@@ -53,6 +53,20 @@ The tool looks first. The route compares once more in the write (`fromColumnId`,
 - **Not checked:** title, kind, tags, priority and app of a card; name, addresses, framework and colour of a project; the descriptions of features, the palette, an icon and the tags of a picture. There the last change of Claude's counts. A person's form names all its fields ([Releases](Releases.md)).
 - **One version for the four texts of a project,** because one call can bring several. When a person changed another of the four meanwhile, Claude is asked too, and sends the call again with the new version (#card1562).
 - **A late copy of a move is carried out** when the card is back in the lane it names. Nothing in the call tells the two apart.
+- **A place beyond the last card is the end of the lane,** also a very large number.
+
+## What a call may contain
+
+`argumentsOf()` in `src/lib/mcp/rpc.ts` holds every call against the schema of its tool, before the tool runs. What it cannot use is said back with the name of the field, and nothing is done (#card1720, #card1797).
+
+| The call has | What happens |
+| --- | --- |
+| A name the tool does not know, or a value of another kind | It is said back. The sentence never repeats a text, only a name |
+| `null`, also inside a list or a map | It counts as left out. An empty text is what takes a text away |
+| A whole number for a text, or a number in quotes | It is taken as what the schema asks for |
+| One of the fixed words with blanks around it | It is that word. A new card with the priority `none` has no priority |
+| Blanks or line breaks around a name, a title or an id | They are left out |
+| Blanks or line breaks around a text | They are kept: an indented first line is code in Markdown |
 
 ## An argument that a local tool does not know
 

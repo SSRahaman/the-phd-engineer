@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getStore } from "@/lib/store";
-import { ToolError, need, opt, whole } from "@/lib/mcp/rpc";
+import { ToolError, need, opt, optText, whole } from "@/lib/mcp/rpc";
 import { doneLane } from "@/lib/boardLanes";
 import { fmtRelative } from "@/lib/fmt";
 import { cardText } from "@/lib/sanitize";
@@ -21,6 +21,8 @@ import type { Call } from "./tools";
  * compares once more as it writes (`fromColumnId`, `bodyWas`, `textWas`). Its 409 means: look again.
  */
 const LOOKS = 5;
+/** The largest place in a lane that the route takes. Whoever names a larger one means the end. */
+const MAX_PLACE = 100_000;
 const isStale = (e: unknown): boolean => e instanceof ToolError && e.status === 409;
 
 /* ── moves ────────────────────────────────────────────────────────────────────────────── */
@@ -61,7 +63,7 @@ async function staysThere(card: Card, here: BoardColumn | undefined, from: strin
  * - Without `from`, as an older client calls: it moves as before, but never out of the last lane.
  */
 export async function moveCard(call: Call, id: string, args: Record<string, unknown>): Promise<void> {
-  const lane = need(args, "lane"), from = opt(args, "from"), said = opt(args, "note"), place = whole(args, "position") ?? 0;
+  const lane = need(args, "lane"), from = opt(args, "from"), said = optText(args, "note"), place = whole(args, "position") ?? 0;
   for (let look = 1; ; look++) {
     const { card, lanes } = await onItsBoard(id);
     const here = lanes.find((l) => l.id === card.columnId);
@@ -78,7 +80,7 @@ export async function moveCard(call: Call, id: string, args: Record<string, unkn
     } else if (elsewhere || (from === undefined && here && here === doneLane(lanes))) throw await staysThere(card, here, from);
     try {
       await call(patchCard, "PATCH", `/api/cards/${id}`, {
-        params: { id }, body: { toColumnId: to?.id ?? lane, fromColumnId: card.columnId, toPosition: place, note, brief: false },
+        params: { id }, body: { toColumnId: to?.id ?? lane, fromColumnId: card.columnId, toPosition: place > MAX_PLACE ? "end" : place, note, brief: false },
       });
       return;
     } catch (e) { if (!isStale(e) || look === LOOKS) throw e; }
