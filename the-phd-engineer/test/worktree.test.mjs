@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, w
 import path from "node:path";
 import { receiveAll } from "../lib/commands/docs.mjs";
 import { isWorktreeOf, ownFolder } from "../lib/git.mjs";
-import { scanBench } from "../lib/index/frappe.mjs";
+import { appOf, scanBench } from "../lib/index/frappe.mjs";
 import { rememberLink } from "../lib/project.mjs";
 import { readState, updateState } from "../lib/state.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
@@ -386,6 +386,13 @@ test("a session in a worktree that lies beside its app in apps works on that app
     await pc.claude("UserPromptSubmit", trees[folder], { prompt: "What is open?" });
     assert.deepEqual([fake.calls("/api/agent/briefing").at(-1).query.app, fake.prompts.at(-1).app], [name, name], folder);
   }
+  // `bench get-app --soft-link` leaves a link in apps, and the list of the bench passes over it. Its worktree is what the list has then
+  const pay = app(path.join(pc.box.root, "sources"), env, "pay_app");
+  symlinkSync(pay, path.join(bench, "apps/pay_app"));
+  pc.worktree(pay, "fix", path.join(bench, "apps/pay_fix"));
+  const listed = (await scanBench(bench)).apps.map((a) => a.name);
+  assert.deepEqual(listed, ["frappe", "hr_tools", "pay_fix", "sales_app"]);
+  for (const folder of ["frappe", "hr_tools", "hr_fix", "sales_app", "pay_fix"]) assert.ok(listed.includes(await appOf(bench, folder)), `${folder}: the pages show a note for this app`);
 });
 
 test("on a computer that never linked the project phd docs sync names the folder where phd link helps, from a worktree and from an app of a bench too (#card1717)", async () => {

@@ -73,6 +73,9 @@ export async function gitDirs(appDir) {
   return { own, shared };
 }
 
+/** The folders in `apps/` that can be an app of the bench. A link (`bench get-app --soft-link`) is none here: nothing follows it. */
+const foldersIn = async (bench) => (await readdir(path.join(bench, "apps"), { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && isAppName(d.name)).map((d) => d.name);
+
 /** `gitDirs` of the folders `names` in `apps/`, by their real ways: over a symbolic link two of them would not be the same. */
 const reposOf = (bench, names) => Promise.all(names.map(async (name) => {
   const real = (dir) => realpath(dir).catch(() => dir), { own, shared } = await gitDirs(path.join(bench, "apps", name));
@@ -89,14 +92,13 @@ export async function appsAmong(bench, names) {
 }
 
 /**
- * The app that the folder `name` in `apps/` belongs to: `name`, or the app beside it whose second working copy it is (`appsAmong`).
+ * The app that the folder `name` in `apps/` belongs to: `name`, or the app beside it whose second working copy it is. It looks where
+ * `scanBench` looks: the pages take their apps from that list, and a note for any other one is on none of them.
  * >>> RULE: it reads files and asks Git nothing. A hook waits for the answer before it asks for the brief.
  */
 export async function appOf(bench, name) {
   const [{ own, shared }] = await reposOf(bench, [name]);
-  if (own === shared) return name;
-  const beside = await readdir(path.join(bench, "apps")).catch(() => []);
-  return (await reposOf(bench, beside.filter(isAppName))).find((a) => a.own === shared)?.name ?? name;
+  return own === shared ? name : (await reposOf(bench, await foldersIn(bench))).find((a) => a.own === shared)?.name ?? name;
 }
 
 /** Current branch from an app's `HEAD` (`ref: refs/heads/<branch>`). */
@@ -206,10 +208,8 @@ export const isBenchOrApp = async (dir) => Boolean(await benchContext(dir)) || a
  */
 export async function scanBench(root) {
   if (!(await isBench(root))) return null;
-  const folders = (await readdir(path.join(root, "apps"), { withFileTypes: true }).catch(() => []))
-    .filter((d) => d.isDirectory() && !d.name.startsWith(".") && isAppName(d.name)).map((d) => d.name);
   const apps = [];
-  for (const name of (await appsAmong(root, folders)).slice(0, 80)) {
+  for (const name of (await appsAmong(root, await foldersIn(root))).slice(0, 80)) {
     const appDir = path.join(root, "apps", name);
     const remotes = await gitRemotes(appDir);
     const raw = remotes.origin ?? remotes.upstream ?? Object.values(remotes)[0] ?? null;
