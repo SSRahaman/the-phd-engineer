@@ -104,7 +104,7 @@ export async function upkeep({ api, cfg, env = process.env, root: from, projectI
     // >>> RULE: an index that fails is not walked and sent again at every answer. After a day, or by hand.
     if (due && (byHand || claimSlot(projectId, "indexTriedAt", DAY_MS, env))) {
       if (!news) shown = await sentLater({ api, cfg, projectId, since: known.indexedAt });
-      if (!shown) { await pushIndex({ api, cfg, env, root, projectId, onPhase }); return { sent: "index", bench: !!facet }; }
+      if (!shown) { await pushIndex({ api, cfg, env, root, projectId, changedOnly: true, onPhase }); return { sent: "index", bench: !!facet }; }
       // Without a mark nobody knows what changed here. So what is here now counts as sent, and only news go up from here on.
       if (facet) mark ??= benchMark(facet);
       note(env, projectId, root, { phd: agentVersion(), ...(facet && { bench: mark, own: ownApps(facet), app: known.frappeApp ?? null }) });

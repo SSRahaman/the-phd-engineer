@@ -163,8 +163,9 @@ export async function pushAppApis({ api, cfg, env = process.env, root, projectId
 /**
  * Walk the project and `PUT /api/projects/{id}/index`, with the facets that apply
  * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests), and what its Frappe apps offer.
+ * `changedOnly` is about that last part alone, as in `pushAppApis`: the worker after an answer has sent it a moment ago (#card1717).
  */
-export async function pushIndex({ api, cfg, env = process.env, root, projectId, app = null, onPhase = () => {}, timeoutMs = 120_000 }) {
+export async function pushIndex({ api, cfg, env = process.env, root, projectId, app = null, changedOnly = false, onPhase = () => {}, timeoutMs = 120_000 }) {
   // >>> RULE (#card1674): the code of a branch that nobody merged is not that of the project. `SKILL.md` tells Claude to run `phd index` after
   // new folders, so it is refused here for the command and for Claude's tool, as `phd docs sync` is.
   const place = await placeOf({ cfg, env, root, projectId });
@@ -204,7 +205,7 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   // and this with the services: one that got a project of its own since then is still in the index that went up
   updateState((s) => { projectState(s, projectId).apart = built.apart.map((rel) => rel.normalize("NFC")); }, env);      // the disk of a Mac can write a name in two ways
   stamp(env, projectId, "indexedAt");
-  const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, timeoutMs });
+  const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, changedOnly, timeoutMs });
   if (apis.some((a) => !a.failed)) sent.push("app-api");
   return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], apart: built.apart, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }

@@ -27,6 +27,7 @@ The reader was compared with Python's own parser on Frappe 16 on 28 Dec 2026. Al
 ## When a list is sent
 
 - **Always** with `phd index`, `phd link --all` and the local tool `phd_index_project`. That tool tells Claude in `offers` what became of each list: sent, kept back for the one of another computer (`kept`, `from`), or not sent (`failed`).
+- **With the first code index of a bench** that a hook sends (`upkeep`), an app whose list went up a moment ago is not sent again (#card1717).
 - **At the end of a session,** also when the last look was less than a minute ago, so that the last quick change is not left out.
 - **After an answer of Claude,** at most once a minute, when a file of the app changed or there is a new commit. `mark` in the agent's `state.json` stands for the names, sizes and times of the files and for the last commit. Where nobody touched the app, no file is opened and nothing is sent. For an app with 2,000 files this look takes about 40 milliseconds.
 - **Not after an answer in a second working copy** (`git worktree`), but after the merge, from the app's own folder (#card1674). Who asks for an app without naming a branch gets the newest list, so everybody would read functions that nobody merged. And each worktree has a branch of its own, while the lists of ten branches are kept.
