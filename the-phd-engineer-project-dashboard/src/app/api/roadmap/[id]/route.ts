@@ -1,11 +1,12 @@
 import { getStore } from "@/lib/store";
-import { doneBy, json, fail, guard, readJson } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const STATUS = ["planned", "in_progress", "done"] as const;
 
 /** Set a roadmap item's status. Body: { status }. */
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ status?: string }>(req);

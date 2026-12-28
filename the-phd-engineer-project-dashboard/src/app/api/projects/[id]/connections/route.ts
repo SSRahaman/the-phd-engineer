@@ -3,7 +3,7 @@ import { getStore } from "@/lib/store";
 import { knownApps } from "@/lib/deviceData";
 import { cleanText } from "@/lib/sanitize";
 import { MAX_APP_NOTE } from "@/lib/connections";
-import { json, fail, guard, notText, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -33,7 +33,8 @@ export async function GET(req: Request, ctx: Ctx) {
   });
 }
 
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => add(req, ctx));
+async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();

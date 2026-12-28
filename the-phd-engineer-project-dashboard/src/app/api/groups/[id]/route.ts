@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody } from "@/lib/api";
 import { cleanText } from "@/lib/sanitize";
 import { isStaleDoc } from "@/lib/store/rows";
 import { MAX_GROUP_TEXT } from "@/lib/connections";
@@ -17,7 +17,8 @@ export async function GET(_req: Request, ctx: Ctx) {
  * Rename a group, or change what its projects share. Body: subset of { name, description, was }.
  * `was.description` is the text the edit started from: 409, and nothing saved, when it is another one by now (#card1673).
  */
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ name?: unknown; description?: unknown; was?: { description?: unknown } | null }>(req);

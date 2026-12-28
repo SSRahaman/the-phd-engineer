@@ -1,10 +1,11 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /** Set (or clear) the project's logo. Body: { assetId } — null/"" clears it. */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => save(req, ctx));
+async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ assetId?: string | null }>(req);

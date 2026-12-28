@@ -26,13 +26,13 @@ export async function PUT(req: Request, ctx: Ctx) {
   const who = await person(req, "admin"); if (who instanceof Response) return who;
   const { id } = await ctx.params;
   return withBody(async () => {
-    const b = await readJson<{ app?: unknown; repoUrl?: unknown; forgeCredentialId?: unknown } | null>(req, 8192);
-    const account = b?.forgeCredentialId, app = b?.app ?? null;
+    const b = await readJson<{ app?: unknown; repoUrl?: unknown; forgeCredentialId?: unknown }>(req, 8192);
+    const account = b.forgeCredentialId, app = b.app ?? null;
     if (account !== null && (typeof account !== "string" || !account)) return fail("Choose an account, or choose that there is none.");
     if (app !== null && !isAppName(app)) return fail("That is not the name of an app.");
     const store = await getStore(), p = await store.getProjectInfo(id);
     if (!p) return fail("project not found", 404);
-    const repoUrl = typeof b?.repoUrl === "string" ? withoutSecrets(b.repoUrl) : null;
+    const repoUrl = typeof b.repoUrl === "string" ? withoutSecrets(b.repoUrl) : null;
 
     const name = app ?? p.frappeApp, entry = appAccount(p, name);
     const apps = name ? benchApps(p, await getFrappeFacet(id), await listGitSnapshots(id)) : [], pair = pairHolder(p, apps);

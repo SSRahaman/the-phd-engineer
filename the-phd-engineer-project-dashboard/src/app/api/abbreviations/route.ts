@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson, unlessDeleted } from "@/lib/api";
+import { json, fail, guard, notText, readJson, unlessDeleted, withBody } from "@/lib/api";
 
 /** List abbreviations (the rich editor's `$`-menu expansions). Read is open. */
 export async function GET() {
@@ -7,7 +7,8 @@ export async function GET() {
 }
 
 /** Create/update an abbreviation. Body: { key, value }. Key is unique (upsert). */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withBody(() => save(req));
+async function save(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ key?: string; value?: string }>(req);
   const wrong = notText(b, "key", "value"); if (wrong) return wrong;

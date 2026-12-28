@@ -22,6 +22,10 @@ new. Deleted in that very moment, the answer is 404 with a sentence that says to
 open on a project that was deleted for good, and nobody would ever see or remove what it stores (#card1576).
 `test/binSuite.ts` lists every address under `projects/[id]`, and a new one fails until it has a line there.
 
+**RULE: a route reads JSON with `readJson`, inside `withBody`** (`src/lib/api.ts`). What cannot be read, is no object or is too
+large is then a 400 or a 413 with a sentence. Without `withBody` the caller got an empty error 500 for a typing mistake
+(#card1720). `test/unreadableBody.test.ts` sends such bodies to every route that reads JSON, a new one included.
+
 **RULE: a route that stores a text of the body asks `notText` first** (`src/lib/api.ts`). JSON carries any type. A list as the
 text of a memory entry was stored, and the page of that project did not open any more (#card1675). The answer is a 400 that
 names the field. `test/listForText.test.ts` sends a list for every text, and a new route without the check fails there.

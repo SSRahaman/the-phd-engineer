@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody } from "@/lib/api";
 import { cleanText } from "@/lib/sanitize";
 import { MAX_GROUP_TEXT } from "@/lib/connections";
 
@@ -16,7 +16,8 @@ export async function GET() {
 }
 
 /** Create a group. Body: { name, description? } — description is markdown (the architecture). */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withBody(() => add(req));
+async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ name?: string; description?: string }>(req);
   const wrong = notText(b, "name", "description"); if (wrong) return wrong;

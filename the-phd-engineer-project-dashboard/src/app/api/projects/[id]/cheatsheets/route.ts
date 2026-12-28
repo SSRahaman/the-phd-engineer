@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, projectGone, notText, readJson, savedSince, unlessDeleted } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson, savedSince, unlessDeleted, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -13,7 +13,8 @@ export async function GET(_req: Request, ctx: Ctx) {
  * Upsert a library's custom cheatsheet. Body: { library, content(markdown), version?, was? }. `was` is the custom
  * one the edit began from, or "" for none: 409, and nothing saved, when there is another one by now.
  */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => save(req, ctx));
+async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;

@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf, doneBy, laneGone, notText } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, doneBy, laneGone, notText, withBody } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { backlogLane } from "@/lib/boardLanes";
@@ -20,7 +20,8 @@ const PRIORITIES = new Set(["high", "medium", "low"]);
  * >>> WHY the second form: a caller filing a bug knows the PROJECT, not a lane id. Making it
  * fetch the board first to copy an id out of it is a round trip that only ever goes wrong.
  */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withBody(() => add(req));
+async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ columnId?: string; boardId?: string; projectId?: string; lane?: string; title?: string; body?: string; tags?: string[]; app?: string; kind?: string | null; priority?: string }>(req);
   const wrong = notText(b, "columnId", "boardId", "projectId", "lane", "title", "body", "app"); if (wrong) return wrong;

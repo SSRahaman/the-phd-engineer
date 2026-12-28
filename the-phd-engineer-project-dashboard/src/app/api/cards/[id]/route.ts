@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, laneGone, readJson, actorOf, doneBy, notText } from "@/lib/api";
+import { json, fail, guard, laneGone, readJson, actorOf, doneBy, notText, withBody } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
@@ -29,7 +29,8 @@ const PRIORITIES = new Set(["high", "medium", "low"]);
 /** An app name that will become a `<bench>/apps/<app>` path segment — same guard as every app route. */
 const APP_NAME = /^[a-z][a-z0-9_]*$/i;
 
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();

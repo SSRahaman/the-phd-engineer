@@ -215,19 +215,25 @@ function tooLargeBody(max: number): BodyError {
   return new BodyError(413, `This is too large. At most ${sizeLabel(max)} can be sent at once. Nothing was saved.`);
 }
 
-export async function readJson<T = Record<string, unknown>>(req: Request, max = bodyLimit(req)): Promise<T> {
+export async function readJson<T extends object = Record<string, unknown>>(req: Request, max = bodyLimit(req)): Promise<T> {
   // >>> Reject an oversized body BEFORE buffering it — a multi-hundred-MB payload would otherwise be
   // read fully into memory before any per-field slice() cap applies. The limit is the path's (see
   // readText); the transcript sync passes its own, larger one.
-  let text: string;
-  try { text = await readText(req, max); } catch (e) {
+  let body: unknown;
+  try { body = JSON.parse(await readText(req, max)); } catch (e) {
     if (e instanceof BodyError) throw e;
-    throw new BodyError(400, "malformed JSON body — nothing was saved");
+    throw new BodyError(400, "The request is not valid JSON. Nothing was saved.");
   }
-  try { return JSON.parse(text) as T; } catch { throw new BodyError(400, "malformed JSON body — nothing was saved"); }
+  // Every route reads fields. `null` has none, and to a list or a number they all look left out (#card1720).
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new BodyError(400, "The request must be a JSON object. Nothing was saved.");
+  return body as T;
 }
 
-/** Run a handler body; a refused request body becomes its proper 4xx instead of a 500. */
+/**
+ * Run a handler body; a refused request body becomes its proper 4xx instead of a 500.
+ * >>> RULE: a route that calls `readJson` runs inside this, one of the skills inside `skillRoute`. Left out, the caller gets an
+ * empty 500 for a typing mistake (#card1720). `test/unreadableBody.test.ts` goes through all of them.
+ */
 export async function withBody(fn: () => Promise<Response>): Promise<Response> {
   try { return await fn(); } catch (e) {
     if (e instanceof BodyError) return fail(e.message, e.status);

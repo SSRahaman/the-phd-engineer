@@ -1,11 +1,12 @@
 import { getStore } from "@/lib/store";
-import { doneBy, json, fail, guard, readJson, intoFolder, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, intoFolder, notText, withBody } from "@/lib/api";
 import { asSeen, short } from "@/lib/fileName";
 
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 
 /** Create a folder. Body: { parentId?, name, color? }. */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withBody(() => add(req));
+async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ parentId?: string | null; name?: string; color?: string }>(req);
   const wrong = notText(b, "name", "parentId", "color"); if (wrong) return wrong;

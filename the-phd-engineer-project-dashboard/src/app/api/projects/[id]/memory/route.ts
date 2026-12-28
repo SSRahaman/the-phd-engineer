@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, personOf, projectGone, readJson, actorOf, notText } from "@/lib/api";
+import { json, fail, guard, personOf, projectGone, readJson, actorOf, notText, withBody } from "@/lib/api";
 import { entriesOf, newestFirst, scopeOf } from "@/lib/appScope";
 import { memoryInForce } from "@/lib/projectMemory";
 import type { MemoryEntry } from "@/lib/store/types";
@@ -27,7 +27,8 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 /** Add a memory note. Body: { content, author? }. */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => add(req, ctx));
+async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;

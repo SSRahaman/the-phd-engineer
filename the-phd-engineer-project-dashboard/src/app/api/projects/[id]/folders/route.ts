@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { assetFolder } from "@/lib/assetKey";
-import { json, fail, guard, projectGone, notText, readJson } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -11,7 +11,8 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 /** Create a folder. Body: { path }. */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => add(req, ctx));
+async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;

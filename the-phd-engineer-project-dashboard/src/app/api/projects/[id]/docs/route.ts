@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { isTaken } from "@/lib/store/rows";
-import { chosenId, json, fail, guard, projectGone, notText, readJson } from "@/lib/api";
+import { chosenId, json, fail, guard, projectGone, notText, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -16,7 +16,8 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 /** Create an authored doc. Body: { kind, title, content(markdown), app?, id? }. `id`: see `chosenId`. */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => add(req, ctx));
+async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;

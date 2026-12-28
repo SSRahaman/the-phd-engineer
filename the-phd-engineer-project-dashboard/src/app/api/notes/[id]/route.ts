@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { noteFields, type NoteBody } from "@/lib/noteFields";
-import { doneBy, json, fail, guard, readJson, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
 import { isStaleDoc } from "@/lib/store/rows";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -9,7 +9,8 @@ type Ctx = { params: Promise<{ id: string }> };
  * Edit a note. Body: { title?, content?, pinned?, doc?, header?, footer?, tags?, pageNumbers?, base? }.
  * `base` is the note's `updatedAt` the edit started from: 409, and nothing saved, when the note has changed since.
  */
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<NoteBody & { base?: string }>(req);
