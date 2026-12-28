@@ -136,7 +136,8 @@ const one = (dir) => dir.normalize("NFC");
  * each hook of a session that still ran took them for the product, also those of a client's folder that was linked to another dashboard.
  */
 export function hadOwnProject(state, { cwd, sessionId }, link) {
-  if (existsSync(cwd)) return false;
+  // a worktree that Claude Code made there is a copy of that very folder, also when its link names another project by now
+  if (existsSync(cwd) || within(one(cwd), one(path.join(link.root, ".claude", "worktrees")))) return false;
   const sent = state.sessions[sessionId]?.projectId, { told, apart } = state.projects[link.project] ?? {};
   const was = (dir) => one(dir) !== one(link.root) && within(one(dir), one(link.root)) && within(one(cwd), one(dir));
   return (!!sent && sent !== link.project)
