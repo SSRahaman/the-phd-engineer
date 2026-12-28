@@ -873,7 +873,7 @@ The dashboard uses it to show pull requests. A **pull request** is a proposed ch
 
 **You should see** the login name beside the service. Repeat it for the others.
 
-A line below a service says what is missing there and what to do, for example when a computer uses another account. After a change on the computer, run \`phd git\` in that folder, and the table shows it. The master folder can stay without an address and without an account.
+A line below a service says what is missing there and what to do, for example when a computer uses another account. After a change on the computer, run \`phd git\` in that folder, and the table shows it. The master folder can stay without an address and without an account. Its row says **None needed**.
 
 ### What the services share
 

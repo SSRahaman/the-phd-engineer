@@ -258,7 +258,7 @@ The dashboard uses it to show pull requests. A **pull request** is a proposed ch
 
 A line below a service says what is missing there and what to do. In this picture, the computer uses another account for the website than the dashboard. After a change on the computer, run `phd git` in that folder, and the table shows it.
 
-The master folder can stay without an address and without an account. With several computers, the table shows the one that reported last.
+The master folder can stay without an address and without an account. Its row says **None needed**. With several computers, the table shows the one that reported last.
 
 ## What the services share
 

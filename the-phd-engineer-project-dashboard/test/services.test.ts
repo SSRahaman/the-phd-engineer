@@ -49,7 +49,7 @@ test("a group has one row for each project, with what its newest computer said",
   const { of, rows, canChoose } = await read(website.id);
   assert.deepEqual([of, canChoose, rows.map((r) => [r.name, r.own])], ["group", true, [["Shop backend", false], ["Shop website", true]]]);
   assert.deepEqual(rows[0], {
-    projectId: backend.id, app: null, name: "Shop backend", ref: backend.ref, role: "backend", own: false, stock: false, version: null, project: null, needsApp: false,
+    projectId: backend.id, app: null, name: "Shop backend", ref: backend.ref, role: "backend", master: false, own: false, stock: false, version: null, project: null, needsApp: false,
     folder: "/shop/backend", webUrl: "https://github.com/demo-work/backend", account: { state: "chosen", login: "demo-work" }, isRepo: true, elsewhere: false,
     branch: "orders", changed: 3, openCards: 3, reported: { by: "Laptop", at: "2026-12-27T10:00:00.000Z" }, others: [{ computer: "Laptop", folder: "/shop/backend", login: "Demo-Private" }],
   });
@@ -278,6 +278,18 @@ test("the row of a project that is one app counts every open card, also those th
   // As soon as a computer reports the bench, a card without an app is one about the bench.
   await saveFacet(alone.id, "frappe", { data: { bench: "/bench", apps: [{ name: "sales_app" }, { name: "hr_tools" }] } });
   assert.deepEqual((await read(alone.id)).rows.map((r) => [r.app, r.openCards]), [["sales_app", 1]]);
+});
+
+test("the master folder of a product can stay without an address, and a service is told how to get one (#card1718)", async () => {
+  const group = await store.createGroup({ name: "Kiosk" }), rows: string[] = [];
+  // `phd link --all` gives the first folder this role. Somebody may have typed it.
+  for (const [name, groupRole] of [["Kiosk", "master folder"], ["Kiosk screen", "screen"], ["Kiosk till", "Master folder "], ["Kiosk web", null]] as const) {
+    const p = await project(name);
+    await store.updateProject(p.id, { groupId: group.id, groupRole });
+    await report(p.id, "Laptop", "2026-12-28T10:00:00.000Z", [{ root: `/work/${name}`, branch: "main", isRepo: true, statusKnown: true }]);
+    rows.push(p.id);
+  }
+  assert.deepEqual((await read(rows[1])).rows.map((r) => [r.name, r.webUrl, r.master]), [["Kiosk", null, true], ["Kiosk screen", null, false], ["Kiosk till", null, true], ["Kiosk web", null, false]]);
 });
 
 test("a project that is in no group is one row, and one that is not there is not found", async () => {
