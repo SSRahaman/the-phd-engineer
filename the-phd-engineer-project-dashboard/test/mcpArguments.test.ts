@@ -177,7 +177,8 @@ test("the limit that a schema names is the limit of the route: one letter more i
     phd_set_icon: { projectId, scope: "module", key: "till", assetId: logo.id }, phd_publish_skill: { name: "till-notes", files: [{ path: "SKILL.md", content: "---\nname: till-notes\ndescription: Use when the till is counted.\n---\n# Till\n" }] },
   };
   const TOO_LONG = /too long|too many|is the most|at most/i;
-  // These must name something that is there, or have a form of their own. Such a value is refused for that, and not for its length.
+  // These must name something that is there, or have a form of their own. Such a value is refused for that, and not for its length. A colour
+  // that is too long has no form of one either, and the route may say either.
   const NAMES = ["app", "connectedApp", "assetId", "brandColor"];
   // A tool that replaces a text asks first which text Claude has read, and names it in the answer.
   const sent = async (name: string, args: Record<string, unknown>) => {
@@ -195,7 +196,7 @@ test("the limit that a schema names is the limit of the route: one letter more i
     const text = (n: number) => `a${checked.length}`.padEnd(n - 3, "w") + (t.name === "phd_add_drive_doc" ? ".md" : "end");
     // The refused call first: a name that is taken by then would be refused for that.
     const more = await sent(t.name, { ...ARGS[t.name], [key]: of(most + 1, text) });
-    assert.ok(more.failed && TOO_LONG.test(more.text), `${t.name} ${key}: ${most + 1} should be refused and was answered: ${more.text.slice(0, 200)}`);
+    assert.ok(more.failed && (TOO_LONG.test(more.text) || key === "brandColor"), `${t.name} ${key}: ${most + 1} should be refused and was answered: ${more.text.slice(0, 200)}`);
     const fits = await sent(t.name, { ...ARGS[t.name], [key]: of(most, text) });
     assert.ok(!fits.failed || (NAMES.includes(key) && !TOO_LONG.test(fits.text)), `${t.name} ${key}: ${most} should fit: ${fits.text.slice(0, 200)}`);
   }
