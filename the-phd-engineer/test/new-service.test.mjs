@@ -195,6 +195,42 @@ test("where phd cannot write, as on a full disk, a new service costs the line an
   assert.match((await start(at())).line, /admin panel is new/);
 });
 
+/** What the start of a session asks the disk (`helpers/disk.mjs`). */
+const onDisk = (more) => ({ NODE_OPTIONS: `--import=${new URL("helpers/disk.mjs", import.meta.url).href}`, PHD_DISK: JSON.stringify(more) });
+
+test("a disk that does not answer costs the line, never the brief: the look begins when the brief is here", async () => {
+  const pc = await product(), { at, start, fake } = pc;
+  const { text } = await start(at());
+  pc.service("admin panel");
+  fake.slowPaths.set("/api/agent/briefing", 500);      // as from a dashboard on the internet
+  // one question about the new folder takes longer than the hook has, and phd does nothing else meanwhile
+  const r = await start(at(), { ...onDisk({ slow: at("admin panel"), ms: 2500 }), PHD_HOOK_BUDGET_MS: "2400" });
+  assert.deepEqual([r.text, r.line], [text, ""]);
+});
+
+test("the start of a session reads each .phd.json below once, and asks Git about new folders only when somebody hears of it", async () => {
+  const pc = await product(), { at, start, box } = pc, log = path.join(box.root, "disk.log"), bin = path.join(box.root, "bin"), asked = path.join(box.root, "git.log");
+  const real = process.env.PATH.split(path.delimiter).map((p) => path.join(p, "git")).find(existsSync);
+  mkdirSync(bin); writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho "$*" >> "${asked}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const look = async (cwd) => {
+    for (const f of [log, asked]) rmSync(f, { force: true });
+    const said = await start(cwd, { ...onDisk({ at: at(), log }), PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+    const hook = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((l) => l.command.startsWith("hook SessionStart"));
+    return { ...said, ...hook, git: existsSync(asked) && /git-common-dir/.test(readFileSync(asked, "utf8")) };
+  };
+  for (const name of ["one", "two"]) pc.service(name);
+  assert.match(await pc.phd(at(), "link", "--all", "--yes"), /✓ two/);
+  for (const cwd of [at(), at("one")]) {
+    await start(cwd);
+    const { read, asked: n } = await look(cwd);
+    for (const rel of ["backend", "website", "two"]) assert.equal(read[at(rel, ".phd.json")], 1, `${rel}, from ${cwd}`);
+    assert.ok(n < 120, `${n} questions from ${cwd}`);
+  }
+  const panel = pc.service("admin panel");
+  assert.deepEqual([(await look(at())).git, (await look(at())).git], [true, false], "the person hears it once a day");
+  assert.match((await look(panel)).text, /admin panel is new/, "and Claude in the new folder at every start");
+});
+
 test("a name that the Finder stored as two signs: what a person left out stays left out, and the folder has one entry here", { skip: process.platform !== "darwin" && "only the disk of a Mac opens one folder under both spellings" }, async () => {
   const [cafe, forest] = ["Café", "forêt"].map((name) => name.normalize("NFD"));
   const pc = await product(cafe), { at, start, env } = pc, given = (...rel) => at(...rel).normalize("NFC");      // as Claude Code names it

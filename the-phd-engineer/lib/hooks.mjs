@@ -123,10 +123,10 @@ function detach(payload, env) {
  * Is a library skill on this machine behind, or one waiting to be installed? Also the moment the
  * dashboard learns what is installed here. NEVER rejects: it runs beside the brief, un-awaited.
  */
-async function skillsBehind(api, cfg, env, root, state) {
+async function skillsBehind(api, cfg, env, root, links) {
   try {
     const { everyInstall, reportInstalls } = await import("./skillsLibrary.mjs");
-    const projectRoots = [root, ...knownLinks(state, cfg).map((l) => l.root)];
+    const projectRoots = [root, ...links.map((l) => l.root)];
     const r = await reportInstalls(api, { deviceId: cfg.deviceId, installed: everyInstall({ env, projectRoots }) });
     const declined = new Set(cfg.skillsDeclined);
     return [...r.updates, ...r.autoInstall].some(s => s.autoSync === true && !declined.has(s.name));
@@ -242,11 +242,11 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     try { goesOn(env, state, sessionId); } catch (e) { debug("goes on:", e?.message); }      // a full disk must not cost the brief
     // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
     const look = !unknown && (!backgroundSync(env) || waitingSessions(state, cfg, { except: sessionId, most: 1 }).length > 0);
-    const later = laterServices({ root, cwd, cfg, env });      // a look at the folders beside the request. It never rejects
+    const links = knownLinks(state, cfg);      // once for all below: it reads a file in every linked folder
     // >>> The skills question travels WITH the brief request, not before it: the brief is what the
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
-    const skills = !unknown && cfg.skillsAuto ? skillsBehind(api, cfg, env, root, state) : null;
+    const skills = !unknown && cfg.skillsAuto ? skillsBehind(api, cfg, env, root, links) : null;
     let brief;
     try { brief = await asked; }
     catch (e) {
@@ -258,11 +258,14 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     }
     applySop(root, projectId, brief, env);
     // before a push nobody is asked (lib/gitAccount.mjs), so a worker brings the chosen accounts now
-    const accounts = unknown ? [] : accountsDue(state, { root, projectId, links: knownLinks(state, cfg), project: brief?.project, app });
+    const accounts = unknown ? [] : accountsDue(state, { root, projectId, links, project: brief?.project, app });
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills", accounts }, env);
     else if (!unknown) detach({ ...job, kind: look ? "docs" : "accounts", accounts }, env);
     // Beside the notes, not after them. Each bench in the folder of a product has a day of its own, and a slow one does not hide the others.
-    const open = lookedAfter({ cfg, env, root, projectId }).then((folders) => Promise.all(folders.map((f) => inTime((async () => claimSlot(f.projectId, "openAt", OPEN_GAP_MS, env) && openPoints(f.root, f.projectId, cfg))()))));
+    const open = lookedAfter({ cfg, env, root, projectId, links }).then((folders) => Promise.all(folders.map((f) => inTime((async () => claimSlot(f.projectId, "openAt", OPEN_GAP_MS, env) && openPoints(f.root, f.projectId, cfg))()))));
+    // >>> RULE: this look begins when the brief is here. Much of it stops the whole hook until the disk answers, and beside the request a disk in
+    // the network cost the brief (#card1715). It never rejects.
+    const later = laterServices({ root, cwd, cfg, env, links, quiet: (id) => Date.now() - Date.parse(state.projects[id]?.newAt) < OPEN_GAP_MS });
     const forPerson = async () => {
       const [o, l] = await Promise.all([open, later].map(inTime));
       // the day is taken when it is said: a folder that comes at noon is named at the next start

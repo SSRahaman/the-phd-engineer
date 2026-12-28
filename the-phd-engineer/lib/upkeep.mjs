@@ -6,7 +6,7 @@
  *
  * >>> RULE: no timer, no process that stays, nothing that starts background sync. It is asked by the workers that a session start and an
  * answer start anyway (lib/hooks.mjs), and by `phd setup --update`. `upkeep` never runs in the hook itself: a disk can be slow. `openPoints`
- * and `laterServices` do, beside the brief and in the time that is left.
+ * and `laterServices` do, once the brief is here and in the time that is left.
  * >>> RULE: nothing changed, nothing sent. What was sent is noted in state.json (`told` in lib/push.mjs), by whatever command sent it.
  */
 import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
@@ -68,9 +68,9 @@ async function sentLater({ api, cfg, projectId, since }) {
 }
 
 /** The folders that a session in `root` looks after: this one, and the benches in it. Who works in the folder of a product opens no session in its bench (#card1669). */
-export async function lookedAfter({ cfg, env, root, projectId }) {
+export async function lookedAfter({ cfg, env, root, projectId, links = knownLinks(readState(env), cfg) }) {
   const folders = [{ root, projectId }];
-  for (const l of knownLinks(readState(env), cfg)) if (l.root !== root && holds(root, l.root) && await isBench(l.root)) folders.push(l);
+  for (const l of links) if (l.root !== root && holds(root, l.root) && await isBench(l.root)) folders.push(l);
   return folders;
 }
 
@@ -138,8 +138,8 @@ export async function openPoints(root, projectId, cfg) {
 }
 
 /** The new services of one linked folder (`newServices`), in words. Null: none, or the folder cannot be looked through. `phd link --all` says why. */
-export async function newIn({ root, projectId, cwd = root, cfg, env }) {
-  const rels = await newServices(root, { cfg, env }).catch((e) => { debug("new services:", e?.message); return []; });
+export async function newIn({ root, projectId, cwd = root, cfg, env, links, forCwd }) {
+  const rels = await newServices(root, { cfg, env, links, forCwd }).catch((e) => { debug("new services:", e?.message); return []; });
   if (!rels.length) return null;
   const product = printable(readState(env).projects[projectId]?.name ?? path.basename(root)), one = rels.length === 1;
   const here = rels.find((rel) => holds(path.join(root, rel), cwd));
@@ -153,14 +153,15 @@ export async function newIn({ root, projectId, cwd = root, cfg, env }) {
 
 /**
  * A service that came into a linked product later (#card1715), asked from any folder in it: for the person `what`, or `here` when `cwd` is
- * in the new folder, and `note` for Claude there. Or null. It never rejects.
+ * in the new folder, and `note` for Claude there. Or null. It never rejects. `quiet(projectId)`: was the person told already today? Then only
+ * the folder of `cwd` counts, for Claude's note, and Git is not asked about the others.
  * >>> RULE: nothing is linked from here. A project, a Git repository and a connection are made when the person says yes.
  */
-export async function laterServices({ root, cwd = root, cfg, env }) {
+export async function laterServices({ root, cwd = root, cfg, env, links, quiet = () => false }) {
   for (let dir = root; ;) {
     const { link } = activeLink(dir, cfg);
     if (!link) return null;
-    const found = await newIn({ root: link.root, projectId: link.project, cwd, cfg, env });
+    const found = await newIn({ root: link.root, projectId: link.project, cwd, cfg, env, links, forCwd: quiet(link.project) ? cwd : null });
     dir = path.dirname(link.root);
     if (found || dir === link.root) return found;
   }
