@@ -78,4 +78,5 @@ A name that becomes part of an address gets the form of one, and the answer show
 | `test/listForText.test.ts` | A list instead of a text, for the same routes |
 | `test/wrongValues*.test.ts` | Every wrong value is refused, and the whole database and all files are as before. They share the workspace in `test/wrongWorld.ts` |
 | `test/unreadableBody.test.ts` | Every route that reads JSON, found by its file: a body that cannot be read, and a field that it does not know |
+| `test/pageRequests.test.ts` | Every request of a page that writes something, read with the TypeScript compiler: its fields and the parts of its address are names that the route takes. A request that cannot be read this way fails too. Look at it, and then name its file in the list there |
 | `test/mcpArguments.test.ts` | Every tool and each of its fields: unknown names, wrong kinds, and the limits of the schema against the limits of the route |
