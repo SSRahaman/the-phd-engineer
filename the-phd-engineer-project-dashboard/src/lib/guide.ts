@@ -1425,7 +1425,7 @@ Claude writes these addresses into the app.
 bench --site shop.localhost set-config -p allow_cors '["http://localhost:8081"]'
 \`\`\`
 
-**\`allow_cors\` is never \`"*"\` on a site with real data.**
+The site takes it within a minute, without a new start. **\`allow_cors\` is never \`"*"\` on a site with real data.**
 
 ### 5. Let people sign in inside the app
 
