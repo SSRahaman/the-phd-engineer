@@ -96,7 +96,7 @@ export function runCli(args, { env, cwd, input = null, timeoutMs = 30_000 } = {}
 
 const TERMINAL = new URL("terminal.mjs", import.meta.url).href;
 /**
- * Run the real CLI with a person at the terminal: each question gets the next of `answers` once it is asked. `null` is Ctrl+D.
+ * Run the real CLI with a person at the terminal: each question gets the next of `answers` once it is asked. `null` is Ctrl+D, `"\x03"` Ctrl+C.
  * → like `runCli`, without the codes that move the cursor
  */
 export function talkToCli(args, { env, cwd, answers = [], timeoutMs = 30_000 } = {}) {
@@ -107,7 +107,7 @@ export function talkToCli(args, { env, cwd, answers = [], timeoutMs = 30_000 } =
     let stdout = "", stderr = "", heard = 0;
     child.stdout.on("data", (d) => {
       stdout += d;
-      if (!/: $/.test(plain(stdout.slice(heard))) || !left.length) return;
+      if (!/(: |\] )$/.test(plain(stdout.slice(heard))) || !left.length) return;
       heard = stdout.length;
       const answer = left.shift();
       if (answer !== null) child.stdin.write(`${answer}\n`);

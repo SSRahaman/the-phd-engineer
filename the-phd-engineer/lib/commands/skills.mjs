@@ -313,7 +313,7 @@ function skillNamed(given, ctx) {
 
 async function sendToo(r) {
   printYours(r, `  ${b(printable(r.name))}  `);
-  return /^y(es)?$/i.test(await ask(`  Send ${r.own.length === 1 ? "it" : "them"} too? [y/N] `));
+  return /^y(es)?$/i.test(await ask(`  Send ${r.own.length === 1 ? "it" : "them"} too? [y/N] `, { stopped: `${printable(r.name)} was not changed` }));      // skills named before it can be done already
 }
 
 /**

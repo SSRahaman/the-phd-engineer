@@ -246,7 +246,6 @@ async function notSet(ctx, root, login, read) {
 /** A name for the repository as GitHub takes it. It writes a dash for everything else. */
 const nameOnline = (root) => path.basename(root).replace(/[^\w.-]+/g, "-").replace(/^[.-]+|[.-]+$/g, "") || "my-repository";
 
-const STOPPED = Symbol("Ctrl+D or Ctrl+C");
 /** The name and the address on commits, when they were not typed and this repository has none of its own. Return keeps what Git uses now. */
 async function missing(root, read, { name, email }) {
   const own = await ownIdentity(root);
@@ -254,8 +253,7 @@ async function missing(root, read, { name, email }) {
   say("\n  Every commit from this folder carries a name and an e-mail address. Return keeps what stands in brackets.\n");
   const question = async (what, now, good, again) => {
     for (;;) {
-      const answer = await ask(`  ${what}${now ? ` [${printable(now)}]` : ""}: `, { ended: STOPPED });
-      if (answer === STOPPED) throw new Fail("Nothing was changed");
+      const answer = await ask(`  ${what}${now ? ` [${printable(now)}]` : ""}: `);
       if (!answer || good(answer)) return answer || null;
       say(`  ${again}`);
     }

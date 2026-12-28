@@ -27,8 +27,13 @@ It ends with exit code 1, says what is done, and names what is not (#card1410):
     fix: check your connection, then run the same command again. Finished files are not sent twice
 ```
 
+A person who stops a run gets `○`, not `✗`, and exit code 130, as after Ctrl+C in any other program. So `phd link && phd index` does not go on.
+
+- **During a sync or a run of `phd link --all`,** the line says how far it got.
+- **At a question,** Ctrl+C and Ctrl+D end the command with “Nothing was changed.”, on stderr (#card1675). `phd skills sync a b` can have done `a` by then, so it names the skill that was not changed. Never take one of the two keys for an answer: as Return they once carried out a whole plan. `ask` in `lib/commands/context.mjs` is the only place that asks, and a test holds that. Before, `phd login` showed a warning of Node about its own code, with exit code 13, and the other commands ended in three different ways.
+
 Never write "failed" for a request whose answer is missing: the dashboard may have carried it out. `ApiError.neverLeft` says when it surely has not.
 
 ## Tests
 
-Run `node --test test/cli.test.mjs` from the agent directory. The test closes a real child process pipe and then checks full output with a second reader. The words of a run that breaks off are in `test/documentation-size.test.mjs` and `test/bad-line.test.mjs`.
+Run `node --test test/cli.test.mjs` from the agent directory. The test closes a real child process pipe and then checks full output with a second reader. The words of a run that breaks off are in `test/documentation-size.test.mjs` and `test/bad-line.test.mjs`, and the two keys at every question in `test/questions.test.mjs`.

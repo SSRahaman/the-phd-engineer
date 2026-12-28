@@ -367,6 +367,10 @@ to sign one upload address, which it throws away, and shows the answer as **Big 
 when the app can sign, and a warning with the fix when it cannot. That line is never a failure,
 because without signing big skill files pass through the app in parts and everything works.
 
+When the script stops here, its last line says which of the two it is: a check that is marked
+with ✗ above, or an answer that holds no checks, such as an error page. That answer is shown,
+with the command for the logs.
+
 The setup code is only needed until the first person has used it. To read it again before then:
 
 ```bash

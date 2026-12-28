@@ -20,6 +20,8 @@
 | | After each answer of Claude | Both |
 | Background sync, **off** unless a person switched it on | Every minute, also while nobody works | Downloads |
 
+A session in a second working copy (`git worktree`) neither sends nor downloads pages ([below](#which-folder-of-a-computer-stands-for-the-project)).
+
 **Only `phd context start` switches background sync on** (#card1407, agent 0.3.6). The choice is in `docs-watch.json` in the config folder, and only `phd context start` and `phd context stop` write it. Before, signing in, linking a folder, `phd setup` and every session start ran it wherever nobody had switched it off. So each linked computer asked about its whole projects once a minute, day and night.
 
 **An update from an older agent** (`endUnaskedSync`): a computer with a note keeps what the person chose. One without a note is switched off and told so once, with the command that switches it on. The old process ends within seconds, because it looks at the note every 5 seconds. A background process that a person wanted goes on, with the old code until the computer restarts.
@@ -53,15 +55,33 @@ The hook's worker is stopped after a fixed time, so it makes one attempt and lea
 
 ## Which folder of a computer stands for the project
 
-The dashboard keeps one folder of each computer for a project, and it takes pages only from that one. The first session in another copy with the same `.phd.json` takes the place, also in a `git worktree`, which Claude Code makes by itself. Before #card1665 the repository's own folder never got it back: every run there ended with "Another folder is linked on this device", in the hooks without a word, until somebody ran `phd link`.
+The dashboard keeps one folder of each computer for a project, and it takes pages only from that one. The first session in another clone with the same `.phd.json` takes the place, and **between two clones a person decides**, with `phd link` in the right one.
 
-- **The repository's own folder takes the place back from a worktree of it** at its next run, by hand or from a hook (`takesBack` in `lib/documentation.mjs`).
-- **Any folder takes it once the other one is gone** from the disk, such as a worktree that was removed.
-- **Between two clones a person decides**, with `phd link` in the right one.
-- **A worktree in which somebody ran `phd link` keeps the place**, because some people work in one for good. `tieFolder` notes it (`byHand` in `state.json`), a session does not. `phd link` in the repository's own folder ends it.
-- **`phd docs sync` in a worktree that lost the place** says that the pages come from the repository's own folder, and to merge the branch first. `phd link` in a worktree inside that folder, where Claude Code makes them, says that there is nothing to do. It used to name `phd link --create`, and the next merge would have moved the whole repository to that new project.
+### Work in a worktree reaches the dashboard after the merge
 
-What a session in a worktree wrote is in the dashboard before its branch is merged. The repository's own folder downloads it as soon as it has the place back. `git status` shows it there, and `git merge` stops with “Your local changes … would be overwritten”. `git stash`, the merge and `git stash pop` go past it. A second computer that syncs before its `git pull` meets the same.
+Claude Code makes a second working copy (`git worktree`) by itself, for one branch. What is made there belongs to the project once the branch is merged. So the repository's own folder keeps the place (`placeOf` in `lib/project.mjs`, #card1674).
+
+| A session in a worktree | |
+| --- | --- |
+| Has as in every folder | Its conversation stored with the project, the brief, the digest with each prompt, `.phd/SOP.md`, a look at the skills |
+| Leaves to the repository's own folder | The folder in **Devices**, the pages, the state of Git, what a Frappe app offers. The code index and the list of a bench have a rule of their own (`speaker` in `lib/upkeep.mjs`) |
+
+- **After the merge** the next answer of Claude in the repository's own folder sends the pages. Who has no session there runs `phd docs sync` in it.
+- **No page comes down into a worktree either.** It would be a change that nobody made there, and the merge could stop at it. New pages come to the repository's own folder, and Git brings them to the branches.
+- **Claude reads it once**, in one sentence behind the brief, also behind the copy of it when the dashboard does not answer. In a worktree of an app that is a part of a bench the sentence is left out: the pages of a bench are written in the bench.
+- **On a new computer** Devices hears of the repository's own folder, also when the first session runs in a worktree. A worktree is not kept in `links` of `state.json`, so its `.claude` files do not count as those of the project.
+- **The own folder is found without Git** wherever `.git` is a folder (`ownFolder` in `lib/git.mjs`). In a worktree Git is asked three times. A submodule has its Git folder in the repository around it, so its own folder is read from there.
+- **A worktree stands for itself, as before,** when its repository has no folder of its own (a bare one), or when that folder is not linked to the same project.
+
+### Who gets the place back
+
+- **A worktree in which somebody ran `phd link` has the place**, because some people work in one for good. `tieFolder` notes it (`byHand` in `state.json`), a session does not. The last `phd link` counts: in another folder of the project it ends the note.
+- **The repository's own folder takes the place back from a worktree** in which nobody did that, at its next run, by hand or from a hook (`takesBack` in `lib/documentation.mjs`, #card1665). Up to agent 0.3.7 the first session in a worktree took it.
+- **Any folder takes it once the other one is gone** from the disk.
+- **`phd docs sync` in a worktree** says that the pages come from the repository's own folder, and to merge the branch first. `phd link` in a worktree inside that folder, where Claude Code makes them, says that there is nothing to do. It used to name `phd link --create`, and the next merge would have moved the whole repository to that new project.
+- **`phd git`, `phd index` and `phd sync` typed in a worktree** send what they find there. Who types them asks for it.
+
+A second computer that downloads a page before its `git pull` can still meet “… would be overwritten by merge”. `git add -A`, `git stash`, the pull and `git stash pop` go past it. Up to agent 0.3.7 the repository's own folder met it after each page that was written in a worktree.
 
 ## The copy on this computer
 
@@ -119,6 +139,6 @@ The first check of a project after the release that brought this reads each text
 
 ## Tests
 
-From `the-phd-engineer`: `node --test test/documentation.test.mjs test/documentation-size.test.mjs`. The second one runs 2,500 pages, a file over the limit, a dropped connection, a dead one, Ctrl+C on the real command, and the output in a pipe and in a terminal. `test/background-sync.test.mjs` counts the questions of a computer where nobody works. `test/bad-line.test.mjs` plays a dashboard that answers late, breaks off or is gone.
+From `the-phd-engineer`: `node --test test/documentation.test.mjs test/documentation-size.test.mjs test/worktree.test.mjs`. The second one runs 2,500 pages, a file over the limit, a dropped connection, a dead one, Ctrl+C on the real command, and the output in a pipe and in a terminal. The third one runs the hooks in worktrees: of a repository, an app, a bench, a service, a submodule and a bare repository. `test/background-sync.test.mjs` counts the questions of a computer where nobody works. `test/bad-line.test.mjs` plays a dashboard that answers late, breaks off or is gone.
 
 From the dashboard: `node --import ./test/resolve-ts.mjs --test test/projectSync.test.ts`. It counts the page lists that saving a new page asks for, which must be none, and compares each answer of a check with one made from the texts of the pages. `test/docHashes.test.ts` plays saves, deletions and checks at the same moment on two servers.

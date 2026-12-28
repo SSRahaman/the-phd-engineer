@@ -28,6 +28,7 @@ The nearest `.phd.json` above the folder in which a session ran names its projec
 - **A master folder sends only its own.** Its services keep theirs, and so does an app with a project of its own. Before, these three took every session below the folder, so `phd sync` in the master folder moved the sessions of its services into the project of the master folder.
 - **Nothing goes to the wrong dashboard.** A service inside that is linked to another dashboard is left alone.
 - **Another copy of the same project counts as the project**, such as a worktree inside the folder. A folder that is gone counts for the one around it.
+- **From a worktree only the conversation is sent**, and nothing of its files before the merge ([Documentation sync](Documentation%20sync.md#work-in-a-worktree-reaches-the-dashboard-after-the-merge)).
 - **All at once:** `phd sync --all`.
 
 ## A session that went on at two computers
@@ -40,7 +41,7 @@ The nearest `.phd.json` above the folder in which a session ran names its projec
 
 ## A session that starts without the dashboard
 
-Claude begins with the copy on this computer: the open cards, those in progress first, what people wrote, the memory and the last log entries (`offlineBrief`). Inside an app of a bench it gets that app's cards and the app's own rules, because `.phd/SOP.md` holds only what all apps share. Its first line is the age of the copy. Then it says that nothing is recorded there now, and to call `phd_briefing` once before starting, because the dashboard may only have been asleep. The person sees one line.
+Claude begins with the copy on this computer (in a second working copy, `git worktree`, that of the repository's own folder): the open cards, those in progress first, what people wrote, the memory and the last log entries (`offlineBrief`). Inside an app of a bench it gets that app's cards and the app's own rules, because `.phd/SOP.md` holds only what all apps share. Its first line is the age of the copy. Then it says that nothing is recorded there now, and to call `phd_briefing` once before starting, because the dashboard may only have been asleep. The person sees one line.
 
 - **It costs no time.** The request for the brief has the same limit as before, about 3.6 seconds, and the copy is read in 5 milliseconds (measured with 3.5 MB).
 - **Without a connection there are no tools of the dashboard either.** A session that begins like that has the four local ones with `phd mcp`, and none with a direct connection. That stays so when the line is back, because Claude Code asks for the list once. The copy tells Claude to have the person type `/mcp` and reconnect `phd`.

@@ -453,7 +453,7 @@ test("in a terminal the command asks for the name and the address that this fold
   for (const input of ["", "Sam Office\n"]) {
     git(dir, box.env, "config", "--local", "user.name") && git(dir, box.env, "config", "--unset", "user.name");
     r = await typed(input, "sam-private");
-    assert.deepEqual([r.code, r.stderr], [1, "\n  ✗ Nothing was changed\n\n"]);
+    assert.deepEqual([r.code, r.stderr], [130, "\n  ○ Nothing was changed.\n\n"]);
     assert.doesNotMatch(readFileSync(path.join(dir, ".git", "config"), "utf8"), /sam-private|Sam Office/);
     writeFileSync(path.join(dir, ".git", "config"), was);
   }

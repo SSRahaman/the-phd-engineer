@@ -1577,19 +1577,24 @@ schedule_cleanup() {
 self_check() {
   say "Checking the running service"
   wait_until_up || die "$PUBLIC_URL does not answer. See the logs: gcloud run services logs read $SERVICE --region $REGION --project $PROJECT"
-  local cron body code
+  local cron body code heard=0
   cron="$(read_secret "$SECRET_CRON")"
   body="$(mktemp)"
   code="$(curl -sS -m 120 -o "$body" -w '%{http_code}' -X POST -H "Authorization: Bearer $cron" "$PUBLIC_URL/api/cron/setup" || true)"
-  python3 - "$body" "$code" <<'PY' || { rm -f "$body"; die "The service is running but not fully wired up (see above). Fix what is marked and run this script again."; }
+  python3 - "$body" "$code" <<'PY' || heard=$?
 import json, sys
-raw = open(sys.argv[1]).read()
+raw = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 try:
     d = json.loads(raw)
-except Exception:
-    print(f"  ! the service answered {sys.argv[2]}: {raw[:300]}"); sys.exit(1)
+except ValueError:
+    d = None
+checks = d.get("checks") if isinstance(d, dict) else None
+# >>> RULE: what is no list of checks ends with 2. The sentence for 1 points at the marks above it (#card1675).
+if not isinstance(checks, list) or not checks:
+    print("  ! it did not answer" if sys.argv[2] == "000" else f"  ! it answered {sys.argv[2]}: {' '.join(raw.split())[:300] or 'nothing'}")
+    sys.exit(2)
 mark = {"ok": "✓", "warn": "!", "fail": "✗"}
-for c in d.get("checks", []):
+for c in checks:
     print(f"  {mark.get(c['state'], '?')} {c['label']}: {c['detail']}")
     if c["state"] != "ok" and c.get("fix"):
         print(f"      → {c['fix']}")
@@ -1599,6 +1604,11 @@ if folders:
 sys.exit(0 if d.get("ok") else 1)
 PY
   rm -f "$body"
+  case "$heard" in
+    0) ;;
+    1) die "The service is running but not fully wired up (see above). Fix what is marked and run this script again." ;;
+    *) die "The service is running, but it did not say whether everything is wired up. The logs may say why: gcloud run services logs read $SERVICE --region $REGION --project $PROJECT. Then run this script again." ;;
+  esac
 }
 
 summary() {

@@ -334,6 +334,10 @@ phd git account --all                                 # each service of a master
 | **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project), and with it a bench that changed, and what a Frappe app offers when a file of it changed or there is a new commit; documentation sync, both ways; `.claude` files report (at most every 10 min) | nothing |
 | **SessionEnd** | detached: final upload with `event: "end"`; git snapshot and a bench that changed, changed documentation pages and the `.claude` files report, as after Stop | nothing |
 
+**In a second working copy (`git worktree`)** only the conversation goes up. The folder in Devices, the pages, the state of Git and
+what a Frappe app offers come from the repository's own folder, with the first answer there after the merge. `phd link` typed in the
+worktree changes that.
+
 **A hook never blocks or breaks Claude Code:** ~4 s budget, every request has a timeout, every
 failure is swallowed (exit 0, silent unless `PHD_DEBUG=1`), slow work runs in a detached process,
 and a folder that is not linked is a no-op.
@@ -469,7 +473,7 @@ On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never
 | `unauthorized` | token revoked or expired → `phd login` |
 | `Device is offline. Resume it in Devices.` | somebody chose **Mark offline** for this computer → open **Devices** in the dashboard and choose **Resume device**. Signing in again does not help. Sessions that end in the meantime are sent afterwards, with the next Claude session or by `phd sync` |
 | `the project of this folder is not in the dashboard any more` | it is in the Bin, or was removed for good → take it back from the Bin, or link the folder to another project: `phd link --project <ref>`, `phd link --create "<name>"` |
-| `This is a second working copy (git worktree) of …` | the pages of a project come from one folder of this computer, the repository's own → merge the branch, then `phd docs sync` in the folder that is named. Who works in a worktree beside the repository for good runs `phd link` in it once, and it takes the place |
+| `This is a second working copy (git worktree) of …` | the pages of a project come from one folder of this computer, the repository's own → merge the branch. The next answer of Claude in the folder that is named sends them, or `phd docs sync` there. Who works in a worktree beside the repository for good runs `phd link` in it once, and it takes the place |
 | `unknown device` | the dashboard forgot this device → `phd login` (or any `phd link` / `phd sync`) |
 | MCP "not registered — … inside a session" | Claude Code refuses registrations made from within a session → run `phd setup` in a normal terminal, or the printed manual step |
 | a session shows `blocked` | one transcript line is refused by the dashboard: over 24 MiB, or its request over 32 MB (a very large pasted image). A line up to 24 MiB is fine — it is sent alone. Everything before the refused line is uploaded; the hooks do not send it again, and `phd sync` offers it once more |

@@ -59,7 +59,7 @@ export async function linkAll({ check, yes }, ctx) {
   if (!yes) {
     if (!interactive()) throw new Fail("Nothing was changed, because nobody can answer here", { fix: "phd link --all --yes     does what is shown above\n       To choose a name or a project, run phd link --all in a terminal" });
     for (;;) {
-      const answer = await ask("  Go on? y for yes, n for no, or a number to change one: ", { ended: "n" });
+      const answer = await ask("  Go on? y for yes, n for no, or a number to change one: ");
       if (/^y(es)?$/i.test(answer)) break;
       if (/^no?$/i.test(answer)) return say("\n  Nothing was changed.\n");
       const folder = /^\d+$/.test(answer) ? plan.folders[Number(answer)] : null;
@@ -69,11 +69,7 @@ export async function linkAll({ check, yes }, ctx) {
       show(seen, plan);
     }
   }
-  for (const f of yes ? [] : plan.folders.filter((f) => f.askApp.length)) {
-    const app = await chooseApp(f);
-    if (app === STOPPED) return say("\n  Nothing was changed.\n");
-    f.app = app;
-  }
+  for (const f of yes ? [] : plan.folders.filter((f) => f.askApp.length)) f.app = await chooseApp(f);
   await alone(ctx.env, () => carryOut(seen, plan, ctx, cfg, api));
 }
 
@@ -317,7 +313,7 @@ function show(seen, plan) {
 /** One folder, as the person wants it. → was anything changed? */
 async function change(f, seen, plan, choices) {
   say(`\n  ${wrapped(`${nameOf(f)}: a new name, the short name of a project such as #proj7, or - to leave this folder out. Return goes back.`, terminalWidth() - 3).join("\n  ")}`);
-  const answer = await ask("  Type it here: ", { ended: "" });
+  const answer = await ask("  Type it here: ");
   if (!answer || /^(y|n|yes|no)$/i.test(answer)) { say(`  Nothing was changed for ${inText([f])}.`); return false; }      // y and n belong to the question before
   if (answer === "-") { choices.set(f.dir, { out: true }); return true; }
   const name = plainName(answer), others = plan.folders.filter((x) => x !== f && x.does !== "out");
@@ -335,15 +331,13 @@ async function change(f, seen, plan, choices) {
   return true;
 }
 
-/** >>> RULE: Ctrl+C and Ctrl+D are never an answer. As Return ("leave it open") they carried out the whole plan. */
-const STOPPED = Symbol("stopped");
 async function chooseApp(f) {
   const names = f.askApp;
   say(`\n  Which app ${f.rel ? `of ${nameOf(f)} ` : ""}do you work on most? The project shows its pull requests and its code index.`);
   names.forEach((name, i) => say(`    ${i + 1}  ${printable(name)}`));
   for (;;) {
-    const answer = await ask("  A number, or Return to leave it open: ", { ended: STOPPED });
-    if (!answer || answer === STOPPED) return answer || null;
+    const answer = await ask("  A number, or Return to leave it open: ");
+    if (!answer) return null;
     const app = names[Number(answer) - 1] ?? names.find((n) => n === answer);
     if (app) return app;
     say("  Type one of the numbers, or press Return.");

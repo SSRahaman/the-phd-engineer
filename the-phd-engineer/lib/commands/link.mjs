@@ -188,10 +188,9 @@ export async function link(argv, ctx) {
       say("");
       projects.forEach((p, i) => say(`    ${String(i + 1).padStart(2)}. ${label(p)}${p.framework ? dim(`  ${printable(p.framework)}`) : ""}`));
       say(`     n. create a new project\n`);
-      const answer = await ask("  Number, #ref, or n: ", { ended: null }), name = /^n$/i.test(answer) ? await ask(`  Name [${suggestion}]: `, { ended: null }) : "";
-      if (answer === null || name === null) return say("\n  Nothing was changed.\n");      // Ctrl+C, as the lines above advise. Without this Node printed a warning about its own code
+      const answer = await ask("  Number, #ref, or n: ");
       if (/^n$/i.test(answer)) {
-        project = await create(api, name || suggestion, { root, bench, remoteUrl, framework: args.framework });
+        project = await create(api, await ask(`  Name [${suggestion}]: `) || suggestion, { root, bench, remoteUrl, framework: args.framework });
         via = "created";
       } else {
         project = /^\d+$/.test(answer) ? projects[Number(answer) - 1] : pick(projects, answer);
@@ -249,7 +248,8 @@ export async function tieFolder({ api, cfg, env, root, project, remoteUrl, git =
   const binding = await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: project.id, path: root, remoteUrl });
   rememberLink(env, { root, projectId: project.id, url: cfg.url });
   updateState((s) => {
-    if (s.links?.[root]) Object.assign(s.links[root], { posted: true, byHand: true });      // `byHand`: no session takes the place of this folder (`takesBack` in lib/documentation.mjs)
+    if (s.links?.[root]) Object.assign(s.links[root], { posted: true, byHand: true });      // `byHand`: no session takes the place of this folder (`placeOf` in lib/project.mjs)
+    for (const [at, l] of Object.entries(s.links ?? {})) if (at !== root && l.projectId === project.id) delete l.byHand;      // the last word of the person counts
     Object.assign(projectState(s, project.id), { name: project.name, ref: project.ref, frappeApp: project.frappeApp ?? null });
   }, env);
   tell("linked", { before, file, written, repository: binding?.repository });
