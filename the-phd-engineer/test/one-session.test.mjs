@@ -83,11 +83,18 @@ for (const way of Object.keys(ways)) {
     }
   });
 
-  test(`${way}: a session that names no folder is sent from its own, as with phd sync, and from no other`, async () => {
-    // a first question with a long text in it: the line before the message holds all of it, and no folder
+  test(`${way}: a first question with a long text or a picture in it does not hide the folder, which stands behind it`, async () => {
     const sessionId = randomUUID(), file = transcriptPath(box.claudeDir, at("blog"), sessionId);
     mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ type: "queue-operation", operation: "enqueue", sessionId, content: "x".repeat(300_000) }) + "\n" + line(0, { cwd: at("blog"), sessionId }));
+    writeFileSync(file, JSON.stringify({ type: "queue-operation", operation: "enqueue", sessionId, content: "x".repeat(300_000) }) + "\n" + behind("y".repeat(2_000_000), { cwd: at("blog"), sessionId }));
+    const r = await ask(way, sessionId);
+    assert.deepEqual([r.refused, r.project], [false, "p_blog"], r.said);
+  });
+
+  test(`${way}: a session that names no folder is sent from its own, as with phd sync, and from no other`, async () => {
+    const sessionId = randomUUID(), file = transcriptPath(box.claudeDir, at("blog"), sessionId);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ type: "queue-operation", operation: "enqueue", sessionId, content: "x".repeat(300_000) }) + "\n");
     const no = await ask(way, sessionId);
     assert.deepEqual([no.refused, no.project, no.sent], [true, undefined, 0], no.said);
     assert.match(no.said, /This session does not say in which folder it ran, so phd cannot tell its project, and nothing was sent\. Ask for it in the folder of its project\.$/);
@@ -161,6 +168,20 @@ test("a session is found by its id from a folder without a link too, and one tha
   rmSync(path.join(box.claudeDir, "projects"), { recursive: true });
   assert.match((await ask("phd_sync_session", away)).said, /is not on this computer, so nothing was sent\./);
 });
+
+test("two folders with one name for Claude Code: the conversation of the one without a link stays here, also behind a picture", async () => {
+  // `lone-api` and `lone/api` are both `…-lone-api` below ~/.claude/projects
+  const linked = makeRepo(at("lone-api"), box.env, linkFile("p_blog")), other = at("lone/api"), sessionId = randomUUID(), file = transcriptPath(box.claudeDir, other, sessionId);
+  mkdirSync(other, { recursive: true });
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, behind("private ".repeat(50_000), { cwd: other, sessionId }));
+  assert.equal(file, transcriptPath(box.claudeDir, linked, sessionId));
+  const { stdout } = await runCli(["sync", "--no-files"], { env: box.env, cwd: linked });
+  assert.equal(fake.sessions.has(sessionId), false, stdout);
+});
+
+/** A question as Claude Code writes it: its text comes before the folder. */
+const behind = (text, { cwd, sessionId }) => JSON.stringify({ type: "user", message: { role: "user", content: text }, cwd, sessionId }) + "\n";
 
 /** A session in a second working copy beside the repository, which goes away after the merge. */
 function inWorktree(branch) {

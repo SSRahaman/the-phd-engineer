@@ -76,16 +76,23 @@ const inPlace = (t) => t.dir === encodeCwd(t.cwd);
 
 const jsonString = (raw) => { try { return JSON.parse(`"${raw}"`); } catch { return null; } };
 
-/** `cwd` (and the branch) a transcript was recorded in — from its first lines, without parsing megabytes. */
+/**
+ * `cwd` (and the branch) a transcript was recorded in — from its first lines, without parsing megabytes.
+ * >>> RULE (#card1797): it reads on until a folder is named. In a line it stands behind the text of the message, and a first question with a
+ * picture in it is longer than the first piece. `shop/api` without a link then counted for the linked `shop-api`, because Claude Code has one
+ * name for both, and the conversation was sent.
+ */
 export function transcriptHead(file) {
   let fd;
   try { fd = openSync(file, "r"); } catch { return { cwd: null, gitBranch: null }; }
   try {
-    const buf = Buffer.alloc(262_144);
-    const text = buf.toString("utf8", 0, readSync(fd, buf, 0, buf.length, 0));
-    const cwd = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(text);
-    const branch = /"gitBranch":"((?:[^"\\]|\\.)*)"/.exec(text);
-    return { cwd: cwd ? jsonString(cwd[1]) : null, gitBranch: branch ? jsonString(branch[1]) || null : null };
+    for (let size = 262_144; ; size *= 4) {
+      const buf = Buffer.alloc(size), n = readSync(fd, buf, 0, size, 0), text = buf.toString("utf8", 0, n);
+      const cwd = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(text);
+      if (!cwd && n === size && size <= MAX_LINE_BYTES) continue;
+      const branch = /"gitBranch":"((?:[^"\\]|\\.)*)"/.exec(text);
+      return { cwd: cwd ? jsonString(cwd[1]) : null, gitBranch: branch ? jsonString(branch[1]) || null : null };
+    }
   } finally { closeSync(fd); }
 }
 
