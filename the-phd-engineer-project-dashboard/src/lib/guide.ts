@@ -792,7 +792,7 @@ If you run it in the folder itself, it does not ask which one.
 
 | Answer | What goes | What stays |
 |---|---|---|
-| **1** It was a mistake | The link of the folder, and the project. It moves to the Bin for 30 days, for everybody | Your files |
+| **1** It was a mistake | The link of the folder, and the project. It moves to the Bin, for everybody | Your files |
 | **2** Keep the project | The link of the folder, and for everybody the connection with the other projects | The project with its cards and notes, and your files |
 | **3** Only this computer | The link of the folder on this computer | Everything in the dashboard, and your files |
 
