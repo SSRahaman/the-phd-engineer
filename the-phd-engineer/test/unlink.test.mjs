@@ -335,6 +335,7 @@ test("a dashboard that does not answer or refuses leaves the folder as it is", a
       end();
       assert.equal(r.code, 1, `${state} ${choice}: ${r.stdout}`);
       assert.match(r.stdout + r.stderr, says, `${state} ${choice}`);
+      if (/✗ old website/.test(r.stdout)) assert.match(r.stderr, /✗ old website is not unlinked\n +fix: run phd unlink again/, `${state} ${choice}`);
       assert.doesNotMatch(r.stdout + r.stderr, /node:|at async|\.mjs/, state);
       assert.deepEqual(photo(top), before, `${state} ${choice}: nothing on the disk`);
     }

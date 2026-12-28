@@ -18,7 +18,7 @@ import { pagesOnlyThere } from "../documentation.mjs";
 import { remoteOf, trackedBelow } from "../git.mjs";
 import { fewAtATime } from "../gitAccount.mjs";
 import { isBench } from "../index/frappe.mjs";
-import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
+import { b, bad, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { activeLink, detectRoot, findLink, LINK_FILE, placeOf } from "../project.mjs";
@@ -163,7 +163,7 @@ function named({ product, folders, linked }, words, cwd) {
   const found = [...new Set(words.map((word) => {
     if (word.startsWith("-")) throw new Fail(`phd unlink does not know "${printable(word)}"`, { fix: "phd unlink --help" });
     const at = word === "." ? folders[0].dir : path.resolve(cwd, word), ref = word.replace(/^#/, "").toLowerCase();
-    const one = folders.find((f) => f.rel === word || sameFolder(at, f.dir)) ?? folders.find((f) => f.project?.ref === ref);
+    const one = folders.find((f) => f.rel === word || f.name === word || sameFolder(at, f.dir)) ?? folders.find((f) => f.project?.ref === ref);
     if (!one) throw new Fail(`No linked folder here is called "${printable(word)}". Nothing was changed`, { fix: product ? `one of these: ${listed(linked.filter((f) => f.rel).map((f) => `"${printable(f.rel)}"`), 9)}` : "phd unlink" });
     return one;
   }))];
@@ -281,7 +281,7 @@ async function showPlan({ cfg, projects, linked }, chosen, choice) {
   const committed = await inGit(chosen);
   if (committed.length) text(`${LINK_FILE} is in the Git repository of ${namesIn(committed)}. Until you commit that it is gone, the link comes back with the next checkout.`);
   const stay = linked.filter((f) => f.rel && !chosen.includes(f));
-  if (chosen.some((f) => !f.rel) && stay.length) text(`${namesIn(stay)} ${stay.length > 1 ? "stay linked and connected" : "stays linked"}.`);
+  if (chosen.some((f) => !f.rel) && stay.length) text(`${namesIn(stay)} ${stay.length > 1 ? "stay" : "stays"} linked${stay.filter((f) => f.group).length > 1 ? " and connected" : ""}.`);
   for (const [around, folders] of await under(cfg, projects, chosen)) text(`Claude in ${namesIn(folders)} then works with the rules of ${around}, the project of the folder around ${folders.length > 1 ? "them" : "it"}.`);
   say("");
 }
@@ -343,7 +343,7 @@ async function carryOut(seen, chosen, choice) {
     await clearFolder({ ...where, heir });
   }
 
-  if (done.length < order.length) throw new Fail(`${done.length} of ${plural(order.length, "folder")} ${done.length === 1 ? "is" : "are"} done`, { fix: "run phd unlink again. It goes on from here, and what is done stays as it is" });
+  if (done.length < order.length) throw new Fail(order.length === 1 ? `${order[0].name} is not unlinked` : `${done.length} of ${order.length} folders ${done.length === 1 ? "is" : "are"} done`, { fix: "run phd unlink again. It goes on from here, and what is done stays as it is" });
   const refs = done.filter((f) => f.project).map((f) => printable(f.project.ref)), next = [];
   if (committed.length) next.push(["Commit", `that ${LINK_FILE} is gone, in ${namesIn(committed)}`]);
   // In a product `phd link --all` connects the project again as well.
