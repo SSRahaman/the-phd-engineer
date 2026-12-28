@@ -807,13 +807,14 @@ export interface DataStore {
   setClaudeSessionName(sessionId: string, name: string | null): Promise<ClaudeSessionMark | null>;
   /** Star or un-star a session. Independent of its name — either mark keeps the row alive. */
   setClaudeSessionStar(sessionId: string, starred: boolean): Promise<ClaudeSessionMark | null>;
-  deleteIconConfig(id: string): Promise<void>;
+  /** False: there is none with this id. The same for a cheatsheet and an abbreviation. */
+  deleteIconConfig(id: string): Promise<boolean>;
 
   // per-library cheatsheets (version-specific notes; upsert on (projectId, library))
   listCheatsheets(projectId: string): Promise<Cheatsheet[]>;
   getCheatsheet(projectId: string, library: string): Promise<Cheatsheet | null>;
   setCheatsheet(input: { projectId: string; library: string; content: string; version?: string | null }): Promise<Cheatsheet>;
-  deleteCheatsheet(id: string): Promise<void>;
+  deleteCheatsheet(id: string): Promise<boolean>;
 
   // authored documentation (dev + user)
   listDocs(projectId: string, kind?: "dev" | "user", app?: string | null): Promise<Doc[]>;
@@ -900,7 +901,7 @@ export interface DataStore {
   // abbreviations (the rich editor's `$`-menu expansions)
   listAbbreviations(): Promise<Abbr[]>;
   createAbbreviation(input: { key: string; value: string }): Promise<Abbr>;
-  deleteAbbreviation(id: string): Promise<void>;
+  deleteAbbreviation(id: string): Promise<boolean>;
 
   // search across everything (docs/designs/search.md, section 5)
   /**
