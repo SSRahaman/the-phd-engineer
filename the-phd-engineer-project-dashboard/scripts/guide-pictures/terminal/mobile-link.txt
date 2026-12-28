@@ -1,0 +1,31 @@
+[3] $ phd link --all
+
+  my-shop holds 2 services
+
+    1  frappe-bench   a new project "my-shop frappe-bench". It is a Frappe
+                      bench with shop_api. It gets a Git repository that leaves
+                      out everything except the files of PhD Engineer
+    2  mobile-app     a new project "my-shop mobile-app"
+                      github.com/demo-shop/mobile-app
+
+    0  This folder    a new project "my-shop". It gets a Git repository that
+                      leaves out the services
+
+  frappe and blog come from Frappe and stay as they are.
+  frappe-bench: shop_api becomes the project app: the pull requests and the code index are its own.
+  The projects are connected, so Claude knows that they belong together.
+  The code index and the state of Git of each folder are sent to the dashboard.
+
+[5]   Go on? y for yes, n for no, or a number to change one: y
+
+  ✓ frappe-bench   my-shop frappe-bench #proj1 · new project · new Git repository
+  ✓ mobile-app     my-shop mobile-app #proj2 · new project
+  ✓ This folder    my-shop #proj3 · new project · new Git repository
+  ✓ Connected as my-shop
+
+  Next
+    All services in one table         https://your-dashboard.example.com/projects/fu6IRGjtEtvq
+    The apps of frappe-bench          https://your-dashboard.example.com/projects/Ve1jiBtEChoC  under Code, Frappe
+    The GitHub account of a service   choose it in that table
+    Start Claude Code                 here to work on several services, or in the folder of one service or of one app
+    Commit                            the new files in each folder but frappe-bench, such as .phd.json and CLAUDE.md, for your other computers

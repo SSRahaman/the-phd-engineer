@@ -49,7 +49,7 @@ test("every button and tab that a guide says to choose or open is on a screen", 
   const screens = plain(files("../src/", /\.tsx?$/).filter((f) => !f.endsWith("lib/guide.ts")).concat(files("../deploy/", /\.(sh|html|mjs|command)$/)).map(read).concat(GUIDE.map((s) => s.title)).join(" "));
   const elsewhere = new Set([
     "Generate new token", "Generate token", "Update token", "Only select repositories", "All repositories",   // GitHub
-    "Open in Cloud Shell", "Get Started",                                                             // Google, Frappe
+    "Open in Cloud Shell", "Get Started", "Add OAuth Client", "Advanced Settings",                    // Google, Frappe
     "Delete 1 file", "Reopen into To do", "contact.md", "My website",                                 // put together by the page, or a made-up name
   ]);
   const guides = [all, ...["../../GUIDE.md", "../START-HERE.md", ...files("../../phd documentation/user documentation/", /^[^/]+\.md$/)].map(read)];
@@ -83,6 +83,18 @@ test("background sync is described in the same words in the app, GUIDE.md and th
   for (const file of ["../../GUIDE.md", "../../phd documentation/user documentation/05-connect-mac.md"]) {
     const there = new Set(plain(read(file)).split("\n"));
     for (const line of lines) assert.ok(there.has(line), `${file}: ${line}`);
+  }
+});
+
+test("a section and the user page beside it have the same steps and the same commands", () => {
+  // One picture with numbers serves both. A step that is changed in one place only sends half of the readers wrong.
+  const steps = (text: string) => [...text.matchAll(/^#{2,3} (\d+\. .+)$/gm)].map((m) => m[1]);
+  const commands = (text: string) => [...text.matchAll(/^ *```\w*\n([^]*?)^ *```$/gm)].map((m) => m[1].replace(/^ +/gm, "").trim());
+  for (const [id, file] of [["services", "13-several-services.md"], ["frappe", "14-frappe-bench.md"], ["mobile", "15-mobile-app-and-frappe.md"]]) {
+    const section = GUIDE.find((s) => s.id === id)!.body, page = read(`../../phd documentation/user documentation/${file}`), there = new Set(commands(page));
+    assert.deepEqual(steps(page), steps(section), file);
+    assert.ok(commands(section).length > 5, `${file}: the commands are found`);
+    assert.deepEqual(commands(section).filter((command) => !there.has(command)), [], file);
   }
 });
 

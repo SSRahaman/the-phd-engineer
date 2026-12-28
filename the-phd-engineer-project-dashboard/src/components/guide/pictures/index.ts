@@ -78,6 +78,22 @@ import linkFolder from "./link-folder.webp";
 import linkFolderDark from "./link-folder.dark.webp";
 import macSetupBackup from "./mac-setup-backup.webp";
 import macSetupBackupDark from "./mac-setup-backup.dark.webp";
+import mobileAccounts from "./mobile-accounts.webp";
+import mobileAccountsDark from "./mobile-accounts.dark.webp";
+import mobileCardApp from "./mobile-card-app.webp";
+import mobileCardAppDark from "./mobile-card-app.dark.webp";
+import mobileCardFrappe from "./mobile-card-frappe.webp";
+import mobileCardFrappeDark from "./mobile-card-frappe.dark.webp";
+import mobileConnect from "./mobile-connect.webp";
+import mobileConnectDark from "./mobile-connect.dark.webp";
+import mobileFunctions from "./mobile-functions.webp";
+import mobileFunctionsDark from "./mobile-functions.dark.webp";
+import mobileLink from "./mobile-link.webp";
+import mobileLinkDark from "./mobile-link.dark.webp";
+import mobileNews from "./mobile-news.webp";
+import mobileNewsDark from "./mobile-news.dark.webp";
+import mobileOauth from "./mobile-oauth.webp";
+import mobileOauthDark from "./mobile-oauth.dark.webp";
 import newProject from "./new-project.webp";
 import newProjectDark from "./new-project.dark.webp";
 import phdPull from "./phd-pull.webp";
@@ -147,6 +163,14 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/link-all-plan.webp": { light: linkAllPlan, dark: linkAllPlanDark },
   "/guide/link-folder.webp": { light: linkFolder, dark: linkFolderDark },
   "/guide/mac-setup-backup.webp": { light: macSetupBackup, dark: macSetupBackupDark },
+  "/guide/mobile-accounts.webp": { light: mobileAccounts, dark: mobileAccountsDark },
+  "/guide/mobile-card-app.webp": { light: mobileCardApp, dark: mobileCardAppDark },
+  "/guide/mobile-card-frappe.webp": { light: mobileCardFrappe, dark: mobileCardFrappeDark },
+  "/guide/mobile-connect.webp": { light: mobileConnect, dark: mobileConnectDark },
+  "/guide/mobile-functions.webp": { light: mobileFunctions, dark: mobileFunctionsDark },
+  "/guide/mobile-link.webp": { light: mobileLink, dark: mobileLinkDark },
+  "/guide/mobile-news.webp": { light: mobileNews, dark: mobileNewsDark },
+  "/guide/mobile-oauth.webp": { light: mobileOauth, dark: mobileOauthDark },
   "/guide/new-project.webp": { light: newProject, dark: newProjectDark },
   "/guide/phd-pull.webp": { light: phdPull, dark: phdPullDark },
   "/guide/project-account.webp": { light: projectAccount, dark: projectAccountDark },

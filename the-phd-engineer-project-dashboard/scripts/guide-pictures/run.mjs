@@ -7,6 +7,8 @@
       npm run pictures -- board-add search   # only these
       npm run pictures -- --look /tmp/look   # into another folder, to look at first
 
+  One picture shows a practice Frappe site, which has to run for it: see site.mjs. Without it, that picture stays as it is.
+
   A picture is described in `shots/`: which page, what is done there, which buttons get a number, what is cut out. Each one is taken twice, for the
   light and the dark look. A file is written only when the picture changed, so a second run leaves Git alone.
 
@@ -17,6 +19,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from "node:path";
 import { findBrowser, startBrowser } from "../screens.mjs";
 import { startApp } from "./app.mjs";
+import { openSite, practiceSite } from "./site.mjs";
 import { openStage } from "./stage.mjs";
 import { terminalPage } from "./terminal.mjs";
 import { fillWorkspace } from "./workspace.mjs";
@@ -88,14 +91,19 @@ async function take(group, wanted, look) {
   try {
     const w = await fillWorkspace(app);
     Object.assign(w, await group.prepare?.(app, w));
-    const stage = await openStage(browser, app);
+    const mine = await openStage(browser, app);
     const { guide, pages } = words();
     for (const shot of shots) {
       const size = shot.size ?? [1040, 680];
+      if (shot.site && !practiceSite()) { said.push(`kept  ${shot.name}: it shows a Frappe site, and PHD_PICTURE_SITE names none (site.mjs)`); continue; }
+      let own = null;
       try {
+        // A browser of its own, because Chrome lets a window wait that lies behind another one, and the next picture would never come.
+        if (shot.site) own = await startBrowser(findBrowser());
+        const stage = own ? await openSite(own) : mine;
         await stage.size(...size);
         if (shot.terminal) await stage.html(terminalPage(shot.terminal, shot.folder ?? "website"));
-        else await stage.open(typeof shot.open === "function" ? shot.open(w) : shot.open);
+        else await stage.open(shot.site ?? (typeof shot.open === "function" ? shot.open(w) : shot.open));
         await shot.act?.(stage, w);
         // Everything here was made just now, however long the pictures before this one took.
         await stage.rewrite([[app.base.replace("localhost", "(?:localhost|127\\.0\\.0\\.1)"), "https://your-dashboard.example.com"], ["\\d+ min ago", "just now"], ...(shot.rewrite ?? [])]);
@@ -118,7 +126,7 @@ async function take(group, wanted, look) {
             said.push(`${same ? "same " : "new  "} ${path.relative(process.cwd(), file)}  ${Math.round(clip.width)}×${Math.round(clip.height)}  ${Math.round(bytes.length / 1024)} KB`);
           }
         }
-      } catch (e) { said.push(`FAILED ${shot.name}: ${e.message.split("\n")[0]}`); }
+      } catch (e) { said.push(`FAILED ${shot.name}: ${e.message.split("\n")[0]}`); } finally { await own?.stop(); }
     }
   } finally { app.stop(); await browser.stop(); }
   return said;

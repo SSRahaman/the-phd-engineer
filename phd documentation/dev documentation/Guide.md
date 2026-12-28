@@ -38,3 +38,13 @@ The Guide's pictures are packed with the app. `MarkdownViewer` puts them in afte
 `test/guide.test.ts` checks that each link, `phd` command and tool exists, that no Markdown is left over as text, and that every line on background sync says the same in the three places. It also looks up each button and tab that the Guide, `GUIDE.md`, `START-HERE.md` and the user pages tell a reader to choose, press, tick or open. When the words are on no screen of ours, the test names them. Words of GitHub, macOS and Frappe are on a short list in the test (`elsewhere`).
 
 **A Frappe bench and all its apps** has the same steps and the same step numbers as user chapter 14, so one picture serves both. Follow them in a real bench before you change them: the words of `bench` are not ours, and `phd link --all` is what keeps the passwords of a bench out of Git.
+
+**A mobile app with a Frappe app behind it** has the same steps and step numbers as user chapter 15. The chapter adds the reasons, the official pages of Android and Apple, and a table for when something goes wrong. Each step was done on a practice bench with Frappe 16.68.0 on 28 December 2026, and three of its facts are easy to lose:
+
+- A bench works only in the folder in which it was made. So the page has two ways to connect: one folder around both, or two places that are connected in the dashboard. It never says "move the bench".
+- `bench use` counts only after a new `bench start`. Before it, a phone that asks for the number of the computer gets the page **Not Found**.
+- In an **OAuth Client**, the address must stand under **Redirect URIs** too, and alone. With an empty field Frappe refuses the sign-in at its beginning. With two addresses on two lines it refuses at the end, when the app asks for the token. With no role under **Allowed Roles**, Frappe writes **Desk User** there, and customers cannot sign in.
+
+Frappe also gives a token to an app that leaves PKCE out. So the sentence for Claude names PKCE, and it must stay in it.
+
+One picture shows Frappe's own desk and needs a practice site: see `scripts/guide-pictures/README.md`.

@@ -29,6 +29,7 @@ The examples use a practice workspace. Your dashboard has your own data, and som
 | See when a GitHub token ends | [GitHub token and its end date](GitHub%20access.md) | Settings → Git credentials |
 | Keep a backend, a website and apps in one master folder, each with its own Git and GitHub account | [13 · Several services](13-several-services.md) | Terminal, Overview → Connected projects |
 | Set up a Frappe bench and work on all its apps, each with its own GitHub account | [14 · A Frappe bench](14-frappe-bench.md) | Terminal, Code → Frappe |
+| Let a mobile app use a Frappe app on this computer, with a sign-in and no key in the app | [15 · A mobile app and Frappe](15-mobile-app-and-frappe.md) | Terminal, Overview → Connected projects, Code → Frappe |
 | Upload folders, check the files or undo a change | [04 · Skills](04-skills.md) | Skills |
 | Download the agent or link a folder | [05 · Mac and Linux setup](05-connect-mac.md) | Connect, Devices |
 | Install an available agent update | [Update an existing agent](05-connect-mac.md#update-an-existing-agent) | Devices → Connect → Terminal |
