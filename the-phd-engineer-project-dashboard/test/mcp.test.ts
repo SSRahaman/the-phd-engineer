@@ -287,7 +287,7 @@ test("a number where a text belongs is stored as that text, and what cannot be o
 });
 
 test("a text where a list belongs is said back, and the list that is there stays (#card1720)", async () => {
-  const card = (await tool("phd_update_card", { card: cardRef, tags: ["billing"] })).data, before = card.tags, now = async () => (await (await getStore()).getCard(card.id))!;
+  const card = (await tool("phd_update_card", { card: cardRef, tags: ["billing"] })).data, before = card.tags, now = async () => (await (await getStore()).getCard(card.id as string))!;
   const tags = async () => (await now()).tags;
   for (const wrong of ["bug", "", { a: 1 }, 7, true]) {
     const said = await tool("phd_update_card", { card: cardRef, title: "Not stored", tags: wrong });
