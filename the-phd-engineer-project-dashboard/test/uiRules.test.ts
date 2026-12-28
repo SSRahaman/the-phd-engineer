@@ -275,4 +275,7 @@ test("a conversation without a project and one whose project is in the Bin are c
   // Nothing is said before the names are here, and they are read again for a project that is not among them: it can be new.
   assert.match(read("components/sessions/SessionList.tsx"), /\(projects \|\| !s\.projectId\) && <span>/);
   assert.match(read("components/sessions/SessionList.tsx"), /\}, \[projectId, unknown\]\);/);
+  // Once for the same project: one that is still not there is kept with no name, and a list that knows them all asks for nothing.
+  assert.match(read("components/sessions/SessionList.tsx"), /if \(projectId \|\| unknown === ""\) return;/);
+  assert.match(read("components/sessions/SessionList.tsx"), /setProjects\(\(had\) => new Map\(\[\.\.\.\(had \?\? \[\]\), \.\.\.\(unknown\?\.split\(" "\) \?\? \[\]\)\.map\(\(id\) => \[id, ""\] as const\)/);
 });
