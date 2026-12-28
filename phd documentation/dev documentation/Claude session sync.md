@@ -35,7 +35,7 @@ The nearest `.phd.json` above the folder in which a session ran names its projec
 ## A session that went on at two computers
 
 - **Behind.** The dashboard has every line of this file and more. Nothing is missing here, so `phd` says so and marks nothing. Its end is not this computer’s to say. Before 0.3.6 closing such a window marked the session as diverged.
-- **Diverged.** Each side has lines the other lacks. The upload stops and nothing changes. `phd sync --session` with its number prints both ways out (#card1575):
+- **Diverged.** Each side has lines the other lacks. The upload stops and nothing changes. `phd sync --session` with its number prints both ways out (#card1575), first the one that keeps the longer copy (#card1717):
   - Keep this computer’s file: a person deletes the session on its page in the dashboard and runs the command again. `phd` cannot delete it. A computer’s sign-in and an access key may not, so that what Claude did stays on record until a person removes it.
   - Keep the dashboard’s: `phd pull` with `--force`. The local file stays beside it.
 - **By hand, `phd` asks.** A hook with nothing new makes no request. `phd sync --session` asks the dashboard where its copy ends. So it notices that a person deleted the copy, and sends the file again.

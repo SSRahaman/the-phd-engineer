@@ -118,6 +118,8 @@ test("a session started on one computer goes on at another: live during the turn
   assert.equal(r.code, 1);
   assert.ok(r.stdout.includes(`${fake.url}/sessions/${SESSION_A} `), r.stdout);
   assert.match(r.stdout, /More options → Delete session/, "the names of the buttons on that page");
+  const firstWay = (text) => /to keep (this computer|the dashboard)'s:/.exec(text)[1];
+  assert.equal(firstWay(r.stdout), "the dashboard", "its copy is the longer one, so the way that keeps it comes first (#card1717)");
   assert.equal(fake.requests.filter((q) => q.method === "DELETE").length, 0, "phd cannot delete it, so it does not try");
   const [again, take] = [/then {2}(phd sync --session \S+)/, /(phd pull \S+ --force)/].map((w) => w.exec(r.stdout)[1]);
   fake.sessions.delete(SESSION_A);                                                                  // the person, on that page
@@ -128,7 +130,8 @@ test("a session started on one computer goes on at another: live during the turn
   // …and now B's file is the one that differs. The other way: keep what the dashboard has
   appendLines(b.file, { count: 1, from: 40, cwd: b.repo });
   const mine = readFileSync(b.file, "utf8");
-  assert.equal((await from(b, again)).code, 1);
+  r = await from(b, again);
+  assert.deepEqual([r.code, firstWay(r.stdout)], [1, "this computer"], "and here this computer has the longer one");
   r = await from(b, take);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(readFileSync(b.file, "utf8"), stored().raw);

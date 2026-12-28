@@ -104,8 +104,12 @@ export async function sync(argv, ctx) {
       say(`  ${r.status === "busy" ? warn("…") : bad("✗")} ${id}  ${r.status}: ${r.reason ?? ""}`);
       if (r.status === "diverged") {
         // only a person signed in at the dashboard can delete a session, so phd says where instead of trying (#card1575)
-        say(dim(`      to keep this computer's:  open ${cfg.url}/sessions/${t.sessionId} → More options → Delete session, then  phd sync --session ${t.sessionId}`));
-        say(dim(`      to keep the dashboard's:  phd pull ${t.sessionId} --force  (yours stays beside it as a .bak file)`));
+        const ways = [
+          `      to keep this computer's:  open ${cfg.url}/sessions/${t.sessionId} → More options → Delete session, then  phd sync --session ${t.sessionId}`,
+          `      to keep the dashboard's:  phd pull ${t.sessionId} --force  (yours stays beside it as a .bak file)`,
+        ];
+        // the way that keeps the longer copy comes first: some people take the first line without reading on (#card1717)
+        for (const way of r.longerThere ? ways.reverse() : ways) say(dim(way));
       }
     }
   }

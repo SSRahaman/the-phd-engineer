@@ -505,7 +505,7 @@ On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never
 | `phd git --fetch` says "phd could not read this repository's own .git/config" | git failed or timed out reading it, or it is too large to read back (over 32 MB), so phd cannot check what it would run; `git status` is skipped too and the repository shows no changed files → check `.git/config` (and what it includes), run `git fetch` yourself |
 | `phd pull` refuses: "a different copy" | this machine and the dashboard each have lines the other lacks → to keep this file, delete the session on its page in the dashboard (**More options → Delete session**), then run `phd sync --session <id>`. To keep the dashboard's, run `phd pull <id> --force` (yours is kept as `.bak-<timestamp>`) |
 | `claude --resume <id>` finds nothing after a pull | run it in the **same folder** `phd pull` was run in — Claude Code looks up sessions by folder |
-| a session shows `diverged` | the dashboard's copy and the local file each have lines the other lacks → `phd sync --session <id>` prints both ways out: keep this file or the dashboard's. Only a person at the dashboard can delete a session there, so phd does not do it |
+| a session shows `diverged` | the dashboard's copy and the local file each have lines the other lacks → `phd sync --session <id>` prints both ways out: keep this file or the dashboard's, the longer one first. Only a person at the dashboard can delete a session there, so phd does not do it |
 | "behind" looks stale | by design nothing fetches → `phd git --fetch` |
 | upgraded, and Claude Code still runs the old skill or hooks | `phd setup --update` |
 | moved the skill | `phd setup` again (idempotent) |
