@@ -251,8 +251,8 @@ export function waitingSessions(state, cfg, { except = null, most = Infinity } =
  * @param {boolean} [o.retryBlocked] offer a previously refused oversized line again
  * @param {boolean} [o.ask]         ask also when this file has nothing new: a person may have deleted the dashboard's copy
  * @param {(p: { sent: number, offset: number, size: number }) => void} [o.onProgress]
- * @returns {Promise<{ status: "ok"|"busy"|"blocked"|"diverged"|"missing"|"partial"|"skipped", sent: number, chunks: number, offset: number, size: number, turnCount?: number, projectId?: string|null, reason?: string, behind?: boolean }>}
- *   `behind`: the session went on at another computer, and every line of this file is there.
+ * @returns {Promise<{ status: "ok"|"busy"|"blocked"|"diverged"|"missing"|"partial"|"skipped", sent: number, chunks: number, offset: number, size: number, turnCount?: number, projectId?: string|null, reason?: string, behind?: boolean, longerThere?: boolean }>}
+ *   `behind`: the session went on at another computer, and every line of this file is there. `longerThere`: diverged, and the dashboard has more than this file.
  */
 export async function syncSession({ api, env = process.env, deviceId, sessionId, file, cwd = null, projectId = null, event = null, lockWaitMs = 0, retryBlocked = false, ask = false, onProgress, chunkBytes = MAX_CHUNK_BYTES, lineBytes = MAX_LINE_BYTES }) {
   const result = { status: "ok", sent: 0, chunks: 0, offset: 0, size: 0 };
@@ -319,7 +319,7 @@ export async function syncSession({ api, env = process.env, deviceId, sessionId,
           if (!Number.isInteger(expected) || expected < 0 || expected > size || !onLineBoundary(fd, expected)) {
             const reason = `the dashboard's copy (${expected} bytes) does not line up with this file (${size} bytes)`;
             remember({ diverged: { expected, size, at: new Date().toISOString() } });
-            return over({ ...result, status: "diverged", reason });
+            return over({ ...result, status: "diverged", reason, longerThere: expected > size });
           }
           if (++conflicts > MAX_CONFLICTS) return { ...result, status: "busy", reason: "the dashboard kept moving the offset — another upload is running" };
           offset = expected; result.offset = offset;
