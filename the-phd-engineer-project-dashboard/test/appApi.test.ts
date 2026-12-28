@@ -1,4 +1,4 @@
-import { after, before, beforeEach, test } from "node:test";
+import { after, before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { register } from "node:module";
@@ -286,6 +286,17 @@ test("work that stayed on a computer nobody uses any more holds the list for a d
   await days(1.1);
   assert.equal((await put(bench, list([fn("a")], [], on(8, "c1")))).kept, true, "an older commit does not become the newest by waiting");
   assert.equal((await put(bench, list([fn("a"), fn("b")], [], on(10, "d2", "c1")))).kept, undefined);
+});
+
+test("a commit of a computer whose clock runs years ahead does not hold the list for ever", async () => {
+  await put(bench, list([fn("a"), fn("never_pushed")], [], { ...on(1, "c2", "c1"), commitAt: "2099-01-01T00:00:00.000Z" }), { device: OFFICE });
+  const docs = await getDocStore(), coll = projectFacets(bench), { lists } = (await docs.get<{ lists: { at: string }[] }>(coll, "appApis"))!;
+  assert.ok((await get(bench)).api.commitAt <= new Date().toISOString(), "no commit was made after now");
+  await docs.patch(coll, "appApis", { lists: lists.map((l) => ({ ...l, at: new Date(Date.now() - 2 * 86_400_000).toISOString() })) });
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  mock.timers.enable({ apis: ["Date"], now: tomorrow });
+  try { assert.equal((await put(bench, list([fn("a"), fn("b")], [], { ...on(1, "d2", "c1"), commitAt: tomorrow.toISOString() }))).kept, undefined); }
+  finally { mock.timers.reset(); }
 });
 
 test("a computer that has not pulled, where the list is the same, is not told to pull and does not count as the newest", async () => {

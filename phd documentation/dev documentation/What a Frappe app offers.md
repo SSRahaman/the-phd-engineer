@@ -46,7 +46,7 @@ On one branch, two computers can have different code. `phd` sends its last 50 co
 | Is on the same commit, or has newer ones without that of the other computer | Its list is taken when nothing is missing in it. Else the other one stays, for a day at most |
 | Has an older commit | The other one stays |
 
-Without this rule each commit of one person told the phone app that the new function of the other one is gone. The day is there for work that was never pushed from a computer that nobody uses any more. When a list is not taken, `phd index` says which computer has more, and what to do.
+Without this rule each commit of one person told the phone app that the new function of the other one is gone. The day is there for work that was never pushed from a computer that nobody uses any more. A commit from the future counts as one of now (`notAfterNow`), or a computer with a wrong clock would hold its list until that day comes. When a list is not taken, `phd index` says which computer has more, and what to do.
 
 The page, and Claude when it names no app, start with the project's own app. When that one offers nothing yet, they start with an app of the bench that does, and Claude reads which other apps there are.
 

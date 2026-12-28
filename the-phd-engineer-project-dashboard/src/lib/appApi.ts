@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { askFor, changesOf, type Change, type ApiArg, type ApiDocType, type ApiEntry, type ApiField, type ApiFunction, type AppApi, type ConnectedApp } from "./appApiText";
 import { connectedRefs, type ConnectedRef } from "./connections";
-import { isoOrNull, type FacetStamp } from "./deviceData";
+import { isoOrNull, notAfterNow, type FacetStamp } from "./deviceData";
 import { fmtRelative } from "./fmt";
 import { hasFramework } from "./frameworks";
 import { isCoreApp } from "./frappeApps";
@@ -114,7 +114,7 @@ export function cleanAppApi(data: unknown): (List & { commitAt: string | null; c
     functions: inOrder(arr(d.functions).slice(0, MAX.functions).map(functionOf)), docTypes: inOrder(arr(d.docTypes).slice(0, MAX.docTypes).map(docTypeOf)),
     left: { functions: count(left.functions), docTypes: count(left.docTypes) },
   });
-  return { ...list, commitAt: isoOrNull(d.commitAt), commits: arr(d.commits).slice(0, MAX.commits).map((c) => named(c, COMMIT)).filter(Boolean) };
+  return { ...list, commitAt: notAfterNow(isoOrNull(d.commitAt)), commits: arr(d.commits).slice(0, MAX.commits).map((c) => named(c, COMMIT)).filter(Boolean) };
 }
 
 /** `id`: where the list is. `hash`: of what is in it. `commit`: the last one on the computer that sent it. */
