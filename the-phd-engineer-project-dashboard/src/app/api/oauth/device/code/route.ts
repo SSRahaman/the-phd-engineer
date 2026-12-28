@@ -15,6 +15,7 @@ export async function POST(req: Request) {
   // Counted first, then compared: the increment is atomic, so a parallel burst cannot all pass a read-only check.
   if ((await countAttempt(key, WINDOW)) > 30) return oauthJson({ error: "slow_down", error_description: "too many sign-in attempts from this address" }, 429, { "retry-after": String(retryAfter(WINDOW)) });
   const p = await readParams(req);
+  if (!p) return oauthJson({ error: "invalid_request", error_description: "The request cannot be read. Nothing was done." }, 400);
   const begun = await startDeviceFlow({ clientName: p.client_name, scope: p.scope, origin: publicOrigin(req), ip });
   return oauthJson(begun, begun.error ? 400 : 200);
 }

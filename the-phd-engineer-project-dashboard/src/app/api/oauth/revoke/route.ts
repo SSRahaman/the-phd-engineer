@@ -5,7 +5,7 @@ import { revokePresented } from "@/lib/auth/oauthServer";
 export const OPTIONS = preflight;
 
 export async function POST(req: Request) {
-  const { token } = await readParams(req);
+  const { token } = await readParams(req) ?? {};
   if (token) await revokePresented(token).catch(() => {});
   return oauthJson({});
 }

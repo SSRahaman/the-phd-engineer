@@ -47,12 +47,12 @@ function post(path: string, body: ReadableStream<Uint8Array>, headers: Record<st
 test("oauth readParams: a chunked body past 64 KB is read no further and gives no fields", async () => {
   for (const type of ["application/x-www-form-urlencoded", "application/json"]) {
     const { stream, meter } = source(2_000_000);
-    assert.deepEqual(await readParams(post("/api/oauth/token", stream, { "content-type": type })), {}, type);
+    assert.equal(await readParams(post("/api/oauth/token", stream, { "content-type": type })), null, type);
     assert.ok(meter.pulled <= PUBLIC_LIMIT + CHUNK, `${type}: read ${meter.pulled} bytes`);
   }
   // A declared oversize is not read at all.
   const { stream, meter } = source(2_000_000);
-  assert.deepEqual(await readParams(post("/api/oauth/token", stream, { "content-length": "2000000" })), {});
+  assert.equal(await readParams(post("/api/oauth/token", stream, { "content-length": "2000000" })), null);
   assert.ok(meter.pulled <= CHUNK, `read ${meter.pulled} bytes of a declared oversize`);
 });
 

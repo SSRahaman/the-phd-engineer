@@ -36,19 +36,21 @@ export function preflight(): Response {
  * >>> Read with the counting reader (lib/api.ts readText): at most 64 KB is read, whatever
  * Content-Length says or leaves out. These endpoints are open to anyone, so the route holds its own
  * limit instead of relying only on the proxy in front of it.
+ * >>> RULE: null for a body that is broken or too large, and not the fields of an empty one. Who sends nothing asks for read and
+ * write, so a program whose `{scope: "read"}` could not be read got a code for both (#card1797).
  */
-export async function readParams(req: Request): Promise<Record<string, string>> {
+export async function readParams(req: Request): Promise<Record<string, string> | null> {
   const out: Record<string, string> = {};
   const type = (req.headers.get("content-type") || "").toLowerCase();
   try {
     const text = await readText(req, MAX_PUBLIC_BODY);
     if (type.includes("application/json")) {
-      const body = JSON.parse(text) as Record<string, unknown>;
+      const body = JSON.parse(text.trim() || "{}") as Record<string, unknown>;
       // A scope that is no text stays, as a word that nobody knows: left out, `["read"]` asked for everything (#card1797).
       for (const [k, v] of Object.entries(body ?? {})) if (typeof v === "string" || (k === "scope" && v != null)) out[k] = typeof v === "string" ? v : JSON.stringify(v);
     } else {
       for (const [k, v] of new URLSearchParams(text)) out[k] = v;
     }
-  } catch { /* an unreadable or oversized body is an empty one: the handler answers invalid_request */ }
+  } catch { return null; }
   return out;
 }

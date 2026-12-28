@@ -23,3 +23,4 @@ reads a cookie (so `Access-Control-Allow-Origin: *` is safe); errors use the OAu
 themselves (`openid`, `profile`, `email`, `offline_access`, `claudeai`). An unknown word beside a known one is dropped. Anything
 else is refused as `invalid_scope` (RFC 6749): the consent page says it to the person, `device/code` makes no code, and a refresh
 spends no token. It counted as nothing sent before, and a program that asked for `readonly` could write (#card1797).
+A body that is broken or too large is `invalid_request`, and not an empty one, which asks for both.

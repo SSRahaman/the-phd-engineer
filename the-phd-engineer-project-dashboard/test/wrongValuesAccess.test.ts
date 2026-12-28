@@ -171,7 +171,14 @@ test("a program that asks for a permission nobody knows is refused where it asks
     const r = await post(deviceCode.POST, { client_name: "phd on laptop", scope }, type);
     assert.deepEqual([r.status, await r.json()], [400, { error: "invalid_scope", error_description: `${shown.message} Nothing was done.` }]);
   }
+  // A body that nobody can read asks for something as well. One that is empty asks for everything.
+  const raw = (body: string) => deviceCode.POST(new Request("https://phd.example.com/api/oauth/device/code", { method: "POST", headers: { "content-type": "application/json" }, body }));
+  for (const body of ['{scope: "read"}', `{"scope":"read","client_name":"${"n".repeat(70_000)}"}`]) {
+    const r = await raw(body);
+    assert.deepEqual([r.status, await r.json()], [400, { error: "invalid_request", error_description: "The request cannot be read. Nothing was done." }]);
+  }
   assert.equal(JSON.stringify(await documents()), was);
+  for (const body of ["", "{}"]) assert.equal((await oauth.describeDeviceRequest((await (await raw(body)).json()).user_code))!.scope.join(), "read,write");
 });
 
 test("a refresh with a permission nobody knows spends nothing: the same token works after it, for what the app may do", async () => {
