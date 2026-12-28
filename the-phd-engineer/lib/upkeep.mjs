@@ -145,9 +145,10 @@ export async function newIn({ root, projectId, cwd = root, cfg, env, links, forC
   const here = rels.find((rel) => holds(path.join(root, rel), cwd));
   return {
     root, projectId,
-    what: `${listed(rels.map((rel) => printable(rel)))} ${one ? "is" : "are"} new in ${product} and ${one ? "has" : "have"} no project yet`,
-    here: here && `this folder has no project of its own yet. What is written here goes to ${product}`,
-    note: here && `${printable(here)} is new in ${product} and has no project of its own yet. Cards, log entries and memory that you write here go to ${product}. Tell the person, and offer to run phd link --all --check in ${printable(root)} and to show them that plan. It changes nothing. To link the folder, the person runs phd link --all there and answers. Never answer y for them, and never use --yes.`,
+    // not "has no project": the dashboard can have one for this repository, from another computer (#card1717)
+    what: `${listed(rels.map((rel) => printable(rel)))} ${one ? "is" : "are"} new in ${product} and ${one ? "is" : "are"} not linked on this computer yet`,
+    here: here && `this folder is not linked on this computer yet. What is written here goes to ${product}`,
+    note: here && `${printable(here)} is new in ${product} and is not linked on this computer yet. Cards, log entries and memory that you write here go to ${product}. Tell the person, and offer to run phd link --all --check in ${printable(root)} and to show them that plan. It changes nothing. To link the folder, the person runs phd link --all there and answers. Never answer y for them, and never use --yes.`,
   };
 }
 

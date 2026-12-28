@@ -40,7 +40,7 @@ async function product(folder = "My product") {
   const main = fake.projects.find((p) => p.name === folder.normalize("NFC"));
   return { fake, box, env, at, service, phd, talk, start, main, tomorrow: () => updateState((s) => { delete s.projects[main.id].newAt; }, env), leftOut: () => readState(env).links[at()].leftOut };
 }
-const NEW = "admin panel is new in My product and has no project yet", HERE = "this folder has no project of its own yet. What is written here goes to My product";
+const NEW = "admin panel is new in My product and is not linked on this computer yet", HERE = "this folder is not linked on this computer yet. What is written here goes to My product";
 const way = (pc) => `phd link --all in ${pc.at()}`;
 
 test("a new service is named by phd status and phd doctor in every folder of the product, and no more once it is linked", async () => {
@@ -89,7 +89,7 @@ test("only what phd link --all would link is new: no copy, no folder without a r
   assert.doesNotMatch(await phd(at(), "link", "--all", "--check"), /a new project|goes to/, "and the command gives none of them a project");
   // a bench is a service like the others, also before it has a repository
   writeTree(at("shop-bench"), { "sites/apps.txt": "frappe\n", "apps/shop_api/shop_api/hooks.py": "" });
-  assert.match(await phd(at(), "status"), /new +shop-bench is new in My product and has no project yet/);
+  assert.match(await phd(at(), "status"), /new +shop-bench is new in My product and is not linked on this computer yet/);
 });
 
 test("a repository inside an ordinary project is a library, and nobody hears of it", async () => {
@@ -103,9 +103,9 @@ test("a repository inside an ordinary project is a library, and nobody hears of 
 test("several new ones are one sentence, and of many the first are named", async () => {
   const pc = await product();
   pc.service("admin panel"); pc.service("apps/driver app");
-  assert.match(await pc.phd(pc.at(), "status"), /new +admin panel and apps\/driver app are new in My product and have no project yet {2}→/);
+  assert.match(await pc.phd(pc.at(), "status"), /new +admin panel and apps\/driver app are new in My product and are not linked on this computer yet {2}→/);
   for (const name of ["c", "d", "e"]) pc.service(name);
-  assert.match(await pc.phd(pc.at(), "status"), /new +admin panel, c, d and 2 more are new in My product and have no project yet {2}→/);
+  assert.match(await pc.phd(pc.at(), "status"), /new +admin panel, c, d and 2 more are new in My product and are not linked on this computer yet {2}→/);
 });
 
 test("a folder that the person left out is not named again, until the command runs once more", async () => {
@@ -161,16 +161,25 @@ test("the start of a session says it to the person once a day, from any folder o
 
 test("in the folder of the new service Claude is told at every start where its cards go, and that a person says yes", async () => {
   const pc = await product(), { at, start } = pc, panel = pc.service("admin panel");
-  const note = `admin panel is new in My product and has no project of its own yet. Cards, log entries and memory that you write here go to My product.`;
+  const note = `admin panel is new in My product and is not linked on this computer yet. Cards, log entries and memory that you write here go to My product.`;
   for (const cwd of [panel, panel]) {
     const { text } = await start(cwd);
     assert.ok(text.includes(note), text);
     assert.ok(text.includes(`phd link --all --check in ${at()}`));
     assert.match(text, /Never answer y for them, and never use --yes\./);
   }
-  for (const cwd of [at(), at("backend")]) assert.doesNotMatch((await start(cwd)).text, /no project of its own/, "work there goes where it belongs");
+  for (const cwd of [at(), at("backend")]) assert.doesNotMatch((await start(cwd)).text, /is not linked on this computer yet/, "work there goes where it belongs");
   await pc.talk("n");
-  assert.doesNotMatch((await start(panel)).text, /no project of its own/, "the person has decided");
+  assert.doesNotMatch((await start(panel)).text, /is not linked on this computer yet/, "the person has decided");
+});
+
+test("a service that a colleague linked on another computer is new here, and nobody hears that it has no project", async () => {
+  const pc = await product(), { at, phd, start, fake } = pc, words = /payments is new in My product and is not linked on this computer yet/;
+  fake.projects.push({ id: "p_payments", ref: "proj77", name: "Payments", repoUrl: "https://github.com/demo-work/payments.git" });
+  const panel = pc.service("payments"), line = (await start(at())).line, { text } = await start(panel), status = await phd(panel, "status");
+  assert.match(line, words); assert.match(text, words); assert.match(status, /new +this folder is not linked on this computer yet\. What is written here goes to My product/);
+  assert.doesNotMatch(line + text + status, /no project/);
+  assert.match(await phd(at(), "link", "--all", "--check"), /payments +goes to Payments #proj77/);
 });
 
 test("a slow Git costs the line, never the brief, and it is said at the next start", async () => {
@@ -190,7 +199,7 @@ test("where phd cannot write, as on a full disk, a new service costs the line an
   chmodSync(configDir, 0o500);
   try {
     assert.deepEqual({ ...await start(at()), ms: 0 }, { line: "", text, ms: 0 });
-    assert.match((await start(panel)).text, /no project of its own yet/, "and Claude hears all the same where its cards go");
+    assert.match((await start(panel)).text, /is not linked on this computer yet/, "and Claude hears all the same where its cards go");
   } finally { chmodSync(configDir, 0o700); }
   assert.match((await start(at())).line, /admin panel is new/);
 });
@@ -242,10 +251,10 @@ test("a name that the Finder stored as two signs: what a person left out stays l
   assert.notEqual(given(), at());
   pc.service(forest, "https://github.com/demo-work/foret.git");
   assert.match(await line(given()), /forêt is new in Café/);
-  assert.match((await start(given(forest))).text, /no project of its own/);
+  assert.match((await start(given(forest))).text, /is not linked on this computer yet/);
   assert.match((await pc.talk("n")).stdout, /Nothing was changed/);
   assert.equal(await line(given()), "");
-  assert.doesNotMatch((await start(given(forest))).text, /no project of its own/);
+  assert.doesNotMatch((await start(given(forest))).text, /is not linked on this computer yet/);
   assert.deepEqual(Object.keys(readState(env).links).filter((root) => root.normalize("NFC") === given()), [at()]);
 });
 
