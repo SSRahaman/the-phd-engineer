@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getStore } from "@/lib/store";
-import { ToolError, need, opt, optText, whole } from "@/lib/mcp/rpc";
+import { ToolError, need, opt, optText, short, whole } from "@/lib/mcp/rpc";
 import { doneLane } from "@/lib/boardLanes";
 import { fmtRelative } from "@/lib/fmt";
 import { cardText } from "@/lib/sanitize";
@@ -49,7 +49,7 @@ const isLane = (lane: BoardColumn, words: string): boolean => lane.id === words 
 async function staysThere(card: Card, here: BoardColumn | undefined, from: string | undefined): Promise<ToolError> {
   const last = (await (await getStore()).listCardMoves(card.id)).find((m) => m.kind === "move");
   return new ToolError([
-    `Nothing was moved. #${card.ref} is in ${here ? `"${here.title}"` : "another lane"}${from === undefined ? "" : `, not in "${from}"`}.`,
+    `Nothing was moved. #${card.ref} is in ${here ? `"${here.title}"` : "another lane"}${from === undefined ? "" : `, not in "${short(from)}"`}.`,
     last && `${last.by === "ai" ? "Claude" : "A person"} moved it from "${last.fromCol}" to "${last.toCol}" ${fmtRelative(last.createdAt)}.`,
     from === undefined && "A call takes a card out of the last lane only when it names that lane in `from`.",
   ].filter(Boolean).join(" "));
@@ -68,7 +68,7 @@ export async function moveCard(call: Call, id: string, args: Record<string, unkn
     const { card, lanes } = await onItsBoard(id);
     const here = lanes.find((l) => l.id === card.columnId);
     const to = lanes.find((l) => l.id === lane) ?? lanes.find((l) => isLane(l, lane));
-    if (lanes.length && !to) throw new ToolError(`No lane "${lane}" on that board. Lanes are: ${lanes.map((l) => l.title).join(", ")}.`);
+    if (lanes.length && !to) throw new ToolError(`No lane "${short(lane)}" on that board. Lanes are: ${lanes.map((l) => l.title).join(", ")}.`);
     const elsewhere = from !== undefined && lanes.length > 0 && !(here && isLane(here, from));
     let note = said;
     if (to && to === here) {

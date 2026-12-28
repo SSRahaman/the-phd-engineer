@@ -468,7 +468,8 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
   one is error `-32002` with `data.uri`. Prompts are `use_skill`, `start_work` and `write_skill`. All three only read (`write_skill` gives the method and the template; and the standard to check it against first; the skill is then sent with `phd_publish_skill` as an update request and waits for the owner).
   A call to a tool that adds something counts once: the same call from the same sign-in within 10 minutes gets the first result
   (DocStore `mcpCalls`, one for each such call, expiring). `phd_move_card` names the lane it saw the card in (`from`),
-  `phd_update_card` and `phd_update_sop` the version of the text they began with (`bodyVersion`, `textVersion`).
+  and a tool that replaces a whole text the version of the one it began with: `phd_update_card` (`bodyVersion`), `phd_update_sop`,
+  `phd_update_project`, `phd_set_cheatsheet`, `phd_set_work_prompt` and `phd_set_resource_doc` (`textVersion`). An empty place asks for none.
   Unauthenticated → `401` + `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
   A computer that is marked offline → `403` with a JSON-RPC error under the id of the call, and no `WWW-Authenticate`.
 

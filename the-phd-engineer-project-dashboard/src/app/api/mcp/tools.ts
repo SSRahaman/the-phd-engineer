@@ -1,7 +1,7 @@
 import { DOC_RULE } from "@/lib/docs/rules";
 import "server-only";
 import { getStore } from "@/lib/store";
-import { ToolError, need, needText, opt, optText, whole, s, schema, type McpTool, type ServerInfo } from "@/lib/mcp/rpc";
+import { ToolError, need, needText, opt, optText, short, whole, s, schema, type McpTool, type ServerInfo } from "@/lib/mcp/rpc";
 import { APP_DESCRIPTION } from "@/lib/appInfo";
 
 import { GET as health } from "@/app/api/health/route";
@@ -140,7 +140,7 @@ export async function projectIdOf(value: string): Promise<string> {
   const hit = await store.resolveRef(value).catch(() => null);
   if (hit?.type === "project") return hit.entity.id;
   if (hit?.type === "card" && hit.projectId) return hit.projectId;
-  throw new ToolError(`No project "${value}". Call phd_list_projects for the ids and refs.`);
+  throw new ToolError(`No project "${short(value)}". Call phd_list_projects for the ids and refs.`);
 }
 
 /**
@@ -152,7 +152,7 @@ export async function skillFileForModel(call: Call, name: string, path: string, 
   if (!isTextPath(path)) {
     const m = await call(skillManifest, "GET", `/api/skills/${encodeURIComponent(name)}/manifest`, { params: { name }, query: { published: true } }) as SkillManifestResponse;
     const file = m.manifest.files.find((f) => f.path === path);
-    if (!file) throw new ToolError(`The skill "${name}" has no file "${path}". phd_get_skill lists its files.`);
+    if (!file) throw new ToolError(`The skill "${name}" has no file "${short(path)}". phd_get_skill lists its files.`);
     return binaryFileForModel(name, file);
   }
   return fileTextForModel(name, await call(readSkillText, "GET", `/api/skills/${encodeURIComponent(name)}/text`, {
@@ -180,7 +180,7 @@ async function cardIdOf(value: string): Promise<string> {
   }
   const hit = await store.resolveRef(value).catch(() => null);
   if (hit?.type === "card") return hit.entity.id;
-  throw new ToolError(`No card "${value}". Call phd_get_board to see the cards and their refs.`);
+  throw new ToolError(`No card "${short(value)}". Call phd_get_board to see the cards and their refs.`);
 }
 
 /**
@@ -348,7 +348,7 @@ export function buildTools(via: Via): McpTool[] {
       run: async (a) => {
         const ref = need(a, "ref");
         const hit = await call(resolveRef, "GET", `/api/ref/${encodeURIComponent(ref)}`, { params: { ref } }).catch((e) => {
-          throw e instanceof ToolError && e.status === 404 ? new ToolError(`Nothing has the ref "${ref}".`) : e;
+          throw e instanceof ToolError && e.status === 404 ? new ToolError(`Nothing has the ref "${short(ref)}".`) : e;
         }) as ResolvedRef;
         return hit.type === "card" ? { ...hit, entity: leanCard(hit.entity) } : hit;
       },

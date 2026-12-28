@@ -86,6 +86,15 @@ test("a sentence repeats a name only when it has the form of one, and never a lo
   assert.equal(await call("phd_set_feature_docs", { projectId: "p", docs: { "point-of-sale": { purpose: ["a"] } } }), "`docs.point-of-sale.purpose` must be a text, in quotes. Nothing was done.");
 });
 
+test("a text in place of an id, a ref or a lane does not come back whole", async () => {
+  const { store, board, claude } = await dashboard("memory"), [lane] = await store.listColumns(board), card = (await store.createCard({ columnId: lane.id, title: "A card" })).id, words = "Count the till. ".repeat(500);
+  for (const [tool, args] of [["phd_get_project", { projectId: words }], ["phd_get_card", { card: words }], ["phd_resolve_ref", { ref: words }],
+    ["phd_move_card", { card, lane: words }], ["phd_move_card", { card, lane: "Testing", from: words }]] as [string, Record<string, unknown>][]) {
+    const said = await claude(tool, args);
+    assert.ok(said.failed && said.text.length < 300, `${tool} ${Object.keys(args)}: ${said.text.length} characters: ${said.text.slice(0, 120)}`);
+  }
+});
+
 test("a text is stored as it was sent, with the blanks at its beginning, and a name without those around it", async () => {
   const { store, project, board, claude } = await dashboard("memory"), projectId = project.id, words = "    count(till)\n\nCounts the till.\n";
   const other = await store.createProject({ name: "Phone", slug: "phone" }), [lane] = await store.listColumns(board), card = await store.createCard({ columnId: lane.id, title: "Round" });
