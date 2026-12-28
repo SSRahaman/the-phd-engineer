@@ -240,7 +240,7 @@ export function appsForBrief(project: Project, app: string | null, { refs, news 
       ...mostNeeded(news, BRIEF_NEWS).map((n) => `- ${fmtRelative(n.at)}, ${n.app} (#${n.ref})${n.branch ? ` on branch ${n.branch}` : ""} changed: ${what(n)}${n.count > n.changes.length ? ` and ${n.count - n.changes.length} more` : ""}`),
       ...(news.length > BRIEF_NEWS ? ["- … more — phd_list_log"] : []),
     ] : []),
-    ...(here ? [`Others build on ${app ?? project.frappeApp ?? "the apps of this bench"}, and a phone keeps an old version of an app for weeks. In whitelisted functions and in DocTypes: add, do not rename or remove. When something must go, tell the person first, and name who uses it.`] : []),
+    ...(here ? [`Others build on ${app ?? project.frappeApp ?? "the Frappe code of this project"}, and a phone keeps an old version of an app for weeks. In whitelisted functions and in DocTypes: add, do not rename or remove. When something must go, tell the person first, and name who uses it.`] : []),
   ];
 }
 

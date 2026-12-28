@@ -377,6 +377,8 @@ test("a session start in the phone app says where to look, what changed and what
   assert.doesNotMatch(brief, /Others build on/);
   for (const app of ["shop_api", null]) assert.match((await agentBriefing(bench, { app }))!.text, /Others build on shop_api, and a phone keeps an old version[^\n]*add, do not rename or remove\./);
   assert.doesNotMatch((await agentBriefing(bench, { app: "hr_tools" }))!.text, /Others build on/, "nobody is connected to this one");
+  await store.updateProject(bench, { frappeApp: null });
+  assert.match((await agentBriefing(bench))!.text, /Others build on the Frappe code of this project, and/, "one app without a bench, or a bench whose project app nobody chose");
   const alone = await project("Notes", { framework: "nextjs" });
   assert.doesNotMatch((await agentBriefing(alone.id))!.text, /phd_app_api|Others build/);
 });
