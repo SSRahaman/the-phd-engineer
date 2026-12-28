@@ -62,17 +62,30 @@ export function cleanUrl(v: string | null): string | null {
 const TECH_KINDS = new Set(["language", "framework", "tool", "database"]);
 const LIB_KINDS = new Set(["framework", "library", "tool", "language", "plugin"]);
 
-function tree(v: unknown, depth: number, budget: { left: number }): DirNode {
-  const n = obj(v);
-  budget.left--;
-  const kids = depth < MAX_DEPTH ? list(n.children, 2000) : [];
-  const children: DirNode[] = [];
-  for (const k of kids) {
-    if (budget.left <= 0) break;
-    children.push(tree(k, depth + 1, budget));
+const folder = (n: Record<string, unknown>): DirNode => ({ name: str(n.name, 255), path: str(n.path, 1000), size: nat(n.size), files: nat(n.files), children: [] });
+
+/**
+ * The folders of a project, level by level, and in each level as many of one folder as of its neighbours.
+ * >>> WHY not one folder to its end and then the next: of a tree with more than MAX_NODES folders the last ones at the top were
+ * missing, a whole app of a bench, and the chart looked complete (#card1797).
+ */
+function tree(v: unknown): DirNode {
+  const n = obj(v), node = folder(n);
+  let left = MAX_NODES - 1, level = [{ at: node, kids: list(n.children, 2000) }];
+  for (let depth = 0; depth < MAX_DEPTH && level.length; depth++) {
+    const below: typeof level = [];
+    for (let i = 0; level.length && left > 0; i++) {
+      level = level.filter((f) => i < f.kids.length);
+      for (const { at, kids } of level.slice(0, left)) {
+        const kid = obj(kids[i]), child = folder(kid);
+        at.children.push(child);
+        below.push({ at: child, kids: list(kid.children, 2000) });
+        left--;
+      }
+    }
+    level = below;
   }
-  const node: DirNode = { name: str(n.name, 255), path: str(n.path, 1000), size: nat(n.size), files: nat(n.files), children };
-  if (!depth && Array.isArray(n.languages)) {
+  if (Array.isArray(n.languages)) {
     const seen = new Set<string>();
     node.languages = [];
     let bytesLeft = node.size, filesLeft = node.files;
@@ -143,7 +156,7 @@ export function cleanIndex(raw: unknown): ProjectIndex | string {
     sizeBytes: nat(i.sizeBytes),
     fileCount: nat(i.fileCount),
     techStack: tech(i.techStack),
-    dirTree: tree(i.dirTree, 0, { left: MAX_NODES }),
+    dirTree: tree(i.dirTree),
     features: features(i.features),
     libraries: libraries(i.libraries),
     docs: docs(i.docs),

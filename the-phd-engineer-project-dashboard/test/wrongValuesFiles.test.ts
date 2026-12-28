@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 const { at, ask, DELETED, DONE, everything, refuses, SAVED, store } = await import("./wrongWorld");
 const { getAttachment, setAttachmentProject } = await import("../src/lib/attachments");
 const { cleanPath, getDevice, linkDevicePath } = await import("../src/lib/devices");
+const { cleanIndex } = await import("../src/lib/projectIndex");
 const { asSeen } = await import("../src/lib/fileName");
 
 at.product = "gcp:cloud_run";
@@ -146,6 +147,18 @@ test("a call that takes a file out of a skill is sent again after its answer was
   // Other words in the same call are another call, and the file that it names is not there.
   assert.match((await put({ ...call, files: [{ path: "new.md", content: "Newer" }] })).error, /^old\.md is not in this skill/);
   assert.equal((await put({ files: [{ path: "a.md", content: "A" }], remove: ["new.md", "new.md"] })).status, 200, "named twice, and there");
+});
+
+test("an index with more folders than the server keeps has the upper levels of every folder, and none is missing at the top", () => {
+  const name = (i: number) => `f${String(i).padStart(5, "0")}`;
+  const kids = (path: string, count: number, below = 0): object[] => Array.from({ length: count }, (_, i) => ({ name: name(i), path: `${path}${name(i)}`, size: 1, files: 1, children: below ? kids(`${path}${name(i)}/`, below) : [] }));
+  const index = cleanIndex({ dirTree: { name: "shop", path: "", size: 5, files: 5, children: kids("", 60, 300) } });
+  assert.ok(typeof index !== "string");
+  const tops = index.dirTree.children, count = (n: { children: unknown[] }): number => 1 + (n.children as { children: unknown[] }[]).reduce((sum, c) => sum + count(c), 0);
+  assert.equal(tops.length, 60, "all folders at the top are there: the last twenty were lost");
+  assert.equal(count(index.dirTree), 12_000);
+  assert.ok(tops.every((t) => t.children.length >= 198), "and each shows about as much as the others");
+  assert.deepEqual(tops.map((t) => t.name), Array.from({ length: 60 }, (_, i) => name(i)), "in the order in which they came");
 });
 
 test("DELETE of what is not there answers 404 with a sentence, and changes nothing", async () => {
