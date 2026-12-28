@@ -1552,7 +1552,7 @@ A token with **read** scope sees only the read tools. Nothing that manages acces
 
 - **Start here:** \`phd_briefing\`, \`phd_project_context\`, \`phd_guide\`, \`phd_health\`, \`phd_resolve_ref\`.
 - **Find anything:** \`phd_search\`. Use it before you ask a person where something is.
-- **Projects:** \`phd_list_projects\`, \`phd_get_project\`, \`phd_create_project\`, \`phd_update_project\`, \`phd_connections\`, \`phd_connect_app\`.
+- **Projects:** \`phd_list_projects\`, \`phd_get_project\`, \`phd_create_project\`, \`phd_update_project\`, \`phd_connections\`, \`phd_connect_app\`, \`phd_app_api\`. The last one says what a Frappe app offers to other programs.
 - **Board:** \`phd_list_boards\`, \`phd_get_board\`, \`phd_get_card\`, \`phd_card_history\`, \`phd_create_board\`, \`phd_add_card\`, \`phd_update_card\`, \`phd_move_card\`, \`phd_card_feedback\`.
 - **SOP, prompt, memory, log:** \`phd_list_sop\`, \`phd_add_sop\`, \`phd_update_sop\`, \`phd_work_prompt\`, \`phd_set_work_prompt\`, \`phd_list_memory\`, \`phd_add_memory\`, \`phd_delete_memory\`, \`phd_revive_memory\`, \`phd_list_log\`, \`phd_log\`, \`phd_add_roadmap\`.
 - **Docs and stack:** \`phd_list_docs\`, \`phd_add_doc\`, \`phd_set_feature_docs\`, \`phd_list_cheatsheets\`, \`phd_set_cheatsheet\`, \`phd_resources\`, \`phd_resource_doc\`, \`phd_add_resource\`, \`phd_set_resource_doc\`.
