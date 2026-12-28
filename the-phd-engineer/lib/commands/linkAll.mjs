@@ -46,16 +46,17 @@ export async function linkAll({ check, yes }, ctx) {
   const { cfg, api } = signedIn(ctx);
   const seen = await look(ctx, cfg, api), choices = new Map();
   let plan = planOf(seen, choices);
-  show(seen, plan);
+  const asks = !check && !yes && interactive();
+  show(seen, plan, asks);
   const taken = plan.folders.some((f) => f.why === "takenOut" || f.apart);
-  if (!plan.work && (check || yes || !taken || !interactive())) {
+  if (!plan.work && !(taken && asks)) {
     if (!check) noteOut(ctx.env, plan);
     const some = plan.folders.some((f) => f.does !== "out");
     return say(`  ${some ? `Everything ${leftOutOf(seen, plan).length ? "else " : ""}is linked already` : "None of these folders is linked to this dashboard"}. Nothing was changed.\n`);
   }
   if (check) return say("  This was only a look. Nothing was changed. To do it: phd link --all\n");
   if (!yes) {
-    if (!interactive()) throw new Fail("Nothing was changed, because nobody can answer here", { fix: "phd link --all --yes     does what is shown above\n       To choose a name or a project, run phd link --all in a terminal" });
+    if (!asks) throw new Fail("Nothing was changed, because nobody can answer here", { fix: "phd link --all --yes     does what is shown above\n       To choose a name or a project, run phd link --all in a terminal" });
     for (;;) {
       const { work } = plan, answer = await ask(work ? "  Go on? y for yes, n for no, or a number to change one: " : "  A number, or Return to change nothing: ");
       if (work && /^y(es)?$/i.test(answer)) break;
@@ -65,7 +66,7 @@ export async function linkAll({ check, yes }, ctx) {
       if (folder.why === "takenOut" || folder.apart) choices.set(folder.dir, { back: true });      // its number alone takes it back
       else if (!await change(folder, seen, plan, choices)) continue;
       plan = planOf(seen, choices);
-      show(seen, plan);
+      show(seen, plan, asks);
     }
   }
   for (const f of yes ? [] : plan.folders.filter((f) => f.askApp.length)) f.app = await chooseApp(f);
@@ -267,7 +268,8 @@ function gets(f) {
   ].filter(Boolean);
 }
 
-function show(seen, plan) {
+/** The list and what goes with it. `asks`: a question follows, so a number can be typed right here. */
+function show(seen, plan, asks) {
   const [master, ...services] = plan.folders, { left } = seen, benches = plan.folders.filter((f) => f.bench), own = master.bench && ownOf(master);
   const title = b(plainName(seen.master.root.split(/[\\/]/).at(-1)));
   const without = left.filter((l) => l.why === "none"), oneForAll = seen.master.repository && !services.length && !master.bench;
@@ -306,8 +308,10 @@ function show(seen, plan) {
   for (const f of plan.folders) if (f.why === "elsewhere") more.push(`${nameOf(f)}: to use this folder instead of the other one, run phd link in it.`);
   for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}. If the link was a mistake, run phd unlink ${f.rel ? `"${printable(f.rel)}"` : "."} here.`);
   for (const [folders, again] of [[plan.folders.filter((f) => f.why === "takenOut"), "link"], [plan.folders.filter((f) => f.apart), "connect"]]) {
-    if (folders.length) more.push(`${listed(folders.map(nameOf))}: to ${again} ${folders.length > 1 ? "one of them" : "it"} again, type its number in phd link --all.`);
+    if (folders.length) more.push(`${listed(folders.map(nameOf))}: to ${again} ${folders.length > 1 ? "one of them" : "it"} again, type its number${asks ? "" : " in phd link --all"}.`);
   }
+  // Only the day is kept of what was taken out, not the project. When it went to the Bin, nothing here can name it (#card1716).
+  for (const f of plan.folders) if (f.takenOut && !f.own && f.does === "new") more.push(`${nameOf(f)}: is its earlier project in the Bin? Then answer n, open Bin in the dashboard and press Restore. After that, run phd link --all again.`);
   if (more.length) say(`\n  ${more.join("\n  ")}`);
   for (const f of plan.astray) say(warn(`\n  ! ${nameOf(f)}: its .phd.json names the project of this folder, and takes its place in the dashboard. This puts both right.`));
   for (const f of benches) {

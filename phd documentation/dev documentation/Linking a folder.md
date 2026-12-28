@@ -210,6 +210,8 @@ A worker of a session that ended a moment ago can come after it. It looks at `.p
 
 `noteTakenOut` writes the day into the memory of the folder around: `leftOut` at its link in `state.json`, the same one that keeps a service from being called new (above). `phd link --all` then says "left out: you took it out on 28 Dec 2026". Its number takes it back, with the same project, and connects it again. Where nothing in the folder is linked any more, the next run begins anew.
 
+While its project is in the Bin, the number would make a second one with the same name. Only the day is kept, not the project, so `phd` cannot name it. The list says before the question what to do: answer `n`, press **Restore** in the **Bin**, run the command again.
+
 A project can also be disconnected on the page. `connected` beside `leftOut` holds the projects that were connected after the last run. One that is in no group now was taken out by somebody. The list says so, and `phd link --all` connects it again only when its number is typed. A computer that never ran the command does not know it and says "joins the group" in its plan.
 
 ## A bench reports itself

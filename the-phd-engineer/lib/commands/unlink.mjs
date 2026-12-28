@@ -276,7 +276,7 @@ async function showPlan({ cfg, projects, linked }, chosen, choice) {
   if (choice) { say(""); table(chosen.map((f) => ({ no: linked.length > 1 ? f.no : undefined, name: f.name, text: becomes(f, choice) }))); }
   const same = new Map();
   for (const f of chosen) { const goes = listed(written(f.dir), 9); same.set(goes, [...(same.get(goes) ?? []), f]); }
-  for (const [goes, folders] of same) text(`From ${namesIn(folders)} ${/ and |, /.test(goes) ? "go" : "goes"} ${goes}. phd made ${/ and |, /.test(goes) ? "them" : "it"}. Your files stay as they are.`);
+  for (const [goes, folders] of same) text(`phd removes what it made in ${namesIn(folders)}: ${goes}. Your files stay as they are.`);
   if (chosen.some((f) => f.bench)) text("The .gitignore of the bench stays too. It keeps the passwords of its databases out of Git.");
   const committed = await inGit(chosen);
   if (committed.length) text(`${LINK_FILE} is in the Git repository of ${namesIn(committed)}. Until you commit that it is gone, the link comes back with the next checkout.`);

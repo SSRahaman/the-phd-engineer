@@ -163,7 +163,7 @@ test("a mistake: the project goes to the Bin, and the folder is as it was before
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(flat(r), /What happens with the 2 projects\? 1 It was a mistake: the projects move to the Bin too\. They stay there for 30 days 2 Keep the projects, and take them out of My product 3 Change nothing in the dashboard\. Only this computer lets go of the folders /);
   assert.match(flat(r), / 2 old website My product old website #proj2 moves to the Bin, for everybody 3 playground My product playground #proj3 moves to the Bin, for everybody /);
-  assert.match(flat(r), /From old website and playground go \.phd\.json, \.phd\/SOP\.md, CLAUDE\.md and the empty folders of phd documentation\. phd made them\. Your files stay as they are\./);
+  assert.match(flat(r), /phd removes what it made in old website and playground: \.phd\.json, \.phd\/SOP\.md, CLAUDE\.md and the empty folders of phd documentation\. Your files stay as they are\./);
   assert.match(r.stdout, /✓ old website +unlinked, and My product old website #proj2 is in the Bin\n/);
   assert.deepEqual(fake.bin.map((p) => p.name), ["My product old website", "My product playground"]);
   assert.deepEqual(fake.projects.map((p) => p.name).sort(), ["My product", "My product backend", "My product website"]);
@@ -390,7 +390,7 @@ test("what belongs to the person stays, byte for byte", async () => {
   git(dir, env, "commit", "-q", "-m", "linked");
   const head = git(dir, env, "rev-parse", "HEAD"), plan = await phd(dir, "unlink", "--check", "--keep");
   assert.equal(plan.code, 0, plan.stderr);
-  assert.match(flat(plan), /From this folder go the project in \.phd\.json, \.phd\/SOP\.md and the lines of phd in CLAUDE\.md\. phd made them\. Your files stay as they are\./);
+  assert.match(flat(plan), /phd removes what it made in this folder: the project in \.phd\.json, \.phd\/SOP\.md and the lines of phd in CLAUDE\.md\. Your files stay as they are\./);
   assert.match(flat(plan), /\.phd\.json is in the Git repository of this folder\. Until you commit that it is gone, the link comes back with the next checkout\./);
   const r = await phd(dir, "unlink", "--yes", "--keep");
   assert.equal(r.code, 0, r.stdout + r.stderr);
@@ -462,7 +462,7 @@ test("a folder that was taken out stays out, until its number is typed in phd li
   const link = (...answers) => talkToCli(["link", "--all"], { env, cwd: top, answers });
   let r = await link("");
   assert.deepEqual([r.code, r.unasked], [0, 0]);
-  assert.match(r.stdout, /A number, or Return to change nothing: [\s\S]*Nothing was changed\.\n\n$/);
+  assert.match(r.stdout, /\n {2}website: to link it again, type its number\.\n[\s\S]*A number, or Return to change nothing: [\s\S]*Nothing was changed\.\n\n$/);
   assert.match((await phd(top, "link", "--all", "--check")).stdout, out);
   r = await link("9", "4", "y");
   assert.equal(r.code, 0, r.stdout + r.stderr);
@@ -471,6 +471,26 @@ test("a folder that was taken out stays out, until its number is typed in phd li
   assert.equal(fake.projects.length, 5, "no second project");
   assert.match((await phd(top, "link", "--all", "--check")).stdout, /Everything is linked already\. Nothing was changed\./);
   assert.ok(box);
+});
+
+test("the wrong one was taken out: before a second project is made, the list says that the first one may be in the Bin", async () => {
+  const { fake, talk, top, folder, named, env } = await product(), old = named("My product old website"), hint = /old website: is its earlier project in the Bin\? Then answer n, open Bin in the dashboard and press Restore\. After that, run phd link --all again\./;
+  assert.equal((await talk(top, ["2", "1", "y"])).code, 0);
+  const link = (...answers) => talkToCli(["link", "--all"], { env, cwd: top, answers });
+  let r = await link("2", "n");
+  assert.deepEqual([r.code, r.unasked], [0, 0], r.stdout + r.stderr);
+  const [first, second] = flat(r).split("A number, or Return to change nothing:");
+  assert.doesNotMatch(first, hint, "its number was not typed yet");
+  assert.match(second, /2 old website a new project "My product old website"/);
+  assert.match(second, hint);
+  assert.match(second, /Go on\? y for yes, n for no, or a number to change one: n Nothing was changed\./);
+  // restored, its number takes the same project back, and nothing is said of the Bin
+  fake.projects.push(...fake.bin.splice(0));
+  r = await link("2", "y");
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(flat(r), /2 old website goes to My product old website #proj2, by its Git address/);
+  assert.doesNotMatch(flat(r), hint);
+  assert.deepEqual([JSON.parse(readFileSync(path.join(folder("old website"), ".phd.json"), "utf8")).project, fake.projects.length], [old.id, 5], "the same project, and no second one");
 });
 
 test("a project that somebody disconnected in the dashboard stays by itself, and this computer connects it again only when its number is typed", async () => {
