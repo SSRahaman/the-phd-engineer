@@ -222,7 +222,10 @@ test("what goes away as it is pressed hands the keyboard on: a form in the page,
 });
 
 test("a button with nothing left to save is dimmed and not switched off, so it keeps the keyboard (#card1721)", () => {
-  for (const f of FILES) assert.doesNotMatch(readFileSync(join(ROOT, f), "utf8"), /\sdisabled=\{[^}]*(draft === null|!edit\.now|!key\.trim|!passphrase|!email\.trim|!chosen\.length|!newPr)/, `${f}: use aria-disabled, and let the save itself do nothing then`);
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8"), help = "use aria-disabled, and let the save itself do nothing then";
+  for (const f of FILES) assert.doesNotMatch(read(f), /\sdisabled=\{[^}]*(draft === null|!edit\.now|!key\.trim|!passphrase|!email\.trim|!newPr)/, `${f}: ${help}`);
+  // Only here: a window that closes, or keeps what is left ticked, may switch its button off while nothing is ticked.
+  assert.doesNotMatch(read("src/components/skills/SkillSelection.tsx"), /\sdisabled=\{[^}]*!chosen/, help);
 });
 
 test("what Claude writes to a project comes into the open list by itself (#card1675)", () => {
