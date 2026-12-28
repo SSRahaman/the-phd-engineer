@@ -11,7 +11,7 @@ A phone app or a web page calls the functions of a Frappe app and reads its DocT
 | The store | `src/lib/appApi.ts` in the dashboard | Cleans a list, keeps it, compares it with the last one and tells the connected projects |
 | The words | `src/lib/appApiText.ts` | What changed, what a search finds, and the answer for Claude. The page uses it too |
 | The address | `GET` and `PUT /api/projects/ID/app-api` | `?app=` and `?branch=` choose one of several lists |
-| The page | `AppApiPanel.tsx` under **Code → Frappe** | Also for a project that is one app without a bench |
+| The page | `AppApiPanel.tsx` under **Code → Frappe** | Also for a project that is one app without a bench. When the chosen list is gone, it shows the newest one of the same app, or else the one it shows first (`stillThere` in `appApiText.ts`) |
 | The tool | `phd_app_api` | The list as text for Claude, with `find` for some words |
 
 ## What is in a list

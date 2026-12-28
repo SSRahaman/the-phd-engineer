@@ -34,7 +34,7 @@ const { agentBriefing, TEXT_BUDGET } = await import("../src/lib/agentBriefing");
 const { buildBriefing } = await import("../src/lib/briefing");
 const { getTemplate } = await import("../src/lib/promptTemplate");
 const { signPrincipal, readPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
-const { ANSWER_CHARS } = await import("../src/lib/appApiText");
+const { ANSWER_CHARS, stillThere } = await import("../src/lib/appApiText");
 const { registerDevice } = await import("../src/lib/devices");
 const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
 const { projectFacets } = await import("../src/lib/store/collections");
@@ -450,6 +450,15 @@ test("a long list is answered in a short form that says how to see more, and nev
 });
 
 /* ── where it goes with its project ── */
+
+test("a list that was chosen and is gone makes room for one that is there: of the same app, or else the first one (#card1718)", async () => {
+  const lists = [["shop_api", "main"], ["stock_app", "orders"], ["stock_app", "main"], ["till", null]].map(([app, branch]) => ({ app: app!, branch, commitAt: null, functions: 1, docTypes: 0, left: { functions: 0, docTypes: 0 }, deviceId: null, deviceName: null, at: "" }));
+  const there = { app: "stock_app", branch: "main" };
+  assert.equal(stillThere(there, lists), there);
+  assert.equal(stillThere({ app: "till", branch: null }, lists)?.branch, null);
+  assert.equal(stillThere({ app: "stock_app", branch: "merged" }, lists), lists[1], "the newest of the app");
+  assert.equal(stillThere({ app: "moved_out", branch: "main" }, lists), null, "the page shows the one that it shows without a choice");
+});
 
 test("an app that got a project of its own leaves the lists of the bench, and nobody hears that its functions are gone", async () => {
   await put(bench, list([fn("a")])); await put(bench, list([fn("a")], [], { branch: "next" })); await put(bench, list([fn("b")], [], { app: "other_app" }));

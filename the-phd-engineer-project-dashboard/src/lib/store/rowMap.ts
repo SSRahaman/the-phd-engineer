@@ -183,13 +183,17 @@ export const toTrash = (r: Row): TrashEntry => withPerson({
 }, r);
 
 /** One app-wise connection row (the far end is resolved by the adapter, not here). */
-export const toAppConnection = (r: Row): AppConnection => ({
+/**
+ * `inbound`: read from the page of the connected project.
+ * A row from before #card1718 has one role and no `app_role`, and nobody knows whose it is. Both pages go on showing it.
+ */
+export const toAppConnection = (r: Row, inbound = false): AppConnection => ({
   id: r.id as string,
   projectId: r.project_id as string,
   appRef: r.app_ref as string,
   connectedId: r.connected_id as string,
   connectedApp: ((r.connected_app as string) || null),
-  role: (r.role as string) ?? null,
+  role: ((inbound && r.app_role !== undefined ? r.app_role : r.role) as string) ?? null,
   note: (r.note as string) ?? null,
   createdAt: r.created_at as string,
   updatedAt: r.updated_at as string,

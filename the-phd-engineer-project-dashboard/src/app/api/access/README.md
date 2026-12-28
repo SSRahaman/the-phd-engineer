@@ -12,7 +12,8 @@ Rules that bind every handler here:
   not end the incident. Reads are person-only too: browser sessions carry IP addresses, and the
   token / app inventory is not what a read-only key was given for. (Only `GET /api/auth/me` tells
   a token about itself.)
-- **Own things by default.** A member sees and revokes their own tokens / sessions / apps.
+- **Own things by default.** A member sees and revokes their own tokens / sessions / apps, and changes
+  the name of their own account (`PATCH users/{id}` with `{ name }` and nothing else, #card1719).
   `?all=1`, `sessions?user=<id>`, people, invitations, the sign-in settings (`sign-in`) and the
   audit trail need the `admin` permission (owners). The same
   holds for devices (`/api/devices/{id}`): a person renames or removes their own, an owner any,

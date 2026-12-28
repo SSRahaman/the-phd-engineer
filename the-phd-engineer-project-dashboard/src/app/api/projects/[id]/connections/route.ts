@@ -2,7 +2,7 @@ import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { knownApps } from "@/lib/deviceData";
 import { cleanText } from "@/lib/sanitize";
-import { MAX_APP_NOTE } from "@/lib/connections";
+import { connectionsOf, MAX_APP_NOTE, type AllConnections, type ConnectionsAnswer } from "@/lib/connections";
 import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -19,26 +19,30 @@ type Ctx = { params: Promise<{ id: string }> };
  *
  * >>> The read is SYMMETRIC: any project — Frappe or not — sees the bench apps pointing at it, so
  * the far end is never in the dark about a connection it takes part in.
+ *
+ * >>> WHY `?all=1` is asked for: `phd link --all` connects whole projects, so Claude and the page of an app heard that nothing is
+ * connected (#card1718). Overview has the group in its table, and would read each of its projects once more for nothing.
  */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  const app = new URL(req.url).searchParams.get("app");
+  const query = new URL(req.url).searchParams, app = query.get("app");
   if (app && !/^[a-z][a-z0-9_]*$/i.test(app)) return fail("invalid app name", 400);
   const store = await getStore();
   const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);
-  return json({
-    frappe: hasFramework(p.framework, "frappe"),
-    connections: await store.listAppConnections(id, app),
-  });
+  const answer: ConnectionsAnswer = { frappe: hasFramework(p.framework, "frappe"), connections: await store.listAppConnections(id, app) };
+  if (!query.has("all")) return json(answer);
+  const { refs, shared, group } = await connectionsOf(p, app, undefined, answer.connections);
+  return json({ ...answer, connected: refs, shared, group: group === null ? null : { name: group, app: p.groupAppRef } } satisfies AllConnections);
 }
 
 export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ app?: string; connectedId?: string; connectedApp?: string; role?: string; note?: string }>(req);
-  const wrong = notText(b, "app", "connectedId", "connectedApp", "role", "note"); if (wrong) return wrong;
+  // `role` is what the other project is to this app, `appRole` what this app is to that one.
+  const b = await readJson<{ app?: string; connectedId?: string; connectedApp?: string; role?: string; appRole?: string; note?: string }>(req);
+  const wrong = notText(b, "app", "connectedId", "connectedApp", "role", "appRole", "note"); if (wrong) return wrong;
 
   const note = cleanText(b.note);
   if (note.length > MAX_APP_NOTE) return fail("That note is too long.", 413);
@@ -78,7 +82,7 @@ export async function POST(req: Request, ctx: Ctx) {
   try {
     const c = await store.addAppConnection({
       projectId: id, appRef: b.app.trim().slice(0, 80), connectedId: b.connectedId,
-      connectedApp: farApp, role: b.role?.trim().slice(0, 80) || null,
+      connectedApp: farApp, role: b.role?.trim().slice(0, 80) || null, appRole: b.appRole?.trim().slice(0, 80) || null,
       note: note || null,
     });
     return json(c, 201);

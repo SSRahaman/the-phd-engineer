@@ -321,7 +321,7 @@ The dashboard uses it to show pull requests. A **pull request** is a proposed ch
 
 A line below a service says what is missing there and what to do. In this picture, the computer uses another account for the website than the dashboard. After a change on the computer, run `phd git` in that folder, and the table shows it.
 
-The master folder can stay without an address and without an account. With several computers, the table shows the one that reported last.
+The master folder can stay without an address and without an account. Its row says **None needed**. With several computers, the table shows the one that reported last.
 
 ## What the services share
 
@@ -340,7 +340,9 @@ If somebody else changed the text while you wrote, the page keeps both. Look at 
 
 With **Connect a project** you connect one more project by hand. What you write there under **What they share** becomes one more line of this text.
 
-**An app of a Frappe bench** can be connected alone. It then stands under **Single apps of a bench**, or under **Code → Frappe** in the project of the bench. It has a role and a text of its own. To change them, choose the pencil beside it, then **Save connection**.
+**An app of a Frappe bench** can be connected alone. It then stands under **Single apps of a bench**, or under **Code → Frappe** in the project of the bench. The role beside a project says what that project is, and what they share is a text of its own. To change them, choose the pencil beside it, then **Save connection**.
+
+In the project of a bench, **Code → Frappe** also shows the other projects of the product, under **Connected through My product**. You connect and disconnect those under **Overview → Connected projects**. With several apps of your own in the bench, the page may say instead that the projects of its group are on **Overview**: the product was connected without the name of this app then.
 
 ## Where to start Claude Code
 

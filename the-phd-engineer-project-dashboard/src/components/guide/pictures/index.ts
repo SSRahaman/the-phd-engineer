@@ -32,6 +32,8 @@ import boardWords from "./board-words.webp";
 import boardWordsDark from "./board-words.dark.webp";
 import cardForm from "./card-form.webp";
 import cardFormDark from "./card-form.dark.webp";
+import changeName from "./change-name.webp";
+import changeNameDark from "./change-name.dark.webp";
 import checkCard from "./check-card.webp";
 import checkCardDark from "./check-card.dark.webp";
 import claudeLog from "./claude-log.webp";
@@ -160,6 +162,7 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/board.webp": { light: board, dark: boardDark },
   "/guide/board-words.webp": { light: boardWords, dark: boardWordsDark },
   "/guide/card-form.webp": { light: cardForm, dark: cardFormDark },
+  "/guide/change-name.webp": { light: changeName, dark: changeNameDark },
   "/guide/check-card.webp": { light: checkCard, dark: checkCardDark },
   "/guide/claude-log.webp": { light: claudeLog, dark: claudeLogDark },
   "/guide/cloud-checks.webp": { light: cloudChecks, dark: cloudChecksDark },

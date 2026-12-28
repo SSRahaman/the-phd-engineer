@@ -73,6 +73,26 @@ What you delete with a command of `phd`, such as `phd docs sync --delete`, says 
 
 If nobody else ever used the workspace, every line says **You** or **Claude**. When the owner removes a person, the lines of that person stay and keep the name.
 
+## Change a name
+
+Change your own name:
+
+1. Choose your name at the bottom left. On a phone, open the menu at the top left first.
+2. Choose **Change name**.
+3. Type the name and choose **Save**.
+
+![The menu of an account at the bottom left, with Change name and Sign out](screen%20shots/change-name.webp)
+
+As the owner, you can change the name of everybody:
+
+1. Open [Access → People](https://phd-engineer-322707862847.asia-south1.run.app/access?tab=people).
+2. Choose **Change name** beside the person.
+3. Type the name and choose **Save**.
+
+**You should see** the new name at once where you changed it. After a minute it stands on the cards, in the log and in the Bin too, also beside what the person did before. **Access → Audit** has a line about the change.
+
+Nobody can be called **Claude** or **You**, because the dashboard uses these two names itself. If your name is Claude, write your full name.
+
 ## Pause just one computer
 
 1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and choose **Mark offline** beside the computer. Check its name first.
@@ -137,6 +157,7 @@ The installed skill files, project files and previously synced work remain. To r
 | Cloud service checks | Settings → Cloud |
 | Shared resources and short forms | Settings → Resources or Abbreviations |
 | Your dashboard password | Access → Password |
+| Your name | Your name at the bottom left → Change name |
 | Workspace membership and sign-in methods | Access → People or Sign-in |
 
 Some controls are only visible to the owner. If Google is your only way in, leave it enabled. Keep your current browser signed in while testing any change in a separate private window.

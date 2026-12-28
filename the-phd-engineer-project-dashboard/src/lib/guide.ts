@@ -938,7 +938,7 @@ The dashboard uses it to show pull requests. A **pull request** is a proposed ch
 
 **You should see** the login name beside the service. Repeat it for the others.
 
-A line below a service says what is missing there and what to do, for example when a computer uses another account. After a change on the computer, run \`phd git\` in that folder, and the table shows it. The master folder can stay without an address and without an account.
+A line below a service says what is missing there and what to do, for example when a computer uses another account. After a change on the computer, run \`phd git\` in that folder, and the table shows it. The master folder can stay without an address and without an account. Its row says **None needed**.
 
 ### What the services share
 
@@ -1430,7 +1430,7 @@ You need four things.
 
 ![The form that connects the mobile app with the app shop_api of the bench](/guide/mobile-connect.webp)
 
-**You should see** both in one table under **Connected projects**, and the name of your app beside the bench. In every line of the next steps, leave out \`my-shop/\`.
+**You should see** both in one table under **Connected projects**, and the name of your app beside the bench. In the project of the bench, **Code → Frappe** names the mobile app too. In every line of the next steps, leave out \`my-shop/\`.
 
 ### 2. Choose the GitHub account of each
 
@@ -1773,6 +1773,20 @@ Change the words between \`<\` and \`>\` and leave the signs out. If Terminal sa
 ![The window Invite person with an email address and the button Create invitation](/guide/invite-person.webp)
 
 The person opens the link, types a name and a password and chooses **Join workspace**. Then they see every project in this workspace. To let someone read one thing without joining, see [Read, download and share documents](/guide?section=sharing).
+
+### Change a name
+
+Everybody can change their own name:
+
+1. Choose your name at the bottom left. On a phone, open the menu at the top left first.
+2. Choose **Change name**.
+3. Type the name and choose **Save**.
+
+![The menu of an account at the bottom left, with Change name and Sign out](/guide/change-name.webp)
+
+An owner can change the name of everybody. Open **Access → People** and choose **Change name** beside the person.
+
+**You should see** the new name at once where you changed it, and after a minute on the cards, in the log and in the Bin. Nobody can be called **Claude** or **You**, because the dashboard uses these two names itself.
 
 ### Choose how people sign in
 

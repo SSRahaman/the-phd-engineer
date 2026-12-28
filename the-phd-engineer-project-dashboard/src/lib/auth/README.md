@@ -11,7 +11,7 @@ per request (when sign-in is required), and hands the route handlers a signed an
 | `current.ts` | the same answer for Server Components |
 | `signIn.ts` | every way a person gets in: owner claim (setup code), password, Google/GitHub, an invitation; with Firebase keeping the passwords, which account a Firebase sign-in opens (`passwordKeeper`, `signInWithFirebaseGoogle`) |
 | `firebase.ts` | Firebase Authentication (`PHD_IDENTITY=firebase`): the Identity Toolkit REST calls on `fetch`, and the ID-token check by Firebase's published rules (RS256, Google's certificates, `aud`, `iss`, `exp`, `iat`, `auth_time`, `sub`). No package. Unit-tested in `test/firebaseAuth.test.ts` |
-| `users.ts` · `invites.ts` | people, roles, invitations |
+| `users.ts` · `invites.ts` | people, roles, invitations; which name a person can have (`cleanName`, `nameTaken`, unit-tested in `test/personNames.test.ts`) |
 | `sessions.ts` | browser sessions (the cookie holds random bytes; the database only their hash); the lifetime and the per-person limit the owner set (`trimSessions`) |
 | `signInSettings.ts` | the owner's sign-in choices (Access → Sign-in): which ways in are on, browsers per person, how long a sign-in lasts; the lock-out rule (unit-tested in `test/signInControls.test.ts`) |
 | `signInCheck.ts` | the "Sign-in" line of the self-check (Settings → Cloud), and "Passwords (Firebase)" when Firebase keeps them |

@@ -101,7 +101,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
     if (!joined.ok) return stop(joined);
     const more: Reply[] = [];
     for (const app of form.apps) {
-      more.push(await send("POST", `/api/projects/${picked.id}/connections`, { app, connectedId: project.id, role: role || undefined, note: note || undefined }));
+      more.push(await send("POST", `/api/projects/${picked.id}/connections`, { app, connectedId: project.id, role: project.groupRole || undefined, appRole: role || undefined, note: note || undefined }));
     }
     // >>> With no app chosen there is no app row to carry the note, so it becomes a line in the text of the group.
     if (form.apps.length === 0 && note && groupId) more.push(await addToText(groupId, `- **${picked.name}**: ${note}`));
@@ -187,7 +187,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
                 <MultiSelect values={form.apps} onChange={(apps) => setForm({ ...form, apps })} noun="apps" placeholder="The whole project" ariaLabel="Apps of the connected bench" options={pickApps.map((a) => ({ value: a, label: a }))} />
               </Field>
             )}
-            <Field label="Its role" hint="Optional. For example: backend, mobile app, cloud service.">
+            <Field label="Its role" hint="Optional. What the project you choose is. For example: backend, mobile app, cloud service.">
               <input className="input" maxLength={80} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
             </Field>
             <Field label="What they share" hint="Optional. Claude reads this before changing anything that crosses the boundary.">

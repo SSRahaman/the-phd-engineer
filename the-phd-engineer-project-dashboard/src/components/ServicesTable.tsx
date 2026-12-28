@@ -51,7 +51,7 @@ function notesOf(r: ServiceRow, canChoose: boolean): ReactNode[] {
   if (r.needsApp) notes.push(<>This bench has no project app yet. Open its <Link className="link" href={`/projects/${r.projectId}?tab=code&sub=frappe`}>Code → Frappe</Link> and choose <strong>Set as project app</strong>.</>);
   else if (!r.reported) notes.push(<>No computer has sent this folder yet. Run <Command>phd git</Command> there.</>);
   else if (!r.isRepo) notes.push(<>This folder is not a Git repository. If it should be one, run <Command>git init</Command> there, then <Command>phd git</Command>.</>);
-  else if (!r.webUrl) notes.push(<>This repository has no address on GitHub yet. Run <Command>phd git account</Command> in its folder. It says how to put it there.</>);
+  else if (!r.webUrl && !r.master) notes.push(<>This repository has no address on GitHub yet. Run <Command>phd git account</Command> in its folder. It says how to put it there.</>);
   if (r.account.state === "gone") notes.push(<>The account that was chosen here is deleted. {canChoose ? "Choose another one." : "An owner can choose another one."}</>);
   for (const o of r.others) notes.push(<>{o.computer} uses the account <strong>{o.login}</strong> in {o.folder ?? "this folder"}. Run <Command>{`phd git account ${r.account.login}`}</Command> there, then <Command>phd git</Command>.</>);
   return notes;
@@ -159,7 +159,7 @@ export function ServicesTable({ services: { data, failed, reload }, action }: {
                   </span>
                 </td>
                 <td data-label="Repository">
-                  {r.webUrl ? <a className="link" href={r.webUrl} target="_blank" rel="noreferrer"><Place>{bareUrl(r.webUrl)}</Place>{"\u00a0"}<ExternalLink size={12} aria-label="opens in a new tab" /></a> : <span className="muted">None yet</span>}
+                  {r.webUrl ? <a className="link" href={r.webUrl} target="_blank" rel="noreferrer"><Place>{bareUrl(r.webUrl)}</Place>{"\u00a0"}<ExternalLink size={12} aria-label="opens in a new tab" /></a> : <span className="muted">{r.master ? "None needed" : "None yet"}</span>}
                   {r.folder && <>{" "}<div className="meta hide-phone"><Place>{r.folder}</Place></div></>}
                 </td>
                 <td data-label="Account"><AccountCell row={r} canChoose={data.canChoose && !choosing} focus={left === key} onOpen={() => { setLeft(null); setOpen(key); }} /></td>

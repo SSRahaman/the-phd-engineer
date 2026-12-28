@@ -1,5 +1,8 @@
 "use client";
+import type { AllConnections } from "@/lib/connections";
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
+import type { AppConnectionView } from "@/lib/store/types";
+import Link from "next/link";
 import { useState } from "react";
 import { Plus } from "lucide-react";
 import { sentence } from "./auth/api";
@@ -7,7 +10,7 @@ import { failure, refusal, send } from "./board/api";
 import { Dropdown } from "./Dropdown";
 import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
-import { ConnectionRow, useProjectApps, withWords, type ConnectionRowProps } from "./project/Connect";
+import { ConnectionRow, GroupRow, useProjectApps, withWords, type ConnectionRowProps } from "./project/Connect";
 import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
@@ -26,19 +29,18 @@ import { anyFailed, useFetched } from "./ui/useFetched";
   >>> Both directions are listed: one of our apps reaching out, and someone else's app reaching in.
   >>> Connecting to a bench names at least one of its apps; "the whole bench" is not a thing to
   depend on. One connection is created per chosen app.
+  >>> `phd link --all` connects whole projects and says which app of the bench they build on. They stand here as well, or the
+  page says "nothing" while a mobile app calls this very app (#card1718). Overview is the one place to end that.
 */
 
-type Conn = {
-  id: string; projectId: string; appRef: string; connectedId: string; connectedApp: string | null;
-  role: string | null; note: string | null; inbound: boolean;
-  otherName: string; otherRef: string; otherFramework: string | null; otherRootPath: string | null;
-};
+type Conn = AppConnectionView;
 type Proj = { id: string; name: string; framework: string | null };
 
 const EMPTY = { pick: "", apps: [] as string[], role: "", note: "" };
 
-export function AppConnectionsPanel({ projectId, app }: { projectId: string; app: string }) {
-  const conns = useFetched<{ connections: Conn[] }>(`/api/projects/${projectId}/connections?app=${encodeURIComponent(app)}`);
+/** `only`: the bench has no other app of its own. Undefined as long as nobody knows. */
+export function AppConnectionsPanel({ projectId, app, only }: { projectId: string; app: string; only: boolean | undefined }) {
+  const conns = useFetched<AllConnections>(`/api/projects/${projectId}/connections?app=${encodeURIComponent(app)}&all=1`);
   const projects = useFetched<Proj[]>("/api/projects");
   const [form, setForm] = useState<typeof EMPTY | null>(null);
   const [panel, openButton, closing] = useFocusBack();
@@ -78,12 +80,14 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
 
   const words = (c: Conn): Pick<ConnectionRowProps, "id" | "projectId" | "role" | "note" | "onSaved" | "onStale"> => ({
     id: c.id, projectId, role: c.role, note: c.note, onStale: conns.reload,
-    onSaved: (saved) => conns.setData((now) => ({ ...now, connections: withWords(now?.connections ?? [], c.id, saved) })),
+    onSaved: (saved) => conns.setData((now) => ({ ...now!, connections: withWords(now?.connections ?? [], c.id, saved) })),
   });
 
   const all = conns.data?.connections ?? [];
   const outgoing = all.filter((c) => !c.inbound);
   const incoming = all.filter((c) => c.inbound);
+  const group = conns.data?.group, inGroup = conns.data?.connected.filter((r) => r.source === "group") ?? [], here = group?.app === app || only;
+  const overview = (text: string) => <Link className="link" href={`/projects/${projectId}`}>{text}</Link>;
   const failed = anyFailed(conns, projects);
 
   return (
@@ -95,7 +99,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
       <div className="stack">
         {conns.data === undefined && <Spinner label="Loading connections" />}
         {failed && <LoadFailed what="The connected projects" line {...failed} />}
-        {conns.data && all.length === 0 && !form && <p className="muted">Nothing is connected to this app.</p>}
+        {conns.data && all.length === 0 && inGroup.length === 0 && !form && <p className="muted">Nothing is connected to this app.</p>}
 
         {outgoing.length > 0 && (
           <ul className="list">
@@ -113,6 +117,15 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
             ))}
           </ul>
         )}
+        {group && inGroup.length > 0 && here !== undefined && (here ? (
+          <div className="stack-sm">
+            <h3 className="label">Connected through {group.name}</h3>
+            <ul className="list">
+              {inGroup.map((r) => <GroupRow key={r.projectId} name={r.name} refLabel={r.ref} app={r.app} role={r.role} path={r.path} href={`/projects/${r.projectId}`} />)}
+            </ul>
+            <p className="hint">These projects are connected as a whole. You change that under {overview("Overview → Connected projects")}.</p>
+          </div>
+        ) : <p className="muted">The projects of its group are on {overview("Overview")}.</p>)}
 
         {form && (
           <form ref={startHere} className="stack form-narrow" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
@@ -127,7 +140,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
                   : <MultiSelect values={form.apps} onChange={(apps) => setForm({ ...form, apps })} noun="apps" placeholder="Choose apps" ariaLabel={`Apps of ${picked?.name ?? "the bench"}`} options={offered.map((a) => ({ value: a, label: a }))} />}
               </Field>
             )}
-            <Field label="Its role" hint="Optional. For example: cloud service, mobile app, shared backend.">
+            <Field label="Its role" hint="Optional. What the project you choose is to this app. For example: cloud service, mobile app, shared backend.">
               <input className="input" maxLength={80} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
             </Field>
             <Field label="What they share" hint="Optional. Claude reads this before changing anything that crosses the boundary.">

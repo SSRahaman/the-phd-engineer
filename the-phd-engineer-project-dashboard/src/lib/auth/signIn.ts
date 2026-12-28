@@ -10,8 +10,8 @@ import { deleteInvite, findInviteByCode, findInviteByEmail } from "./invites";
 import type { ProviderIdentity } from "./providers";
 import { methodSwitchedOff } from "./signInSettings";
 import {
-  claimWorkspace, cleanName, createUser, emailAllowed, findUserByEmail, findUserByProvider, isClaimed, normalizeEmail, patchUser,
-  type User, type UserDoc,
+  claimWorkspace, cleanName, createUser, emailAllowed, findUserByEmail, findUserByProvider, isClaimed, NAME_TAKEN, nameTaken, normalizeEmail,
+  patchUser, type User, type UserDoc,
 } from "./users";
 
 /**
@@ -46,7 +46,7 @@ import {
 
 export type SignInError =
   | "bad_credentials" | "disabled" | "not_invited" | "email_unverified" | "already_claimed" | "setup_code"
-  | "weak_password" | "invalid_email" | "invite_invalid" | "exists" | "method_off"
+  | "weak_password" | "invalid_email" | "name_taken" | "invite_invalid" | "exists" | "method_off"
   | "firebase_throttled" | "firebase_off" | "firebase_weak" | "provider_unreachable" | "firebase_other";
 
 export type SignInResult = { ok: true; user: User; created: boolean } | { ok: false; error: SignInError };
@@ -152,6 +152,7 @@ export async function claimWithPassword(req: Request, input: { setupCode?: unkno
   const email = normalizeEmail(input.email);
   if (!email) return refuse("invalid_email");
   if (passwordProblem(input.password)) return refuse("weak_password");
+  if (nameTaken(cleanName(input.name))) return refuse("name_taken");
   // >>> Checked BEFORE taking the one-time claim: an address that already has an account (a member
   // left from before there was an owner) would fail `createUser` after the lock is held, and leave
   // a claimed workspace with no owner.
@@ -341,6 +342,7 @@ export async function joinWithInvite(req: Request, input: { code?: unknown; name
   if (!invite) return refuse("invite_invalid");
   if (passwordProblem(input.password)) return refuse("weak_password");
   // >>> Checked before Firebase is asked to make an account: a refusal here must not leave one there.
+  if (nameTaken(cleanName(input.name))) return refuse("name_taken");
   if (await findUserByEmail(invite.email)) return refuse("exists");
   const fields = await newPasswordFields(invite.email, input.password as string, cleanName(input.name));
   if (typeof fields === "string") return refuse(fields);
@@ -362,6 +364,7 @@ export const SIGN_IN_MESSAGE: Record<SignInError | string, string> = {
   setup_code: "That setup code is not right.",
   weak_password: `Use a password of at least ${MIN_PASSWORD} characters.`,
   invalid_email: "Enter a valid email address.",
+  name_taken: NAME_TAKEN,
   invite_invalid: "That invitation link is not valid any more. Ask for a new one.",
   exists: "An account with that email already exists. Sign in instead.",
   provider_off: "That sign-in method is not set up.",

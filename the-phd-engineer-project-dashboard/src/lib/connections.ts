@@ -5,7 +5,7 @@ import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { textWords } from "@/lib/sanitize";
-import type { Project } from "@/lib/store/types";
+import type { AppConnectionView, Project } from "@/lib/store/types";
 
 /** The longest text of a group, and the longest note of one app. A longer one is refused: cut to this length, its end would be gone without a word. */
 export const MAX_GROUP_TEXT = 40_000, MAX_APP_NOTE = 4_000;
@@ -61,6 +61,24 @@ export interface Connections {
    * services Claude read its beginning six times and its end never (#card1673).
    */
   shared: string | null;
+  /** The name of its group. */
+  group: string | null;
+}
+
+export const NO_CONNECTIONS: Connections = { refs: [], shared: null, group: null };
+
+/** What `GET /api/projects/ID/connections` answers. */
+export interface ConnectionsAnswer {
+  frappe: boolean;
+  /** The links of single apps, each with the id by which it is changed and ended. */
+  connections: AppConnectionView[];
+}
+/** With `?all=1`, for the page of an app and for Claude: each project once, whatever way it was connected. */
+export interface AllConnections extends ConnectionsAnswer {
+  connected: ConnectedRef[];
+  shared: string | null;
+  /** `app`: the app of this bench that the group is about. */
+  group: { name: string; app: string | null } | null;
 }
 
 /** The folder that IS the code for one end of a connection. */
@@ -80,7 +98,7 @@ const farEnds = async (ids: string[]) => {
 
 /** The other projects of this project's group (every framework), and what they share. The same for every app of a bench. */
 export async function groupPeers(project: Project): Promise<Connections> {
-  if (!project.groupId) return { refs: [], shared: null };
+  if (!project.groupId) return NO_CONNECTIONS;
   const group = await (await getStore()).getGroup(project.groupId).catch(() => null);
   const members = (group?.members ?? []).filter((m) => m.id !== project.id);
   const ends = await farEnds(members.map((m) => m.id));
@@ -93,18 +111,18 @@ export async function groupPeers(project: Project): Promise<Connections> {
       role: m.role ?? null, note: null,
     }] : [];
   });
-  return { refs, shared: group?.description ?? null };
+  return { refs, shared: group?.description ?? null, group: group?.name ?? null };
 }
 
 /**
  * Every connection this project takes part in, from both mechanisms and both directions.
  * `app` narrows the APP-WISE half to one app of this bench; group siblings are unaffected by it
  * because a group is a property of the whole project. A caller that asks for several apps reads those
- * once and hands them on as `peers`.
+ * once and hands them on as `peers`, and one that has read the links of single apps hands those on.
  */
-export async function connectionsOf(project: Project, app?: string | null, peers: Promise<Connections> = groupPeers(project)): Promise<Connections> {
+export async function connectionsOf(project: Project, app?: string | null, peers: Promise<Connections> = groupPeers(project), known?: AppConnectionView[]): Promise<Connections> {
   const store = await getStore();
-  const [{ refs: siblings, shared }, links] = await Promise.all([peers, store.listAppConnections(project.id, app).catch(() => [])]);
+  const [{ refs: siblings, shared, group }, links] = await Promise.all([peers, known ?? store.listAppConnections(project.id, app).catch(() => [])]);
 
   // ── app-wise connections (a Frappe bench on one side) ──
   const ends = await farEnds(links.map((c) => (c.inbound ? c.projectId : c.connectedId)));
@@ -124,8 +142,10 @@ export async function connectionsOf(project: Project, app?: string | null, peers
 
   // Same far end reached twice (a group AND an app link) is not a duplicate — the app link is
   // more specific, so it wins and the vaguer group row is dropped.
-  const specific = new Set(linked.map((r) => `${r.projectId}:${r.app ?? ""}`));
-  return { refs: [...siblings.filter((r) => !specific.has(`${r.projectId}:${r.app ?? ""}`)), ...linked], shared };
+  // >>> WHY the folder too: a group that names no app stands for the folder of the project app, and a link of that
+  // app is the same place. With two apps linked, a phone app read of its one bench three times (#card1718).
+  const again = (r: ConnectedRef) => linked.some((l) => l.projectId === r.projectId && ((l.app ?? "") === (r.app ?? "") || (!r.app && r.path !== null && l.path === r.path)));
+  return { refs: [...siblings.filter((r) => !again(r)), ...linked], shared, group };
 }
 
 /** Only which projects these are, for a caller that says nothing about what they share. */
@@ -140,7 +160,7 @@ const LONGEST_SHARED = 4_000;
  * Written as instructions, not as a table: the AI is being told what to do about these paths —
  * read before changing, and SAY when a change here needs a matching change there.
  */
-export function connectedBlock({ refs, shared }: Connections, forApp?: string | null): string {
+export function connectedBlock({ refs, shared }: Pick<Connections, "refs" | "shared">, forApp?: string | null): string {
   if (!refs.length) return "";
   const text = textWords(shared ?? "").trim();
   const line = (r: ConnectedRef) => {

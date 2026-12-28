@@ -32,6 +32,8 @@ export interface ServiceRow {
   /** Short name of the project. An app has none. */
   ref: string | null;
   role: string | null;
+  /** The folder around the other services, which `phd link --all` gives this role. It can stay without an address (#card1718). */
+  master: boolean;
   /** The project this table was asked for, or the project app of the bench. */
   own: boolean;
   /** An app of Frappe itself. It is read and never changed, so it has no account. */
@@ -163,7 +165,7 @@ function draftOf(p: Project, app: string | null, snaps: GitSnapshot[], apps: Ben
   const open = needsApp(p, app, snaps), sent = latest ?? (open ? { by: snaps[0].deviceName, at: snaps[0].at } : null);
   const { webUrl, accountId } = placeOf(p, app, apps, repo?.webUrl);
   return {
-    projectId: p.id, app, stock: known?.stock ?? false, version: known?.version ?? null, project: null, needsApp: open, ...more,
+    projectId: p.id, app, stock: known?.stock ?? false, version: known?.version ?? null, project: null, needsApp: open, ...more, master: /^\s*master folder\s*$/i.test(more.role ?? ""),
     folder: repo?.root ?? appCodeRoot(p, app), webUrl, accountId: known?.stock ? null : accountId,
     isRepo: repo?.isRepo ?? true, elsewhere: !!repo?.elsewhere, branch: repo ? repo.branch : known?.branch ?? null,
     changed: repo && (repo.statusKnown || repo.changedCount > 0) ? repo.changedCount : null,

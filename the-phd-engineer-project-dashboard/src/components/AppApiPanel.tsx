@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useDeferredValue, useState, type ReactNode } from "react";
 import type { AppApiAnswer } from "@/lib/appApi";
-import { argText, fieldText, holdsAny, matching, type ApiDocType, type ApiEntry, type ApiFunction } from "@/lib/appApiText";
+import { argText, fieldText, holdsAny, matching, stillThere, type ApiDocType, type ApiEntry, type ApiFunction } from "@/lib/appApiText";
 import { plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { Dropdown } from "./Dropdown";
@@ -102,6 +102,9 @@ export function AppApiPanel({ projectId, none }: { projectId: string; none?: Rea
   // The choice stays while another list is on its way.
   const [seen, setSeen] = useState<ApiEntry[]>([]);
   if (data && data.lists !== seen) setSeen(data.lists);
+  // With a choice that is gone, the page said that no computer has sent a list, and gave no way to the others (#card1718).
+  const there = data && pick && stillThere(pick, data.lists);
+  if (data && pick && there !== pick) setPick(there ?? null);
   useLive({ areas: ["index"], projectId }, reload);
 
   if (data?.lists.length === 0 && none) return none;

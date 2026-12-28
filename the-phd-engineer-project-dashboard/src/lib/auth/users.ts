@@ -153,7 +153,8 @@ export async function createUser(input: NewUser): Promise<User | null> {
   if (!email) throw new Error("invalid email");
   const doc: UserDoc = {
     email,
-    name: cleanName(input.name) || email.split("@")[0],
+    // A provider brings whatever name the person has there. Nobody sees a form in which it could be refused.
+    name: [cleanName(input.name), email.split("@")[0]].find((n) => n && !nameTaken(n)) ?? "New person",
     role: input.role,
     passwordHash: input.passwordHash ?? null,
     googleSub: input.googleSub ?? null,
@@ -169,9 +170,28 @@ export async function createUser(input: NewUser): Promise<User | null> {
   return ok ? { ...doc, id } : null;
 }
 
+/**
+ * Signs that nobody sees. A name of them is no name, and U+202E turns letters around: "edualC" was shown as "Claude" (#card1719).
+ * The two that join letters stay between others: Bengali and Persian need them.
+ */
+const UNSEEN = /^[\p{Cf}\s]+$|(?![\u200c\u200d])\p{Cf}/gu;
+
+/**
+ * The name to keep of what a person typed or a provider sent.
+ * >>> RULE: no e-mail address stays in it, because everybody in the workspace reads names: "Mia (mia@example.com)" is Mia, and
+ * "mia@example.com" is mia. Cut to a length first: the search for an address takes the square of it, and anybody can send this.
+ */
 export function cleanName(name: unknown): string {
-  return (typeof name === "string" ? name : "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  const line = (typeof name === "string" ? name.slice(0, 400) : "").replace(UNSEEN, "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  return line.replace(/ ?(?:[(<[][^)>\]]*| \S*)@.*$/, "").split("@")[0].slice(0, 80).trim();
 }
+
+/**
+ * The words of the pages for what Claude did and for whoever reads (`actorName` in components/board/model.ts). Somebody with
+ * such a name could not be told from them (#card1719). Capitals, accents, spaces and signs make no other name of it.
+ */
+export const nameTaken = (name: string): boolean => /^(claude|you)$/i.test(name.normalize("NFKD").replace(/[^\p{L}\p{N}]/gu, ""));
+export const NAME_TAKEN = "The dashboard uses the names Claude and You itself. Write a full name, or another one.";
 
 export async function patchUser(id: string, patch: Partial<UserDoc>): Promise<boolean> {
   const { email: _never, ...rest } = patch; // the email is the identity — see the header

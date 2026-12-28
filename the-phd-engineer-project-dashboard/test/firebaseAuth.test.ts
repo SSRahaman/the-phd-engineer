@@ -326,6 +326,8 @@ test("joining by invitation makes the Firebase account; Firebase's own password 
   assert.equal(weak.status, 400);
   assert.match((await weak.json()).error, /Firebase's password rules/);
   assert.equal(await findUserByEmail("joiner@fire.example"), null, "no account here when Firebase refused");
+  assert.equal((await join.POST(post("/api/auth/join", { code, name: "Claude", password: "a long enough password" }))).status, 400);
+  assert.ok(!accounts.some((a) => a.email === "joiner@fire.example"), "nor in Firebase when the name is refused (#card1719)");
 
   const r = await join.POST(post("/api/auth/join", { code, name: "Joiner", password: "a long enough password" }));
   assert.equal(r.status, 200, await r.clone().text());

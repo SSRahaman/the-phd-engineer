@@ -37,9 +37,28 @@ Each entry has a word: `you` for every person, `ai` for Claude. Beside it stands
 
 ## Never an account, never an address
 
-An account id is made of the e-mail address (`userIdFor`). Whoever has a list of addresses could find the person. So it never leaves the server: `withPerson` in `rowMap.ts` puts it on the entry as a hidden property. It is in no answer, in no copy of the entry (`{ ...entry }`) and in no fingerprint. Somebody can type an address as their name. Then only the part before the @ is shown.
+An account id is made of the e-mail address (`userIdFor`). Whoever has a list of addresses could find the person. So it never leaves the server: `withPerson` in `rowMap.ts` puts it on the entry as a hidden property. It is in no answer, in no copy of the entry (`{ ...entry }`) and in no fingerprint.
 
 `test/whoDidIt.test.ts` looks through every answer it got for an account or an address.
+
+Two answers had one until release 5 (#card1719):
+
+- **The status of the documentation** said whose computer each one is, so that the page could offer **Mark offline**. Now the server says whether the reader may do that (`manage`). A tab from before does not find the account and shows the button to everybody. The server refuses whoever may not.
+- **The copy of a project** had it beside each conversation. No `phd` since 0.3.2 reads it there, but without it every copy would be a new one, and every linked computer would load it again as a whole. So only a conversation that starts in 2027 or later goes without (`listed` in `src/lib/projectContext.ts`), and the older ones leave the copy with time.
+
+`GET /api/claude/sessions` still names the account of a conversation. `phd pull` compares it with the one of its own person, in every version up to 0.3.8.
+
+## The name of a person
+
+- **Who changes it.** An owner everybody’s, under **Access → People**. Each person their own, in the menu of their account at the bottom left, because only owners see **People** (`NameDialog.tsx` in `src/components/access`). `PATCH /api/access/users/ID` takes `{ name }` from the person of that account, and everything else from an owner only. **Access → Audit** has a line for each change.
+- **It shows everywhere within a minute**, also beside what the person did before: an entry keeps the account, not the name (`KEPT_MS`).
+- **Nobody is called Claude or You.** The pages use these words, so nobody could tell such a person from them. `nameTaken` in `src/lib/auth/users.ts` refuses them for the first owner, for somebody who is invited, and when a name is changed, in any letters and with spaces or signs around them. A longer name, such as Claude Monet, is somebody’s. Google and GitHub bring a name that nobody typed here. In place of one of these two, `createUser` takes the part before the @ of the address, or “New person”.
+- **No address stays in a name.** `cleanName` makes “Mia” of “Mia (mia@example.com)” and “mia” of “mia@example.com”. A name from before release 5 is stored as it was typed, and is cut when it is read (`readName`).
+- **Signs that nobody sees are taken out** (`UNSEEN` in the same file), except the two that join letters in Bengali and Persian. A name of them alone counts as empty. One of them turns letters around, so “edualC” was shown as “Claude”.
+- **A letter of another alphabet that looks the same is not noticed**, such as a Cyrillic “а” in “Claude”. Somebody of the workspace would have to do that on purpose, and **Access → Audit** shows who it was.
+- **Somebody who has one of the two names already** keeps it until it is changed.
+
+`test/personNames.test.ts` holds all of it.
 
 ## Somebody who was removed
 

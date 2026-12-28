@@ -545,7 +545,11 @@ export interface AppConnection {
   connectedId: string;
   /** If the connected project is a bench too, which of ITS apps — else null. */
   connectedApp: string | null;
-  /** What the connected project is TO this app, e.g. "cloud service", "mobile app". */
+  /**
+   * >>> RULE: the role of the project at the OTHER end, whose name stands beside it. For the app that is what the connected
+   * project is to it, such as "mobile app". On the page of that project (`inbound`) it is what the app is: "backend". The row
+   * holds both, `role` and `app_role`. With one for both ends, a bench read that its phone app is the backend (#card1718).
+   */
   role: string | null;
   /** What they share (markdown). */
   note: string | null;
@@ -728,9 +732,9 @@ export interface DataStore {
   // ── app-wise connections (Frappe benches only) ──
   /** Connections OWNED by this project's apps (optionally one app), plus the ones pointing AT it. */
   listAppConnections(projectId: string, app?: string | null): Promise<AppConnectionView[]>;
-  addAppConnection(input: { projectId: string; appRef: string; connectedId: string; connectedApp?: string | null; role?: string | null; note?: string | null }): Promise<AppConnection>;
+  addAppConnection(input: { projectId: string; appRef: string; connectedId: string; connectedApp?: string | null; role?: string | null; appRole?: string | null; note?: string | null }): Promise<AppConnection>;
   /** With `was`, the words the edit started from, it throws `StaleDoc` when the connection holds others by now. */
-  updateAppConnection(id: string, patch: { role?: string | null; note?: string | null }, was?: { role?: string; note?: string }): Promise<AppConnection | null>;
+  updateAppConnection(id: string, patch: { role?: string | null; note?: string | null }, was?: { role?: string; note?: string }, inbound?: boolean): Promise<AppConnection | null>;
   deleteAppConnection(id: string, who?: DoneBy): Promise<void>;
 
   /** `id`: chosen by the caller. One that is taken is refused (`isTaken`). */

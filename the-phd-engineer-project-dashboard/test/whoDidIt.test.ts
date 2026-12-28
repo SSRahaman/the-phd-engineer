@@ -30,7 +30,7 @@ const { linkDevicePath, registerDevice } = await import("../src/lib/devices");
 const { contextSnapshot } = await import("../src/lib/projectContext");
 const { getStore, getDocStore, resetStores } = await import("../src/lib/store");
 const { buildTools } = await import("../src/app/api/mcp/tools");
-const { AUDIT, SETTINGS } = await import("../src/lib/store/collections");
+const { AUDIT, CLAUDE_SESSIONS, SETTINGS } = await import("../src/lib/store/collections");
 const { ACCEPTED } = await import("../src/lib/boardLanes");
 type User = NonNullable<Awaited<ReturnType<typeof createUser>>>;
 
@@ -377,6 +377,24 @@ test("without sign-in there is one person, and every answer is as it was", async
     const notes = await ask<Entry[]>({}, routes.memory.GET, "GET", "/api/projects/x/memory", project);
     assert.ok(notes.length > 2 && notes.every((m) => !("person" in m)));
   } finally { process.env.PHD_AUTH = "required"; }
+});
+
+test("the status of the documentation says who may pause a computer, and not whose it is (#card1719)", async () => {
+  const noor = (await createUser({ email: "noor@example.com", name: "Noor", role: "member" }))!, p = await (await getStore()).createProject({ name: "Vega", slug: "vega" });
+  await registerDevice({ id: "device-2", name: "Home Mac" }, { ...tokenOf(ravi), deviceId: "device-2", tokenId: "tok_2" });
+  await linkDevicePath("device-2", p.id, "/work/vega");
+  const { GET } = await import("../src/app/api/projects/[id]/docs/sync/route");
+  const paused = async (who: User) => (await ask<{ devices: { name: string; manage: boolean }[] }>(signedIn(who), GET, "GET", "/api/projects/x/docs/sync", p.id)).devices.map((d) => [d.name, d.manage]);
+  assert.deepEqual([await paused(asha), await paused(ravi), await paused(noor)], [[["Home Mac", true]], [["Home Mac", true]], [["Home Mac", false]]]);
+});
+
+test("a new conversation is in the copy without the account, and an older one is as it was, so nobody loads a copy again (#card1719)", async () => {
+  const p = await (await getStore()).createProject({ name: "Lyra", slug: "lyra-2" }), docs = await getDocStore();
+  const talk = (n: number, startedAt: string) => docs.set(CLAUDE_SESSIONS, `talk-${n}`, { projectId: p.id, userId: ravi.id, deviceId: "device-1", deviceName: "Home Mac", devices: [], gitBranch: "main", title: `Talk ${n}`, model: "claude", startedAt, lastActivityAt: startedAt });
+  await talk(1, "2026-12-31T23:59:00.000Z"); await talk(2, "2027-01-01T00:00:00.000Z");
+  const [newer, older] = (await contextSnapshot(p.id))!.context.sessions.map((s) => JSON.stringify(s));
+  assert.equal(newer, `{"id":"talk-2","projectId":"${p.id}","deviceId":"device-1","deviceName":"Home Mac","devices":[],"gitBranch":"main","title":"Talk 2","model":"claude","startedAt":"2027-01-01T00:00:00.000Z"}`);
+  assert.equal(older, `{"id":"talk-1","projectId":"${p.id}","userId":"${ravi.id}","deviceId":"device-1","deviceName":"Home Mac","devices":[],"gitBranch":"main","title":"Talk 1","model":"claude","startedAt":"2026-12-31T23:59:00.000Z"}`);
 });
 
 test("no answer holds an account or an address", () => {

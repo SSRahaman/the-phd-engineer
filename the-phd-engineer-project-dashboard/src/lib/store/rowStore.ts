@@ -1108,8 +1108,8 @@ export class RowStore implements DataStore {
     const far = new Map((farIds.length ? await this.d.find("projects", { id: farIds }, { omit: PROJECT_HEAVY }) : []).map((p) => [p.id as string, p]));
     return rows
       .map((r): AppConnectionView | null => {
-        const c = toAppConnection(r);
-        const inboundRow = c.projectId !== projectId;
+        // Two apps of one bench: for the second one, the first is the far end. It was told that it is connected to itself (#card1718).
+        const inboundRow = r.project_id !== projectId || (!!a && r.app_ref !== a), c = toAppConnection(r, inboundRow);
         const other = far.get(inboundRow ? c.projectId : c.connectedId);
         if (!other) return null;                    // the far end is gone — the connection means nothing
         // The folder to actually OPEN — resolved exactly as lib/connections.ts does it, so the
@@ -1128,21 +1128,27 @@ export class RowStore implements DataStore {
       .filter((v): v is AppConnectionView => v !== null)
       .sort((x, y) => (x.inbound === y.inbound ? x.otherName.localeCompare(y.otherName) : x.inbound ? 1 : -1));
   }
-  async addAppConnection(input: { projectId: string; appRef: string; connectedId: string; connectedApp?: string | null; role?: string | null; note?: string | null }) {
+  /** `role`: what the connected project is to the app. `appRole`: what the app is to that project. */
+  async addAppConnection(input: { projectId: string; appRef: string; connectedId: string; connectedApp?: string | null; role?: string | null; appRole?: string | null; note?: string | null }) {
     const ts = now();
     // >>> '' not NULL for "the whole project": two NULLs never collide, so NULL would let the
     // same connection be added twice.
-    const row: Row = { id: id(), project_id: input.projectId, app_ref: input.appRef, connected_id: input.connectedId, connected_app: input.connectedApp || "", role: input.role ?? null, note: input.note ?? null, created_at: ts, updated_at: ts };
+    const row: Row = { id: id(), project_id: input.projectId, app_ref: input.appRef, connected_id: input.connectedId, connected_app: input.connectedApp || "", role: input.role ?? null, app_role: input.appRole ?? null, note: input.note ?? null, created_at: ts, updated_at: ts };
     await this.assertFree("app_connections", row);
     await this.d.write([{ op: "insert", table: "app_connections", row }]);
     return toAppConnection(row);
   }
-  async updateAppConnection(cid: string, patch: { role?: string | null; note?: string | null }, was?: { role?: string; note?: string }) {
-    const set: Row = { updated_at: now() };
-    if (patch.role !== undefined) set.role = patch.role;
+  /** `inbound`: the words come from the page of the connected project, so the role is the one of the app. */
+  async updateAppConnection(cid: string, patch: { role?: string | null; note?: string | null }, was?: { role?: string; note?: string }, inbound = false) {
+    const cur = await this.d.get("app_connections", cid), mine = inbound ? "app_role" : "role", one = cur?.app_role === undefined;
+    const set: Row = { updated_at: now() }, saw: Row = {};
+    // Until now both pages showed one role. The other page keeps it.
+    if (patch.role !== undefined) Object.assign(set, one && { app_role: cur?.role ?? null }, { [mine]: patch.role });
     if (patch.note !== undefined) set.note = patch.note;
-    const next = await this.patch("app_connections", cid, set, was);
-    return next ? toAppConnection(next) : null;
+    if (was?.role !== undefined) saw[one ? "role" : mine] = was.role;
+    if (was?.note !== undefined) saw.note = was.note;
+    const next = await this.patch("app_connections", cid, set, saw);
+    return next ? toAppConnection(next, inbound) : null;
   }
   async deleteAppConnection(cid: string, who?: DoneBy): Promise<void> {
     const r = await this.d.get("app_connections", cid);

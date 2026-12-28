@@ -19,7 +19,7 @@ Somebody with one product has several repositories, and often several GitHub acc
 | Another account | A computer says which login name its folder asks Git for (`account` in the Git report). When it is not the chosen one, the row names the computer, the folder and the two commands that mend it: `phd git account LOGIN`, and `phd git`, because the row shows what was sent. Only for a folder in the very repository of the row: a copy (a fork) is pushed with an account of its own |
 | A project of its own | The folder of the app is linked to another project on a computer that sent the bench |
 
-A row says what to do when something is missing. "No computer has sent this folder yet. Run `phd git` there." A bench in a group whose project app nobody has chosen says so (`needsApp`, the same question as in **Code → Git**): its computers send the apps, and none of them is the project yet.
+A row says what to do when something is missing. "No computer has sent this folder yet. Run `phd git` there." The master folder can stay without an address, so its row says **None needed** and nothing more (`master`: `phd link --all` gives it the role `master folder`). A bench in a group whose project app nobody has chosen says so (`needsApp`, the same question as in **Code → Git**): its computers send the apps, and none of them is the project yet.
 
 An account works on github.com and on GitLab. In a row with a repository elsewhere there is nothing to choose, and it says so.
 
@@ -62,7 +62,7 @@ Below the table of a group stands one text for all its projects (`GroupText.tsx`
 
 - **It is the `description` of the group.** `PATCH /api/groups/ID` takes `{ description, was: { description } }`. `was` is the text that the edit began from: when it is another one by now, the answer is 409 and nothing is saved ([Drafts](Drafts.md)). More than 40,000 characters are 413 and never cut, in `POST /api/groups` too. A caller without `was`, such as an older open tab, saves as before.
 - **The form that connects a project adds one line** (`addToText` in `ConnectionsPanel.tsx`). It reads the text first, and again when somebody saved it in that moment. It took the text that the page had loaded, so a tab from yesterday wrote over everything since.
-- **A single app of a bench has a role and a note of its own**, in its row (`ConnectionRow` in `project/Connect.tsx`), and either end can change them. `PATCH /api/connections/ID` takes `{ role, note, was: { role, note } }` in the same way. A note has at most 4,000 characters. A longer one is refused when it is made as when it is changed, so Claude hears of it (`phd_connect_app`).
+- **A single app of a bench has roles and a note of its own**, in its row (`ConnectionRow` in `project/Connect.tsx`), and either end can change them. `PATCH /api/connections/ID` takes `{ role, note, was: { role, note } }` in the same way, and `inbound: true` from the page of the connected project ([Whose role it is](#whose-role-it-is)). A note has at most 4,000 characters. A longer one is refused when it is made as when it is changed, so Claude hears of it (`phd_connect_app`).
 - **Claude is told the text once** (`shared` in `src/lib/connections.ts`). It stood beside each project and was cut there, so with six services Claude read its first words six times and its end never.
 
 | Where Claude reads it | How much |
@@ -70,6 +70,30 @@ Below the table of a group stands one text for all its projects (`GroupText.tsx`
 | The prompt and `phd_briefing` | 4,000 characters, as a quote: a heading in it must not end the list of the projects |
 | The brief at a session start | 600 characters, on one line |
 | `phd_project_context` | 6,000 characters, in `group.description`. A longer text would cost Claude the list of the projects |
+
+## Who is connected
+
+Two ways connect projects: the group, which `phd link --all` makes for a whole product, and the link of one app of a bench. `connectionsOf` in `src/lib/connections.ts` puts both into one list, and everything that says who is connected takes it from there (#card1718). A project that is reached both ways is named once, by its link, which says more. A bench is named once for each app that has a link. When its group names no app, the row of the group stands for the folder of the project app, and goes when that app has a link of its own.
+
+| Who asks | What they get |
+| --- | --- |
+| The prompt, the briefs, the copy on a computer, `phd_project_context` | The list, and what the group shares |
+| `phd_connections`, and **Code → Frappe → Connections** | The same list from `GET /api/projects/ID/connections?all=1`, as `connected`, with `shared` and `group: { name, app }`. Until release 5 both knew only the links of single apps, so after `phd link --all` they said that nothing is connected |
+| **Overview → Connected projects** | `GET /api/projects/ID/connections` without `all`: only the links. The group is in the table beside them, and would be read a second time for nothing |
+
+- The answer keeps `frappe` and `connections`, which an older session and an older open tab read.
+- **Code → Frappe** is about one app. It lists the projects of the group when the group names this app (`groupAppRef`), or when the bench has no other app of its own. Else it says that they are on **Overview**. There is no **Disconnect** beside them: that takes a whole project out of the product, and has one place, on **Overview**.
+
+### Whose role it is
+
+> The role beside a name is the role of **that** project, on every page and for Claude.
+
+- In a group, each project has its own (`group_role`).
+- The link of an app has one for each end: `role` is what the connected project is to the app, and `app_role` what the app is to that project. `toAppConnection` picks the one that belongs beside the name.
+- `POST /api/projects/ID/connections` takes both, as `role` and `appRole`. The form on Overview is filled in on the page of the connected project, so what is typed there is the role of the bench. It was stored as the role of the other one, and the bench read that its mobile app is the backend.
+- **A link from before release 5 has one role, and nobody can tell whose it is.** It is not changed: both ends show it, as before. When a person changes it at one end, the other end keeps what it showed.
+- **Two apps of one bench can be linked with each other.** The project is the same at both ends, so `listAppConnections` goes by the app that is asked about: for each of the two, the other one is the far end.
+- `phd_connect_app` says what the other project is to the app. The other project then shows no role for the app until a person writes one there.
 
 ## Disconnecting projects
 
@@ -94,6 +118,6 @@ An address and a folder break behind a slash (`Place`). The columns may break an
 
 - `test/appAccounts.test.ts` tries the ways around the rules: a report with another address, another app's name, a computer without the app, a member, a key, a guest, an account of another server, a deleted account, a project from before.
 - `test/services.test.ts` holds what the rows say, `test/pageReads.test.ts` what they read.
-- `test/staleSaves.test.ts` saves the text and a note from an older page, `test/connections.test.ts` holds what Claude is told of them.
+- `test/staleSaves.test.ts` saves the text and a note from an older page, `test/connections.test.ts` holds what Claude is told of them, who is connected, and the roles at both ends.
 - `test/disconnect.test.ts` sends what the dialog sends to the real routes: one is refused, nobody answers, another group meanwhile, into the Bin and back.
 - `test/storeSuite.ts` saves, changes and deletes accounts of apps on all databases, also while the release before saves the same project. `test/backupRestore.test.ts` takes them through a backup.

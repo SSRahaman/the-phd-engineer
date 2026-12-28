@@ -13,7 +13,7 @@ import { AGENT_STATE } from "./store/collections";
 import { appsForBrief, withNews } from "./appApi";
 import { ACCEPTED } from "./boardLanes";
 import { inHandFirst, noAppLine, projectWork } from "./boardWork";
-import { connectionsOf, type Connections } from "./connections";
+import { connectionsOf, NO_CONNECTIONS } from "./connections";
 import { memoryInForce, newestNotes } from "./projectMemory";
 import { sopInForce } from "./projectSop";
 import { isHtml, textWords } from "./sanitize";
@@ -357,7 +357,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
     place.then((p) => memoryInForce(store, p)).catch(() => ({ own: [], shared: [] })),
     reading,
     newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, readFeedback),
-    connectionsOf(project, app).catch((): Connections => ({ refs: [], shared: null })).then(async ({ refs, shared }) => ({ ...(await withNews(projectId, refs)), shared })),
+    connectionsOf(project, app).catch(() => NO_CONNECTIONS).then(async ({ refs, shared }) => ({ ...(await withNews(projectId, refs)), shared })),
     listSessions({ projectId, limit: 6 }).catch(() => []),
     // Published skills only — what a read-only caller sees. A skill that still waits for the owner is never named to a model.
     listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
@@ -408,7 +408,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   const { refs, shared } = connected;
   if (refs.length) {
     const text = oneLine(shared, SHARED_CHARS);
-    const line = (r: (typeof refs)[number]) => `- ${r.name}${r.ref ? ` (${r.ref})` : ""}${r.role ? ` — ${oneLine(r.role, 60)}` : ""}${r.note ? `: ${oneLine(r.note, 120)}` : ""}`;
+    const line = (r: (typeof refs)[number]) => `- ${r.name}${r.ref ? ` (${r.ref})` : ""}${r.app ? `, app ${oneLine(r.app, 60)}` : ""}${r.role ? ` — ${oneLine(r.role, 60)}` : ""}${r.note ? `: ${oneLine(r.note, 120)}` : ""}`;
     parts.push([`\n## Connected projects (say so when a change here needs one there)`, ...refs.slice(0, 8).map(line), ...(text ? [`What this group shares: ${text}${text.endsWith("…") ? " (phd_project_context has more)" : ""}`] : []), ...appsForBrief(project, app, connected)].join("\n"));
   }
 
