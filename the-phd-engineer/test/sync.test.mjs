@@ -8,7 +8,7 @@ import { collectClaudeFiles, reportClaudeFiles, skillDescriptor } from "../lib/c
 import { chunkMeta, encodeCwd, findTranscript, MAX_BODY_BYTES, MAX_CHUNK_BYTES, MAX_LINE_BYTES, syncSession, transcriptHead, transcriptsForRoot } from "../lib/sessions.mjs";
 import { localTranscriptPath } from "../lib/pull.mjs";
 import { readState, updateState } from "../lib/state.mjs";
-import { cleanup, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { cleanup, makeRepo, PACKAGE_ROOT, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { appendLines, line, SESSION_A, SESSION_B, transcriptPath, writeTranscript } from "./helpers/transcripts.mjs";
 
@@ -288,6 +288,14 @@ test("an unknown device is an error the caller can explain; bad ids and missing 
   assert.equal((await run(file, { sessionId: "short" })).status, "skipped");
   fake.devices.set(DEVICE, { id: DEVICE, paths: {}, token: TEST_TOKEN });
   assert.equal((await run(path.join(box.root, "nope.jsonl"))).status, "missing");
+});
+
+test("the fake dashboard refuses a request that is no JSON in the words of the real one", async () => {
+  const source = path.resolve(PACKAGE_ROOT, "..", "the-phd-engineer-project-dashboard", "src", "lib", "api.ts");      // not there when the package stands alone
+  const res = await fetch(`${fake.url}/api/claude/sync`, { method: "POST", headers: { authorization: `Bearer ${TEST_TOKEN}`, "content-type": "application/json" }, body: '{"chunk": ' });
+  const { error } = await res.json();
+  assert.deepEqual([res.status, error], [400, "The request is not valid JSON. Nothing was saved."]);
+  if (fs.existsSync(source)) assert.ok(readFileSync(source, "utf8").includes(`new BodyError(400, "${error}")`), "src/lib/api.ts says something else now");
 });
 
 test("finding transcripts: the folder name is lossy, the recorded cwd decides", () => {

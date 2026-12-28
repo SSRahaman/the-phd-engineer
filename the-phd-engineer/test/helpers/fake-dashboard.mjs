@@ -190,7 +190,7 @@ export async function startFakeDashboard(opts = {}) {
     if (rawBody) {
       if (type.includes("application/x-www-form-urlencoded")) body = Object.fromEntries(new URLSearchParams(rawBody));
       else if (type.includes("application/octet-stream")) body = null;      // a file's bytes: kept in `size`, never parsed
-      else { try { body = JSON.parse(rawBody); } catch { return fail(res, 400, "malformed JSON body — nothing was saved"); } }
+      else { try { body = JSON.parse(rawBody); } catch { return fail(res, 400, "The request is not valid JSON. Nothing was saved."); } }
     }
     const auth = req.headers.authorization ?? null;
     const entry = { method: req.method, path, query: Object.fromEntries(url.searchParams), auth, device: req.headers["x-phd-device"] ?? null, body, type, size: rawBytes.length, accept: req.headers.accept ?? null, status: null };
