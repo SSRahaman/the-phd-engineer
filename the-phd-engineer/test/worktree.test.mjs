@@ -306,6 +306,18 @@ test("the code index of the own folder holds nothing of a worktree in it, and an
   assert.doesNotMatch(tree, /worktrees\/fix/);
 });
 
+test("phd index in a worktree, typed or asked for by Claude, sends nothing and says where the code index comes from", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix"), { id } = pc.project("shop");
+  await pc.phd(own, "index");
+  const words = `This is a second working copy (git worktree) of ${own}, and the code index of the project comes from there. Merge this branch, then run phd index there.`;
+  const typed = await runCli(["index"], { env: pc.env, cwd: tree });
+  assert.deepEqual([typed.code, typed.stdout + typed.stderr.replace(/\x1b\[[\d;]*m/g, "")], [1, `\n  ✗ ${words}\n\n`]);
+  const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_index_project", arguments: {} } };
+  const asked = await runCli(["mcp"], { env: { ...pc.env, CLAUDE_PROJECT_DIR: tree }, cwd: tree, input: `${JSON.stringify(call)}\n` });
+  assert.deepEqual(JSON.parse(asked.stdout).result, { content: [{ type: "text", text: words }], isError: true });
+  assert.equal(pc.fake.index.get(id).root, own);
+});
+
 test("which folder is the repository's own", async () => {
   const { root, env } = sandbox(), at = (...rel) => path.join(root, ...rel);
   const own = makeRepo(at("own"), env, { "src/a.js": "" });
