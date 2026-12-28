@@ -33,6 +33,7 @@ large is then a 400 or a 413 with a sentence. Without `withBody` the caller got 
 **RULE: a route that stores a text of the body asks `notText` first** (`src/lib/api.ts`). JSON carries any type. A list as the
 text of a memory entry was stored, and the page of that project did not open any more (#card1675). The answer is a 400 that
 names the field. `test/listForText.test.ts` sends a list for every text, and a new route without the check fails there.
+Where a text has to be there, one of only spaces is none, and gets the same words as an empty one (#card1720).
 
 **RULE: never answer with the message of an error you did not write.** It can name files and tables of the server. Throw it
 on: Next puts it into the log and answers 500 without a body, and the page has its own words for that (#card1567).

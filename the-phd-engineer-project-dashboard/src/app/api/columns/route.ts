@@ -7,7 +7,7 @@ async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const body = await readJson<{ boardId?: string; title?: string; color?: string }>(req);
   const wrong = notText(body, "boardId", "title", "color"); if (wrong) return wrong;
-  if (!body.boardId || !body.title) return fail("boardId and title are required");
+  if (!body.boardId || !body.title?.trim()) return fail("boardId and title are required");
   try {
     return json(await (await getStore()).createColumn({ boardId: body.boardId, title: body.title.slice(0, 120), color: body.color ?? null }), 201);
   } catch (e) {

@@ -36,7 +36,7 @@ async function add(req: Request, ctx: Ctx) {
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ action?: string; actor?: string; sessionId?: string }>(req);
   const wrong = notText(b, "action", "actor", "sessionId"); if (wrong) return wrong;
-  if (!b.action) return fail("action is required");
+  if (!b.action?.trim()) return fail("action is required");
   const actor = canonicalActor(b.actor);
   const sessionId = b.sessionId ? String(b.sessionId).slice(0, 120) : null;
   const entry = await (await getStore()).addLog({ projectId: id, actor, personId: personOf(req), action: b.action, sessionId });

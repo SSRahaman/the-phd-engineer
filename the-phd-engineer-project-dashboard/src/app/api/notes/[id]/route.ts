@@ -8,6 +8,7 @@ type Ctx = { params: Promise<{ id: string }> };
 /**
  * Edit a note. Body: { title?, content?, pinned?, doc?, header?, footer?, tags?, pageNumbers?, base? }.
  * `base` is the note's `updatedAt` the edit started from: 409, and nothing saved, when the note has changed since.
+ * An empty title is taken here: the editor saves by itself, also while somebody is writing another title.
  */
 export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {

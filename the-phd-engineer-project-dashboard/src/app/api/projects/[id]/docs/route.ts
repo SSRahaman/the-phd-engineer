@@ -23,7 +23,7 @@ async function add(req: Request, ctx: Ctx) {
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ kind?: string; title?: string; content?: string; app?: string; id?: string }>(req);
   const wrong = notText(b, "title", "content", "app"); if (wrong) return wrong;
-  if (!b.title) return fail("title is required");
+  if (!b.title?.trim()) return fail("title is required");
   if (b.content && b.content.length > 100000) return fail("Split the page into shorter sections.",413);
   const kind = b.kind === "user" ? "user" : "dev";
   const store = await getStore(), chosen = chosenId(b.id), title = b.title.slice(0, 200), content = (b.content || "").slice(0, 100000);

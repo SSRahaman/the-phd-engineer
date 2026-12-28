@@ -20,7 +20,7 @@ async function add(req: Request, ctx: Ctx) {
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ title?: string; detail?: string; status?: string; app?: string }>(req);
   const wrong = notText(b, "title", "detail", "app"); if (wrong) return wrong;
-  if (!b.title) return fail("title is required");
+  if (!b.title?.trim()) return fail("title is required");
   const status = STATUS.includes(b.status as typeof STATUS[number]) ? b.status as typeof STATUS[number] : "planned";
   const r = await (await getStore()).addRoadmapItem({ projectId: id, title: b.title.slice(0, 300), detail: b.detail ?? null, status, appRef: b.app ?? null });
   return json(r, 201);

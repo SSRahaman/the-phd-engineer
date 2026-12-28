@@ -19,7 +19,7 @@ async function save(req: Request, ctx: Ctx) {
   const b = await readJson<{ scope?: string; key?: string; assetId?: string }>(req);
   const wrong = notText(b, "key", "assetId"); if (wrong) return wrong;
   if (!SCOPES.includes(b.scope as typeof SCOPES[number])) return fail("scope must be module, section, or option");
-  if (!b.key || !b.assetId) return fail("key and assetId are required");
+  if (!b.key?.trim() || !b.assetId?.trim()) return fail("key and assetId are required");
   const store = await getStore(), config = { projectId: id, scope: b.scope as typeof SCOPES[number], key: b.key.slice(0, 80), assetId: b.assetId };
   const ic = await unlessDeleted(() => store.setIconConfig(config));
   return ic instanceof Response ? ic : json(ic, 201);
