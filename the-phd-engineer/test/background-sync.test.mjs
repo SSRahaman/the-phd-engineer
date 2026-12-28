@@ -186,6 +186,22 @@ test("an update turns it off where it came on by itself, says so once, and names
   }
 });
 
+test("the name that somebody gave this computer in Devices stays after an update, and phd shows it (#card1797)", async () => {
+  const c = await oldComputer(null), name = () => c.device().name, version = c.device().agentVersion;
+  fake.devices.set(c.device().id, { ...c.device(), name: "Work laptop", agentVersion: "0.3.5" });      // renamed in Devices
+  assert.equal((await c.run(["setup", "--update"])).code, 0);
+  assert.deepEqual([name(), c.device().agentVersion], ["Work laptop", version], "phd told Devices about the update, and nothing about a name");
+  assert.match((await c.run(["status"])).stdout, /device +Work laptop /);
+  // a name that is given here is meant
+  await c.login();
+  assert.equal(name(), "desk");
+  // and a dashboard that does not know this computer hears the one from here
+  fake.devices.clear();
+  updateState((s) => { s.registered.url = "https://other.example.com"; }, c.env);
+  await c.session(c.checkout("shop", "p_shop"));
+  assert.equal(name(), "desk");
+});
+
 test("an update without `phd setup`, as the plugin's: the first Claude session says it to the person, once", async () => {
   const c = await oldComputer(null);
   const repo = c.checkout("shop", "p_shop");

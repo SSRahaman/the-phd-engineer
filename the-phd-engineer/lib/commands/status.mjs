@@ -9,7 +9,7 @@ import { agentVersion, createApi, explain, GONE, isPaused } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { describeToken, findLegacyKeyFile, loadConfig, readConfigFile, shownUrl } from "../config.mjs";
-import { isRegistered } from "../device.mjs";
+import { computerName, isRegistered } from "../device.mjs";
 import { askHere } from "../gitAccount.mjs";
 import { findOnPath, installedSkill, mcpRegistered, olderVersion, versionOfCli } from "../install.mjs";
 import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
@@ -60,7 +60,7 @@ export async function status(argv, { env, cwd }) {
   let me = null, problem = null;
   try { me = await clientFor(cfg, env, { timeoutMs: 8000 }).get("/api/auth/me"); } catch (e) { problem = explain(e); }
   say(`  signed in   ${me ? `${ok("yes")} — ${whoIs(me)}${me.user?.email && me.user?.name ? dim(` <${printable(me.user.email)}>`) : ""}` : bad(problem)}  ${dim(`(${describeToken(cfg.token)}${cfg.sources.token !== "config" ? `, ${cfg.sources.token}` : ""}${me ? `; ${printable((me.scopes ?? []).join(" + "))}` : ""})`)}`);
-  say(`  device      ${cfg.deviceName}  ${dim(cfg.deviceId || "not registered yet")}`);
+  say(`  device      ${computerName(env, cfg)}  ${dim(cfg.deviceId || "not registered yet")}`);
   const background = backgroundWords(env, cfg);
   say(`  background  ${background.text}  ${dim(`(${background.more})`)}`);
 
@@ -130,7 +130,7 @@ export async function doctor(argv, { env, cwd }) {
         line(!!me, me ? `the token is valid (${describeToken(cfg.token)}; ${printable(me.user?.email || me.name)}; ${printable((me.scopes ?? []).join(" + "))})` : `the token was not accepted: ${explain(why)}`, "phd login");
         signedIn = !!me;
         if (me && !(me.scopes ?? []).includes("write")) note("the token is read-only — hooks cannot log prompts or upload sessions. Sign in again: phd login");
-        line(isRegistered(readState(env), cfg, env), `device registered: ${cfg.deviceName}`, "phd login     (or any of: phd link / phd sync — they register the device)");
+        line(isRegistered(readState(env), cfg, env), `device registered: ${computerName(env, cfg)}`, "phd login     (or any of: phd link / phd sync — they register the device)");
       }
     }
   }
