@@ -43,6 +43,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const was = (b.was && typeof b.was === "object" ? b.was : {}) as Record<string, unknown>;
   const patch: Record<string, string | null> = {};
   const wrong = notText(b, ...TEXTS); if (wrong) return wrong;
+  if (b.name !== undefined && !b.name?.trim()) return fail("name cannot be empty");
   for (const k of TEXTS) if (b[k] !== undefined) patch[k] = b[k]?.slice(0, 20000) || null;
   if ("framework" in b || "frameworks" in b) {
     const picked = frameworkInput("frameworks" in b ? b.frameworks : b.framework);

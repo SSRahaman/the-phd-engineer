@@ -10,7 +10,8 @@
   >>> RULE: while nothing waits, only the attribute `disabled` is watched. A board with 300 cards changes all the time.
 */
 
-export const CONTROL = 'a[href], button, input, select, textarea, [contenteditable="true"], [tabindex="0"]';
+/** >>> WHY `summary`: Chrome gives what is inside a closed list a place on the page and refuses it the focus. The heading comes first. */
+export const CONTROL = 'a[href], button, input, select, textarea, summary, [contenteditable="true"], [tabindex="0"]';
 /** Never handed on past these. A dialog gives the focus back to what opened it (useModal.ts), and another panel is another subject. */
 export const EDGE = '[role="dialog"], section, main, body';
 
