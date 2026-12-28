@@ -22,7 +22,7 @@ import { applySop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
 import { noteTakenOut, projectState, readState, updateState } from "../state.mjs";
 import { holds, holdsServices, linkedBench, listed, ownLink, whereToLink } from "../services.mjs";
-import { clearFolder, heirOf, leaveDevices, written } from "../unlink.mjs";
+import { clearFolder, heirOf, leaveDevices, whyLocked, written } from "../unlink.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
 const HELP = `
@@ -131,6 +131,8 @@ export async function link(argv, ctx) {
   if (args.unlink) {
     const cur = findLink(root);
     if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
+    const locked = whyLocked(root);
+    if (locked) throw new Fail(`${locked}. ${root} is still linked`);
     const above = activeLink(path.dirname(root), cfg0).link, home = above?.project === cur.project ? above.root : null;      // who took the place of the folder around gives it back
     const where = { cfg: cfg0, api, env, root, projectId: cur.project }, goes = written(root), here = !!activeLink(root, cfg0).link, heir = here ? await heirOf(where) : null;
     let unheard = null;

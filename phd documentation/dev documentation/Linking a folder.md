@@ -195,6 +195,7 @@ Pages that the folder has too and entries of the Log go along. Conversations wit
 `written` names it in the plan: `.phd.json`, `.phd/SOP.md`, the lines of `phd` in `CLAUDE.md` (the whole file when `phd` made it alone) and the empty folders of `phd documentation`. What `state.json` and the copy of the project know about the folder goes too.
 
 - **A file is told by its content.** `.phd/SOP.md` goes only with the first line that the dashboard writes. Keys that a person added to `.phd.json` stay, and so does everything else in `CLAUDE.md`. Nothing is touched through a link.
+- **What `phd` may not change is said first** (`whyLocked`): a `.phd.json` that is a link itself, a folder or a file that is locked. The dashboard has not heard of anything then, and the project stays where it is. `phd link --unlink` asks the same.
 - **`.gitignore`, `.ignore` and the Git repository stay,** also one that `phd` made. In a bench they keep the passwords of the databases out of Git.
 - **A `.phd.json` that is committed** comes back with the next checkout until the change is committed. The plan says so.
 

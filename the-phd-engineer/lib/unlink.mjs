@@ -14,6 +14,7 @@ import { betweenSyncs, forgetContext, removeEmptyDocs } from "./documentation.mj
 import { isWorktreeOf } from "./git.mjs";
 import { sameFolder } from "./masterRepo.mjs";
 import { activeLink, knownLinks, LINK_FILE, ownKeys, placeOf, removeLink } from "./project.mjs";
+import { fileState } from "./safeFiles.mjs";
 import { hasSop, importedIn, removeImport, removeSop, SOP_REL } from "./sop.mjs";
 import { readState, updateState } from "./state.mjs";
 
@@ -27,7 +28,14 @@ export const written = (root) => [
 
 /** Why phd cannot take the link out of this folder, or null. Asked before the dashboard hears anything, or only half of it would be done. */
 export function whyLocked(root) {
-  try { accessSync(root, constants.W_OK); return null; } catch { return "phd may not change anything in this folder. It belongs to another user of this computer, or it is locked"; }
+  const file = path.join(root, LINK_FILE);
+  // One that Git knows is read, so the folder counts as linked. `removeLink` changes nothing through it
+  if (fileState(file, root) === "link") return `The ${LINK_FILE} of this folder is a symbolic link, and phd changes nothing through one. Put the file itself in its place`;
+  // What is deleted needs its folder, and a file with keys of the person is written
+  for (const [at, what] of [[root, "anything"], [hasSop(root) && path.dirname(path.join(root, SOP_REL)), path.dirname(SOP_REL)], [ownKeys(root) && file, LINK_FILE]]) {
+    try { if (at) accessSync(at, constants.W_OK); } catch { return `phd may not change ${what} in this folder. It belongs to another user of this computer, or it is locked`; }
+  }
+  return null;
 }
 
 /**

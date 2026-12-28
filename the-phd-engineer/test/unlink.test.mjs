@@ -404,6 +404,33 @@ test("one folder that cannot be done does not stop the others", { skip: process.
   assert.equal(fake.bin.length, 0);
 });
 
+test("a file that phd may not change is said before the dashboard hears of anything, also when the link is one itself", { skip: process.getuid?.() === 0 && "root may write everywhere" }, async () => {
+  const { fake, phd, top, folder, named, env, places } = await product(), backend = folder("backend"), play = named("My product playground");
+  renameSync(path.join(backend, ".phd.json"), path.join(backend, "settings.json"));
+  symlinkSync("settings.json", path.join(backend, ".phd.json"));
+  git(backend, env, "add", "-A");      // phd reads a link that Git knows
+  chmodSync(path.join(folder("old website"), ".phd"), 0o555);
+  const own = path.join(folder("website"), ".phd.json");      // with a key of the person it is written, not deleted
+  writeFileSync(own, JSON.stringify({ ...JSON.parse(readFileSync(own, "utf8")), colour: "green" }));
+  chmodSync(own, 0o444);
+  const before = photo(top), there = { ...places() };
+  const r = await phd(top, "unlink", "backend", "old website", "playground", "website", "--yes", "--bin");
+  const now = await phd(backend, "link", "--unlink");
+  const after = photo(top);
+  chmodSync(path.join(folder("old website"), ".phd"), 0o755);
+  assert.equal(r.code, 1, r.stdout + r.stderr);
+  assert.match(flat(r), /✗ backend The \.phd\.json of this folder is a symbolic link, and phd changes nothing through one\. Put the file itself in its place\. The folder is still linked/);
+  assert.match(flat(r), /✗ old website phd may not change \.phd in this folder\. It belongs to another user of this computer, or it is locked\. The folder is still linked/);
+  assert.match(flat(r), /✗ website phd may not change \.phd\.json in this folder\./);
+  assert.match(flat(r), /✓ playground unlinked/);
+  assert.deepEqual([now.code, /✓/.test(now.stdout)], [1, false], now.stdout);
+  assert.match(now.stderr, /The \.phd\.json of this folder is a symbolic link/);
+  assert.deepEqual(fake.bin.map((p) => p.id), [play.id], "no other project left the dashboard");
+  delete there[play.id];
+  assert.deepEqual(places(), there, "and no other folder left Devices");
+  for (const name of ["backend", "old website", "website"]) assert.deepEqual(below(after, name), below(before, name), `${name} is untouched`);
+});
+
 test("what belongs to the person stays, byte for byte", async () => {
   const { phd, top, folder, env } = await product(), dir = folder("website"), outside = path.join(top, "..", "outside");
   const own = {
