@@ -76,7 +76,7 @@ Claude Code makes a second working copy (`git worktree`) by itself, for one bran
 
 ### Who gets the place back
 
-- **A worktree in which somebody ran `phd link` has the place**, because some people work in one for good. `tieFolder` notes it (`byHand` in `state.json`), a session does not. The last `phd link` counts: in another folder of the project it ends the note.
+- **A worktree in which somebody ran `phd link` has the place**, because some people work in one for good. `tieFolder` notes it (`byHand` in `state.json`), a session does not. The last `phd link` counts: in another folder of the project it ends the note. `phd link --unlink` in the worktree ends it too, and the repository's own folder has the place again. In a worktree that never had the place it changes nothing about it. Until 28 Dec 2026 both left the project without a folder on this computer when the worktree lay beside the repository, and the dashboard refused every page from there.
 - **The repository's own folder takes the place back from a worktree** in which nobody did that, at its next run, by hand or from a hook (`takesBack` in `lib/documentation.mjs`, #card1665). Up to agent 0.3.7 the first session in a worktree took it.
 - **Any folder takes it once the other one is gone** from the disk.
 - **`phd docs sync` in a worktree** says that the pages come from the repository's own folder, and to merge the branch first. `phd link` in a worktree inside that folder, where Claude Code makes them, says that there is nothing to do. It used to name `phd link --create`, and the next merge would have moved the whole repository to that new project.

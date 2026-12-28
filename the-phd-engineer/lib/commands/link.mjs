@@ -17,7 +17,7 @@ import { syncByHand } from "./docs.mjs";
 import { isWorktreeOf, repoRoot, remoteOf } from "../git.mjs";
 import { benchContext, isBench } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
-import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
+import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, placeOf, rememberLink, removeLink, writeLink } from "../project.mjs";
 import { applySop, removeImport, removeSop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
@@ -130,11 +130,16 @@ export async function link(argv, ctx) {
   if (args.unlink) {
     const cur = findLink(root);
     if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
-    const above = activeLink(path.dirname(root), cfg0).link, home = above?.project === cur.project ? above.root : null;      // who took the place of the folder around gives it back
+    forgetLink(env, root);
+    // Who took the place of the folder around gives it back. A second working copy (git worktree) leaves it to the repository's own folder: without
+    // one the dashboard refuses every page from there (#card1674)
+    const above = activeLink(path.dirname(root), cfg0).link, place = await placeOf({ cfg: cfg0, env, root, projectId: cur.project }), isCopy = place !== root;
+    const home = isCopy ? place : above?.project === cur.project ? above.root : null;
     try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: home }); } catch { /* the local unlink still stands */ }
-    removeLink(root); removeImport(root); forgetLink(env, root);
+    removeLink(root); removeImport(root);
+    if (home) removeSop(root);
+    if (isCopy) return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this folder is gone. The folder of this project on this computer is ${printable(home)}`);
     if (home) {
-      removeSop(root);
       updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt", "told"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about this folder
       const [here, there, report] = await isBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
       return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this ${here} is gone, and the ${there} has its place back\n  Now run phd link --all in ${printable(home)}. It sends ${report} again`);

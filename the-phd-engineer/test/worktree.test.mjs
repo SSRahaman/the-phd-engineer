@@ -171,6 +171,21 @@ test("a worktree in which a person ran phd link speaks for the project, until ph
   assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [own, ["dev documentation/Checkout.md"], []]);
 });
 
+test("phd link --unlink in a worktree leaves the place to the repository's own folder, or gives it back", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), { id } = pc.project("shop");
+  await pc.phd(own, "index");
+  for (const [branch, byHand] of [["one", false], ["two", true]]) {
+    const tree = pc.worktree(own, branch, path.join(pc.box.root, branch));
+    if (byHand) { await pc.phd(tree, "link"); await pc.phd(tree, "index"); }
+    assert.equal(pc.device().paths[id], byHand ? tree : own);
+    assert.match(await pc.phd(tree, "link", "--unlink"), new RegExp(`The folder of this project on this computer is ${own}\n`));
+    assert.equal(pc.device().paths[id], own, "without a folder the dashboard refuses every page of the project from this computer");
+    assert.deepEqual([".phd.json", ".phd/SOP.md"].filter((f) => existsSync(path.join(tree, f))), []);
+    await pc.claude("SessionStart", own, { source: "startup" });
+    assert.equal(pc.fake.index.get(id).root, own);
+  }
+});
+
 test("a repository without a folder of its own, and one whose own folder belongs to no project: a worktree stands for itself, as before", async () => {
   const pc = await computer([{ id: "p_shop", ref: "proj1", name: "Shop" }]), at = (...rel) => path.join(pc.box.root, ...rel);
   const first = makeRepo(at("first"), pc.env, { "README.md": "# Shop\n", ".phd.json": pc.linkFile("p_shop") });
