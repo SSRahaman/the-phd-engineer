@@ -126,8 +126,9 @@ async function look({ env, cwd }, cfg, api) {
 /** What a bench holds, and what its repository would take. Null for another folder. The same questions when the command runs in it and when it runs in the folder around it. */
 async function benchIn({ rel, dir, none }, cfg) {
   if (!await isBench(dir)) return null;
+  const found = {}, apps = await findApps(dir, cfg, found);
   return {
-    apps: await findApps(dir, cfg), links: await appLinks(dir),
+    apps, all: found.apps, links: await appLinks(dir),
     tooMuch: !none && await takesTooMuch(dir), hidden: none ? [] : await notSearched(dir, ["apps"]),
     passwords: none && !rel ? [] : await passwordsInGit(dir),      // without a repository of its own they can be in the one of this folder
   };
@@ -255,6 +256,8 @@ function wrapped(text, width) {
 }
 
 const ownOf = (f) => (f.bench?.apps ?? []).filter((a) => !a.core);
+/** The list of a bench has room for 80 apps (`scanBench`). Whoever reads the plan is told, as with `phd index` (#card1797). */
+const cutShort = (f) => f.bench.all > f.bench.apps.length;
 /** What a folder is and gets, after what becomes of it. */
 function gets(f) {
   if (f.does === "out") return [];
@@ -273,7 +276,7 @@ function show(seen, plan, asks) {
   const [master, ...services] = plan.folders, { left } = seen, benches = plan.folders.filter((f) => f.bench), own = master.bench && ownOf(master);
   const title = b(plainName(seen.master.root.split(/[\\/]/).at(-1)));
   const without = left.filter((l) => l.why === "none"), oneForAll = seen.master.repository && !services.length && !master.bench;
-  say(`\n  ${title} ${own ? `is a Frappe bench with ${own.length ? plural(own.length, "app") : "no app"} of your own`
+  say(`\n  ${title} ${own ? `is a Frappe bench with ${cutShort(master) ? `${master.bench.all} apps` : `${own.length ? plural(own.length, "app") : "no app"} of your own`}`
     : oneForAll ? "is one Git repository for everything" : `holds ${plural(services.length + without.length, "service")}`}\n`);
 
   const where = (address) => shortAddress(address) ?? "no address on GitHub yet", projectOf = (a) => seen.projects.find((p) => p.id === a.project);
@@ -291,6 +294,7 @@ function show(seen, plan, asks) {
   for (const f of benches) if (f.shut) more.push(`${inIt(f)}Git would keep more than that today. A site that you remove goes to the folder archived, with its password and a copy of its database.`);
   const stock = [...new Set(benches.filter((f) => f === master || f.does !== "out").flatMap((f) => f.bench.apps.filter((a) => a.core).map((a) => printable(a.name))))];
   if (stock.length) more.push(`${listed(stock, 6)} ${stock.length === 1 ? "comes" : "come"} from Frappe and ${stock.length === 1 ? "stays as it is" : "stay as they are"}.`);
+  for (const f of benches) if (cutShort(f) && f.does !== "out") more.push(`${inIt(f)}${f.bench.apps.length} of ${f.bench.all} apps are named, the most that PhD Engineer keeps of one bench.`);
   for (const f of benches) if (f !== master && f.does !== "out") for (const a of ownOf(f)) if (withOwn(f, a)) more.push(`${inIt(f)}${printable(a.name)} ${projectOf(a) ? `has a project of its own, ${shown(projectOf(a))}` : `is left out: ${WHY.gone()}`}.`);
   for (const f of benches) if (f.app) more.push(`${inIt(f)}${printable(f.app)} becomes the project app: the pull requests and the code index are its own.`);
   const cut = plan.folders.flatMap((f, i) => (f.cut ? [i] : [])), many = cut.length > 1;      // the numbers in the list above

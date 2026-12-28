@@ -217,11 +217,11 @@ export const elsewhereIn = (state, links) => (project, dir) => {
 /**
  * The apps of a bench: the team's own and the ones of Frappe (`core`), each with the project that its own `.phd.json` names.
  * `skipped`: it has an address, and `bench update` still leaves it out. bench writes an app without an address into this file, and it
- * stays there after the address came.
+ * stays there after the address came. `found` counts them all (`scanBench`): the list ends at 80.
  */
-export async function findApps(bench, cfg) {
+export async function findApps(bench, cfg, found) {
   const skipped = (readOwnFile(path.join(bench, "sites", "excluded_apps.txt"), bench) ?? "").split(/\r?\n/).map((l) => l.trim());
-  return (await scanBench(bench)).apps.map((a) => ({
+  return (await scanBench(bench, found)).apps.map((a) => ({
     name: a.name, core: a.core, address: a.remoteUrl, project: ownLink(path.join(bench, "apps", a.name), cfg)?.project ?? null,
     skipped: !!a.remoteUrl && skipped.includes(a.name),
   }));
