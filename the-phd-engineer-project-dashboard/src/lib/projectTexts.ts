@@ -15,6 +15,11 @@ type Field = keyof typeof MOST;
 /** Every one of them. `framework` can be a list too, and `frameworkInput` reads it. */
 export const PROJECT_TEXTS = Object.keys(MOST) as Field[];
 
+/** The ones that a person writes as a text. The others are names, folders, addresses and ids. */
+const WRITTEN: Field[] = ["description", "setupGuide", "aiPhilosophy", "uiPhilosophy"];
+/** What is stored of one: null for only spaces. >>> WHY not the spaces around a name: with them a folder, an address or the id of a group is another one (#card1797). */
+export const storedText = (field: Field, text: string | null): string | null => !text?.trim() ? null : WRITTEN.includes(field) ? text : text.trim();
+
 /** The names of all fields that an edit of a project takes, for `readJson`. */
 export const PROJECT_FIELDS = Object.fromEntries([...PROJECT_TEXTS, "framework", "frameworks", "was"].map((name) => [name, 1 as const]));
 
@@ -22,6 +27,8 @@ export const PROJECT_FIELDS = Object.fromEntries([...PROJECT_TEXTS, "framework",
 export function wrongProjectText(body: object): Response | null {
   const texts = body as Partial<Record<Field, string | null>>;
   const wrong = notText(texts, ...PROJECT_TEXTS); if (wrong) return wrong;
+  // First, because "cornflower blue" is not a colour that is too long.
+  if (texts.brandColor?.trim() && !/^#[0-9a-f]{3,8}$/i.test(texts.brandColor.trim())) return fail("The brand colour must be a hex value such as #2f5bd3. Nothing was saved.");
   for (const field of PROJECT_TEXTS) { const long = tooLong(MOST[field][0], texts[field]?.trim(), MOST[field][1]); if (long) return long; }
-  return texts.brandColor?.trim() && !/^#[0-9a-f]{3,8}$/i.test(texts.brandColor.trim()) ? fail("The brand colour must be a hex value such as #2f5bd3. Nothing was saved.") : null;
+  return null;
 }

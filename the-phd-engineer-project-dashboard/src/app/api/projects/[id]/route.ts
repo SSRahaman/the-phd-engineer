@@ -4,12 +4,13 @@ import { appAccount } from "@/lib/appAccounts";
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import type { Project } from "@/lib/store/types";
+import { everyApp, getFrappeFacet } from "@/lib/deviceData";
 import { benchRoot } from "@/lib/projectPaths";
 import { withoutEndSlashes } from "@/lib/longText";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
 import { doneBy, json, fail, guard, principalOf, readJson, withBody, wrongQuery, wrongWas } from "@/lib/api";
-import { PROJECT_FIELDS, PROJECT_TEXTS, wrongProjectText } from "@/lib/projectTexts";
+import { PROJECT_FIELDS, PROJECT_TEXTS, storedText, wrongProjectText } from "@/lib/projectTexts";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,6 +31,18 @@ const LOOKS = 5;
 const wordsOf = (p: Partial<Project>, fields: string[]): Record<string, string> => Object.fromEntries(fields.map((k) => [k, String(p[k as keyof Project] ?? "")]));
 
 /**
+ * The answer to an app that differs from one of this project only in its capitals, or null: `apps/Shop` is no folder of a bench with `shop`.
+ * >>> WHY not `wrongApp`: `phd link` names the app before any computer has sent the list of the bench.
+ */
+async function otherCapitals(p: Project, app: string | null | undefined): Promise<Response | null> {
+  if (!app) return null;
+  // Without the project's own one: once stored in a wrong way, it would refuse the right name.
+  const known = await everyApp({ ...p, frappeApp: null }, await getFrappeFacet(p.id));
+  const right = known.includes(app) ? undefined : known.find((name) => name.toLowerCase() === app.toLowerCase());
+  return right ? fail(`The app is called "${right}" here, and not "${app}". Nothing was saved.`) : null;
+}
+
+/**
  * Update editable metadata. Body: subset of { name, rootPath, description, repoUrl, forgeCredentialId, githubUrl, gitlabUrl, homepage, setupGuide, philosophies }.
  * `was` holds what those fields were when the edit began: 409 with the code "changed", and nothing saved, when one is another by
  * now. `now` then holds its present words. A caller that sends no `was` is an older open tab, and is served as before.
@@ -44,7 +57,7 @@ async function edit(req: Request, ctx: Ctx) {
   const patch: Record<string, string | null> = {};
   if (b.name !== undefined && !b.name?.trim()) return fail("name cannot be empty");
   // Only spaces is nothing: a `groupId` of them put the project into a product that nobody can see (#card1720).
-  for (const k of PROJECT_TEXTS) if (b[k] !== undefined) patch[k] = b[k]?.trim() ? b[k] : null;
+  for (const k of PROJECT_TEXTS) if (b[k] !== undefined) patch[k] = storedText(k, b[k]);
   if ("framework" in b || "frameworks" in b) {
     const picked = frameworkInput("frameworks" in b ? b.frameworks : b.framework);
     if (picked === undefined) return fail("Choose valid technologies under Built on.");
@@ -55,6 +68,9 @@ async function edit(req: Request, ctx: Ctx) {
   const store = await getStore();
   const current = await store.getProjectInfo(id);
   if (!current) return fail("project not found", 404);
+  // What the project holds already may be sent again.
+  for (const k of ["frappeApp", "groupAppRef"] as const) { const other = patch[k] !== current[k] && await otherCapitals(current, patch[k]); if (other) return other; }
+  if (patch.groupId && patch.groupId !== current.groupId && !(await store.getGroup(patch.groupId))) return fail("That group no longer exists. Nothing was saved.", 404);
   /*
     >>> RULE (security review: a write caller repointed a project and the owner's git token followed
     it): WHICH credential a project uses, and the repository it is used against, are an admin's

@@ -5,8 +5,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-const { at, ask, refuses, store } = await import("./wrongWorld");
+const { at, ask, everything, refuses, store } = await import("./wrongWorld");
 type Row = import("./wrongWorld").Row;
+const { saveFacet } = await import("../src/lib/deviceData");
 const savedNote = (id: string) => store.findNote(id);
 
 const DOC = /^doc must be \{ tabs: .* Nothing was saved\.$/, WAS = /^was must hold what you read before, as texts: .* Nothing was saved\.$/;
@@ -68,6 +69,14 @@ refuses([
   ["an `afterWas` that is a number", "PUT", "projects/[id]/template", "bench", { after: "New words", afterWas: 5 }, TEXT("afterWas")],
   ["a `base` that is a number", "PATCH", "notes/[id]", "plain", { content: "New words", base: 5 }, TEXT("base")],
 
+  // 4 and 11. The fields of a project. The bench has the apps frappe and shop.
+  ["an app with other capitals", "PATCH", "projects/[id]", "bench", { frappeApp: "Shop" }, /^The app is called "shop" here, and not "Shop"\. Nothing was saved\.$/],
+  ["an app of the group with other capitals", "PATCH", "projects/[id]", "bench", { groupAppRef: "SHOP" }, /^The app is called "shop" here, and not "SHOP"\. Nothing was saved\.$/],
+  ["a colour in words", "PATCH", "projects/[id]", "bench", { brandColor: "cornflower blue" }, /^The brand colour must be a hex value such as #2f5bd3\. Nothing was saved\.$/],
+  ["a colour in another way of writing", "PATCH", "projects/[id]", "bench", { brandColor: "rgb(47, 111, 237)" }, /^The brand colour must be a hex value such as #2f5bd3\. Nothing was saved\.$/],
+  // 13. What the core settled for these routes: a name that the route does not know.
+  ["a new project with its setup steps", "POST", "projects", "none", { name: "New", setupGuide: "Run it" }, /^This address does not know `setupGuide`\. .* Nothing was done\.$/],
+
   // 8. The small fields of a connection and of a note.
   ["the side of a connection in words", "PATCH", "connections/[id]", "link", { role: "client", inbound: "true" }, SWITCH("inbound")],
   ...(["POST", "PATCH"] as const).flatMap((method): Row[] => {
@@ -118,4 +127,39 @@ test("the right `was` still guards, and null says that nobody read anything", as
   assert.equal((await ask("PATCH", "projects/[id]", at.bench, { homepage: "https://example.com", was: { homepage: "https://example.org" } })).status, 409);
   assert.equal((await ask("PATCH", "projects/[id]", at.bench, { homepage: "https://example.com", framework: "frappe", was: { homepage: "", framework: "frappe", description: null } })).status, 200);
   assert.equal((await ask("PATCH", "cards/[id]", at.card, { tags: ["till", "new"], tagsWas: ["till"], title: "A card", titleWas: "A card", bodyWas: null })).status, 200);
+});
+
+test("a name, a folder and an address of a project are stored without the spaces around them, and a long text as it was written", async () => {
+  const edit = (body: object) => ask("PATCH", "projects/[id]", at.bench, body), now = async () => (await store.getProject(at.bench))!;
+  const text = "  Two spaces, and a last line.\n";
+  const saved = await edit({ name: " Shop bench ", homepage: " https://example.com/shop ", rootPath: " /bench ", benchPath: " /bench ", brandColor: " #2f5bd3 ", groupId: ` ${at.group} `, groupRole: " backend ", description: text });
+  assert.equal(saved.status, 200, saved.error);
+  const p = await now();
+  assert.deepEqual([p.name, p.homepage, p.rootPath, p.benchPath, p.brandColor, p.groupId, p.groupRole, p.description], ["Shop bench", "https://example.com/shop", "/bench", "/bench", "#2f5bd3", at.group, "backend", text]);
+  assert.deepEqual((await store.getGroup(at.group))!.members.map((m) => m.id), [at.bench], "the group knows it");
+  assert.equal((await edit({ frappeApp: " shop " })).status, 200);
+  assert.deepEqual([(await now()).frappeApp, (await now()).rootPath], ["shop", "/bench/apps/shop"]);
+});
+
+test("a project does not go into a group that is not there", async () => {
+  const was = await everything();
+  assert.deepEqual(await ask("PATCH", "projects/[id]", at.site, { groupId: "no-such-group", name: "New" }).then((r) => [r.status, r.error]), [404, "That group no longer exists. Nothing was saved."]);
+  assert.equal(await everything(), was);
+  assert.equal((await ask("PATCH", "projects/[id]", at.site, { groupId: at.group, groupRole: "" })).status, 200);
+  assert.equal((await ask("PATCH", "projects/[id]", at.site, { groupId: "", groupRole: "" })).status, 200, "and out again");
+});
+
+test("`phd link` names the app before the list of the bench is there, and a wrong name can be corrected", async () => {
+  const fresh = await ask("POST", "projects", "", { name: "Till bench", framework: "frappe", rootPath: "/till", benchPath: "/till", frappeApp: "Till", description: " Words.\n" });
+  assert.deepEqual([fresh.status, fresh.body.frappeApp, fresh.body.benchPath, fresh.body.description], [201, "Till", "/till", " Words.\n"], fresh.error);
+  const id = fresh.body.id as string, app = (frappeApp: string) => ask("PATCH", "projects/[id]", id, { frappeApp }).then((r) => r.status);
+  assert.equal(await app("Till_app"), 200, "no computer has said which apps there are");
+  assert.equal(await app("Till"), 200);
+  await saveFacet(id, "frappe", { deviceId: "d1", deviceName: "Laptop", data: { bench: "/till", sites: [], apps: [{ name: "till" }] } });
+  assert.deepEqual([await app("Till"), await app("till"), await app("Till"), await app("new_app")], [200, 200, 400, 200], "what is stored may be sent again");
+});
+
+test("what a new project is asked to hold is stored, whatever it is built on", async () => {
+  const made = await ask("POST", "projects", "", { name: "Plain", framework: "nextjs", benchPath: "/bench", frappeApp: "shop" });
+  assert.deepEqual([made.status, made.body.benchPath, made.body.frappeApp], [201, "/bench", "shop"], made.error);
 });
