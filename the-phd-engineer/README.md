@@ -333,8 +333,8 @@ phd git account --all                                 # each service of a master
 | **SessionEnd** | detached: final upload with `event: "end"`; git snapshot and a bench that changed, changed documentation pages and the `.claude` files report, as after Stop | nothing |
 
 **In a second working copy (`git worktree`)** only the conversation goes up. The folder in Devices, the pages, the state of Git and
-what a Frappe app offers come from the repository's own folder, with the first answer there after the merge. `phd link` typed in the
-worktree changes that.
+what a Frappe app offers come from the repository's own folder, with the first answer there after the merge. The code index is that of the own folder too, and
+holds no worktree that lies in it. `phd link` typed in the worktree changes that.
 
 **A hook never blocks or breaks Claude Code:** ~4 s budget, every request has a timeout, every
 failure is swallowed (exit 0, silent unless `PHD_DEBUG=1`), slow work runs in a detached process,

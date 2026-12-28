@@ -294,14 +294,16 @@ test("a folder with several services: a worktree of a service, of a submodule an
 });
 
 test("the code index of the own folder holds nothing of a worktree in it, and an app that is a worktree of a repository elsewhere stays", async () => {
-  const pc = await computer([{ id: "p_bench", ref: "proj1", name: "Shop bench", framework: "frappe" }]), { env, fake } = pc;
+  const pc = await computer([{ id: "p_bench", ref: "proj1", name: "Shop bench", framework: "frappe" }, { id: "p_site", ref: "proj2", name: "Website" }]), { env, fake } = pc;
   const own = await pc.linked("shop", { "src/index.js": "export const a = 1;\n" }), { id } = pc.project("shop");
+  pc.worktree(makeRepo(path.join(own, "website"), env, { ".phd.json": pc.linkFile("p_site") }), "wide", path.join(own, "website-wide"));
   const files = async (dir, project) => { await pc.phd(dir, "index"); return fake.index.get(project).index; };
   const before = await files(own, id);
   for (const at of [undefined, path.join(own, "beside")]) writeTree(pc.worktree(own, at ? "beside" : "inside", at), { "server/main.py": "import flask\n", "requirements.txt": "flask==3.0.0\n" });
   const after = await files(own, id);
   assert.deepEqual([after.fileCount, after.techStack, after.libraries], [before.fileCount, before.techStack, before.libraries]);
   assert.doesNotMatch(JSON.stringify(after), /flask|main\.py|worktrees\/inside/);
+  assert.deepEqual(readState(env).projects[id].apart.sort(), ["website", "website-wide"], "a service with a project of its own, and its worktree, are counted as before");
 
   const bench = makeRepo(path.join(pc.box.root, "bench"), env, { ".gitignore": "/apps/\n", ".phd.json": pc.linkFile("p_bench"), "sites/apps.txt": "frappe\nsales_app\n", "sites/shop.localhost/site_config.json": "{}" });
   for (const name of ["frappe", "hr_tools"]) app(bench, env, name);

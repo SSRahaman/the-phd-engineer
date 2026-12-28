@@ -126,8 +126,8 @@ async function walk(abs, name, rel, depth, ctx) {
   let entries;
   try { entries = await readdir(abs, { withFileTypes: true }); }
   catch { ctx.incomplete = true; return node; }
+  if (rel !== ctx.from && ctx.isApart?.(abs, entries)) { ctx.apart.push(rel); return null; }      // first: `phd link --all` counts these
   if (rel !== ctx.from && await isSecondCopy(abs, entries, ctx)) return null;
-  if (rel !== ctx.from && ctx.isApart?.(abs, entries)) { ctx.apart.push(rel); return null; }
   let hasReadme = false, hasCode = false;  // >>> flag dirs with code but no README
   for (const e of entries) {
     if (e.isDirectory()) {
