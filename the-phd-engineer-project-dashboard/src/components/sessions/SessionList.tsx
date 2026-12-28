@@ -32,7 +32,7 @@ export function SessionList({ projectId }: { projectId?: string }) {
   const { live } = useRuntime();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
-  /** The names. Undefined until they are here: nothing is said about a row's project before that. */
+  /** The names, and "" for a project that was deleted. Undefined until they are here: nothing is said about a row's project before that. */
   const [projects, setProjects] = useState<ReadonlyMap<string, string>>();
 
   useEffect(() => {
@@ -57,11 +57,14 @@ export function SessionList({ projectId }: { projectId?: string }) {
     return () => clearInterval(t);
   }, [live, anyActive, load]);
 
-  // The names are read again for a project that is not among them. It was deleted, or it is newer than they are.
-  const unknown = projects && sessions?.find((s) => s.projectId && !projects.has(s.projectId))?.projectId;
+  // The names are read once more for projects that are not among them: they can be newer. What is still not there was deleted.
+  // >>> RULE: never twice for the same project. That is a read of every project, and each step of a search asked for it (#card1720).
+  const unknown = projects && [...new Set(sessions?.flatMap((s) => (s.projectId && !projects.has(s.projectId) ? [s.projectId] : [])))].join(" ");
   useEffect(() => {
-    if (projectId) return;
-    void getJson<{ id: string; name: string }[]>("/api/projects").then(({ data }) => { if (data) setProjects(new Map(data.map((p) => [p.id, p.name]))); });
+    if (projectId || unknown === "") return;
+    void getJson<{ id: string; name: string }[]>("/api/projects").then(({ data }) => {
+      if (data) setProjects((had) => new Map([...(had ?? []), ...(unknown?.split(" ") ?? []).map((id) => [id, ""] as const), ...data.map((p) => [p.id, p.name] as const)]));
+    });
   }, [projectId, unknown]);
 
   return (
