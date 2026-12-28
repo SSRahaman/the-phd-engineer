@@ -1,6 +1,6 @@
 import { getDoc, saveDoc, resolveName, docTemplate, removeCustom, isValidCode, safeCode } from "@/lib/resources";
 import { GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
-import { json, fail, guard, readJson, actorOf, savedSince, withBody } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, savedSince, withBody, tooLong } from "@/lib/api";
 import { tell } from "@/lib/live";
 
 type Ctx = { params: Promise<{ code: string }> };
@@ -40,11 +40,12 @@ async function save(req: Request, ctx: Ctx) {
 
   const b = await readJson<{ markdown?: string; was?: string }>(req);
   if (typeof b.markdown !== "string") return fail("markdown is required");
+  const long = tooLong("The text", b.markdown, 200_000); if (long) return long;
   if (b.was !== undefined && savedSince(b.was, (await getDoc(code)) ?? docTemplate(name), b.markdown)) return fail("These notes have changed. Keep your text and open the latest version.", 409);
   await saveDoc(code, b.markdown);
   tell({ by: actorOf(req), text: `${b.markdown.trim() ? "updated" : "cleared"} use-case notes for "${name}"`, area: "settings" });
   // What GET answers from now on: the next edit begins from it.
-  return json({ code, name, saved: true, markdown: b.markdown.trim() ? b.markdown.slice(0, 200_000) : docTemplate(name) });
+  return json({ code, name, saved: true, markdown: b.markdown.trim() ? b.markdown : docTemplate(name) });
 }
 
 /** Remove a user-added product (built-in catalog entries can't be deleted). */

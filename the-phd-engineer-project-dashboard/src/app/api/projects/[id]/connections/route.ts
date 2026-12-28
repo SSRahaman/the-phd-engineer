@@ -3,7 +3,7 @@ import { getStore } from "@/lib/store";
 import { knownApps } from "@/lib/deviceData";
 import { cleanText } from "@/lib/sanitize";
 import { connectionsOf, groupApp, MAX_APP_NOTE, type AllConnections, type ConnectionsAnswer } from "@/lib/connections";
-import { json, fail, guard, notText, readJson, withBody } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody, tooLong, longApp } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -46,7 +46,8 @@ async function add(req: Request, ctx: Ctx) {
   const wrong = notText(b, "app", "connectedId", "connectedApp", "role", "appRole", "note"); if (wrong) return wrong;
 
   const note = cleanText(b.note);
-  if (note.length > MAX_APP_NOTE) return fail("That note is too long.", 413);
+  const role = b.role?.trim() || null, appRole = b.appRole?.trim() || null;
+  const long = tooLong("The note", note, MAX_APP_NOTE) ?? tooLong("The role", role, 80) ?? tooLong("The role of the app", appRole, 80) ?? longApp(b.app?.trim()) ?? longApp(b.connectedApp?.trim()); if (long) return long;
 
   const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);
@@ -82,9 +83,8 @@ async function add(req: Request, ctx: Ctx) {
 
   try {
     const c = await store.addAppConnection({
-      projectId: id, appRef: b.app.trim().slice(0, 80), connectedId: b.connectedId,
-      connectedApp: farApp, role: b.role?.trim().slice(0, 80) || null, appRole: b.appRole?.trim().slice(0, 80) || null,
-      note: note || null,
+      projectId: id, appRef: b.app.trim(), connectedId: b.connectedId,
+      connectedApp: farApp, role, appRole, note: note || null,
     });
     return json(c, 201);
   } catch (e) {

@@ -4,7 +4,7 @@ import { accountsInUse } from "@/lib/appAccounts";
 import { getStore } from "@/lib/store";
 import { tokenTail } from "@/lib/secret";
 import { validateForgeToken, envToken, bindingOrigin, sealForgeToken, credentialsWithOrigin } from "@/lib/forgeAuth";
-import { json, fail, guard, readJson, withBody } from "@/lib/api";
+import { json, fail, guard, readJson, withBody, notText, tooLong } from "@/lib/api";
 
 /*
   >>> RULE: the vault is an admin's. The proxy already holds /api/settings to admin when sign-in is
@@ -37,6 +37,7 @@ export const POST = (req: Request) => withBody(() => add(req));
 async function add(req: Request) {
   const denied = await guard(req, "admin"); if (denied) return denied;
   const b = await readJson<{ label?: string; host?: string; tokenType?: string; token?: string; action?: string; serverUrl?: string }>(req);
+  const wrong = notText(b, "label") ?? tooLong("The name", b.label?.trim(), 80); if (wrong) return wrong;
   const host = b.host === "gitlab" ? "gitlab" : b.host === "github" ? "github" : null;
   if (!host) return fail("host must be github or gitlab");
   if (typeof b.token !== "string" || b.token.trim().length < 8) return fail("a valid token is required");
@@ -46,7 +47,7 @@ async function add(req: Request) {
   if (host === "github") return saveGithubCredential({
     token: b.token, method: b.tokenType ?? "fine-grained", label: b.label, checkOnly: b.action === "test",
   });
-  const label = (b.label || "").trim().slice(0, 80) || `${host} token`;
+  const label = b.label?.trim() || `${host} token`;
   const tokenType = "pat";
 
   const check = await validateForgeToken(host, b.token.trim(), bound.origin);

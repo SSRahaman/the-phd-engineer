@@ -2,7 +2,7 @@ import { getTemplate, saveTemplate, resetTemplate, composePrompt } from "@/lib/p
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { textWords } from "@/lib/sanitize";
-import { json, fail, guard, notText, readJson, actorOf, withBody } from "@/lib/api";
+import { json, fail, guard, notText, readJson, actorOf, withBody, tooLong, longApp } from "@/lib/api";
 import { tell } from "@/lib/live";
 import { withStandingRules } from "@/lib/standingRules";
 import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
@@ -73,12 +73,10 @@ async function save(req: Request, ctx: Ctx) {
   const b = await readJson<{ before?: string; after?: string; beforeWas?: string; afterWas?: string; app?: string }>(req);
   const wrong = notText(b, "before", "after", "app"); if (wrong) return wrong;
   if (b.before === undefined && b.after === undefined) return fail("nothing to save — send `before` and/or `after`");
+  const long = tooLong("The part before the request", b.before, 100_000) ?? tooLong("The part after the request", b.after, 100_000) ?? longApp(b.app); if (long) return long;
   try {
     // `app` scopes the save to ONE app in a Frappe bench; omitted, it is the project's own template.
-    const t = await saveTemplate(id, {
-      before: b.before?.slice(0, 100_000),
-      after: b.after?.slice(0, 100_000),
-    }, b.app, { before: b.beforeWas, after: b.afterWas });
+    const t = await saveTemplate(id, { before: b.before, after: b.after }, b.app, { before: b.beforeWas, after: b.afterWas });
     tell({ by: actorOf(req), text: b.app ? `updated the standing prompt for the ${b.app} app` : "updated the project's standing prompt template", area: "projects", projectId: id });
     return json(t);
   } catch (e) {

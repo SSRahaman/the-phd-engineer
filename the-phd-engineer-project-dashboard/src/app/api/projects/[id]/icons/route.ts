@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, projectGone, notText, readJson, unlessDeleted, withBody } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson, unlessDeleted, withBody, tooLong } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const SCOPES = ["module", "section", "option"] as const;
@@ -20,7 +20,8 @@ async function save(req: Request, ctx: Ctx) {
   const wrong = notText(b, "key", "assetId"); if (wrong) return wrong;
   if (!SCOPES.includes(b.scope as typeof SCOPES[number])) return fail("scope must be module, section, or option");
   if (!b.key?.trim() || !b.assetId?.trim()) return fail("key and assetId are required");
-  const store = await getStore(), config = { projectId: id, scope: b.scope as typeof SCOPES[number], key: b.key.slice(0, 80), assetId: b.assetId };
+  const long = tooLong("The key", b.key, 80) ?? tooLong("The id of the picture", b.assetId, 200); if (long) return long;
+  const store = await getStore(), config = { projectId: id, scope: b.scope as typeof SCOPES[number], key: b.key, assetId: b.assetId };
   const ic = await unlessDeleted(() => store.setIconConfig(config));
   return ic instanceof Response ? ic : json(ic, 201);
 }

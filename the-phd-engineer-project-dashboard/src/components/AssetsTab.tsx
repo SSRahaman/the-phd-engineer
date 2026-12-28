@@ -5,7 +5,7 @@ import { assetFolder } from "@/lib/assetKey";
 import { assetFileName, lookedFor } from "@/lib/fileName";
 import { humanBytes } from "@/lib/fmt";
 import { AppScopePicker, useBenchApps } from "./AppScope";
-import { failure, refusal, send as request } from "./board/api";
+import { refusal, send as request } from "./board/api";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { PromptButton } from "./PromptButton";
@@ -151,7 +151,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
         )}
       </section>
 
-      <PaletteEditor key={palette.map((c) => c.color + c.name).join("|")} projectId={projectId} palette={palette} onSaved={onChanged} />
+      <PaletteEditor projectId={projectId} palette={palette} onSaved={onChanged} />
 
       <section className="panel" aria-labelledby="assets-icons">
         <header className="panel-header"><h2 id="assets-icons" className="section-title">Icons</h2></header>
@@ -171,31 +171,42 @@ function PaletteEditor({ projectId, palette, onSaved }: { projectId: string; pal
   const [name, setName] = useState("");
   // >>> The starting value of the browser's colour well; the user picks the real one.
   const [color, setColor] = useState("#808080");
-  async function save(next: PaletteColor[]) {
-    const reply = await request("POST", `/api/projects/${projectId}/palette`, { palette: next });
-    if (!reply.ok) { toast(failure("The palette was not saved.", reply), "error"); return; }
-    setName("");
+  const [busy, setBusy] = useState(false);
+  /*
+    >>> WHY: a change sends the whole palette, so it starts from what the server answered last, until the page was read again.
+    Two colours that were removed one after the other brought the first one back (#card1795).
+  */
+  const [saved, setSaved] = useState<{ over: PaletteColor[]; colours: PaletteColor[] } | null>(null);
+  const colours = saved?.over === palette ? saved.colours : palette;
+  async function save(next: PaletteColor[]): Promise<boolean> {
+    setBusy(true);
+    const reply = await request<{ palette: PaletteColor[] }>("POST", `/api/projects/${projectId}/palette`, { palette: next });
+    setBusy(false);
+    if (!reply.data) { toast(refusal("The palette was not saved.", reply), "error"); return false; }
+    setSaved({ over: palette, colours: reply.data.palette });
     onSaved();
+    return true;
   }
+  async function add() { if (await save([...colours, { name: name.trim(), color }])) setName(""); }
   return (
     <section className="panel" aria-labelledby="assets-palette">
       <header className="panel-header"><h2 id="assets-palette" className="section-title">Colour palette</h2></header>
       <div className="stack">
-        {palette.length === 0 ? <p className="muted">No colours yet.</p> : (
+        {colours.length === 0 ? <p className="muted">No colours yet.</p> : (
           <ul className="cluster">
-            {palette.map((c, i) => (
+            {colours.map((c, i) => (
               <li key={`${c.color}-${i}`} className="tag">
                 <Swatch color={c.color} />
                 {c.name || "Unnamed"} <span className="mono">{c.color}</span>
-                <button type="button" aria-label={`Remove ${c.name || c.color}`} onClick={() => void save(palette.filter((_, j) => j !== i))}><X size={11} /></button>
+                <button type="button" aria-label={`Remove ${c.name || c.color}`} disabled={busy} onClick={() => void save(colours.filter((_, j) => j !== i))}><X size={11} /></button>
               </li>
             ))}
           </ul>
         )}
-        <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void save([...palette, { name: name.trim(), color }]); }}>
+        <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void add(); }}>
           <input type="color" className="color-input" aria-label="Colour" value={color} onChange={(e) => setColor(e.target.value)} />
-          <input className="input w-short" aria-label="Colour name" placeholder="Name, such as Primary" value={name} onChange={(e) => setName(e.target.value)} />
-          <button type="submit" className="btn"><Plus size={14} aria-hidden /> Add colour</button>
+          <input className="input w-short" aria-label="Colour name" placeholder="Name, such as Primary" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+          <button type="submit" className="btn" disabled={busy}><Plus size={14} aria-hidden /> {busy ? "Saving" : "Add colour"}</button>
         </form>
       </div>
     </section>

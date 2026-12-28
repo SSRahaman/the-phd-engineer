@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { getBoardView } from "@/lib/boardWork";
-import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody, tooLong } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -36,7 +36,8 @@ async function edit(req: Request, ctx: Ctx) {
   const wrong = notText(b, "title"); if (wrong) return wrong;
   const title = (b.title ?? "").trim();
   if (!title) return fail("title is required");
-  const board = await (await getStore()).updateBoard(id, { title: title.slice(0, 200) });
+  const long = tooLong("The title", title, 200); if (long) return long;
+  const board = await (await getStore()).updateBoard(id, { title });
   return board ? json(board) : fail("board not found", 404);
 }
 

@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { doneBy, json, fail, guard, readJson, withBody } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, withBody, tooLong } from "@/lib/api";
 import { isStaleDoc } from "@/lib/store/rows";
 import { removePage } from "@/lib/docs/projectSync";
 
@@ -24,10 +24,11 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
     const patch: { title?: string; content?: string } = {};
     if (typeof b.title === "string") {
       if (!b.title.trim()) return fail("title cannot be empty");
-      patch.title = b.title.slice(0,200);
+      const long = tooLong("The title", b.title, 200); if (long) return long;
+      patch.title = b.title;
     }
     if (typeof b.content === "string") {
-      if (b.content.length > 100000) return fail("Split the page into shorter sections.",413);
+      const long = tooLong("The page", b.content, 100_000, "Split it into shorter pages."); if (long) return long;
       patch.content = b.content;
     }
     if (b.base !== undefined && b.base !== doc.updatedAt) {

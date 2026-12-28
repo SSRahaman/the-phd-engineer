@@ -1,5 +1,5 @@
 import "server-only";
-import { fail, json } from "./api";
+import { fail, json, notText, tooLong } from "./api";
 import { accountsInUse } from "./appAccounts";
 import { firebaseGithubClient } from "./auth/providers";
 import { detectedRepository } from "./autoRepository";
@@ -23,6 +23,7 @@ type Input = { id?: string; token: unknown; method: unknown; label?: unknown; ch
 export async function saveGithubCredential({ id, token: raw, method, label, checkOnly, repo }: Input) {
   if (method !== "classic" && method !== "fine-grained" && method !== "oauth") return fail("Choose a GitHub access method.");
   if (method === "oauth" && !firebaseGithubClient()) return fail("GitHub OAuth is unavailable.", 409);
+  const words = { label: label as string | undefined }, wrong = notText(words, "label") ?? tooLong("The name", words.label?.trim(), 80); if (wrong) return wrong;
   const token = typeof raw === "string" ? raw.trim() : "";
   if (!/^[a-zA-Z0-9_.-]{8,1024}$/.test(token)) return fail("Enter a valid GitHub token or authorize GitHub again.");
   const target = repo !== undefined ? githubSlug(repo) : null;
@@ -78,7 +79,7 @@ export async function saveGithubCredential({ id, token: raw, method, label, chec
   }
 
   const fields = {
-    label: (typeof label === "string" && label.trim().slice(0, 80)) || current?.label || "GitHub · @" + username,
+    label: words.label?.trim() || current?.label || "GitHub · @" + username,
     username, tokenType: method, tokenEnc: sealForgeToken(token, apiOrigin, accountId), tokenTail: tokenTail(token),
   };
   const saved = current

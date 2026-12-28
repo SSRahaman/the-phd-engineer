@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody, tooLong } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -11,7 +11,8 @@ async function edit(req: Request, ctx: Ctx) {
   const body = await readJson<{ title?: string }>(req);
   const wrong = notText(body, "title"); if (wrong) return wrong;
   if (!body.title?.trim()) return fail("title is required");
-  const lane = await (await getStore()).renameColumn(id, body.title.slice(0, 120));
+  const long = tooLong("The title", body.title, 120); if (long) return long;
+  const lane = await (await getStore()).renameColumn(id, body.title);
   return lane ? json({ ok: true }) : fail("lane not found", 404);
 }
 

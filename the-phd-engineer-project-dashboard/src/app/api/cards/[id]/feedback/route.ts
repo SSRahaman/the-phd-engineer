@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, laneGone, readJson, doneBy, notText, withBody } from "@/lib/api";
+import { json, fail, guard, laneGone, readJson, doneBy, notText, withBody, longCardText } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -22,6 +22,7 @@ async function add(req: Request, ctx: Ctx) {
   const wrong = notText(b, "note", "toColumnId"); if (wrong) return wrong;
   const note = b.note ? cardText(b.note) : "";
   if (!note.trim()) return fail("note is required");
+  const long = longCardText("The feedback", note); if (long) return long;
   const who = doneBy(req);
 
   if (b.rework && !b.toColumnId) return fail("toColumnId is required to request rework");

@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson, withBody } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody, tooLong } from "@/lib/api";
 import { cleanText } from "@/lib/sanitize";
 import { MAX_GROUP_TEXT } from "@/lib/connections";
 
@@ -23,7 +23,7 @@ async function add(req: Request) {
   const wrong = notText(b, "name", "description"); if (wrong) return wrong;
   if (!b.name?.trim()) return fail("name is required");
   const description = cleanText(b.description);
-  if (description.length > MAX_GROUP_TEXT) return fail("That text is too long.", 413);
-  const group = await (await getStore()).createGroup({ name: b.name.trim().slice(0, 200), description: description || null });
+  const long = tooLong("The name", b.name.trim(), 200) ?? tooLong("The text", description, MAX_GROUP_TEXT); if (long) return long;
+  const group = await (await getStore()).createGroup({ name: b.name.trim(), description: description || null });
   return json(group, 201);
 }

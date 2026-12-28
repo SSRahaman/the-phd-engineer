@@ -75,7 +75,7 @@ async function act(req: Request, ctx: Ctx) {
     const head = body.head?.trim() || branch || "";
     if (!body.title?.trim() || !body.base?.trim()) return fail("title and base are required");
     if (!head) return fail("head is required — no device has reported which branch this project is on");
-    const res = await createPR(info, repo.webUrl, auth, { title: body.title.trim().slice(0, 300), body: body.prBody, base: body.base.trim(), head });
+    const res = await createPR(info, repo.webUrl, auth, { title: body.title.trim(), body: body.prBody, base: body.base.trim(), head });
     if (res.ok) tell({ by: actor, area: "git", projectId: id, text: `${who} opened a pull request on ${p.name}: ${body.title.trim()}` });
     return json(res, res.ok ? 201 : 400);
   }

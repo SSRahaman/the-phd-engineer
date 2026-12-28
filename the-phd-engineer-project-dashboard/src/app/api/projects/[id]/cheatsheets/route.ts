@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, projectGone, notText, readJson, savedSince, unlessDeleted, withBody } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson, savedSince, unlessDeleted, withBody, tooLong } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -21,7 +21,8 @@ async function save(req: Request, ctx: Ctx) {
   const b = await readJson<{ library?: string; content?: string; version?: string; was?: string }>(req);
   const wrong = notText(b, "library", "content", "version"); if (wrong) return wrong;
   if (!b.library?.trim() || !b.content?.trim()) return fail("library and content are required");
-  const store = await getStore(), library = b.library.slice(0, 120), content = b.content.slice(0, 40000);
+  const long = tooLong("The name", b.library, 120) ?? tooLong("The cheatsheet", b.content, 40_000) ?? tooLong("The version", b.version, 120); if (long) return long;
+  const store = await getStore(), { library, content } = b;
   if (b.was !== undefined && savedSince(b.was, (await store.getCheatsheet(id, library))?.content ?? "", content)) return fail("This cheatsheet has changed. Keep your text and open the latest version.", 409);
   const cs = await unlessDeleted(() => store.setCheatsheet({ projectId: id, library, content, version: b.version ?? null }));
   return cs instanceof Response ? cs : json(cs, 201);

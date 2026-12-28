@@ -1,4 +1,4 @@
-import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { caller, fail, json, readJson, withBody, notText, tooLong } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { getSession } from "@/lib/claude/sessions";
@@ -31,9 +31,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   if (!(await getSession(id))) return fail("no such session", 404);
   return withBody(async () => {
-    const body = await readJson<{ name?: unknown; starred?: unknown }>(req);
+    const body = await readJson<{ name?: string | null; starred?: unknown }>(req);
+    const name = notText(body, "name") ?? tooLong("The name", body.name?.trim(), 120); if (name) return name;
     const store = await getStore();
-    if (body.name !== undefined) await store.setClaudeSessionName(id, typeof body.name === "string" ? body.name.trim().slice(0, 120) || null : null);
+    if (body.name !== undefined) await store.setClaudeSessionName(id, body.name?.trim() || null);
     if (typeof body.starred === "boolean") await store.setClaudeSessionStar(id, body.starred);
     publish({ area: "claude", action: "update", projectId: null, entityId: id, by: p.name });
     return json({ ok: true });

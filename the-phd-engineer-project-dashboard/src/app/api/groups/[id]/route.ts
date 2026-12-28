@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson, withBody } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody, tooLong } from "@/lib/api";
 import { cleanText } from "@/lib/sanitize";
 import { isStaleDoc } from "@/lib/store/rows";
 import { MAX_GROUP_TEXT } from "@/lib/connections";
@@ -26,13 +26,13 @@ async function edit(req: Request, ctx: Ctx) {
   const patch: { name?: string; description?: string | null } = {};
   if (b.name !== undefined) {
     if (typeof b.name !== "string" || !b.name.trim()) return fail("name cannot be empty");
-    patch.name = b.name.trim().slice(0, 200);
+    patch.name = b.name.trim();
   }
   if (b.description !== undefined) {
     const text = cleanText(b.description);
-    if (text.length > MAX_GROUP_TEXT) return fail("That text is too long.", 413);
     patch.description = text.trim() ? text : null;
   }
+  const long = tooLong("The name", patch.name, 200) ?? tooLong("The text", patch.description, MAX_GROUP_TEXT); if (long) return long;
   const was = b.was?.description;
   try {
     const g = await (await getStore()).updateGroup(id, patch, typeof was === "string" ? { description: was } : undefined);

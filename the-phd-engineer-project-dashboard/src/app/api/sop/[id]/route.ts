@@ -1,6 +1,7 @@
 import { getStore } from "@/lib/store";
-import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody, tooLong } from "@/lib/api";
 import { isStaleDoc } from "@/lib/store/rows";
+import { SOP_MAX_TEXT } from "@/lib/store/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,6 +16,7 @@ async function edit(req: Request, ctx: Ctx) {
   const b = await readJson<{ text?: string; textWas?: string; dirRef?: string | null; skillRef?: string | null }>(req);
   const wrong = notText(b, "dirRef", "skillRef"); if (wrong) return wrong;
   if (b.text !== undefined && (typeof b.text !== "string" || !b.text.trim())) return fail("text cannot be empty");
+  const long = tooLong("The step", b.text, SOP_MAX_TEXT) ?? tooLong("The folder", b.dirRef, 1000) ?? tooLong("The name of the skill", b.skillRef, 200); if (long) return long;
   try {
     const step = await (await getStore()).updateSopStep(id, b, typeof b.textWas === "string" ? b.textWas : undefined);
     return step ? json(step) : fail("SOP step not found", 404);

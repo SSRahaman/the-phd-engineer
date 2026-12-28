@@ -52,7 +52,7 @@ const at = (id: string) => ({ params: Promise.resolve({ id }) });
 test("Markdown is stored as it was typed, and HTML is cleaned as before", () => {
   for (const text of TEXTS) assert.equal(cardText(text), text);
   assert.equal(cardText('<p onclick="bad()">Run <code>&lt;ref&gt;</code><script>bad()</script></p>'), "<p>Run <code>&lt;ref&gt;</code></p>");
-  assert.equal(cardText("a".repeat(50_000)).length, 40_000);
+  assert.equal(cardText("a".repeat(50_000)).length, 50_000, "whole: the route refuses what is too long (tooLong.test.ts)");
 });
 
 test("a body that is no text is not stored: a list in its place kept the whole board from opening", async () => {

@@ -2,7 +2,7 @@ import { getStore, getObjectStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { assetFolder } from "@/lib/assetKey";
 import { fileHeaders } from "@/lib/contentType";
-import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody, tooLong, wrongTags } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 /** The page shows this as it is. */
@@ -34,7 +34,7 @@ async function edit(req: Request, ctx: Ctx) {
   const asset = await store.getAsset(id);
   if (!asset) return fail(DELETED, 404);
   const b = await readJson<{ tags?: string[]; folder?: string }>(req);
-  const wrong = notText(b, "folder"); if (wrong) return wrong;
+  const wrong = notText(b, "folder") ?? tooLong("The folder name", b.folder, 120) ?? wrongTags(b.tags, 30, 40); if (wrong) return wrong;
 
   if (b.folder !== undefined) {
     const folder = assetFolder(b.folder) || "assets";
@@ -45,8 +45,8 @@ async function edit(req: Request, ctx: Ctx) {
       catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed this file. Load the page again.", 409); throw err; }
     }
   }
-  if (Array.isArray(b.tags)) {
-    const saved = await store.updateAsset(id, { tags: b.tags.slice(0, 30).map((t) => String(t).slice(0, 40)) });
+  if (b.tags) {
+    const saved = await store.updateAsset(id, { tags: b.tags });
     return saved ? json(saved) : fail(DELETED, 404);
   }
   return json(asset);

@@ -78,13 +78,13 @@ export function normalizeDoc(raw: unknown): NoteDoc {
     const pagesIn: unknown[] = Array.isArray(t?.pages) ? (t.pages as unknown[]) : [];
     return {
       id: String(t?.id ?? `t${ti + 1}`).slice(0, 40),
-      title: String(t?.title ?? `Tab ${ti + 1}`).slice(0, 200),
+      title: String(t?.title ?? `Tab ${ti + 1}`),
       pages: pagesIn.map((p): NotePage => {
         if (typeof p === "string") return { id: uniq(""), html: p };
         const o = (p ?? {}) as Partial<NotePage>;
         const page: NotePage = { id: uniq(String(o.id ?? "").slice(0, 40)), html: String(o.html ?? "") };
-        if (typeof o.heading === "string" && o.heading.trim()) page.heading = o.heading.slice(0, 200);
-        if (Array.isArray(o.index)) page.index = o.index.map((x) => String(x).slice(0, 40)).slice(0, 500);
+        if (typeof o.heading === "string" && o.heading.trim()) page.heading = o.heading;
+        if (Array.isArray(o.index)) page.index = o.index.map((x) => String(x).slice(0, 40));
         return page;
       }),
     };

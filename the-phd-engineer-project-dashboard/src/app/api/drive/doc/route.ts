@@ -2,7 +2,7 @@ import { getStore, getObjectStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { driveName } from "@/lib/fileName";
 import { driveKey, readDriveFile, storeFile } from "@/lib/storeFile";
-import { doneBy, json, fail, guard, readJson, intoFolder, savedSince, notText, withBody } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, intoFolder, savedSince, notText, withBody, tooLong } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
 import type { DriveNode } from "@/lib/store/types";
 import { readPrincipal } from "@/lib/auth/principal";
@@ -15,7 +15,7 @@ const readText = async (file: DriveNode) => {
   return { file: now?.file ?? file, text: now?.got.toString("utf8") ?? "" };
 };
 const CHANGED = "This file has changed. Keep your text and open the latest version.";
-const tooLong = () => fail("A document in the Drive holds at most 500,000 characters here. Split it, or change it on your computer and upload it.", 413);
+const longText = (text: string) => tooLong("The document", text, MAX_DRIVE_TEXT, "Split it, or change it on your computer and upload it.");
 
 /**
  * Create or overwrite a **markdown** doc in Drive (the MD store/editor). Body:
@@ -33,10 +33,10 @@ async function save(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ parentId?: string | null; name?: string; content?: string; id?: string; was?: string }>(req);
   const wrong = notText(b, "name", "content", "parentId", "id"); if (wrong) return wrong;
-  let name = driveName(b.name?.trim() || "note");
-  if (!/\.md$/i.test(name)) name = driveName(`${name}.md`);
+  const asked = b.name?.trim() || "note", full = /\.md$/i.test(asked) ? asked : `${asked}.md`, long = tooLong("The name", full, 160); if (long) return long;
+  let name = driveName(full);
   const content = String(b.content ?? "");
-  if (content.length > MAX_DRIVE_TEXT) return tooLong();
+  const more = longText(content); if (more) return more;
   const store = await getStore(), key = driveKey(), next = { key, contentType: MARKDOWN, size: Buffer.byteLength(content) };
   // The page shows the answer as it is. A file that was there stays the file of whoever added it.
   const answer = async (file: DriveNode) => json((await withAdders(readPrincipal(req), [file]))[0], 201);
@@ -45,7 +45,7 @@ async function save(req: Request) {
     const node = await store.getDriveNode(b.id);
     if (node?.kind !== "file") break;
     const { file, text } = await readText(node);
-    if (b.was !== undefined && text.length > MAX_DRIVE_TEXT) return tooLong();             // the editor had only its beginning
+    const cut = b.was !== undefined && longText(text); if (cut) return cut;                 // the editor had only its beginning
     if (savedSince(b.was, text, content)) return fail(CHANGED, 409);
     if (text === content && file.objectKey) return answer(file);
     try {
@@ -64,8 +64,8 @@ async function save(req: Request) {
   // The edited file was deleted, perhaps with its folder: nobody would find the words in a folder that is gone.
   const lost = !!b.id && !!b.parentId && !(await store.getDriveNode(b.parentId));
   const parentId = lost ? null : b.parentId ?? null;
-  for (let n = 1, asked = name; ; n++) {
-    if (n > 1) name = asked.replace(/\.md$/i, ` ${n}.md`);
+  for (let n = 1, first = name; ; n++) {
+    if (n > 1) name = first.replace(/\.md$/i, ` ${n}.md`);
     const there = await store.findDriveFile(parentId, name);
     if (!there) break;
     // With the same words in it, it is this save, sent again. One that cannot be read is replaced, and that mends it.

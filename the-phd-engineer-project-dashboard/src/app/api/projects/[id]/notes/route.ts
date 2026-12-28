@@ -1,9 +1,9 @@
 import { entriesOf, scopeOf } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { newPageId } from "@/lib/noteDoc";
-import { noteFields, type NoteBody } from "@/lib/noteFields";
+import { noteFields, noteTooLong, wrongDoc, type NoteBody } from "@/lib/noteFields";
 import { isStaleDoc, isTaken } from "@/lib/store/rows";
-import { chosenId, json, fail, guard, projectGone, notText, readJson, withBody } from "@/lib/api";
+import { chosenId, json, fail, guard, projectGone, notText, readJson, withBody, longApp } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -26,12 +26,14 @@ async function add(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<NoteBody & { app?: string; format?: string; id?: string }>(req);
-  const wrong = notText(b, "title", "content", "header", "footer", "app"); if (wrong) return wrong;
+  const wrong = notText(b, "title", "content", "header", "footer", "app") ?? wrongDoc(b); if (wrong) return wrong;
   if (!b.title?.trim()) return fail("title is required");
+  if (b.format != null && b.format !== "doc" && b.format !== "md") return fail('format must be "doc" or "md". Nothing was saved.');
   // >>> `format` is fixed HERE, at creation, and can never be patched later (a doc and a markdown
   // note are different documents — silently converting one into the other would lose structure).
   const format = b.format === "doc" ? "doc" : "md";
-  const { title = "", content = "", doc, header, footer, pageNumbers, tags = [] } = noteFields(b, format);
+  const sent = noteFields(b, format), long = noteTooLong(sent) ?? longApp(b.app); if (long) return long;
+  const { title = "", content = "", doc, header, footer, pageNumbers, tags = [] } = sent;
   const store = await getStore(), chosen = chosenId(b.id), words = {
     title, content, tags, header, footer, pageNumbers,
     doc: format === "doc" ? doc ?? { tabs: [{ id: "t1", title: "Tab 1", pages: [{ id: newPageId(), html: content }] }] } : null,

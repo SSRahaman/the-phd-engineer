@@ -352,8 +352,9 @@ test("a folder of assets has a name that can be seen, and no folder looks like a
 
 test("the name of a document stays the same when it is saved under it again (#card1606)", async () => {
   const save = async (name: string) => read(await docs.POST(request("/api/drive/doc", "POST", JSON.stringify({ name, content: "x" }))));
-  const first = await save("x".repeat(170)), again = await save(first.name);
-  assert.deepEqual([again.id, again.name, [...first.name].length], [first.id, first.name, 160]);
+  assert.match((await save("x".repeat(170))).error!, /^The name is too long: 173 characters, and 160 is the most\./);
+  const first = await save("x".repeat(157)), again = await save(first.name!);
+  assert.deepEqual([again.id, again.name, [...first.name!].length], [first.id, first.name, 160]);
   await clear();
 });
 

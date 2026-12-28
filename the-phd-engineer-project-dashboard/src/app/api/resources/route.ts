@@ -1,5 +1,5 @@
 import { listResources, addCustom, resourcesDigest } from "@/lib/resources";
-import { json, fail, guard, notText, readJson, actorOf, withBody } from "@/lib/api";
+import { json, fail, guard, notText, readJson, actorOf, withBody, tooLong } from "@/lib/api";
 import { tell } from "@/lib/live";
 
 /**
@@ -37,6 +37,7 @@ export async function POST(req: Request) {
     const b = await readJson<{ name?: string; vendor?: string }>(req);
     const wrong = notText(b, "name", "vendor"); if (wrong) return wrong;
     if (!b.name) return fail("name is required");
+    const long = tooLong("The name", b.name.trim(), 80); if (long) return long;
     const rec = await addCustom(b.name, b.vendor);
     tell({ by: actorOf(req), text: `added cloud product "${rec.name}"`, area: "settings" });
     return json(rec, 201);

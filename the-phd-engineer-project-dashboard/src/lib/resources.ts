@@ -78,7 +78,7 @@ export async function getDoc(code: string): Promise<string | null> {
 /** Save (or clear) a product's doc and keep the index current. */
 export async function saveDoc(code: string, markdown: string): Promise<void> {
   const c = safeCode(code), kept = markdown.trim() !== "";
-  if (kept) await getObjectStore().put(DOC_KEY(c), markdown.slice(0, 200_000), "text/markdown");
+  if (kept) await getObjectStore().put(DOC_KEY(c), markdown, "text/markdown");
   else await getObjectStore().delete(DOC_KEY(c)).catch(() => {});
   await changeJsonObject<DocIndex>(INDEX_KEY, {}, (index) => {
     const others = { ...index };
@@ -89,7 +89,7 @@ export async function saveDoc(code: string, markdown: string): Promise<void> {
 
 /** Add a product the catalog doesn't have (a new Google service, or another vendor). A name that cannot be taken is a `BodyError` with the reason. */
 export async function addCustom(name: string, vendor?: string): Promise<CustomProduct> {
-  const clean = name.trim().slice(0, 80);
+  const clean = name.trim();
   if (!clean) throw new BodyError(400, "a product name is required");
   const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
   const prefix = (vendor || "gcp").toLowerCase().replace(/[^a-z0-9]/g, "") || "gcp";

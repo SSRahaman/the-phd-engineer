@@ -60,7 +60,7 @@ import { LIMIT_DEFAULT, LIMIT_MAX, type SearchAnswer } from "@/lib/search/answer
 import { searchForModel } from "@/lib/search/forModel";
 import { activeFirst, countLanes } from "@/lib/boardLanes";
 import { contextForModel, type Context } from "@/lib/contextForModel";
-import { SOP_MAX_TEXT, type BoardInfo, type ResolvedRef, type SopStep } from "@/lib/store/types";
+import type { BoardInfo, ResolvedRef, SopStep } from "@/lib/store/types";
 import { cardText } from "@/lib/sanitize";
 import { moveCard, replaceText, textVersion } from "./edits";
 
@@ -645,7 +645,7 @@ export function buildTools(via: Via): McpTool[] {
         let seen: ProjectTexts = {};
         return replaceText({
           what: "The project's text", field: "textVersion", version: opt(a, "textVersion"),
-          get next() { return projectText({ ...seen, ...Object.fromEntries(texts.map((k) => [k, body[k].slice(0, 20_000)])) }); },
+          get next() { return projectText({ ...seen, ...Object.fromEntries(texts.map((k) => [k, body[k]])) }); },
           present: async () => {
             const project = await (await getStore()).getProjectInfo(id);
             if (!project) throw new ToolError("project not found");
@@ -771,7 +771,7 @@ export function buildTools(via: Via): McpTool[] {
         const save = async (textWas?: string) => sopStep(await call(patchSop, "PATCH", `/api/sop/${id}`, { params: { id }, body: { ...body, textWas } }));
         if (typeof a.text !== "string") return save();
         return replaceText({
-          what: "The step", field: "textVersion", version: opt(a, "textVersion"), next: a.text.slice(0, SOP_MAX_TEXT), save,
+          what: "The step", field: "textVersion", version: opt(a, "textVersion"), next: a.text, save,
           present: async () => {
             const step = await (await getStore()).getSopStep(id);
             if (!step) throw new ToolError("SOP step not found");

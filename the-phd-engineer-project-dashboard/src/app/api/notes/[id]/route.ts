@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { noteFields, type NoteBody } from "@/lib/noteFields";
+import { noteFields, noteTooLong, wrongDoc, type NoteBody } from "@/lib/noteFields";
 import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
 import { isStaleDoc } from "@/lib/store/rows";
 
@@ -15,9 +15,9 @@ async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<NoteBody & { base?: string }>(req);
-  const wrong = notText(b, "title", "content", "header", "footer"); if (wrong) return wrong;
-  const existing = b.content !== undefined ? await (await getStore()).findNote(id) : null;
-  const patch = noteFields(b, existing?.format);
+  const wrong = notText(b, "title", "content", "header", "footer") ?? wrongDoc(b); if (wrong) return wrong;
+  const existing = b.content !== undefined || b.doc != null ? await (await getStore()).findNote(id) : null;
+  const patch = noteFields(b, existing?.format), long = noteTooLong(patch); if (long) return long;
   try {
     const note = await (await getStore()).updateNote(id, patch, b.base);
     return note ? json(note) : fail("note not found", 404);

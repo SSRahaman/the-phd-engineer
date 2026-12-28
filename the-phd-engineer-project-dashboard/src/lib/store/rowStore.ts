@@ -14,7 +14,7 @@ import type {
   IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DocHash, DriveNode, ProjectGroup, GroupMember, Purged, TrashEntry,
   NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo, AddedKind, DoneBy, ContentCounts,
 } from "./types";
-import { SOP_MAX_TEXT, cardEditNote } from "./types";
+import { cardEditNote } from "./types";
 import {
   toProject, toGroup, toLog, toSop, toNote, toAppConnection, toTrash, toFolder, toAsset, toIcon,
   toCheatsheet, toDoc, toDocInfo, DOC_INFO, docHash, toDrive, toMemory, toRoadmap, toBoard, toColumn, toCardMove, toCard, toCardInfo, CARD_INFO,
@@ -643,7 +643,7 @@ export class RowStore implements DataStore {
     return (await this.d.find("project_log", { project_id: projectId }, { orderBy: ["created_at", "desc"], limit })).map(toLog);
   }
   async addLog(input: { projectId: string; actor: string; personId?: string | null; action: string; sessionId?: string | null }) {
-    const row: Row = { id: id(), project_id: input.projectId, actor: input.actor.slice(0, 80), ...personColumn({ by: input.actor, personId: input.personId }), action: input.action.slice(0, 4000), session_id: input.sessionId ? String(input.sessionId).slice(0, 120) : null, created_at: now() };
+    const row: Row = { id: id(), project_id: input.projectId, actor: input.actor, ...personColumn({ by: input.actor, personId: input.personId }), action: input.action, session_id: input.sessionId || null, created_at: now() };
     await this.d.write([{ op: "insert", table: "project_log", row }]);
     return toLog(row);
   }
@@ -691,11 +691,9 @@ export class RowStore implements DataStore {
   }
   async addSopStep(input: { projectId: string; text: string; dirRef?: string | null; skillRef?: string | null; appRef?: string | null }) {
     const a = trimOrNull(input.appRef);
-    // >>> A SOP step is often a long standing instruction (a pasted prompt, a checklist with
-    // code). It is capped generously (SOP_MAX_TEXT) — a short cap silently truncated real steps.
     const row: Row = {
       id: id(), project_id: input.projectId, position: RowStore.nextPos(await this.d.find("project_sop", { project_id: input.projectId, app_ref: a })),
-      text: input.text.slice(0, SOP_MAX_TEXT), dir_ref: input.dirRef ?? null, skill_ref: input.skillRef ?? null, app_ref: a, created_at: now(), updated_at: now(),
+      text: input.text, dir_ref: input.dirRef ?? null, skill_ref: input.skillRef ?? null, app_ref: a, created_at: now(), updated_at: now(),
     };
     await this.d.write([{ op: "insert", table: "project_sop", row }]);
     return toSop(row);
@@ -704,7 +702,7 @@ export class RowStore implements DataStore {
   /** Edit a step in place (text / dirRef / skillRef) — a SOP is refined over time. */
   async updateSopStep(sid: string, patch: { text?: string; dirRef?: string | null; skillRef?: string | null }, textWas?: string) {
     const set: Row = { updated_at: now() };
-    if (patch.text !== undefined) set.text = patch.text.slice(0, SOP_MAX_TEXT);
+    if (patch.text !== undefined) set.text = patch.text;
     if (patch.dirRef !== undefined) set.dir_ref = patch.dirRef;
     if (patch.skillRef !== undefined) set.skill_ref = patch.skillRef;
     const next = await this.patch("project_sop", sid, set, textWas === undefined ? undefined : { text: textWas });

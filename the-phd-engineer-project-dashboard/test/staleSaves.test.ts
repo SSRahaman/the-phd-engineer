@@ -166,7 +166,7 @@ test("a Drive file that is longer than the editor holds loses nothing", async ()
   const served = await (await one.GET(new Request("http://localhost/api/x"), { params: Promise.resolve({ id: node.id }) })).json() as { content: string; cut?: boolean };
   assert.deepEqual([served.content.length, served.cut], [500_000, true], "the page is told, and offers no editor");
   const edit = await save({ id: node.id, name: "long.md", content: `${served.content}!`, was: served.content }), cut = await save({ id: node.id, name: "long.md", content: `!${served.content.slice(1)}`, was: served.content });
-  for (const r of [edit, cut]) { assert.equal(r.status, 413); assert.match(r.body.error, /500,000 characters/); }
+  for (const r of [edit, cut]) { assert.equal(r.status, 413); assert.match(r.body.error, /and 500,000 is the most/); }
   assert.equal((await getObjectStore().get(node.objectKey!))!.toString("utf8"), long);
 });
 

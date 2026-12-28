@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { isTaken } from "@/lib/store/rows";
-import { chosenId, json, fail, guard, projectGone, notText, readJson, withBody } from "@/lib/api";
+import { chosenId, json, fail, guard, projectGone, notText, readJson, withBody, tooLong, longApp } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -24,9 +24,10 @@ async function add(req: Request, ctx: Ctx) {
   const b = await readJson<{ kind?: string; title?: string; content?: string; app?: string; id?: string }>(req);
   const wrong = notText(b, "title", "content", "app"); if (wrong) return wrong;
   if (!b.title?.trim()) return fail("title is required");
-  if (b.content && b.content.length > 100000) return fail("Split the page into shorter sections.",413);
-  const kind = b.kind === "user" ? "user" : "dev";
-  const store = await getStore(), chosen = chosenId(b.id), title = b.title.slice(0, 200), content = (b.content || "").slice(0, 100000);
+  const long = tooLong("The title", b.title, 200) ?? tooLong("The page", b.content, 100_000, "Split it into shorter pages.") ?? longApp(b.app); if (long) return long;
+  const kind = b.kind || "dev";
+  if (kind !== "user" && kind !== "dev") return fail("kind must be dev or user. Nothing was saved.");
+  const store = await getStore(), chosen = chosenId(b.id), { title, content = "" } = b;
   try {
     return json(await store.createDoc({ syncId: chosen, projectId: id, kind, title, content, appRef: b.app ?? null }), 201);
   } catch (e) {

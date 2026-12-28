@@ -4,6 +4,7 @@ import { bearerOf, principalForToken } from "./auth/authenticate";
 import { hasScope, localPrincipal, readPrincipal, type Principal, type Scope } from "./auth/principal";
 import { DEVICE_HEADER, DEVICE_PAUSED, MAX_JSON_BODY, maxBodyFor, pausedStatus, sizeLabel } from "./auth/policy";
 import { PROJECT_GONE } from "./projectGone";
+import { textWords } from "./sanitize";
 import { getStore } from "./store";
 import { isMissingRow, isStaleDoc } from "./store/rows";
 import type { Card, DoneBy } from "./store/types";
@@ -250,6 +251,41 @@ export async function withBody(fn: () => Promise<Response>): Promise<Response> {
 export function notText<T extends object>(body: T, ...fields: (keyof T & string)[]): Response | null {
   const wrong = fields.find((f) => body?.[f] != null && typeof body[f] !== "string");
   return wrong ? fail(`${wrong} must be a text. Nothing was saved.`) : null;
+}
+
+/**
+ * The answer to a text that is longer than its place, or null. `what` begins the sentence: "The title". `tip` says what helps.
+ * >>> RULE: a text is stored whole or not at all (#card1796). The end of a long one was thrown away and the answer was "ok", so
+ * Claude told the person that everything is saved. Whatever stores a text of the body asks this as well (`test/tooLong.test.ts`).
+ */
+export function tooLong(what: string, text: string | null | undefined, most: number, tip = ""): Response | null {
+  if (!text || text.length <= most) return null;
+  const length = text.length - (text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g)?.length ?? 0);   // an emoji is one, and two in `text.length`
+  if (length <= most) return null;
+  return fail(`${what} is too long: ${length.toLocaleString("en")} characters, and ${most.toLocaleString("en")} is the most. Nothing was saved.${tip && ` ${tip}`}`, 413);
+}
+
+const MAX_CARD_TEXT = 40_000, MAX_CARD_HTML = 400_000;
+/**
+ * The same for a text on a card, as `cardText` made it. Only its words count.
+ * >>> WHY: a description by Claude is Markdown, and HTML once a person has saved it. One of 36,000 characters became 62,000, all
+ * of it tags, and a limit on those would let Claude write what no person can edit.
+ */
+export const longCardText = (what: string, text: string | null | undefined, tip = ""): Response | null =>
+  text ? tooLong(what, textWords(text, ""), MAX_CARD_TEXT, tip) ?? tooLong(`${what}, with its formatting,`, text, MAX_CARD_HTML, tip) : null;
+
+/** The same for the name of an app. */
+export const longApp = (app: string | null | undefined): Response | null => tooLong("The name of the app", app, 120);
+
+/** The answer to a list with more in it than its place holds, or null. `of` says what is counted: "tags". */
+export const tooMany = (of: string, count: number, most: number): Response | null =>
+  count > most ? fail(`These are ${count.toLocaleString("en")} ${of}, and ${most.toLocaleString("en")} is the most. Nothing was saved.`, 413) : null;
+
+/** The answer to tags that cannot be kept as they are, or null: no list, too many, or one that is no text or too long. */
+export function wrongTags(tags: unknown, most: number, each: number): Response | null {
+  if (tags == null) return null;
+  if (!Array.isArray(tags) || tags.some((t) => typeof t !== "string")) return fail("tags must be a list of texts. Nothing was saved.");
+  return tooMany("tags", tags.length, most) ?? tags.map((t: string) => tooLong(`The tag "${t.slice(0, 20)}…"`, t, each)).find(Boolean) ?? null;
 }
 
 /**

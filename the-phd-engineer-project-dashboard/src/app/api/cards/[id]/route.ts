@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, laneGone, readJson, actorOf, doneBy, notText, withBody } from "@/lib/api";
+import { json, fail, guard, laneGone, readJson, actorOf, doneBy, notText, withBody, tooLong, wrongTags, longApp, longCardText } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
@@ -39,6 +39,7 @@ async function edit(req: Request, ctx: Ctx) {
   if (b.toColumnId !== undefined) {
     const by = actorOf(req);
     const note = b.note ? cardText(b.note) : null;
+    const long = longCardText("The note", note, "The card was not moved."); if (long) return long;
     const card = await store.getCard(id);
     if (!card) return fail("card not found", 404);
     const gone = await laneGone(() => store.moveCard(id, b.toColumnId!, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, ...doneBy(req), from: b.fromColumnId }));
@@ -61,15 +62,19 @@ async function edit(req: Request, ctx: Ctx) {
   const patch: CardPatch = {};
   if (b.title !== undefined) {
     if (!b.title?.trim()) return fail("title cannot be empty");
-    patch.title = b.title.slice(0, 300);
+    patch.title = b.title;
   }
   if (b.body !== undefined) patch.body = b.body ? cardText(b.body) : null;
-  if (Array.isArray(b.tags)) patch.tags = b.tags.slice(0, 20).map((t) => String(t).slice(0, 60));
+  if (b.tags) patch.tags = b.tags;
+  const long = tooLong("The title", patch.title, 300) ?? longCardText("The description", patch.body) ?? wrongTags(b.tags, 20, 60) ?? longApp(b.app?.trim()); if (long) return long;
   if (b.kind !== undefined) {
     if (b.kind !== null && b.kind !== "" && !CARD_KINDS.includes(b.kind as CardKind)) return fail(`kind must be one of: ${CARD_KINDS.join(", ")} (or null)`);
     patch.kind = (b.kind || null) as CardKind | null;
   }
-  if (b.priority !== undefined) patch.priority = PRIORITIES.has(b.priority) ? b.priority : null; // anything else clears it
+  if (b.priority !== undefined) {
+    if (b.priority && !PRIORITIES.has(b.priority)) return fail("priority must be one of: high, medium, low (or empty for none). Nothing was saved.");
+    patch.priority = b.priority || null;
+  }
   if (b.app !== undefined) {
     const app = b.app?.trim() || null;                                 // "" or null clears it — back to the bench itself
     if (app && !APP_NAME.test(app)) return fail("invalid app name", 400);

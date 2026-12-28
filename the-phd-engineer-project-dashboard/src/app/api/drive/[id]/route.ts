@@ -1,7 +1,7 @@
 import { getStore, getObjectStore } from "@/lib/store";
-import { doneBy, json, fail, guard, intoFolder, readJson, notText, withBody } from "@/lib/api";
+import { doneBy, json, fail, guard, intoFolder, readJson, notText, withBody, tooLong } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
-import { asSeen, short } from "@/lib/fileName";
+import { asSeen } from "@/lib/fileName";
 import { readDriveFile } from "@/lib/storeFile";
 import { readPrincipal } from "@/lib/auth/principal";
 import { withAdders } from "@/lib/whoDidIt";
@@ -36,9 +36,10 @@ async function edit(req: Request, ctx: Ctx) {
   const patch: { name?: string; color?: string | null; parentId?: string | null } = {};
   // Every sign may stand in it, but in the form that an upload stores (#card1606). Under a name that only looks the same, the
   // next upload of that file would be a second one, and nobody is asked.
-  const name = short(asSeen(b.name ?? ""), 160);
+  const name = asSeen(b.name ?? ""), long = tooLong("The name", name, 160); if (long) return long;
   if (name) patch.name = name;
-  if (b.color !== undefined) patch.color = b.color && HEX.test(b.color) ? b.color : null;
+  if (b.color && !HEX.test(b.color)) return fail("color must be written like #2f6fed. Nothing was saved.");
+  if (b.color !== undefined) patch.color = b.color || null;
   const store = await getStore();
   if (b.parentId !== undefined) {
     // In itself, or in a folder that is somewhere inside it, it would be on no page.

@@ -1,7 +1,8 @@
 import { entriesOf, scopeOf } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
-import { json, fail, guard, projectGone, notText, readJson, withBody } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson, withBody, tooLong, longApp } from "@/lib/api";
 import { sopInForce } from "@/lib/projectSop";
+import { SOP_MAX_TEXT } from "@/lib/store/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -25,6 +26,7 @@ async function add(req: Request, ctx: Ctx) {
   const b = await readJson<{ text?: string; dirRef?: string; skillRef?: string; app?: string }>(req);
   const wrong = notText(b, "dirRef", "skillRef", "app"); if (wrong) return wrong;
   if (typeof b.text !== "string" || !b.text.trim()) return fail("text is required");
+  const long = tooLong("The step", b.text, SOP_MAX_TEXT) ?? tooLong("The folder", b.dirRef, 1000) ?? tooLong("The name of the skill", b.skillRef, 200) ?? longApp(b.app); if (long) return long;
   const step = await (await getStore()).addSopStep({ projectId: id, text: b.text, dirRef: b.dirRef ?? null, skillRef: b.skillRef ?? null, appRef: b.app ?? null });
   return json(step, 201);
 }

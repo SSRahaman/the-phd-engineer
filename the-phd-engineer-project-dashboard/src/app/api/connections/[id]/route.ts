@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { cleanText } from "@/lib/sanitize";
-import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody, tooLong } from "@/lib/api";
 import { MAX_APP_NOTE } from "@/lib/connections";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -18,10 +18,10 @@ async function edit(req: Request, ctx: Ctx) {
   const b = await readJson<{ role?: unknown; note?: unknown; inbound?: unknown; was?: { role?: unknown; note?: unknown } | null }>(req);
   const wrong = notText(b, "role", "note"); if (wrong) return wrong;
   const note = cleanText(b.note);
-  if (note.length > MAX_APP_NOTE) return fail("That note is too long.", 413);
+  const role = cleanText(b.role).trim(), long = tooLong("The note", note, MAX_APP_NOTE) ?? tooLong("The role", role, 80); if (long) return long;
   try {
     const c = await (await getStore()).updateAppConnection(id, {
-      ...(b.role !== undefined ? { role: cleanText(b.role).trim().slice(0, 80) || null } : {}),
+      ...(b.role !== undefined ? { role: role || null } : {}),
       ...(b.note !== undefined ? { note: note.trim() ? note : null } : {}),
     }, {
       ...(typeof b.was?.role === "string" ? { role: b.was.role } : {}),

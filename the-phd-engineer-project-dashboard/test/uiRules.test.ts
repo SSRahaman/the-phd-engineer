@@ -246,8 +246,7 @@ test("a button that is gone after it was pressed leaves the keyboard on somethin
 
 test("the button that sends a form is switched off while the server is asked, so nothing is sent twice (#card1720)", () => {
   const waits = FILES.flatMap((f) => (readFileSync(join(ROOT, f), "utf8").match(/<button type="submit"[^\n]*/g) ?? []).filter((b) => !/\sdisabled=\{[^}]*\bbusy\b/.test(b)).map(() => f));
-  // The palette is sent as a whole: a second press sends the same one.
-  assert.deepEqual(waits, ["src/components/AssetsTab.tsx"]);
+  assert.deepEqual(waits, []);
 });
 
 test("a button with nothing left to save is dimmed and not switched off, so it keeps the keyboard (#card1721)", () => {

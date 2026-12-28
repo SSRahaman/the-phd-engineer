@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, personOf, projectGone, readJson, notText, withBody } from "@/lib/api";
+import { json, fail, guard, personOf, projectGone, readJson, notText, withBody, tooLong } from "@/lib/api";
 import { readPrincipal } from "@/lib/auth/principal";
 import { withNames } from "@/lib/whoDidIt";
 
@@ -21,7 +21,7 @@ export async function GET(req: Request, ctx: Ctx) {
  */
 const canonicalActor = (a?: string) => {
   const v = a?.trim() || "ai";
-  return /^(ai|claude|assistant|bot)$/i.test(v) ? "ai" : v.slice(0, 80);
+  return /^(ai|claude|assistant|bot)$/i.test(v) ? "ai" : v;
 };
 
 /**
@@ -38,7 +38,8 @@ async function add(req: Request, ctx: Ctx) {
   const wrong = notText(b, "action", "actor", "sessionId"); if (wrong) return wrong;
   if (!b.action?.trim()) return fail("action is required");
   const actor = canonicalActor(b.actor);
-  const sessionId = b.sessionId ? String(b.sessionId).slice(0, 120) : null;
+  const sessionId = b.sessionId || null;
+  const long = tooLong("The entry", b.action, 20_000) ?? tooLong("The name of the actor", actor, 80) ?? tooLong("The session id", sessionId, 120); if (long) return long;
   const entry = await (await getStore()).addLog({ projectId: id, actor, personId: personOf(req), action: b.action, sessionId });
   tell({ by: actor, text: b.action.slice(0, 200), area: "log", projectId: id });
   return json(entry, 201);

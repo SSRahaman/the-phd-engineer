@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf, doneBy, laneGone, notText, withBody } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, doneBy, laneGone, notText, withBody, tooLong, wrongTags, longApp, longCardText } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { backlogLane } from "@/lib/boardLanes";
@@ -27,6 +27,10 @@ async function add(req: Request) {
   const wrong = notText(b, "columnId", "boardId", "projectId", "lane", "title", "body", "app"); if (wrong) return wrong;
   const title = (b.title ?? "").trim();
   if (!title) return fail("title is required");
+  // >>> RESTRICTION: card body is rich text from an untrusted caller — HTML is sanitized on store (keeps <img> refs).
+  const body = b.body ? cardText(b.body) : null;
+  const long = tooLong("The title", title, 300) ?? longCardText("The description", body) ?? wrongTags(b.tags, 20, 60) ?? longApp(b.app?.trim()); if (long) return long;
+  if (b.priority && !PRIORITIES.has(b.priority)) return fail("priority must be one of: high, medium, low. Nothing was saved.");
   const store = await getStore();
 
   let columnId = b.columnId?.trim() || "";
@@ -47,14 +51,10 @@ async function add(req: Request) {
   if (app && !/^[a-z][a-z0-9_]*$/i.test(app)) return fail("invalid app name", 400);
   if (b.kind != null && b.kind !== "" && !CARD_KINDS.includes(b.kind as CardKind)) return fail(`kind must be one of: ${CARD_KINDS.join(", ")}`);
   const kind = (b.kind || null) as CardKind | null;
-  const tags = Array.isArray(b.tags) ? b.tags.slice(0, 20).map((t) => String(t).slice(0, 60)) : [];
-  // >>> RESTRICTION: card body is rich text from an untrusted caller — HTML is sanitized on store (keeps <img> refs).
-  const body = b.body ? cardText(b.body) : null;
   const actor = actorOf(req);
   let card!: Card;
   const gone = await laneGone(async () => card = await store.createCard({
-    columnId, title: title.slice(0, 300), body, tags, appRef: app, kind,
-    priority: b.priority && PRIORITIES.has(b.priority) ? b.priority : null, ...doneBy(req),
+    columnId, title, body, tags: b.tags ?? [], appRef: app, kind, priority: b.priority || null, ...doneBy(req),
   }));
   if (gone) return gone;
   const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;

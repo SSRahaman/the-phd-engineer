@@ -34,8 +34,9 @@ export const cleanText = (text: unknown): string => (typeof text !== "string" ? 
 /**
  * The words of a stored text, for Claude or for one line: HTML as it reads on the page, Markdown as it was typed.
  * >>> WHY `&lt;` is read: a person saves Claude's card in the editor, and "clone <url>" is "clone &lt;url&gt;" from then on.
+ * `between`: what stands for a tag. A space, so that two paragraphs do not become one word.
  */
-export const textWords = (text: string): string => (isHtml(text) ? unescapeHtml(stripTags(text).replaceAll("&nbsp;", " ")) : text);
+export const textWords = (text: string, between = " "): string => (isHtml(text) ? unescapeHtml(stripTags(text, between).replaceAll("&nbsp;", " ")) : text);
 
 const ALLOWED = new Set([
   "p", "br", "strong", "b", "em", "i", "u", "s", "strike", "h1", "h2", "h3", "h4", "h5", "h6",
@@ -56,8 +57,8 @@ const SIZED = new Set(["td", "th", "col", "colgroup"]);
 /** A colour literal we are willing to echo back: hex, rgb()/rgba(), or a plain colour word. */
 const COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)|[a-z]{3,20})$/;
 
-/** A card's description, or a note on a card, as it is stored. */
-export const cardText = (text: unknown): string => cleanText(text).slice(0, 40000);
+/** A card's description, or a note on a card, as it is stored. A route refuses one that is too long (`longCardText` in api.ts). */
+export const cardText = (text: unknown): string => cleanText(text);
 
 export function sanitizeHtml(html: unknown): string {
   if (typeof html !== "string" || !html) return "";

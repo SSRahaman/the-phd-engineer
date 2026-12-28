@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { featuresView, saveFeatureDocs, type FeatureDoc } from "@/lib/featuresView";
-import { json, fail, guard, readJson, withBody } from "@/lib/api";
+import { json, fail, guard, readJson, withBody, notText, tooLong, tooMany } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -30,17 +30,19 @@ async function save(req: Request, ctx: Ctx) {
   const app = new URL(req.url).searchParams.get("app");
   if (app && !/^[a-z][a-z0-9_]*$/i.test(app)) return fail("invalid app name", 400);
   const b = await readJson<{ docs?: Record<string, FeatureDoc> }>(req);
-  if (!b.docs || typeof b.docs !== "object") return fail("docs (a { tag: { purpose, useCases, navigation } } map) is required");
-  // Trim to keep a runaway payload out of the object store.
-  const clean: Record<string, FeatureDoc> = {};
-  for (const [tag, d] of Object.entries(b.docs).slice(0, 200)) {
-    clean[tag.slice(0, 80)] = {
-      purpose: typeof d.purpose === "string" ? d.purpose.slice(0, 4000) : undefined,
-      useCases: Array.isArray(d.useCases) ? d.useCases.slice(0, 20).map((u) => String(u).slice(0, 400)) : undefined,
-      navigation: typeof d.navigation === "string" ? d.navigation.slice(0, 2000) : undefined,
-    };
+  if (!b.docs || typeof b.docs !== "object" || Array.isArray(b.docs)) return fail("docs (a { tag: { purpose, useCases, navigation } } map) is required");
+  const many = tooMany("features", Object.keys(b.docs).length, 200); if (many) return many;
+  const docs: Record<string, FeatureDoc> = {};
+  for (const [tag, doc] of Object.entries(b.docs)) {
+    const { purpose, useCases, navigation } = doc ?? {}, of = `of the feature "${tag.slice(0, 80)}"`;
+    if (useCases != null && (!Array.isArray(useCases) || useCases.some((u) => typeof u !== "string"))) return fail(`useCases ${of} must be a list of texts. Nothing was saved.`);
+    const wrong = notText({ purpose, navigation }, "purpose", "navigation") ?? tooLong("The name of the feature", tag, 80)
+      ?? tooLong(`The purpose ${of}`, purpose, 4000) ?? tooLong(`The navigation ${of}`, navigation, 2000)
+      ?? tooMany(`use cases ${of}`, useCases?.length ?? 0, 20) ?? useCases?.map((u) => tooLong(`A use case ${of}`, u, 400)).find(Boolean);
+    if (wrong) return wrong;
+    docs[tag] = { purpose: purpose ?? undefined, useCases: useCases ?? undefined, navigation: navigation ?? undefined };
   }
   // Notes for a project that is gone would stay for ever (#card1563).
   if (!(await (await getStore()).getProjectInfo(id))) return fail("project not found", 404);
-  return json({ docs: await saveFeatureDocs(id, clean, app) });
+  return json({ docs: await saveFeatureDocs(id, docs, app) });
 }
