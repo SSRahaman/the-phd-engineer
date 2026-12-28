@@ -29,7 +29,7 @@ test("an app names its group and its own links, and a project reached both ways 
   assert.deepEqual(await named("stock_app"), [inGroup.phone, inGroup.reports, asks], "a project that is gone is not named");
   assert.deepEqual((await named()).sort(), [asks, inGroup.reports, link].sort(), "the whole bench names what any of its apps does");
   assert.deepEqual(await connectionsOf(bench, "sales_app"), await connectionsOf(bench, "sales_app", peers), "the group may be handed on");
-  assert.deepEqual(await connectionsOf(other), await connectionsOf(other, null, Promise.resolve({ refs: [], shared: null })), "a project without a group");
+  assert.deepEqual(await connectionsOf(other), await connectionsOf(other, null, Promise.resolve({ refs: [], shared: null, group: null })), "a project without a group");
   assert.deepEqual(await connectedRefs(bench, "sales_app"), (await connectionsOf(bench, "sales_app")).refs);
 });
 
@@ -82,4 +82,44 @@ test("a text about what projects share that is too long is refused, when it is m
   }
   assert.deepEqual((await store.listGroups()).filter((g) => g.name === "Another").map((g) => g.description?.length), [40_000]);
   assert.deepEqual((await store.listAppConnections(bench.id)).map((c) => c.note?.length), [4_000, 4_000]);
+});
+
+/* ── what the pages and Claude's tool answer (#card1718) ── */
+
+type Asked = { frappe: boolean; connections: { id: string; role: string | null; inbound: boolean }[]; connected?: { source: string; name: string; app: string | null; role: string | null }[]; shared?: string | null; group?: { name: string; app: string | null } | null };
+const HERE = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
+const ask = async <T>(method: "GET" | "POST" | "PATCH", route: string, id: string, body?: unknown, query = ""): Promise<T> => {
+  const handler = ((await import(`../src/app/api/${route}/route`)) as Record<string, (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>>)[method];
+  const res = await handler(new Request(`http://localhost:4300/api${query}`, { method, headers: HERE, body: body === undefined ? undefined : JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+  assert.ok(res.ok, `${method} ${route}: ${res.status}`);
+  return (await res.json()) as T;
+};
+const connectionsAt = (id: string, query = "") => ask<Asked>("GET", "projects/[id]/connections", id, undefined, query);
+/** One product as `phd link --all` leaves it: one group, each project with its role, and the app of the bench that the others build on. */
+async function product(name: string, more: { groupAppRef?: string } = { groupAppRef: "shop_api" }) {
+  const store = await getStore(), group = await store.createGroup({ name, description: "They share the orders" });
+  const make = async (part: string, patch: object) => { const p = await store.createProject({ name: `${name} ${part}`, slug: `${name} ${part}`.toLowerCase().replaceAll(" ", "-"), rootPath: `/${name}/${part}` }); return (await store.updateProject(p.id, { groupId: group.id, ...patch }))!; };
+  return { group, bench: await make("bench", { framework: "frappe", frappeApp: "shop_api", groupRole: "backend", ...more }), phone: await make("phone", { framework: "react-native", groupRole: "mobile app" }), master: await make("folder", { groupRole: "master folder" }) };
+}
+const seen = (a: Asked) => a.connected?.map((r) => [r.name, r.app, r.role, r.source]);
+
+test("a phone app that `phd link --all` connected is there for the app of the bench, and for Claude at both ends, in one shape (#card1718)", async () => {
+  const { buildTools } = await import("../src/app/api/mcp/tools"), tool = buildTools({ origin: "http://localhost:4300", headers: HERE }).find((t) => t.name === "phd_connections")!;
+  const { group, bench, phone } = await product("Bakery"), store = await getStore();
+  const ofBench = [["Bakery folder", null, "master folder", "group"], ["Bakery phone", null, "mobile app", "group"]], ofPhone = [["Bakery bench", "shop_api", "backend", "group"], ["Bakery folder", null, "master folder", "group"]];
+  assert.deepEqual(seen(await connectionsAt(bench.id, "?app=shop_api&all=1")), ofBench);
+  for (const [args, want] of [[{ projectId: bench.id }, ofBench], [{ projectId: bench.id, app: "shop_api" }, ofBench], [{ projectId: phone.id }, ofPhone]] as const) {
+    const told = (await tool.run(args)) as Asked;
+    assert.deepEqual([seen(told), told.shared, told.group?.name], [want, "They share the orders", "Bakery"]);
+    assert.deepEqual([typeof told.frappe, told.connections], ["boolean", []], "what an older session looks for is still there");
+  }
+  assert.equal((await connectionsAt(bench.id, "?all=1")).group?.app, "shop_api", "the page of an app asks whether the group is about it");
+
+  // One of them is connected to a single app as well: named once, by the more exact of the two.
+  await store.addAppConnection({ projectId: bench.id, appRef: "shop_api", connectedId: phone.id, role: "till", note: "GET /orders" });
+  assert.deepEqual(seen(await connectionsAt(bench.id, "?app=shop_api&all=1")), [ofBench[0], ["Bakery phone", null, "till", "app"]]);
+  const alone = await store.createProject({ name: "Alone", slug: "alone" });
+  assert.deepEqual(await connectionsAt(alone.id, "?all=1"), { frappe: false, connections: [], connected: [], shared: null, group: null });
+  await store.updateProject(alone.id, { groupId: group.id });
+  assert.deepEqual(Object.keys(await connectionsAt(alone.id)), ["frappe", "connections"], "Overview has the group in its table, and does not pay for it twice");
 });

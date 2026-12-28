@@ -4,7 +4,7 @@ import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { getBoardView, noAppLine, openWork, projectWork, type OpenWork } from "@/lib/boardWork";
 import { servedProject } from "./projectIndex";
-import { connectionsOf, groupPeers, type Connections } from "@/lib/connections";
+import { connectionsOf, groupPeers, NO_CONNECTIONS } from "@/lib/connections";
 import { recommendSkills } from "@/lib/stackSkills";
 import { getTemplate, promptSkills, type PromptTemplate } from "@/lib/promptTemplate";
 import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
@@ -56,7 +56,7 @@ export async function projectContext(id:string, app:string|null = null, { list =
   const remembered = place.then((p) => memoryInForce(store, p)).then((m) => [...m.own, ...m.shared]);
   // >>> Connected projects/apps — the same resolver the prompt and the briefing use, so all three agree.
   // What they share stands once in the answer, in `group.description`.
-  const links = connectionsOf(project, app).catch((): Connections => ({ refs: [], shared: null }));
+  const links = connectionsOf(project, app).catch(() => NO_CONNECTIONS);
   const [sop, workPrompt, recentLog, memory, { refs: connected }, groupFull, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     steps,
     getTemplate(id, app, { project, place, sop: steps, memory: remembered, connected: links }).then((t) => promptFor(t, project, app)).catch(() => null),

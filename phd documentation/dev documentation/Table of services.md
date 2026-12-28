@@ -71,6 +71,19 @@ Below the table of a group stands one text for all its projects (`GroupText.tsx`
 | The brief at a session start | 600 characters, on one line |
 | `phd_project_context` | 6,000 characters, in `group.description`. A longer text would cost Claude the list of the projects |
 
+## Who is connected
+
+Two ways connect projects: the group, which `phd link --all` makes for a whole product, and the link of one app of a bench. `connectionsOf` in `src/lib/connections.ts` puts both into one list, and everything that says who is connected takes it from there (#card1718). A project that is reached both ways is named once, by its link, which says more.
+
+| Who asks | What they get |
+| --- | --- |
+| The prompt, the briefs, the copy on a computer, `phd_project_context` | The list, and what the group shares |
+| `phd_connections`, and **Code → Frappe → Connections** | The same list from `GET /api/projects/ID/connections?all=1`, as `connected`, with `shared` and `group: { name, app }`. Until release 5 both knew only the links of single apps, so after `phd link --all` they said that nothing is connected |
+| **Overview → Connected projects** | `GET /api/projects/ID/connections` without `all`: only the links. The group is in the table beside them, and would be read a second time for nothing |
+
+- The answer keeps `frappe` and `connections`, which an older session and an older open tab read.
+- **Code → Frappe** is about one app. It lists the projects of the group when the group names this app (`groupAppRef`), or when the bench has no other app of its own. Else it says that they are on **Overview**. There is no **Disconnect** beside them: that takes a whole project out of the product, and has one place, on **Overview**.
+
 ## On a small screen
 
 The table turns into one block for each service when it has less than 860px. It goes by its own width and not by that of the window, because the sidebar takes 240px, 64px or nothing. It does not scroll inside itself, as other tables do: the list of accounts opens in it and would be cut off.
@@ -81,5 +94,5 @@ An address and a folder break behind a slash (`Place`). The columns may break an
 
 - `test/appAccounts.test.ts` tries the ways around the rules: a report with another address, another app's name, a computer without the app, a member, a key, a guest, an account of another server, a deleted account, a project from before.
 - `test/services.test.ts` holds what the rows say, `test/pageReads.test.ts` what they read.
-- `test/staleSaves.test.ts` saves the text and a note from an older page, `test/connections.test.ts` holds what Claude is told of them.
+- `test/staleSaves.test.ts` saves the text and a note from an older page, `test/connections.test.ts` holds what Claude is told of them, and who is connected.
 - `test/storeSuite.ts` saves, changes and deletes accounts of apps on all databases, also while the release before saves the same project. `test/backupRestore.test.ts` takes them through a backup.

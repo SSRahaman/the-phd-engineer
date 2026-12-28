@@ -1363,7 +1363,7 @@ You need four things.
 
 ![The form that connects the mobile app with the app shop_api of the bench](/guide/mobile-connect.webp)
 
-**You should see** both in one table under **Connected projects**, and the name of your app beside the bench. In every line of the next steps, leave out \`my-shop/\`.
+**You should see** both in one table under **Connected projects**, and the name of your app beside the bench. In the project of the bench, **Code → Frappe** names the mobile app too. In every line of the next steps, leave out \`my-shop/\`.
 
 ### 2. Choose the GitHub account of each
 

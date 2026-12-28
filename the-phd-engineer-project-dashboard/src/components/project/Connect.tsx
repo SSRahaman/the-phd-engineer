@@ -28,21 +28,45 @@ const wordsOf = ({ role, note }: ConnectionWords) => ({ role: role ?? "", note: 
 /** The list of a panel with the words that were just saved: what is typed on goes on from them (useDraft.ts). */
 export const withWords = <C extends ConnectionWords & { id: string }>(all: C[], id: string, { role, note }: ConnectionWords): C[] => all.map((c) => (c.id === id ? { ...c, role, note } : c));
 
-export interface ConnectionRowProps extends ConnectionWords {
-  id: string;
+/** The project at the other end. */
+interface FarEnd {
   name: string;
   refLabel?: string | null;
-  /** Which app of the far end, when it is a bench. */
+  /** Which of its apps, when it is a bench. */
   app?: string | null;
   framework?: string | null;
-  /** The far end's folder, as its device reported it. */
+  role: string | null;
+  /** Its folder, as its device reported it. */
   path?: string | null;
-  /** The project that is open: a picture that is pasted into the note belongs to it. */
-  projectId: string;
   /** It points at this project instead of away from it; `viaApp` is the app of theirs doing so. */
   inbound?: boolean;
   viaApp?: string | null;
   href?: string;
+}
+
+const FarEndWords = ({ name, refLabel, app, framework, role, path, inbound, viaApp, href }: FarEnd) => (
+  <>
+    <span className="cluster">
+      {href ? <Link className="row-title link" href={href}>{name}</Link> : <span className="row-title">{name}</span>}
+      {app && <Badge tone="accent">{app}</Badge>}
+      {inbound && <Badge tone="neutral">Incoming{viaApp ? ` from ${viaApp}` : ""}</Badge>}
+    </span>
+    <span className="row-meta">
+      {refLabel && <span className="ref">{refLabel}</span>}
+      {role && <span>{role}</span>}
+      {framework && <span>{framework}</span>}
+      {path && <span className="mono">{path}</span>}
+    </span>
+  </>
+);
+
+/** A project that is connected as a whole, through the group. That is changed on Overview, and not here. */
+export const GroupRow = (project: FarEnd) => <li className="row is-top"><div className="row-main"><FarEndWords {...project} /></div></li>;
+
+export interface ConnectionRowProps extends ConnectionWords, FarEnd {
+  id: string;
+  /** The project that is open: a picture that is pasted into the note belongs to it. */
+  projectId: string;
   onSaved: (words: ConnectionWords) => void;
   /** The server has other words by now. */
   onStale: () => void;
@@ -51,7 +75,8 @@ export interface ConnectionRowProps extends ConnectionWords {
 }
 
 /** Give it the connection as its `key`, or the words typed for one land in another (useDraft.ts). */
-export function ConnectionRow({ id, name, refLabel, app, framework, role, note, path, projectId, inbound, viaApp, href, onSaved, onStale, onRemove, removeQuestion }: ConnectionRowProps) {
+export function ConnectionRow({ id, role, note, projectId, onSaved, onStale, onRemove, removeQuestion, ...far }: ConnectionRowProps) {
+  const { name } = far;
   const edit = useEdit(`connection/${id}`, wordsOf({ role, note }));
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -79,17 +104,7 @@ export function ConnectionRow({ id, name, refLabel, app, framework, role, note, 
   return (
     <li ref={row} className="row is-top">
       <div className="row-main">
-        <span className="cluster">
-          {href ? <Link className="row-title link" href={href}>{name}</Link> : <span className="row-title">{name}</span>}
-          {app && <Badge tone="accent">{app}</Badge>}
-          {inbound && <Badge tone="neutral">Incoming{viaApp ? ` from ${viaApp}` : ""}</Badge>}
-        </span>
-        <span className="row-meta">
-          {refLabel && <span className="ref">{refLabel}</span>}
-          {role && !editing && <span>{role}</span>}
-          {framework && <span>{framework}</span>}
-          {path && <span className="mono">{path}</span>}
-        </span>
+        <FarEndWords {...far} role={editing ? null : role} />
         {!editing ? shared : (
           <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); void save(); }}>
             {edit.changed && <OtherText what="this connection" onKeep={edit.keep} onUse={close}>{role && <p>{role}</p>}{shared}</OtherText>}

@@ -3,7 +3,7 @@ import { withStandingRules } from "./standingRules";
 import { textScope } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { getTemplate, PROMPT_UNREAD } from "@/lib/promptTemplate";
-import { connectionsOf, connectedBlock, type ConnectedRef, type Connections } from "@/lib/connections";
+import { connectionsOf, connectedBlock, NO_CONNECTIONS, type ConnectedRef } from "@/lib/connections";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { sopInForce } from "@/lib/projectSop";
 import { withoutEndSlashes } from "@/lib/longText";
@@ -51,7 +51,7 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
   const [sopSteps, template, links] = await Promise.all([
     place.then((p) => sopInForce(store, p)).then((s) => s.all).catch(() => []),
     getTemplate(projectId, scoped, { project, place }).catch(() => null),
-    connectionsOf(project, scoped).catch((): Connections => ({ refs: [], shared: null })),
+    connectionsOf(project, scoped).catch(() => NO_CONNECTIONS),
   ]);
 
   const sop = sopSteps.map((s, position) => ({ position, text: s.text, dirRef: s.dirRef, skillRef: s.skillRef }));
