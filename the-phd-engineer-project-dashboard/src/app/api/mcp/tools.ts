@@ -566,21 +566,21 @@ export function buildTools(via: Via): McpTool[] {
       title: "List Claude Code sessions",
       description: "Claude Code sessions synced from every device, most recently active first: title, project, device, folder, branch, when it was last active. Use it to find the session that did some earlier work.",
       inputSchema: schema({ projectId: PROJECT, q: s.str("match the title, name, folder or branch"), limit: s.num("how many (default 30)") }),
-      run: async (a) => call(listSessions, "GET", "/api/claude/sessions", { query: { project: opt(a, "projectId") ? await pid(a) : undefined, q: opt(a, "q"), limit: Number(a.limit) || 30 } }),
+      run: async (a) => call(listSessions, "GET", "/api/claude/sessions", { query: { project: opt(a, "projectId") ? await pid(a) : undefined, q: opt(a, "q"), limit: whole(a, "limit") || 30 } }),
     },
     {
       name: "phd_get_session",
       title: "Get a Claude Code session",
       description: "One Claude Code session with its most recent turns (what was asked, what was answered, which tools ran). Use it to pick up where another device or an earlier session stopped.",
       inputSchema: schema({ sessionId: s.str("the session id (from phd_list_sessions)"), turns: s.num("how many recent turns (default 20)") }, ["sessionId"]),
-      run: (a) => { const id = need(a, "sessionId"); return call(getSession, "GET", `/api/claude/sessions/${encodeURIComponent(id)}`, { params: { id }, query: { turns: Number(a.turns) || 20 } }); },
+      run: (a) => { const id = need(a, "sessionId"); return call(getSession, "GET", `/api/claude/sessions/${encodeURIComponent(id)}`, { params: { id }, query: { turns: whole(a, "turns") || 20 } }); },
     },
     {
       name: "phd_list_files",
       title: "List uploaded files",
       description: "Every uploaded file in one list: images pasted into a Claude prompt or a card, project assets, Drive files. Each says which project it belongs to, its size, and whether anything still shows it. Pass unused=true to find what can be cleaned up.",
       inputSchema: schema({ projectId: PROJECT, kind: s.oneOf("only this kind", ["attachment", "asset", "drive"]), q: s.str("match the name"), unused: s.bool("only files nothing shows any more"), limit: s.num("how many (default 100)") }),
-      run: async (a) => call(listFiles, "GET", "/api/files", { query: { project: opt(a, "projectId") ? await pid(a) : undefined, kind: opt(a, "kind"), q: opt(a, "q"), unused: a.unused === true, limit: Number(a.limit) || 100 } }),
+      run: async (a) => call(listFiles, "GET", "/api/files", { query: { project: opt(a, "projectId") ? await pid(a) : undefined, kind: opt(a, "kind"), q: opt(a, "q"), unused: a.unused === true, limit: whole(a, "limit") || 100 } }),
     },
     /*
       One search across the workspace (docs/designs/search.md §7).
