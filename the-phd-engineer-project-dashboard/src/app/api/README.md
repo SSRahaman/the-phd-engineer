@@ -13,8 +13,8 @@ on its way. `test/lateEdits.test.ts` holds the routes to it.
 **Deleted twice is deleted.** What goes to the Bin answers "ok" the second time too: two tabs do that, and a press that is sent
 again after its answer was lost. What never was there is a 404: "There is no such card. Nothing was deleted." So a ref in the
 place of an id (`card1`) is said back, and the thing that is still there is not taken for gone (#card1797). A page of the
-documentation, a group, a product, a link for guests, a computer, an invitation and a Git account answer 404 the second time
-as well. Their pages take that as done.
+documentation, a group, a product, a link for guests, a computer, an invitation, a Git account, an abbreviation, a cheatsheet
+and an icon answer 404 the second time as well. Their pages take that as done.
 
 An address can name anything. Under an id that cannot exist (`__x__`, `a/b`) nothing is found: never an error of the server. Next has decoded a parameter before a route gets it. Do not decode it again, a `%` in it fails
 then. `test/strangeIds.test.ts` asks every address that has a parameter (#card1720).

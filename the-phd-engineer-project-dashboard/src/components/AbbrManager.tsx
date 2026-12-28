@@ -23,8 +23,8 @@ export function AbbrManager() {
   const [busy, setBusy] = useState(false);
 
   async function send(url: string, method: "POST" | "DELETE", body?: unknown) {
-    const reply = await request(method, url, body);
-    if (!reply.ok) { toast(refusal("That was not saved.", reply), "error"); return false; }
+    const reply = await request(method, url, body), gone = method === "DELETE" && reply.status === 404;      // deleted before: as this person wanted
+    if (!reply.ok && !gone) { toast(refusal("That was not saved.", reply), "error"); return false; }
     invalidateAbbrCache();
     reload();
     return true;

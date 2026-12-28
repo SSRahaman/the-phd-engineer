@@ -1290,7 +1290,11 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "project_icons", row }]);
     return toIcon(row);
   }
-  async deleteIconConfig(iid: string) { await this.d.write([{ op: "delete", table: "project_icons", id: iid }]); }
+  async deleteIconConfig(iid: string) {
+    if (!(await this.d.get("project_icons", iid))) return false;
+    await this.d.write([{ op: "delete", table: "project_icons", id: iid }]);
+    return true;
+  }
 
   /*
     ── the marks a person put on a Claude session (the transcript itself is read-only) ──
@@ -1336,7 +1340,11 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "project_cheatsheets", row }]);
     return toCheatsheet(row);
   }
-  async deleteCheatsheet(cid: string) { await this.d.write([{ op: "delete", table: "project_cheatsheets", id: cid }]); }
+  async deleteCheatsheet(cid: string) {
+    if (!(await this.d.get("project_cheatsheets", cid))) return false;
+    await this.d.write([{ op: "delete", table: "project_cheatsheets", id: cid }]);
+    return true;
+  }
 
   // ── authored documentation ───────────────────────────────────────────────────
   private static docOrder(rows: Row[], kind?: "dev" | "user"): Row[] {
@@ -1906,7 +1914,11 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "abbreviations", row }]);
     return toAbbr(row);
   }
-  async deleteAbbreviation(aid: string) { await this.d.write([{ op: "delete", table: "abbreviations", id: aid }]); }
+  async deleteAbbreviation(aid: string) {
+    if (!(await this.d.get("abbreviations", aid))) return false;
+    await this.d.write([{ op: "delete", table: "abbreviations", id: aid }]);
+    return true;
+  }
 
   /*
     ── whole tables (importing a workspace, backups) ─────────────────────────────────────────────

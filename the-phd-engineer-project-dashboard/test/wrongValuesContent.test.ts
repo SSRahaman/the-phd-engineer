@@ -268,6 +268,9 @@ test("what is deleted twice is deleted, and what never was there is not found", 
     // A group does not go to the Bin, and no page deletes one. A page of the documentation answered 404 before, and its tab takes that as done.
     ["groups", "group", () => store.createGroup({ name: "Twice" }), 404],
     ["docs", "page", () => store.createDoc({ ...p, kind: "dev", title: "Twice", content: "Words", appRef: null }), 404],
+    ["abbreviations", "abbreviation", () => store.createAbbreviation({ key: "twice", value: "Words" }), 404],
+    ["cheatsheets", "cheatsheet", () => store.setCheatsheet({ ...p, library: "twice", content: "Words", version: null }), 404],
+    ["icons", "icon", () => store.setIconConfig({ ...p, scope: "module", key: "twice", assetId: at.logo }), 404],
   ];
   for (const [route, thing, make, again = 200] of one) {
     const was = await everything(), remove = (id: string) => ask("DELETE", `${route}/[id]`, id, undefined).then((r) => [r.status, r.error]);
