@@ -8,7 +8,7 @@ import { benchRoot } from "@/lib/projectPaths";
 import { withoutEndSlashes } from "@/lib/longText";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
-import { doneBy, json, fail, guard, principalOf, readJson, withBody, wrongQuery } from "@/lib/api";
+import { doneBy, json, fail, guard, principalOf, readJson, withBody, wrongQuery, wrongWas } from "@/lib/api";
 import { PROJECT_FIELDS, PROJECT_TEXTS, wrongProjectText } from "@/lib/projectTexts";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -39,9 +39,9 @@ async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<Record<string, string> & { was?: unknown }>(req, PROJECT_FIELDS);
-  const was = (b.was && typeof b.was === "object" ? b.was : {}) as Record<string, unknown>;
+  const wrong = wrongProjectText(b) ?? wrongWas(b.was, ...PROJECT_TEXTS, "framework"); if (wrong) return wrong;
+  const was = (b.was ?? {}) as Record<string, string | null>;
   const patch: Record<string, string | null> = {};
-  const wrong = wrongProjectText(b); if (wrong) return wrong;
   if (b.name !== undefined && !b.name?.trim()) return fail("name cannot be empty");
   // Only spaces is nothing: a `groupId` of them put the project into a product that nobody can see (#card1720).
   for (const k of PROJECT_TEXTS) if (b[k] !== undefined) patch[k] = b[k]?.trim() ? b[k] : null;

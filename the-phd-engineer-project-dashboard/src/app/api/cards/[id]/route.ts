@@ -43,7 +43,8 @@ async function edit(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const b = await readJson<{ title?: string | null; titleWas?: string; body?: string; bodyWas?: string; tags?: string[]; tagsWas?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; fromColumnId?: string; note?: string; app?: string; brief?: boolean }>(req, { title: 1, titleWas: 1, body: 1, bodyWas: 1, tags: 1, tagsWas: 1, kind: 1, priority: 1, toColumnId: 1, toPosition: 1, fromColumnId: 1, note: 1, app: 1, brief: 1 });
-  const wrong = notText(b, "title", "body", "app", "toColumnId", "fromColumnId", "note"); if (wrong) return wrong;
+  const wrong = notText(b, "title", "titleWas", "body", "bodyWas", "app", "toColumnId", "fromColumnId", "note"); if (wrong) return wrong;
+  if (b.tagsWas != null && !(Array.isArray(b.tagsWas) && b.tagsWas.every((t) => typeof t === "string"))) return fail("tagsWas must be a list of texts. Nothing was saved.");
   if (b.toColumnId !== undefined) {
     // One call does one of the two. Sent together, only the move was done, and the answer was "ok" (#card1797).
     const both = (["title", "body", "tags", "kind", "priority"] as const).filter((key) => b[key] !== undefined);

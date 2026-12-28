@@ -32,7 +32,7 @@ export const POST = (req: Request) => withBody(() => save(req));
 async function save(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ parentId?: string | null; name?: string; content?: string; id?: string; was?: string }>(req, { parentId: 1, name: 1, content: 1, id: 1, was: 1 });
-  const wrong = notText(b, "name", "content", "parentId", "id"); if (wrong) return wrong;
+  const wrong = notText(b, "name", "content", "parentId", "id", "was"); if (wrong) return wrong;
   const asked = b.name?.trim() || "note", full = /\.md$/i.test(asked) ? asked : `${asked}.md`, long = tooLong("The name", full, 160); if (long) return long;
   let name = driveName(full);
   const content = String(b.content ?? "");

@@ -1,6 +1,6 @@
 import { getDoc, saveDoc, resolveName, docTemplate, removeCustom, isValidCode, safeCode } from "@/lib/resources";
 import { GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
-import { json, fail, guard, readJson, actorOf, savedSince, withBody, tooLong } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, savedSince, notText, withBody, tooLong } from "@/lib/api";
 import { tell } from "@/lib/live";
 
 type Ctx = { params: Promise<{ code: string }> };
@@ -39,6 +39,7 @@ async function save(req: Request, ctx: Ctx) {
   if (!name) return fail("unknown product code", 404);
 
   const b = await readJson<{ markdown?: string; was?: string }>(req, { markdown: 1, was: 1 });
+  const wrong = notText(b, "markdown", "was"); if (wrong) return wrong;
   if (typeof b.markdown !== "string") return fail("markdown is required");
   const long = tooLong("The text", b.markdown, 200_000); if (long) return long;
   if (b.was !== undefined && savedSince(b.was, (await getDoc(code)) ?? docTemplate(name), b.markdown)) return fail("These notes have changed. Keep your text and open the latest version.", 409);

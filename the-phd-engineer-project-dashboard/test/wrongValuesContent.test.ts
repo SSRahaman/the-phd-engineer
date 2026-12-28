@@ -9,8 +9,8 @@ const { at, ask, refuses, store } = await import("./wrongWorld");
 type Row = import("./wrongWorld").Row;
 const savedNote = (id: string) => store.findNote(id);
 
-const DOC = /^doc must be \{ tabs: .* Nothing was saved\.$/;
-const SWITCH = (field: string) => new RegExp(`^${field} must be true or false\\. Nothing was saved\\.$`);
+const DOC = /^doc must be \{ tabs: .* Nothing was saved\.$/, WAS = /^was must hold what you read before, as texts: .* Nothing was saved\.$/;
+const TEXT = (field: string) => new RegExp(`^${field} must be a text\\. Nothing was saved\\.$`), SWITCH = (field: string) => new RegExp(`^${field} must be true or false\\. Nothing was saved\\.$`);
 const PAGES = [{ id: "p1", html: "<h1>Till</h1><p>Old words</p>" }, { id: "p2", html: "<p>Second page</p>" }];
 
 // A test and not a `before`: those of one file begin together, and this one needs what the one of `wrongWorld.ts` makes.
@@ -50,7 +50,26 @@ refuses([
   ["`content` alone for a note with pages", "PATCH", "notes/[id]", "note", { content: "<p>New words</p>" }, /^This note has pages: send them in doc\. Nothing was saved\.$/],
   ["pages for a Markdown note", "PATCH", "notes/[id]", "plain", { doc: tabs(...PAGES) }, /^This note is Markdown and has no pages: send its text in content\. Nothing was saved\.$/],
 
-  // 8. The small fields of a note.
+  // 3. What somebody read before they wrote, in a form that says nothing.
+  ["a `was` that is a text", "PATCH", "groups/[id]", "group", { description: "New words", was: "Another text" }, WAS],
+  ["a `was` with a list in it", "PATCH", "groups/[id]", "group", { description: "New words", was: { description: ["Another text"] } }, WAS],
+  ["a `was` with a misspelt name", "PATCH", "groups/[id]", "group", { description: "New words", was: { descripton: "Another text" } }, WAS],
+  ["a `was` that is a text", "PATCH", "connections/[id]", "link", { note: "New words", was: "Another text" }, WAS],
+  ["a `was` that is a number", "PATCH", "projects/[id]", "bench", { description: "New words", was: 5 }, WAS],
+  ["a `was` with a number in it", "PATCH", "projects/[id]", "bench", { description: "New words", was: { description: 5 } }, WAS],
+  ["a `was` that is a list", "POST", "drive/doc", "none", { id: "FILE", name: "Plan.md", content: "New words", was: ["Another text"] }, TEXT("was")],
+  ["a `was` that is a number", "POST", "projects/[id]/cheatsheets", "bench", { library: "react", content: "New words", was: 5 }, TEXT("was")],
+  ["a `was` that is a list", "PUT", "resources/[code]", "product", { markdown: "New words", was: ["Another text"] }, TEXT("was")],
+  ["a `textWas` that is a list", "PATCH", "sop/[id]", "step", { text: "New words", textWas: ["Another text"] }, TEXT("textWas")],
+  ["a `titleWas` that is a list", "PATCH", "cards/[id]", "card", { title: "New words", titleWas: ["Another text"] }, TEXT("titleWas")],
+  ["a `bodyWas` that is a number", "PATCH", "cards/[id]", "card", { body: "New words", bodyWas: 5 }, TEXT("bodyWas")],
+  ["a `tagsWas` that is a text", "PATCH", "cards/[id]", "card", { tags: ["new"], tagsWas: "till" }, /^tagsWas must be a list of texts\. Nothing was saved\.$/],
+  ["a `beforeWas` that is a list", "PUT", "projects/[id]/template", "bench", { before: "New words", beforeWas: ["Another text"] }, TEXT("beforeWas")],
+  ["an `afterWas` that is a number", "PUT", "projects/[id]/template", "bench", { after: "New words", afterWas: 5 }, TEXT("afterWas")],
+  ["a `base` that is a number", "PATCH", "notes/[id]", "plain", { content: "New words", base: 5 }, TEXT("base")],
+
+  // 8. The small fields of a connection and of a note.
+  ["the side of a connection in words", "PATCH", "connections/[id]", "link", { role: "client", inbound: "true" }, SWITCH("inbound")],
   ...(["POST", "PATCH"] as const).flatMap((method): Row[] => {
     const to = method === "POST" ? ["projects/[id]/notes", "bench", { title: "New", content: "Words" }] as const : ["notes/[id]", "plain", {}] as const;
     return [
@@ -89,4 +108,14 @@ test("a new note is pinned when that was asked for", async () => {
   const made = await ask("POST", "projects/[id]/notes", at.bench, { title: "Pinned", content: "Words", tags: ["urgent"], pinned: true });
   assert.deepEqual([made.status, made.body.pinned, made.body.tags], [201, true, ["urgent"]], made.error);
   assert.equal((await savedNote(made.body.id as string))!.pinned, true);
+});
+
+test("the right `was` still guards, and null says that nobody read anything", async () => {
+  const group = (was: unknown) => ask("PATCH", "groups/[id]", at.group, { description: "New words", was });
+  assert.equal((await group({ description: "Another text" })).status, 409);
+  assert.equal((await group({ description: "What they share" })).status, 200);
+  assert.equal((await group(null)).status, 200);
+  assert.equal((await ask("PATCH", "projects/[id]", at.bench, { homepage: "https://example.com", was: { homepage: "https://example.org" } })).status, 409);
+  assert.equal((await ask("PATCH", "projects/[id]", at.bench, { homepage: "https://example.com", framework: "frappe", was: { homepage: "", framework: "frappe", description: null } })).status, 200);
+  assert.equal((await ask("PATCH", "cards/[id]", at.card, { tags: ["till", "new"], tagsWas: ["till"], title: "A card", titleWas: "A card", bodyWas: null })).status, 200);
 });
