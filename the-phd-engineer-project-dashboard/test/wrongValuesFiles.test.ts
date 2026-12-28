@@ -28,6 +28,9 @@ refuses([
   ["an upload into a folder with a long name", "POST", "projects/[id]/assets", "bench", "x", /^The folder name is too long: 121 characters, and 120 is the most\. Nothing was saved\.$/, `?name=a.png&folder=${"a".repeat(121)}`],
   ["a new folder without a usable sign", "POST", "projects/[id]/folders", "bench", { path: "***" }, SAVED],
 
+  // It said the whole code back, however long, and not what became of the artwork.
+  ["artwork for an icon that is not there", "POST", "gcp-icons/overrides", "none", "<svg></svg>", /^There is no icon with this code\. An icon can get other artwork, and no new code\. Nothing was saved\.$/, `?code=${"q".repeat(400)}`],
+
   // Computers. All folders are replaced by the ones that are sent, so one that cannot be used takes a real one away.
   ["a folder that is too long", "PATCH", "devices/[id]", "mac", { paths: { BENCH: folder(4097) } }, /^The folder of the project .+ is too long: 4,097 characters, and 4,096 is the most\. Nothing was saved\.$/],
   ["a folder with a line break in it", "PATCH", "devices/[id]", "mac", { paths: { BENCH: "/Users/ada/shop\nbench" } }, /line break.*Nothing was saved\.$/],
