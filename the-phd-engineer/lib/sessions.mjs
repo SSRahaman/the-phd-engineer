@@ -32,9 +32,9 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import path from "node:path";
 import { ApiError, isPaused } from "./api.mjs";
-import { sameDashboard } from "./config.mjs";
+import { sameDashboard, shownUrl } from "./config.mjs";
 import { waitLock } from "./lock.mjs";
-import { printable } from "./log.mjs";
+import { Fail, printable } from "./log.mjs";
 import { asOnDisk, claudeProjectsDir, lockDir } from "./paths.mjs";
 import { activeLink, findLink } from "./project.mjs";
 import { readState, updateState } from "./state.mjs";
@@ -143,13 +143,30 @@ export function transcriptsForRoot(env, root) {
 
 const pulledCwd = (sessions, t) => (sessions[t.sessionId]?.pulledCwd && sessions[t.sessionId].file === t.file ? sessions[t.sessionId].pulledCwd : null);
 
-/** Find one session's transcript anywhere on the machine. */
-export function findTranscript(env, sessionId) {
+/** Find one session's transcript anywhere on the machine. `root`: a file that names no folder counts for this one when it lies under its name, as in `transcriptsForRoot`. */
+export function findTranscript(env, sessionId, root = null) {
   if (!SESSION_ID.test(sessionId)) return null;
-  const known = readState(env).sessions;
-  const found = listTranscripts(env).filter((t) => t.sessionId === sessionId).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd }));
+  const known = readState(env).sessions, names = root ? bothNames(root) : [];
+  const found = listTranscripts(env).filter((t) => t.sessionId === sessionId).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd ?? (names.includes(t.dir) ? root : null) }));
   // the first one, but not when it is the copy under the other name of a folder
   return found.find((t) => inPlace(t) && bothNames(t.cwd).includes(found[0].dir)) ?? found[0] ?? null;
+}
+
+/**
+ * One session by its id, with the project it goes to. Null: it is not on this computer. `root`: the linked folder in which somebody asks.
+ *
+ * >>> RULE (#card1797): the folder it ran in decides, as for every other session, never the one in which somebody asks. What was done in a folder
+ * that is not linked to this dashboard stays on this computer. By its id it was sent, and stood under the project that was open just then.
+ * A session that a hook noted goes where `phd sync` sends it too: its worktree can be gone since.
+ */
+export function sessionById(env, cfg, sessionId, root = null) {
+  const t = findTranscript(env, sessionId, root), noted = waitingSessions(readState(env), cfg).find((w) => w.sessionId === sessionId);
+  if (!t || noted) return t && { ...t, ...noted };
+  if (!t.cwd) throw new Fail("This session does not say in which folder it ran, so phd cannot tell its project, and nothing was sent. Ask for it in the folder of its project.");
+  const { link, found } = activeLink(t.cwd, cfg), ran = `This session ran in ${printable(t.cwd)}. That folder is`;
+  if (link) return { ...t, root: link.root, projectId: link.project };
+  if (!found && !existsSync(t.cwd)) throw new Fail(`${ran} not there any more, so phd cannot tell its project, and nothing was sent. If you moved it, move it back and try again.`);
+  throw new Fail(`${ran} ${found ? `linked to another dashboard (${shownUrl(found.url)})` : "not linked to a project of this dashboard"}, so nothing was sent. If it belongs here, run phd link in that folder first.`);
 }
 
 const onLineBoundary = (fd, pos) => {

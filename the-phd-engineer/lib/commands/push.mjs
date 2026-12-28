@@ -10,7 +10,7 @@ import { b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, knownLinks, rememberLink } from "../project.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
-import { findTranscript, syncSession, transcriptsForRoot, waitingSessions } from "../sessions.mjs";
+import { sessionById, syncSession, transcriptsForRoot, waitingSessions } from "../sessions.mjs";
 import { readState } from "../state.mjs";
 import { linked, signedIn, withDevice } from "./context.mjs";
 
@@ -72,14 +72,13 @@ export async function sync(argv, ctx) {
   // which transcripts: one session · this folder's project · every linked project on this machine,
   // and with the last two what waits from any other folder: sessions that ended without a connection
   let jobs = [];
+  const here = activeLink(ctx.cwd, cfg).link;
   if (args.session) {
-    const t = findTranscript(env, args.session);
+    const t = sessionById(env, cfg, args.session, here?.root);
     if (!t) throw new Fail(`no transcript for session ${args.session} on this machine`);
-    const l = t.cwd ? activeLink(t.cwd, cfg).link : null;
-    if (l) await requireGit(l.root);
-    jobs = [{ ...t, projectId: l?.project ?? null }];
+    if (t.root) await requireGit(t.root);
+    jobs = [t.projectId === here?.project ? t : { ...t, elsewhere: t.cwd }];
   } else {
-    const here = activeLink(ctx.cwd, cfg).link;
     if (here) rememberLink(env, { root: here.root, projectId: here.project, url: cfg.url });
     const links = args.all ? knownLinks(readState(env), cfg) : here ? [{ root: here.root, projectId: here.project }] : [];
     const waiting = waitingSessions(readState(env), cfg);

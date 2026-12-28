@@ -41,7 +41,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets). On a bench: the project app chosen in the dashboard, else your only own app, else all your own apps. With `--app` that app, and a name the bench does not have is refused with the names of its apps. For each Frappe app of your own also what it offers: its functions and DocTypes. What a large project has too much of is left out, and a yellow line says how much |
 | `phd git [--fetch]` | git state of the repo (per app on a bench, up to 40 apps: with more it names those that were not sent). **Never fetches unless `--fetch`.** |
 | `phd git account` · `<login name> [--name "…"] [--email "…"]` · `--all` | which GitHub or GitLab account Git uses in this folder and which one the project uses; with a login name, use that one in this folder and nowhere else; every service or app at once — see below |
-| `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally: those of this folder, or of every linked folder with `--all`. A service in a master folder has its own. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
+| `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally: those of this folder, or of every linked folder with `--all`. A service in a master folder has its own. `--session` sends one, from any folder, to the project of the folder it ran in, and refuses it when that folder is not linked to this dashboard. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link. It is for the whole repository: a folder inside one never moves a link that is there |
@@ -429,7 +429,8 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
   is sent empty), the remote URL **with credentials stripped**, and the login name of the account that Git
   uses there. When a key stands where the name belongs, nothing is sent of it.
 - **Claude Code transcripts** of sessions run inside a *linked* folder — whole. A transcript holds
-  whatever Claude read: file contents, command output. Unlinked folders are never uploaded.
+  whatever Claude read: file contents, command output. Unlinked folders are never uploaded, also not
+  when you or Claude ask for one session by its id.
 - **`.claude` files** — the content of `CLAUDE.md` (user + linked projects) and Claude's
   auto-memory for linked projects; for skills only the name and description. Your own
   `~/.claude/CLAUDE.md` and memory files may be links into your home folder (a dotfiles folder);
@@ -508,6 +509,7 @@ On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never
 | `phd pull` refuses: "a different copy" | this machine and the dashboard each have lines the other lacks → to keep this file, delete the session on its page in the dashboard (**More options → Delete session**), then run `phd sync --session <id>`. To keep the dashboard's, run `phd pull <id> --force` (yours is kept as `.bak-<timestamp>`) |
 | `claude --resume <id>` finds nothing after a pull | run it in the **same folder** `phd pull` was run in — Claude Code looks up sessions by folder |
 | a session shows `diverged` | the dashboard's copy and the local file each have lines the other lacks → `phd sync --session <id>` prints both ways out: keep this file or the dashboard's, the longer one first. Only a person at the dashboard can delete a session there, so phd does not do it |
+| `This session ran in … That folder is not linked to a project of this dashboard` | `phd sync --session` and Claude's tool `phd_sync_session` send a session to the project of the folder it ran in, never to the one you are in → if it belongs to a project here, run `phd link` in that folder, then the same command again. A folder that names another dashboard is told apart |
 | "behind" looks stale | by design nothing fetches → `phd git --fetch` |
 | upgraded, and Claude Code still runs the old skill or hooks | `phd setup --update` |
 | moved the skill | `phd setup` again (idempotent) |
