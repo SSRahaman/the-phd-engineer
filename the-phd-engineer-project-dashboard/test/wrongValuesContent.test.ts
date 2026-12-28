@@ -77,6 +77,20 @@ refuses([
   // 13. What the core settled for these routes: a name that the route does not know.
   ["a new project with its setup steps", "POST", "projects", "none", { name: "New", setupGuide: "Run it" }, /^This address does not know `setupGuide`\. .* Nothing was done\.$/],
 
+  // 5. Where a card goes, and what belongs to a move.
+  ["a lane by its id and by its title", "POST", "cards", "none", { columnId: "LANE", lane: "Done", title: "New" }, /^Send columnId or lane, and not both\. Nothing was saved\.$/],
+  ["a lane of another board", "POST", "cards", "none", { columnId: "LANE", boardId: "SITES", title: "New" }, /^That lane is not on this board\. Nothing was saved\.$/],
+  ["a lane of another project", "POST", "cards", "none", { columnId: "LANE", projectId: "SITE", title: "New" }, /^That lane is not in this project\. Nothing was saved\.$/],
+  ["a board of another project", "POST", "cards", "none", { boardId: "BOARD", projectId: "SITE", title: "New" }, /^That board is not in this project\. Nothing was saved\.$/],
+  ["an app that the bench of the lane does not have", "POST", "cards", "none", { columnId: "LANE", title: "New", app: "Shop" }, /^The app "Shop" is not in this project\./],
+  ["an app that the bench of the board does not have", "POST", "cards", "none", { boardId: "BOARD", title: "New", app: "Shop" }, /^The app "Shop" is not in this project\./],
+  ["a note without a move", "PATCH", "cards/[id]", "card", { note: "Please look at the till" }, /^A note goes with a move: send toColumnId too, or send it to \/feedback\. Nothing was saved\.$/],
+  ["a note beside a new title", "PATCH", "cards/[id]", "card", { title: "New", note: "Please look at the till" }, /^A note goes with a move: .* Nothing was saved\.$/],
+  ["a place without a move", "PATCH", "cards/[id]", "card", { toPosition: 0 }, /^toPosition goes with a move: send toColumnId too\. Nothing was saved\.$/],
+  ["the lane it was seen in without a move", "PATCH", "cards/[id]", "card", { fromColumnId: "LANE" }, /^fromColumnId goes with a move: send toColumnId too\. Nothing was saved\.$/],
+  ["rework in words", "POST", "cards/[id]/feedback", "card", { note: "Not yet", rework: "false", toColumnId: "OTHER" }, SWITCH("rework")],
+  ["a lane for feedback that asks for no rework", "POST", "cards/[id]/feedback", "card", { note: "Not yet", toColumnId: "OTHER" }, /^toColumnId goes with rework\. Nothing was saved\.$/],
+
   // 8. The small fields of a connection and of a note.
   ["the side of a connection in words", "PATCH", "connections/[id]", "link", { role: "client", inbound: "true" }, SWITCH("inbound")],
   ...(["POST", "PATCH"] as const).flatMap((method): Row[] => {
@@ -162,4 +176,20 @@ test("`phd link` names the app before the list of the bench is there, and a wron
 test("what a new project is asked to hold is stored, whatever it is built on", async () => {
   const made = await ask("POST", "projects", "", { name: "Plain", framework: "nextjs", benchPath: "/bench", frappeApp: "shop" });
   assert.deepEqual([made.status, made.body.benchPath, made.body.frappeApp], [201, "/bench", "shop"], made.error);
+});
+
+test("a card goes where it was sent, in each of the ways that name a place", async () => {
+  const add = async (body: object) => { const r = await ask("POST", "cards", "", { title: "New", ...body }); return [r.status, r.error || (r.body.columnId as string)]; };
+  const lanes = await store.listColumns(at.board), todo = lanes.find((l) => /to do/i.test(l.title))!, testing = lanes.find((l) => /testing/i.test(l.title))!;
+  assert.deepEqual(await add({ columnId: at.other, app: "shop" }), [201, at.other], "the button of a lane");
+  assert.deepEqual(await add({ columnId: at.other, boardId: at.board, projectId: at.bench }), [201, at.other], "all of them, and they agree");
+  assert.deepEqual(await add({ projectId: at.bench, app: "shop" }), [201, todo.id], "`phd_add_card`");
+  assert.deepEqual(await add({ projectId: at.bench, lane: "testing" }), [201, testing.id]);
+  assert.deepEqual(await add({ boardId: at.board, lane: "Testing", app: "shop" }), [201, testing.id], "a board and the title of a lane are one place");
+  assert.deepEqual(await add({ projectId: at.bench, boardId: at.board }), [201, todo.id]);
+  assert.deepEqual(await add({ columnId: "no-such-lane", app: "shop" }), [404, "That lane no longer exists. Open the board again."]);
+  assert.deepEqual(await add({ boardId: "no-such-board" }), [404, "board not found"]);
+  const card = (await store.createCard({ columnId: at.lane, title: "Checked" })).id, say = async (body: object) => (await ask("POST", "cards/[id]/feedback", card, { note: "Words", ...body })).status;
+  assert.deepEqual([await say({ rework: false }), await say({}), await say({ rework: true, toColumnId: at.other })], [201, 201, 201]);
+  assert.equal((await store.getCard(card))!.columnId, at.other);
 });

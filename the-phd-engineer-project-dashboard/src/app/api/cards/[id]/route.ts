@@ -72,6 +72,9 @@ async function edit(req: Request, ctx: Ctx) {
     const briefing = by === "ai" && b.brief !== false ? await briefingForCard(id, b.app ?? null).catch(() => null) : null;
     return json({ ok: true, ...(briefing ? { briefing } : {}) });
   }
+  // Left out without a word, what somebody wrote for the next person was nowhere in the history (#card1797).
+  if (b.note != null) return fail("A note goes with a move: send toColumnId too, or send it to /feedback. Nothing was saved.");
+  for (const key of ["toPosition", "fromColumnId"] as const) if (b[key] != null) return fail(`${key} goes with a move: send toColumnId too. Nothing was saved.`);
   const patch: CardPatch = {};
   if (b.title !== undefined) {
     if (!b.title?.trim()) return fail("title cannot be empty");

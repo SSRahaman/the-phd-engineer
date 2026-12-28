@@ -853,6 +853,8 @@ export interface DataStore {
   getBoardInfo(id: string, lanes?: (columns: BoardColumn[]) => BoardColumn[]): Promise<BoardInfo | null>;
   /** The lanes of a board in order, without a single card. To find a lane, ask this and not `getBoard`. */
   listColumns(boardId: string): Promise<BoardColumn[]>;
+  /** The board and the project of one lane, or null when it is gone. Two rows. */
+  laneAt(id: string): Promise<{ boardId: string; projectId: string | null } | null>;
   createBoard(input: { projectId?: string | null; title: string }): Promise<Board>;
   /** Rename a board (its title). Returns null when the board does not exist. */
   updateBoard(id: string, patch: { title: string }): Promise<Board | null>;

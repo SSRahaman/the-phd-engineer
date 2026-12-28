@@ -1539,6 +1539,10 @@ export class RowStore implements DataStore {
   async listColumns(boardId: string) {
     return sortRows(await this.d.find("board_columns", { board_id: boardId }), ["position", "asc"]).map(toColumn);
   }
+  async laneAt(cid: string) {
+    const lane = await this.d.get("board_columns", cid), board = lane && await this.d.get("boards", lane.board_id as string);
+    return board ? { boardId: board.id as string, projectId: str(board.project_id) } : null;
+  }
   /*
     >>> RESTRICTION: no card history here. Firestore bills every row, and a board of 1,300 cards has
     several thousand history rows, so each opening of the board cost three times its cards (#card1354).
