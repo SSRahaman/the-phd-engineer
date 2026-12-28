@@ -284,10 +284,10 @@ test("after an answer the list goes up by itself, and only where the app changed
   const box = sandbox(), app = makeRepo(path.join(box.root, "shop_api"), box.env, { ...HOOKS, "shop_api/api.py": FN("one"), ".phd.json": JSON.stringify({ project: "p_auto", url: fake.url }) });
   fake.projects.push({ id: "p_auto", ref: "proj77", name: "Automatic", framework: "frappe", frappeApp: null, repoUrl: null });
   saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test box" }, box.env);
-  const answered = async () => {
-    updateState((s) => { s.lastWorker = null; delete (s.projects.p_auto ?? {}).gitAt; }, box.env);      // a minute has passed since the last one
+  const answered = async (event = "Stop", minute = true) => {
+    updateState((s) => { s.lastWorker = null; if (minute) delete (s.projects.p_auto ?? {}).gitAt; }, box.env);      // a minute has passed since the last one
     const from = fake.requests.length;
-    await runCli(["hook", "Stop"], { env: { ...box.env, CLAUDE_PROJECT_DIR: app }, cwd: app, input: JSON.stringify({ session_id: "11111111-2222-4333-8444-555555555555", cwd: app, hook_event_name: "Stop" }) });
+    await runCli(["hook", event], { env: { ...box.env, CLAUDE_PROJECT_DIR: app }, cwd: app, input: JSON.stringify({ session_id: "11111111-2222-4333-8444-555555555555", cwd: app, hook_event_name: event }) });
     const done = await until(() => readState(box.env).lastWorker);
     assert.equal(done.ok, true, done.error);
     return fake.requests.slice(from).filter((r) => r.path.endsWith("/app-api")).map((r) => r.body.data.functions.map((f) => f.name));
@@ -308,4 +308,9 @@ test("after an answer the list goes up by itself, and only where the app changed
   fake.failNext.push({ match: /PUT .*\/app-api$/, status: 500, body: { error: "made up" }, times: 1 });
   await answered();
   assert.deepEqual(await answered(), [["shop_api.api.three"]], "a list that did not arrive goes up after the next answer");
+
+  writeTree(app, { "shop_api/api.py": FN("four") });
+  assert.deepEqual(await answered("Stop", false), [], "an answer right after another one waits for the minute");
+  assert.deepEqual(await answered("SessionEnd", false), [["shop_api.api.four"]], "the end of the session does not: nobody may come back here for weeks");
+  assert.deepEqual(await answered("SessionEnd", false), [], "nobody touched it since");
 });

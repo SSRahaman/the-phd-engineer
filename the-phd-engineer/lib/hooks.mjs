@@ -346,8 +346,12 @@ export async function runWorker(env = process.env) {
     if (withGit) {
       const g = await pushGit({ api, cfg, env, root: job.root, projectId: job.projectId });
       done.did.push(`git:${g.repos.length}`);
+    }
+    if (withGit || job.kind === "end") {
       // What a Frappe app offers, for the projects that build on it (#card1670). An app that nobody touched costs one look at the
       // times of its files, and no request.
+      // >>> WHY the end of a session does not wait for the minute: a function that the last quick answer took away would be told
+      // to the phone app only when somebody works in this folder again.
       try {
         const lists = await pushAppApis({ api, cfg, env, root: job.root, projectId: job.projectId, changedOnly: true });
         for (const a of lists) if (a.failed) log("app-api", a.failed); else done.did.push(`api:${a.app}`);
