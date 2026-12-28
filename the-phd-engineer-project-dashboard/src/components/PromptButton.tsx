@@ -19,7 +19,7 @@ export function PromptButton({ onSubmit, label, placeholder, defaultValue = "", 
   label: string;
   placeholder?: string;
   defaultValue?: string;
-  /** What the server takes. The shell tells of a paste that is longer (ui/pasteFits.ts). */
+  /** What the server takes. The shell tells of a paste that is longer, and of a field that is full (ui/fieldLimits.ts). */
   maxLength?: number;
   submitLabel?: string;
   className?: string;

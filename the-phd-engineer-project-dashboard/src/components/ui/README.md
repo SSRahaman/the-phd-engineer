@@ -18,7 +18,7 @@ as a one-off inline style.
 | `Badge` | `tone?: "neutral" \| "accent" \| "ok" \| "warn" \| "danger"`, `children` |
 | `StatusDot` | `tone: "ok" \| "warn" \| "danger" \| "muted"`, `label`, `hideLabel?` |
 | `Field` | `label`, `hint?`, `error?`, one child control (gets `id` and the aria wiring) |
-| `TagField` | `ref?`, `label`, `onAdd: (tag) => boolean \| Promise<boolean>` — the small field behind the tags of a note or a file. Enter and leaving the field take the tag, and another window in front does not. It stays in the field until `onAdd` says yes |
+| `TagField` | `ref?`, `label`, `onAdd: (tag) => boolean \| Promise<boolean>` — the small field behind the tags of a note or a file. Enter and leaving the field take the tag, and another window in front does not. It stays in the field until `onAdd` says yes. While a button is pressed the tag waits until it is let go, or the row would grow and the button move away under the pointer (#card1801) |
 | `Dialog` | `open`, `onClose`, `title`, `children`, `footer?` (primary first), `wide?` |
 | `Drawer` | `open`, `onClose`, `title`, `meta?`, `children`, `footer?`, `side?: "right" \| "left"` |
 | `MenuButton` | `ref?` (the trigger, for `useFocusBack`), `label`, `items: { id, label, icon?, onSelect, disabled?, danger?, checked? }[]`, `children?`, `className?`, `align?`, `header?`, `showLabel?` |
