@@ -69,9 +69,8 @@ for (const [what, load, present] of [
     assert.equal((await saver(post, other.id, "POST")(mine)).status, 409, "an id of another project");
     assert.deepEqual(await present(id), [[mine.id, "mine"]]);
     assert.deepEqual(await present(other.id), []);
-    const made = await save({ ...mine, id: "file-of-somebody" });
-    assert.equal(made.status, 201);
-    assert.notEqual(made.body.id, "file-of-somebody", "only a name of this shape is taken");
+    const odd = await save({ ...mine, id: "file-of-somebody" });
+    assert.deepEqual([odd.status, (await present(id)).length], [400, 1], "only an id of this form is taken, and no other one is made in its place");
   });
 }
 test("the repository of a project can be changed when the stored address holds more than the form was served", async () => {
