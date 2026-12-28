@@ -51,7 +51,7 @@ end to end; anything only written is listed under **Not verified**.
   `deploy/GOOGLE-UTHO.md` is the guide for Cloud Run + Firestore + Firebase + Utho.
 
 **Claude**
-- `/api/mcp`: the dashboard's own MCP endpoint (34 read + 31 write tools); read-only tokens see
+- `/api/mcp`: the dashboard's own MCP endpoint (35 read + 31 write tools); read-only tokens see
   only read tools.
 - An adding call that arrives again within 10 minutes counts once. A move names the lane it saw the
   card in, and an edit the text it began with.
@@ -70,6 +70,8 @@ end to end; anything only written is listed under **Not verified**.
 - `phd`, the device agent (`../the-phd-engineer`): login, setup, link, index, git, sync, pull,
   hooks, stdio MCP proxy. Since 0.3.6 it asks in the background only where a person switched that on,
   and loses nothing without a word on a bad line.
+- Work in a second copy of a repository (`git worktree`, which Claude Code makes by itself) reaches
+  the dashboard after the merge, and not before. Its conversation is stored as always.
 
 **Work**
 - Boards where cards are the only unit of work, tagged task or bug; lanes To do → Working on it
@@ -80,11 +82,25 @@ end to end; anything only written is listed under **Not verified**.
   Rust workspace, Frappe bench. Pull requests through the forge API.
 - Several services in one master folder, or the apps of a Frappe bench: `phd link --all` shows what
   it found, asks once, then links and connects them. **Overview → Connected projects** lists each
-  service with its folder, repository, GitHub account, branch and open cards.
+  service with its folder, repository, GitHub account, branch and open cards. A Frappe bench in the
+  folder of a product is one of these services, and the group remembers which of its apps the others
+  build on. What the projects share is one text that a person changes on the page.
+- A service that is added later is noticed: one line where a person looks anyway, never a question
+  about a folder that somebody left out. What was linked by mistake goes out with `phd unlink`, or
+  with a question on the page, and stays out. From the terminal only an empty project goes to the Bin.
+- A linked Frappe project looks after itself. After an update of `phd`, at the start of a session and
+  after an answer, its apps, branches, versions, sites and code index go up when something there
+  changed. No timer and no command. What only a person can decide is said in one line.
+- What a Frappe app offers: its whitelisted functions with their arguments, and its DocTypes with
+  their fields, read from the code by `phd`. **Code → Frappe** shows them. Claude asks with
+  `phd_app_api`, also in the project of a mobile app that is connected with it, and hears of a change
+  there that breaks something.
 - A GitHub account for each project, and for each app of a bench. `phd git account` sets it in one
   folder of a computer, and Claude and the person hear before a push that another one is in use.
 - One app of a bench never takes the place of the bench: not its folder, code index or Git state. In
   a project that is one app, the pages show the same rules, notes and prompts that Claude gets.
+- The history of a card, the log, Memory, the Bin and the Drive name the person who made a change:
+  **You**, a colleague's name, or Claude (ADR-025).
 - The editor keeps what Claude wrote: lists, tables, check boxes and code. A click on a picture in a
   doc, note or card opens it large.
 - Rust as a project type: Rust steps in the default SOP, Cargo workspace facet.
