@@ -1440,7 +1440,7 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. To bring something back:
 
-1. Open the [Bin](/bin) and find the name. The line below it says which project it belongs to, or which folder of the Drive.
+1. Open the [Bin](/bin) and find the name. The line below it says which project it belongs to, or which folder of the Drive, and who deleted it.
 2. Choose **Restore** beside it.
 
 ![The Bin with a deleted card and a deleted file, each with its button Restore](/guide/bin-restore.webp)

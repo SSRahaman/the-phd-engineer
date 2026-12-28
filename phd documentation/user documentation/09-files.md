@@ -68,7 +68,7 @@ If the page says **Where the files are used could not be looked up**, choose **T
 
 ## Recover something you deleted
 
-1. Open [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin). Find the correct name. The line below it says which project it belongs to and where it was. For a file in Drive it says the folder.
+1. Open [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin). Find the correct name. The line below it says which project it belongs to, where it was and who deleted it. For a file in Drive it says the folder.
 2. Choose **Restore** beside it.
 3. Return to the original project or folder and check that the item is back.
 
