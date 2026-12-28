@@ -58,7 +58,7 @@
  * UserPromptSubmit, which runs at every prompt, never loads it.
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ApiError, explain, GONE, hopeless, isGone, isPaused } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
@@ -123,10 +123,10 @@ function detach(payload, env) {
  * Is a library skill on this machine behind, or one waiting to be installed? Also the moment the
  * dashboard learns what is installed here. NEVER rejects: it runs beside the brief, un-awaited.
  */
-async function skillsBehind(api, cfg, env, root, state) {
+async function skillsBehind(api, cfg, env, root, links) {
   try {
     const { everyInstall, reportInstalls } = await import("./skillsLibrary.mjs");
-    const projectRoots = [root, ...knownLinks(state, cfg).map((l) => l.root)];
+    const projectRoots = [root, ...links.map((l) => l.root)];
     const r = await reportInstalls(api, { deviceId: cfg.deviceId, installed: everyInstall({ env, projectRoots }) });
     const declined = new Set(cfg.skillsDeclined);
     return [...r.updates, ...r.autoInstall].some(s => s.autoSync === true && !declined.has(s.name));
@@ -169,6 +169,15 @@ async function worktreeNote(cwd, placed) {
   } catch (e) { debug("worktree:", e?.message); return ""; }
 }
 
+/**
+ * A folder as the disk of a Mac spells it. The Finder stores "é" as two signs, and so does every command in a terminal read it. Claude Code
+ * hands a hook the same name with one sign. Taken as it came, the folder had a second entry in state.json, and nothing that a person had
+ * answered in the terminal was known here (#card1715). A symbolic link stays what it is.
+ */
+const asOnDisk = (dir) => {
+  try { const real = realpathSync.native(dir); return real.normalize("NFC") === dir.normalize("NFC") ? real : dir; } catch { return dir; }
+};
+
 /** The transcript of this session: the path Claude Code gave, else where it would be. */
 function transcriptOf(input, env) {
   const given = typeof input.transcript_path === "string" ? input.transcript_path : "";
@@ -194,13 +203,13 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   const fetchReminder = event === "PostToolUse" && (/fetch|^WebSearch$/i.test(input?.tool_name || "") || /\bgit\s+fetch\b/.test(input?.tool_input?.command || "") || (input?.tool_name?.endsWith("phd_git_sync") && input?.tool_input?.fetch));
   const live = event === "PostToolUse" && liveClaim(env,input?.session_id);
   if (event === "PostToolUse" && !live && !fetchReminder) return "";
-  const cwd = typeof input?.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  const given = typeof input?.cwd === "string" && input.cwd ? input.cwd : process.cwd(), cwd = asOnDisk(given);
   const cfg = loadConfig({ env, cwd });
   if (!cfg.url || !cfg.token) { debug("not signed in — nothing to do"); return ""; }
 
   // The project folder Claude Code was started in wins over wherever the shell has since cd'ed to.
   let found = { link: null, reason: "not-linked" };
-  for (const dir of [...new Set([env.CLAUDE_PROJECT_DIR, cwd].filter(Boolean))]) {
+  for (const dir of [...new Set([env.CLAUDE_PROJECT_DIR, cwd].filter(Boolean).map(asOnDisk))]) {
     found = activeLink(dir, cfg);
     if (found.link) break;
   }
@@ -212,7 +221,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   const sessionId = typeof input?.session_id === "string" && SESSION_ID.test(input.session_id) ? input.session_id : null;
   const deadline = started + budgetMs(env) - 400;      // leave time to print and exit
   const api = clientFor(cfg, env, { deadline });
-  const job = { root, projectId, sessionId, cwd, transcript: sessionId ? transcriptOf(input, env) : null };
+  const job = { root, projectId, sessionId, cwd: given, transcript: sessionId ? transcriptOf(input, env) : null };
 
   if (fetchReminder && (!live || !sessionId)) return context(event,REMINDER);
   if (event === "SessionStart") {
@@ -233,11 +242,11 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     try { goesOn(env, state, sessionId); } catch (e) { debug("goes on:", e?.message); }      // a full disk must not cost the brief
     // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
     const look = !unknown && (!backgroundSync(env) || waitingSessions(state, cfg, { except: sessionId, most: 1 }).length > 0);
-    const later = laterServices({ root, cwd, cfg, env });      // a look at the folders beside the request. It never rejects
+    const links = knownLinks(state, cfg);      // once for all below: it reads a file in every linked folder
     // >>> The skills question travels WITH the brief request, not before it: the brief is what the
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
-    const skills = !unknown && cfg.skillsAuto ? skillsBehind(api, cfg, env, root, state) : null;
+    const skills = !unknown && cfg.skillsAuto ? skillsBehind(api, cfg, env, root, links) : null;
     let brief;
     try { brief = await asked; }
     catch (e) {
@@ -249,15 +258,20 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     }
     applySop(root, projectId, brief, env);
     // before a push nobody is asked (lib/gitAccount.mjs), so a worker brings the chosen accounts now
-    const accounts = unknown ? [] : accountsDue(state, { root, projectId, links: knownLinks(state, cfg), project: brief?.project, app });
+    const accounts = unknown ? [] : accountsDue(state, { root, projectId, links, project: brief?.project, app });
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills", accounts }, env);
     else if (!unknown) detach({ ...job, kind: look ? "docs" : "accounts", accounts }, env);
     // Beside the notes, not after them. Each bench in the folder of a product has a day of its own, and a slow one does not hide the others.
-    const open = lookedAfter({ cfg, env, root, projectId }).then((folders) => Promise.all(folders.map((f) => inTime((async () => claimSlot(f.projectId, "openAt", OPEN_GAP_MS, env) && openPoints(f.root, f.projectId, cfg))()))));
+    const open = lookedAfter({ cfg, env, root, projectId, links }).then((folders) => Promise.all(folders.map((f) => inTime((async () => claimSlot(f.projectId, "openAt", OPEN_GAP_MS, env) && openPoints(f.root, f.projectId, cfg))()))));
+    // >>> RULE: this look begins when the brief is here. Much of it stops the whole hook until the disk answers, and beside the request a disk in
+    // the network cost the brief (#card1715). It never rejects.
+    const later = laterServices({ root, cwd, cfg, env, links, quiet: (id) => Date.now() - Date.parse(state.projects[id]?.newAt) < OPEN_GAP_MS });
     const forPerson = async () => {
       const [o, l] = await Promise.all([open, later].map(inTime));
       // the day is taken when it is said: a folder that comes at noon is named at the next start
-      return [line, ...(o || []).filter(Boolean).map((p) => `PhD Engineer: ${p.what}. Run phd link --all in ${printable(p.bench)}. It says what to do.`), l && claimSlot(l.projectId, "newAt", OPEN_GAP_MS, env) && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
+      // >>> RULE: where the day cannot be written down, as on a full disk, this line is lost and never the brief.
+      const says = l && await (async () => claimSlot(l.projectId, "newAt", OPEN_GAP_MS, env))().catch((e) => debug("note:", e?.message));
+      return [line, ...(o || []).filter(Boolean).map((p) => `PhD Engineer: ${p.what}. Run phd link --all in ${printable(p.bench)}. It says what to do.`), says && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
     };
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return context(event, "", await forPerson());
@@ -289,7 +303,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // Get the transcript up BEFORE it is compacted — inline while there is time, the worker for the rest.
     let done = false;
     try {
-      const r = await syncSession({ api, env, deviceId: cfg.deviceId, sessionId, file: job.transcript, cwd, projectId });
+      const r = await syncSession({ api, env, deviceId: cfg.deviceId, sessionId, file: job.transcript, cwd: given, projectId });
       done = r.status === "ok";
     } catch (e) { debug("inline sync:", e?.message); }
     if (!done) detach({ ...job, kind: "compact" }, env);
@@ -344,6 +358,12 @@ export async function runWorker(env = process.env) {
       rememberLink(env, { root: place, projectId: job.projectId, url: cfg.url });
       updateState((s) => { if (s.links?.[place]) s.links[place].posted = true; }, env);
       done.did.push("link");
+      // The table of the services takes the place of a folder from its state of Git. After a rename it showed the old name until Claude answered
+      // here, and phd link --all found nothing left to do (#card1715).
+      if (speaks && atStart) {
+        try { done.did.push(`git:${(await pushGit({ api, cfg, env, root: place, projectId: job.projectId })).repos.length}`); }
+        catch (e) { log("git", e.message); }
+      }
     }
     if (!speaks && readState(env).links?.[job.root]) forgetLink(env, job.root);      // up to 0.3.7 a session made it one of the folders of the project
 

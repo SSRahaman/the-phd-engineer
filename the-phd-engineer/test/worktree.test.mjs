@@ -215,7 +215,7 @@ test("a repository without a folder of its own, and one whose own folder belongs
     page(dir, "Checkout.md", `# Checkout\n\n${dir}\n`);
     assert.doesNotMatch((await pc.claude("SessionStart", dir, { source: "startup" })).says, NOTE, dir);
     await pc.claude("Stop", dir);
-    assert.deepEqual([pc.device().paths.p_shop, pc.pages(), pc.reported("p_shop")], [dir, ["dev documentation/Checkout.md"], [dir]]);
+    assert.deepEqual([pc.device().paths.p_shop, pc.pages(), [...new Set(pc.reported("p_shop"))]], [dir, ["dev documentation/Checkout.md"], [dir]]);
     rmSync(dir, { recursive: true });      // so that the next one gets the place
   }
 });

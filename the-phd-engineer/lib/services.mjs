@@ -53,11 +53,13 @@ export function listed(names, most = 4) {
 }
 
 const isDir = (p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
-/** Is `dir` the folder `inner`, or one above it? Compared on the disk. */
+/** Is `dir` the folder `inner`, or one above it? By their names, and where these do not say it, compared on the disk. */
 export function holds(dir, inner) {
+  const within = (outer, p) => p === outer || p.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep);
+  if (within(dir, inner)) return true;
   for (let cur = inner; ; cur = path.dirname(cur)) {
     if (sameFolder(dir, cur)) return true;
-    if (path.dirname(cur) === cur) return false;
+    if (within(cur, dir) || path.dirname(cur) === cur) return false;      // above `dir` there is nothing in it. On a disk in the network each question costs time
   }
 }
 async function benchAround(dir) {
@@ -129,7 +131,8 @@ async function walk(root, command, most = Infinity) {
         if (repositories.length > MOST) throw new Fail(`More than ${MOST} repositories are in this folder. ${ONE_PRODUCT}`, { fix: runThere(command) });
         continue;
       }
-      if (await isBench(dir)) { (far ? deepBenches : benches).push(rel); continue; }
+      // every bench has `apps`. Asked about each of a thousand folders with pictures, the disk made every session start wait (#card1715)
+      if (entries.some((e) => e.name === "apps") && await isBench(dir)) { (far ? deepBenches : benches).push(rel); continue; }
       if (!far && !here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
     }
     // `vendor` or `build` is not looked through. With a repository of its own it is no output of a program, but a service that is called so.
@@ -183,15 +186,17 @@ export function withBenches({ services, left }, root) {
  * and the same plan as there, with the projects that this computer knows: the dashboard is asked nothing. Nor is Git, as long as each
  * repository has its project. What was left out in the last run (`noteLeftOut`) is not named again.
  * >>> WHY only where a service is linked, or where that command ran: a repository inside any other project is a library as often.
+ * `links`: what `knownLinks` said, when somebody asked already. `forCwd`: only a new folder around this one counts, so for the others Git is not asked.
  * → the ways to them, such as `["admin panel"]`. Throws where that command stops too, as in a folder that nobody may read.
  */
-export async function newServices(root, { cfg, env }) {
-  const state = readState(env), links = knownLinks(state, cfg), leftOut = state.links?.[root]?.leftOut;
+export async function newServices(root, { cfg, env, links = knownLinks(readState(env), cfg), forCwd = null }) {
+  const state = readState(env), leftOut = state.links?.[root]?.leftOut;
   if (!leftOut && !links.some((l) => holds(root, l.root) && !sameFolder(l.root, root))) return [];
   if (await isBench(root) || wholeHome(root, env)) return [];
   const command = "phd link --all", isNew = (rel) => !leftOut?.includes(rel) && !ownLink(path.join(root, rel), cfg);
   const near = await walk(root, command, DEPTH);
-  if (![...near.repositories, ...near.benches].some(isNew)) return [];
+  const linked = new Set(links.map((l) => l.root)), unseen = [...near.repositories, ...near.benches].filter((rel) => !linked.has(path.join(root, rel)) && isNew(rel));
+  if (!unseen.some((rel) => !forCwd || holds(path.join(root, rel), forCwd))) return [];
   const services = withBenches(await findServices({ root, repository: holdsRepository(root), command }, near), root);
   const folders = [{ rel: "", dir: root, address: await remoteOf(root) }, ...services].map((f) => ({ ...f, own: ownLink(f.dir, cfg) }));
   const ids = new Set([...Object.keys(state.projects), ...folders.flatMap((f) => f.own?.project ?? [])]);

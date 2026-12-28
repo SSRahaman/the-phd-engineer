@@ -4,23 +4,23 @@
  */
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLI_PATH } from "../lib/paths.mjs";
 import { installHooks } from "../lib/settings.mjs";
 import { readState, updateState } from "../lib/state.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
-import { cleanup, git, makeRepo, runCli, sandbox, talkToCli, writeTree } from "./helpers/fixtures.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, talkToCli, until, writeTree } from "./helpers/fixtures.mjs";
 import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
 
 const fakes = [];
 after(async () => { await Promise.all(fakes.map((f) => f.close())); cleanup(); });
 
 /** A computer on which "My product" with a backend and a website is linked, and what a person or Claude Code does there. */
-async function product() {
+async function product(folder = "My product") {
   const fake = await startFakeDashboard({ projects: [] });
   fakes.push(fake);
-  const box = sandbox({ PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }), { env } = box, at = (...rel) => path.join(box.root, "My product", ...rel);
+  const box = sandbox({ PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }), { env } = box, at = (...rel) => path.join(box.root, folder, ...rel);
   const service = (rel, address = `https://github.com/demo-work/${path.basename(rel).replaceAll(" ", "-")}.git`) => {
     const dir = makeRepo(at(rel), env, { "package.json": "{}" });
     if (address) git(dir, env, "remote", "add", "origin", address);
@@ -29,7 +29,7 @@ async function product() {
   const phd = async (cwd, ...args) => { const r = await runCli(args, { env, cwd }); return `${r.stdout}${r.stderr}`; };
   const talk = (...answers) => talkToCli(["link", "--all"], { env, cwd: at(), answers });
   service("backend"); service("website");
-  assert.match(await phd(at(), "link", "--all", "--yes"), /✓ Connected as My product/);
+  assert.match(await phd(at(), "link", "--all", "--yes"), /✓ Connected as /);
   /** The start of a session. → `{ line, text }`: what the person reads, and what Claude reads */
   const start = async (cwd, more = {}) => {
     const { file } = writeTranscript(box.claudeDir, { cwd, count: 4 });
@@ -37,7 +37,7 @@ async function product() {
     const said = r.stdout ? JSON.parse(r.stdout) : {};
     return { line: said.systemMessage ?? "", text: said.hookSpecificOutput?.additionalContext ?? "", ms: r.ms };
   };
-  const main = fake.projects.find((p) => p.name === "My product");
+  const main = fake.projects.find((p) => p.name === folder.normalize("NFC"));
   return { fake, box, env, at, service, phd, talk, start, main, tomorrow: () => updateState((s) => { delete s.projects[main.id].newAt; }, env), leftOut: () => readState(env).links[at()].leftOut };
 }
 const NEW = "admin panel is new in My product and has no project yet", HERE = "this folder has no project of its own yet. What is written here goes to My product";
@@ -183,6 +183,72 @@ test("a slow Git costs the line, never the brief, and it is said at the next sta
   assert.match((await start(at())).line, /admin panel is new/);
 });
 
+test("where phd cannot write, as on a full disk, a new service costs the line and never the brief", { skip: process.platform === "win32" || process.getuid() === 0 }, async () => {
+  const pc = await product(), { at, start } = pc, { configDir } = pc.box;
+  const { text } = await start(at());
+  const panel = pc.service("admin panel");
+  chmodSync(configDir, 0o500);
+  try {
+    assert.deepEqual({ ...await start(at()), ms: 0 }, { line: "", text, ms: 0 });
+    assert.match((await start(panel)).text, /no project of its own yet/, "and Claude hears all the same where its cards go");
+  } finally { chmodSync(configDir, 0o700); }
+  assert.match((await start(at())).line, /admin panel is new/);
+});
+
+/** What the start of a session asks the disk (`helpers/disk.mjs`). */
+const onDisk = (more) => ({ NODE_OPTIONS: `--import=${new URL("helpers/disk.mjs", import.meta.url).href}`, PHD_DISK: JSON.stringify(more) });
+
+test("a disk that does not answer costs the line, never the brief: the look begins when the brief is here", async () => {
+  const pc = await product(), { at, start, fake } = pc;
+  const { text } = await start(at());
+  pc.service("admin panel");
+  fake.slowPaths.set("/api/agent/briefing", 500);      // as from a dashboard on the internet
+  // one question about the new folder takes longer than the hook has, and phd does nothing else meanwhile
+  const r = await start(at(), { ...onDisk({ slow: at("admin panel"), ms: 2500 }), PHD_HOOK_BUDGET_MS: "2400" });
+  assert.deepEqual([r.text, r.line], [text, ""]);
+});
+
+test("the start of a session reads each .phd.json below once, and asks Git about new folders only when somebody hears of it", async () => {
+  const pc = await product(), { at, start, box } = pc, log = path.join(box.root, "disk.log"), bin = path.join(box.root, "bin"), asked = path.join(box.root, "git.log");
+  const real = process.env.PATH.split(path.delimiter).map((p) => path.join(p, "git")).find(existsSync);
+  mkdirSync(bin); writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho "$*" >> "${asked}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const look = async (cwd) => {
+    for (const f of [log, asked]) rmSync(f, { force: true });
+    const said = await start(cwd, { ...onDisk({ at: at(), log }), PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+    const hook = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((l) => l.command.startsWith("hook SessionStart"));
+    return { ...said, ...hook, git: existsSync(asked) && /git-common-dir/.test(readFileSync(asked, "utf8")) };
+  };
+  for (const name of ["one", "two"]) pc.service(name);
+  assert.match(await pc.phd(at(), "link", "--all", "--yes"), /✓ two/);
+  for (const cwd of [at(), at("one")]) {
+    await start(cwd);
+    const { read, asked: n } = await look(cwd);
+    for (const rel of ["backend", "website", "two"]) assert.equal(read[at(rel, ".phd.json")], 1, `${rel}, from ${cwd}`);
+    assert.ok(n < 120, `${n} questions from ${cwd}`);
+  }
+  const { looked } = await look(at());
+  for (let i = 0; i < 60; i++) mkdirSync(at("pictures", `trip ${i}`), { recursive: true });
+  const more = (await look(at())).looked - looked;
+  assert.ok(more >= 60 && more < 80, `one look into each folder without a repository, and not ${more} for 61`);
+  const panel = pc.service("admin panel");
+  assert.deepEqual([(await look(at())).git, (await look(at())).git], [true, false], "the person hears it once a day");
+  assert.match((await look(panel)).text, /admin panel is new/, "and Claude in the new folder at every start");
+});
+
+test("a name that the Finder stored as two signs: what a person left out stays left out, and the folder has one entry here", { skip: process.platform !== "darwin" && "only the disk of a Mac opens one folder under both spellings" }, async () => {
+  const [cafe, forest] = ["Café", "forêt"].map((name) => name.normalize("NFD"));
+  const pc = await product(cafe), { at, start, env } = pc, given = (...rel) => at(...rel).normalize("NFC");      // as Claude Code names it
+  const line = async (cwd) => (await start(cwd)).line.normalize("NFC");
+  assert.notEqual(given(), at());
+  pc.service(forest, "https://github.com/demo-work/foret.git");
+  assert.match(await line(given()), /forêt is new in Café/);
+  assert.match((await start(given(forest))).text, /no project of its own/);
+  assert.match((await pc.talk("n")).stdout, /Nothing was changed/);
+  assert.equal(await line(given()), "");
+  assert.doesNotMatch((await start(given(forest))).text, /no project of its own/);
+  assert.deepEqual(Object.keys(readState(env).links).filter((root) => root.normalize("NFC") === given()), [at()]);
+});
+
 test("phd setup --update names a new service once, whichever folders of the product it goes through", async () => {
   const pc = await product();
   installHooks(pc.env, { cli: CLI_PATH });
@@ -191,6 +257,17 @@ test("phd setup --update names a new service once, whichever folders of the prod
   const out = await pc.phd(pc.at(), "setup", "--update");
   assert.equal(out.split(NEW).length, 2, out);
   assert.ok(out.includes(`  ! ${NEW}.\n    Run ${way(pc)}. It shows what it would do first`), out);
+});
+
+test("a service that got another name: the start of a session in it tells the dashboard the new place, also for the table of the services", async () => {
+  const pc = await product(), { at, start, phd, fake } = pc, project = JSON.parse(readFileSync(at("website", ".phd.json"), "utf8")).project;
+  const place = () => fake.requests.filter((q) => q.path === `/api/projects/${project}/git/snapshot`).at(-1)?.body.repos[0].root;
+  assert.equal(place(), at("website"));
+  renameSync(at("website"), at("shop"));
+  await start(at("shop"));
+  await until(() => place() === at("shop"));
+  assert.match(await phd(at(), "link", "--all", "--yes"), /shop[\s\S]*gitignore leaves out shop too/);
+  assert.equal(place(), at("shop"));
 });
 
 test("without state.json nothing breaks, and a service that moved or got another name is no new one", async () => {
