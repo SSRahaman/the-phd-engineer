@@ -85,7 +85,7 @@ test("the plan is shown first, and nothing changes before the answer", async () 
   assert.equal(nobody.code, 1, "a script must not take this for done");
   for (const line of plan) assert.match(nobody.stdout, line);
   assert.match(nobody.stderr, /phd link --all --yes/);
-  for (const answers of [["n"], [null], ["", "7", "what", "n"], ["1", "Other name", "2", "-", "n"]]) {
+  for (const answers of [["n"], ["", "7", "what", "n"], ["1", "Other name", "2", "-", "n"]]) {
     const no = await talkToCli(["link", "--all"], { env, cwd: top, answers });
     assert.deepEqual([no.code, no.unasked], [0, 0], no.stdout + no.stderr);
     assert.match(no.stdout, /Nothing was changed\./);
@@ -388,7 +388,7 @@ test("a bench with several apps of one's own: the question names them, and Retur
   }
   const { env, shop, box, fake } = await phoneAndBench(["shop_api", "shop_reports"]), before = photo(box.root);
   const stopped = await talkToCli(["link", "--all"], { env, cwd: shop, answers: ["y", null] });
-  assert.match(stopped.stdout, /Nothing was changed/);
+  assert.match(stopped.stderr, /Nothing was changed/);
   assert.deepEqual([photo(box.root), writes(fake)], [before, []]);
 });
 
@@ -583,8 +583,8 @@ test("a bench with two apps of one's own asks which one, and Return leaves it op
 test("Ctrl+C or Ctrl+D at the question about the app changes nothing: only Return leaves it open", async () => {
   const pc = await computer(), top = bench(pc, ["sales_app", "stock_app"]), before = photo(pc.box.root);
   const r = await talkToCli(["link", "--all"], { env: pc.env, cwd: top, answers: ["y", null] });
-  assert.equal(r.code, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /Return to leave it open: [\s\S]*Nothing was changed\./);
+  assert.match(r.stdout, /Return to leave it open: $/);
+  assert.deepEqual([r.code, r.stderr], [130, "\n  ○ Nothing was changed.\n\n"]);
   assert.deepEqual(writes(pc.fake), []);
   assert.deepEqual(photo(pc.box.root), before);
 });
@@ -682,8 +682,7 @@ test("phd link in a new service of a linked master folder never takes the projec
   for (const answers of [[null], ["n", null]]) {      // Ctrl+C, as the question advises, or Ctrl+D
     r = await talkToCli(["link"], { env, cwd: till, answers });
     assert.doesNotMatch(r.stdout, /\d\. Shop #proj4/);
-    assert.match(r.stdout, /Nothing was changed\.\n/);
-    assert.deepEqual([r.code, r.stderr], [0, ""]);
+    assert.deepEqual([r.code, r.stderr], [130, "\n  ○ Nothing was changed.\n\n"]);
   }
   assert.equal(named("till"), undefined);
   assert.equal(existsSync(path.join(till, ".phd.json")), false);

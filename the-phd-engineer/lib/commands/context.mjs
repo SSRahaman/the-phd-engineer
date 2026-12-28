@@ -1,10 +1,11 @@
 import { closedRepository, repoRoot } from "../git.mjs";
 /** What most commands start with: a signed-in client, the linked folder, a question on the terminal. */
+import { constants } from "node:os";
 import { createInterface } from "node:readline";
 import { clientFor } from "../client.mjs";
 import { loadConfig, requireLogin, shownUrl } from "../config.mjs";
 import { isRegistered, registerDevice } from "../device.mjs";
-import { Fail } from "../log.mjs";
+import { err, Fail, warn } from "../log.mjs";
 import { activeLink } from "../project.mjs";
 import { readState } from "../state.mjs";
 
@@ -31,12 +32,18 @@ export function linked({ cwd }, cfg) {
 
 export const interactive = () => !!(process.stdin.isTTY && process.stdout.isTTY);
 
-/** `ended`: the answer when there is none, because somebody pressed Ctrl+D or Ctrl+C. Without it the command ends there. */
-export function ask(question, { ended } = {}) {
+/**
+ * One question on the terminal.
+ * >>> RULE: Ctrl+C and Ctrl+D are never an answer. As Return they once carried out a whole plan, and with no answer at all Node printed a
+ * warning about its own code. The command ends there, with one sentence and the exit code of Ctrl+C (#card1675).
+ * @param {{ stopped?: string }} [o]   what is true then
+ */
+export function ask(question, { stopped = "Nothing was changed" } = {}) {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => {
-    if (ended !== undefined) rl.once("close", () => resolve(ended));
-    rl.question(question, (a) => { resolve(a.trim()); rl.close(); });
+    const stop = () => { err(`\n  ${warn("○")} ${stopped}.\n`); process.exit(128 + constants.signals.SIGINT); };
+    rl.once("close", stop);
+    rl.question(question, (a) => { rl.off("close", stop); rl.close(); resolve(a.trim()); });
   });
 }
 

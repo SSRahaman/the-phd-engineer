@@ -43,7 +43,7 @@ The dashboard keeps one folder of each computer for a project. `POST /api/agent/
 
 - `phd link` there now asks the dashboard with the Git address alone. If no project has it, the person chooses, and the answer names `phd link --all` in the folder around. The project of that folder is not in the list.
 - In a bench that is not linked yet, inside a linked master folder, and in each app of it, the answer names `phd link --all` in the master folder, which takes the bench along (#card1669). A bench that it does not take, such as one that lies deeper than three folders, is named itself (`whereToLink` in `lib/services.mjs`).
-- The question sends people to that command with Ctrl+C. So Ctrl+C and Ctrl+D end it with “Nothing was changed”. Until 0.3.6 Node printed a warning about its own code there.
+- The question sends people to that command with Ctrl+C, and ends with “Nothing was changed.”, like [every question of `phd`](CLI%20output.md#a-run-that-could-not-finish).
 - `phd link --project` with the project of the folder around stops and writes nothing (`keepAround` in `link.mjs`).
 - `phd link --all` gives a service that was linked that way a project of its own, and the master folder its place back (`astray` in `planFolders`). A copy of the master folder's own repository stays what it is.
 - `phd link --unlink` in such a folder gives the place back to the folder around it, as in an app of a bench.
