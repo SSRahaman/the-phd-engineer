@@ -73,7 +73,7 @@ import { memoryNote, missingMemory } from "./benchMemory.mjs";
 import { asOnDisk, claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
 import { activeLink, benchScope, forgetLink, knownLinks, placeOf, rememberLink } from "./project.mjs";
 import { pushAppApis, pushGit } from "./push.mjs";
-import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ONCE, waitingSessions } from "./sessions.mjs";
+import { encodeCwd, expectUpload, goesOn, hadOwnProject, SESSION_ID, syncSession, WAITING_AT_ONCE, waitingSessions } from "./sessions.mjs";
 import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop, otherSop, SOP_REL } from "./sop.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
@@ -200,8 +200,9 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   if (!cfg.url || !cfg.token) { debug("not signed in — nothing to do"); return ""; }
 
   // The project folder Claude Code was started in wins over wherever the shell has since cd'ed to.
-  const began = asOnDisk(env.CLAUDE_PROJECT_DIR || given), first = activeLink(began, cfg);
-  const found = first.link || began === cwd ? first : activeLink(cwd, cfg);
+  const linkAt = (dir) => { const at = activeLink(dir, cfg); return at.link && hadOwnProject(readState(env), { cwd: dir, sessionId: input?.session_id }, at.link) ? { link: null, reason: "gone" } : at; };
+  const began = asOnDisk(env.CLAUDE_PROJECT_DIR || given), first = linkAt(began);
+  const found = first.link || began === cwd ? first : linkAt(cwd);
   if (!found.link) { debug(`not linked (${found.reason}) — nothing to do`); return ""; }
   const { root, project: projectId } = found.link;
   // >>> RULE: a folder with a repository in it is not asked about in Git. Git can need longer than the whole hook has, as on a disk in the

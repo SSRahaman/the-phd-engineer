@@ -5,7 +5,7 @@
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { saveConfig } from "../lib/config.mjs";
 import { handleMessage } from "../lib/mcp.mjs";
@@ -178,6 +178,36 @@ test("two folders with one name for Claude Code: the conversation of the one wit
   assert.equal(file, transcriptPath(box.claudeDir, linked, sessionId));
   const { stdout } = await runCli(["sync", "--no-files"], { env: box.env, cwd: linked });
   assert.equal(fake.sessions.has(sessionId), false, stdout);
+});
+
+test("a service that is renamed or moved away does not give its sessions to the product around it: phd sync, its id, or a hook", async () => {
+  const phd = async (...args) => { const r = await runCli(args, { env: box.env, cwd: shop }); return r.code === 0 ? r.stdout : assert.fail(r.stdout + r.stderr); };
+  // what this computer knows of each: a session went to its project, phd linked it, and the code index left out the folder of a client
+  const paid = makeRepo(path.join(shop, "paid"), box.env, linkFile("p_backend")), stock = makeRepo(path.join(shop, "stock"), box.env), client = makeRepo(path.join(shop, "client"), box.env, linkFile("p_shop", OTHER));
+  const sent = wrote(paid);
+  assert.equal((await ask("phd sync --session", sent.sessionId)).project, "p_backend");
+  assert.equal((await runCli(["link", "--project", "p_backend"], { env: box.env, cwd: stock })).code, 0);
+  await phd("index");
+  const left = [stock, client].map((dir) => ({ dir, ...wrote(dir) }));
+  appendLines(sent.file, { cwd: paid, sessionId: sent.sessionId });
+  for (const dir of [paid, stock, client]) renameSync(dir, `${dir}-new`);
+  await phd("index");      // SKILL.md tells Claude to, after a folder has moved
+  fake.reset();
+  const stdout = await phd("sync", "--no-files");
+  for (const { sessionId } of left) assert.equal(fake.sessions.has(sessionId), false, stdout);
+  assert.equal(fake.calls("/api/claude/sync").filter((q) => q.body.sessionId === sent.sessionId).length, 0, "nor is one moved that was in its project already");
+  for (const { dir, sessionId, file } of [...left, { dir: paid, ...sent }]) {
+    for (const way of Object.keys(ways)) {
+      const r = await ask(way, sessionId);
+      assert.notEqual(r.project, "p_shop", `${way}: ${r.said}`);
+      // the one that was sent goes on to its own project, which is linked here
+      if (dir !== paid) assert.match(r.said, /That folder is not there any more, so phd cannot tell its project, and nothing was sent\./);
+    }
+    // Claude still runs in the folder that had this name
+    const input = JSON.stringify({ session_id: sessionId, transcript_path: file, cwd: dir, hook_event_name: "SessionStart", source: "resume" });
+    const hook = await runCli(["hook", "SessionStart"], { env: { ...box.env, CLAUDE_PROJECT_DIR: dir }, cwd: shop, input });
+    assert.deepEqual([hook.code, hook.stdout], [0, ""], `a hook takes ${dir} for the product`);
+  }
 });
 
 /** A question as Claude Code writes it: its text comes before the folder. */
