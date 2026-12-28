@@ -197,6 +197,15 @@ test("every kind of change is said in one plain sentence", async () => {
   assert.deepEqual(texts(list([], [dt("Order")]), list([], [dt("Order", [{ name: "a", type: "Data", required: true }])])), ["DocType `Order` has a new field `a`, and needs it"]);
 });
 
+test("what an old app can still do is not said to break it, and another order in the code is no change", async () => {
+  const { changesOf } = await import("../src/lib/appApiText");
+  const methods = (was: string[], now: string[]) => changesOf(list([fn("f", [], { methods: was })]) as never, list([fn("f", [], { methods: now })]) as never).map((c) => c.breaks);
+  assert.deepEqual([methods(["POST"], ["POST", "PUT"]), methods(["POST", "PUT"], ["PUT", "POST"]), methods([], ["POST"]), methods(["POST", "PUT"], ["PUT"])], [[false], [], [true], [true]]);
+  const choices = (was: string[], now: string[]) => changesOf(list([], [dt("Order", [{ name: "a", type: "Select", choices: was }])]) as never, list([], [dt("Order", [{ name: "a", type: "Select", choices: now }])]) as never).map((c) => c.breaks);
+  assert.deepEqual([choices(["New", "Paid"], ["Paid", "New"]), choices(["New"], ["New", "Paid"]), choices(["New", "Paid"], ["New"])], [[], [false], [true]]);
+  assert.deepEqual(changesOf(list([fn("f", [{ name: "a" }, { name: "**kwargs" }])]) as never, list([fn("f", [{ name: "**kwargs" }])]) as never), [], "`**kwargs` takes the name all the same");
+});
+
 test("two hundred changes at once are one entry with a number", async () => {
   await put(bench, list([fn("a")]));
   await put(bench, list([fn("a"), ...Array.from({ length: 200 }, (_, i) => fn(`new_${i}`))]));

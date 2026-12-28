@@ -72,16 +72,20 @@ function upTo<T extends { name: string }>(was: readonly T[], now: readonly T[], 
   return ends.length ? [was.filter((x) => x.name <= ends[0]), now.filter((x) => x.name <= ends[0])] : [was, now];
 }
 
+/** The same ones, in whatever order they stand in the code. */
+const sameOnes = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
+
 function functionChanges(was: ApiFunction, now: ApiFunction): Change[] {
-  const of = code(now.name), { both, gone, fresh } = pairs(was.args, now.args), out: Change[] = [];
-  for (const a of gone) out.push({ text: `${of} no longer takes ${code(a.name)}`, breaks: true });
+  const of = code(now.name), { both, gone, fresh } = pairs(was.args, now.args), out: Change[] = [], takesAny = now.args.some((a) => a.name.startsWith("**"));
+  for (const a of takesAny ? [] : gone) out.push({ text: `${of} no longer takes ${code(a.name)}`, breaks: true });
   for (const a of fresh) out.push({ text: `${of} ${needed(a) ? "needs" : "takes"} a new argument ${code(a.name)}`, breaks: needed(a) });
   for (const [a, b] of both) {
     if (needed(a) !== needed(b)) out.push({ text: needed(b) ? `${of} now needs ${code(b.name)}` : `${of} no longer needs ${code(b.name)}`, breaks: needed(b) });
     if (a.type !== b.type) out.push({ text: `${code(b.name)} of ${of} ${typeWas(a.type, b.type)}`, breaks: !!a.type && !!b.type });
   }
   if (was.guest !== now.guest) out.push({ text: now.guest ? `Anybody can call ${of} now, without signing in` : `${of} can only be called after signing in now`, breaks: !now.guest });
-  if (was.methods.join() !== now.methods.join()) out.push({ text: `${of} takes ${now.methods.join(", ") || "every method"} now`, breaks: now.methods.length > 0 });
+  // No method in the list means: every one.
+  if (!sameOnes(was.methods, now.methods)) out.push({ text: `${of} takes ${now.methods.join(", ") || "every method"} now`, breaks: now.methods.length > 0 && (!was.methods.length || was.methods.some((m) => !now.methods.includes(m))) });
   return out;
 }
 const typeWas = (was: string | undefined, now: string | undefined) => (was && now ? `is ${code(now)} now, it was ${code(was)}` : now ? `is ${code(now)} now` : "has no type any more");
@@ -96,7 +100,7 @@ function docTypeChanges(was: ApiDocType, now: ApiDocType): Change[] {
   for (const [a, b] of both) {
     const field = `The field ${code(b.name)} of ${of}`;
     if (a.type !== b.type || a.to !== b.to) out.push({ text: `${field} is ${code([b.type, b.to].filter(Boolean).join(" → "))} now, it was ${code([a.type, a.to].filter(Boolean).join(" → "))}`, breaks: true });
-    if (a.choices?.join("\n") !== b.choices?.join("\n")) out.push({ text: `${field} has other choices now`, breaks: !!a.choices?.some((c) => !b.choices?.includes(c)) });
+    if (!sameOnes(a.choices ?? [], b.choices ?? [])) out.push({ text: `${field} has other choices now`, breaks: !!a.choices?.some((c) => !b.choices?.includes(c)) });
     if (!!a.required !== !!b.required) out.push({ text: `${field} is ${b.required ? "" : "no longer "}required${b.required ? " now" : ""}`, breaks: !!b.required });
   }
   return out;
