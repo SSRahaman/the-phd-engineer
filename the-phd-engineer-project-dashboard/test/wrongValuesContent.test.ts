@@ -235,6 +235,11 @@ test("a long plan is stored whole, and an empty page holds an empty text", async
   }
 });
 
+test("an empty note without a move is nothing to lose", async () => {
+  const card = await store.createCard({ columnId: (await store.listColumns(at.board))[0].id, title: "Till" });
+  assert.deepEqual((await ask("PATCH", "cards/[id]", card.id, { title: "Till is slow", note: "" })).status, 200);
+});
+
 test("what is deleted twice is deleted, and what never was there is not found", async () => {
   const lane = (await store.listColumns(at.board))[0].id, p = { projectId: at.bench };
   const one: Array<[route: string, thing: string, make: () => Promise<{ id: string }>, again?: number]> = [
