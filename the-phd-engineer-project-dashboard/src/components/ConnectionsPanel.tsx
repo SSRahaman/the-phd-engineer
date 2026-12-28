@@ -1,13 +1,14 @@
 "use client";
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
+import { cut } from "@/lib/search/text";
 import { useState } from "react";
 import { Plus, Unlink } from "lucide-react";
-import { refusal, send, type Reply } from "./board/api";
+import { failure, refusal, send, type Reply } from "./board/api";
 import { Dropdown } from "./Dropdown";
 import { GroupText } from "./GroupText";
 import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
-import { ConnectionRow, useProjectApps, withWords } from "./project/Connect";
+import { connectEach, ConnectionRow, useProjectApps, withWords } from "./project/Connect";
 import { DisconnectDialog, type Connected } from "./project/DisconnectDialog";
 import { ServicesTable, useServices } from "./ServicesTable";
 import { Tooltip } from "./Tooltip";
@@ -38,7 +39,13 @@ type Group = { id: string; ref: string; name: string; description: string | null
 type Proj = { id: string; name: string; framework: string | null };
 type AppConn = { id: string; appRef: string; connectedApp: string | null; role: string | null; note: string | null; inbound: boolean; otherName: string; otherRootPath: string | null };
 
-const EMPTY = { pick: "", role: "", note: "", apps: [] as string[] };
+/**
+ * `joined`: the project is in the group, and the form stands for what the server did not take of the rest. `group`: the one that this
+ * form has made. `why`: what went wrong.
+ * >>> RULE: what is sent again is only what is left. A second try made a second group, or closed the form over a note that was
+ * refused (#card1796).
+ */
+const EMPTY = { pick: "", role: "", note: "", apps: [] as string[], group: "", joined: false, why: "" };
 
 /**
  * Adds one line to what the projects of a group share.
@@ -85,31 +92,37 @@ export function ConnectionsPanel({ project, onUpdate }: {
   async function connect() {
     if (!form || !picked) return;
     setBusy(true);
-    const stop = (reply: Reply) => { setBusy(false); toast(refusal("The projects were not connected.", reply), "error"); };
+    const left = (rest: Partial<typeof EMPTY>) => { setBusy(false); setForm((now) => now && { ...now, ...rest }); };
     const role = form.role.trim(), note = form.note.trim();
     // >>> RULE: the project PATCH reads "" as "clear" — always send strings, never null.
-    let groupId = project.groupId;
-    if (!groupId) {
-      const made = await send<{ id: string }>("POST", "/api/groups", { name: project.name });
-      if (!made.data) return stop(made);
-      groupId = made.data.id;
-      const own = await send("PATCH", `/api/projects/${project.id}`, { groupId, groupRole: "" });
-      if (!own.ok) return stop(own);
-      onUpdate();
+    let groupId = project.groupId || form.group;
+    if (!form.joined) {
+      const stop = (reply: Reply) => left({ group: groupId, why: refusal("The projects were not connected.", reply) });
+      if (!groupId) {
+        // A project from before there was a limit can have a longer name than a group takes.
+        const made = await send<{ id: string }>("POST", "/api/groups", { name: cut(project.name, 200) });
+        if (!made.data) return stop(made);
+        groupId = made.data.id;
+      }
+      if (!project.groupId) {
+        const own = await send("PATCH", `/api/projects/${project.id}`, { groupId, groupRole: "" });
+        if (!own.ok) return stop(own);
+        onUpdate();
+      }
+      const joined = await send("PATCH", `/api/projects/${picked.id}`, { groupId, groupRole: role, groupAppRef: form.apps.length === 1 ? form.apps[0] : "" });
+      if (!joined.ok) return stop(joined);
     }
-    const joined = await send("PATCH", `/api/projects/${picked.id}`, { groupId, groupRole: role, groupAppRef: form.apps.length === 1 ? form.apps[0] : "" });
-    if (!joined.ok) return stop(joined);
-    const more: Reply[] = [];
-    for (const app of form.apps) {
-      more.push(await send("POST", `/api/projects/${picked.id}/connections`, { app, connectedId: project.id, role: project.groupRole || undefined, appRole: role || undefined, note: note || undefined }));
-    }
+    // The role of a project takes more than the 80 characters that a connection takes. The group has it whole.
+    const own = project.groupRole && project.groupRole.length <= 80 ? project.groupRole : undefined;
+    const { left: apps, why } = await connectEach(form.apps, (app) => app, (app) =>
+      send("POST", `/api/projects/${picked.id}/connections`, { app, connectedId: project.id, role: own, appRole: role || undefined, note: note || undefined }));
     // >>> With no app chosen there is no app row to carry the note, so it becomes a line in the text of the group.
-    if (form.apps.length === 0 && note && groupId) more.push(await addToText(groupId, `- **${picked.name}**: ${note}`));
-    const lost = more.find((reply) => !reply.ok);
-    if (lost) toast(refusal(form.apps.length ? "The projects are connected, but not every app of the bench." : "The projects are connected, but what they share was not saved.", lost), "error");
+    const text = form.apps.length === 0 && note ? await addToText(groupId, `- **${picked.name}**: ${note}`) : null;
+    reloadAll();
+    if (apps.length) return left({ group: groupId, joined: true, apps, why: `The projects are connected, but not every app of the bench. ${why}` });
+    if (text && !text.ok) return left({ group: groupId, joined: true, why: failure("The projects are connected, but what they share was not saved.", text) });
     setBusy(false);
     close();
-    reloadAll();
   }
   async function disconnectApp(c: AppConn) {
     const reply = await send("DELETE", `/api/connections/${c.id}`);
@@ -177,7 +190,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
         {form && (
           <form ref={startHere} className="stack form-narrow" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
             <Field label="Project">
-              {connectable.length === 0 ? <p className="muted">There is no other project to connect.</p> : (
+              {form.joined ? <p>{picked?.name}</p> : connectable.length === 0 ? <p className="muted">There is no other project to connect.</p> : (
                 <Dropdown value={form.pick} onChange={(pick) => setForm({ ...form, pick, apps: [] })} placeholder="Choose a project" options={connectable} width="100%" />
               )}
             </Field>
@@ -187,14 +200,17 @@ export function ConnectionsPanel({ project, onUpdate }: {
                 <MultiSelect values={form.apps} onChange={(apps) => setForm({ ...form, apps })} noun="apps" placeholder="The whole project" ariaLabel="Apps of the connected bench" options={pickApps.map((a) => ({ value: a, label: a }))} />
               </Field>
             )}
-            <Field label="Its role" hint="Optional. What the project you choose is. For example: backend, mobile app, cloud service.">
-              <input className="input" maxLength={80} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
-            </Field>
+            {!form.joined && (
+              <Field label="Its role" hint="Optional. What the project you choose is. For example: backend, mobile app, cloud service.">
+                <input className="input" maxLength={80} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
+              </Field>
+            )}
             <Field label="What they share" hint="Optional. Claude reads this before changing anything that crosses the boundary.">
               <input className="input" maxLength={4000} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
             </Field>
+            {form.why && !busy && <p className="error-text" role="alert">{form.why}</p>}
             <div className="cluster">
-              <button type="submit" className="btn btn-primary" disabled={busy || !form.pick || !!appsFailed}>Connect</button>
+              <button type="submit" className="btn btn-primary" disabled={busy || !form.pick || !!appsFailed}>{form.joined && form.apps.length === 0 ? "Save what they share" : "Connect"}</button>
               <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
             </div>
           </form>

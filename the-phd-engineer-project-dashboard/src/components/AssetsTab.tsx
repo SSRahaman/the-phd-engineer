@@ -1,8 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { FileText, FolderInput, FolderPlus, Plus, Star, Trash2, Upload, X } from "lucide-react";
-import { assetFolder } from "@/lib/assetKey";
-import { assetFileName, lookedFor } from "@/lib/fileName";
+import { asSeen, assetFileName, lookedFor } from "@/lib/fileName";
 import { humanBytes } from "@/lib/fmt";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { refusal, send as request } from "./board/api";
@@ -16,6 +15,7 @@ import { LoadFailed } from "./ui/LoadFailed";
 import { MenuButton } from "./ui/Menu";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Swatch } from "./ui/Swatch";
+import { TagField } from "./ui/TagField";
 import { useFileDrop } from "./ui/useFileDrop";
 import { anyFailed, useFetched } from "./ui/useFetched";
 import { useUpload } from "./useUpload";
@@ -70,7 +70,13 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
     if (done) toast(done, "success");
     assets.reload();
   }
-  async function patch(a: Asset, body: Record<string, unknown>) { if (await send(`/api/assets/${a.id}`, "PATCH", body)) assets.reload(); }
+  /** The list has the answer at once: the next tag goes along with the ones before it. */
+  async function patch(a: Asset, body: Record<string, unknown>): Promise<boolean> {
+    const { data, ...reply } = await request<Asset>("PATCH", `/api/assets/${a.id}`, body);
+    if (data) assets.setData((all) => (all ?? []).map((x) => (x.id === data.id ? data : x)));
+    else toast(refusal("That was not saved.", { ...reply, data }), "error");
+    return !!data;
+  }
   async function remove(a: Asset) {
     if (!(await send(`/api/assets/${a.id}`, "DELETE"))) return;
     assets.reload();
@@ -78,13 +84,21 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
   }
   async function setLogo(id: string | null) { if (await send(`${base}/logo`, "POST", { assetId: id })) onChanged(); }
   // The name that the server gives it ("My pictures" is "Mypictures"): under the typed one the folder looked empty, and an upload asked nothing.
-  async function addFolder(path: string) { if (await send(`${base}/folders`, "POST", { path })) { folders.reload(); setFolder(assetFolder(path.slice(0, 120))); } }
+  async function addFolder(path: string): Promise<boolean> {
+    const reply = await request<FolderRow>("POST", `${base}/folders`, { path });
+    if (!reply.data) { toast(refusal("The folder was not created.", reply), "error"); return false; }
+    const name = reply.data.path;
+    if (asSeen(path) !== name) toast(`The folder is here called ${name}. The name of a folder has no spaces and no signs such as &.`);
+    folders.reload();
+    setFolder(name);
+    return true;
+  }
   async function assign(scope: string, key: string, assetId: string) {
     if (assetId && await send(`${base}/icons`, "POST", { scope, key, assetId })) icons.reload();
   }
-  function addTag(a: Asset, raw: string) {
-    const tag = raw.trim().toLowerCase();
-    if (tag && !a.tags.includes(tag)) void patch(a, { tags: [...a.tags, tag] });
+  function addTag(a: Asset, typed: string): boolean | Promise<boolean> {
+    const tag = typed.toLowerCase();
+    return a.tags.includes(tag) || patch(a, { tags: [...a.tags, tag] });
   }
 
   const failed = anyFailed(folders, assets);
@@ -103,7 +117,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
           <AppScopePicker apps={apps} value={app} onChange={setApp} noun="assets" />
           <Dropdown size="sm" width={180} ariaLabel="Folder" value={folder} onChange={setFolder}
             options={folderList.length > 0 ? folderList.map((f) => ({ value: f.path, label: f.path })) : [{ value: "assets", label: "assets" }]} />
-          <PromptButton className="btn btn-sm" label="Folder name" placeholder="Folder name" submitLabel="Create" onSubmit={(v) => void addFolder(v)}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
+          <PromptButton className="btn btn-sm" label="Folder name" placeholder="Folder name" submitLabel="Create" onSubmit={addFolder}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
           <input className="input input-sm w-search push-end" type="search" aria-label="Filter by name or tag" placeholder="Filter by name or tag" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
 
@@ -129,8 +143,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
                   {a.tags.map((t) => (
                     <span key={t} className="tag">{t}<button type="button" aria-label={`Remove tag ${t} from ${a.name}`} onClick={() => void patch(a, { tags: a.tags.filter((x) => x !== t) })}><X size={10} /></button></span>
                   ))}
-                  <input className="tag-input" aria-label={`Add a tag to ${a.name}`} placeholder="Add tag"
-                    onKeyDown={(e) => { if (e.key === "Enter") { addTag(a, e.currentTarget.value); e.currentTarget.value = ""; } }} />
+                  <TagField label={`Add a tag to ${a.name}`} onAdd={(tag) => addTag(a, tag)} />
                 </span>
                 <span className="cluster">
                   {isImage(a) && (

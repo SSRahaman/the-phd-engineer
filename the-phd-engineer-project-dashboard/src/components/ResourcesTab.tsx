@@ -51,11 +51,11 @@ export function ResourcesTab() {
   }, [items, q, filter]);
 
   async function addProduct(name: string) {
-    if (!name?.trim()) return;
     const reply = await send<{ code: string; name: string }>("POST", "/api/resources", { name });
-    if (!reply.data) return toast(refusal("The product was not added.", reply), "error");
+    if (!reply.data) { toast(refusal("The product was not added.", reply), "error"); return false; }
     reload();
     setOpen({ code: reply.data.code, name: reply.data.name, origin: "custom", hasDoc: false });
+    return true;
   }
 
   if (open) return <ResourceDoc entry={open} onBack={() => { closing(); setLast(open.code); setOpen(null); reload(); }} />;

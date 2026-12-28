@@ -5,12 +5,11 @@ import type { AppConnectionView } from "@/lib/store/types";
 import Link from "next/link";
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { sentence } from "./auth/api";
-import { failure, refusal, send } from "./board/api";
+import { failure, send } from "./board/api";
 import { Dropdown } from "./Dropdown";
 import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
-import { ConnectionRow, GroupRow, useProjectApps, withWords, type ConnectionRowProps } from "./project/Connect";
+import { connectEach, ConnectionRow, GroupRow, useProjectApps, withWords, type ConnectionRowProps } from "./project/Connect";
 import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
@@ -36,7 +35,8 @@ import { anyFailed, useFetched } from "./ui/useFetched";
 type Conn = AppConnectionView;
 type Proj = { id: string; name: string; framework: string | null };
 
-const EMPTY = { pick: "", apps: [] as string[], role: "", note: "" };
+/** `why`: what the server did not take of it. */
+const EMPTY = { pick: "", apps: [] as string[], role: "", note: "", why: "" };
 
 export function AppConnectionsPanel({ projectId, app }: { projectId: string; app: string }) {
   const conns = useFetched<AllConnections>(`/api/projects/${projectId}/connections?app=${encodeURIComponent(app)}&all=1`);
@@ -57,19 +57,12 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
     if (toBench && offered.length > 0 && form.apps.length === 0) { toast(`Choose which apps of ${picked.name} this connects to.`, "warning"); return; }
     setBusy(true);
     const targets: (string | undefined)[] = toBench && form.apps.length ? form.apps : [undefined];
-    const failed: string[] = [];
-    for (const far of targets) {
-      const reply = await send("POST", `/api/projects/${projectId}/connections`, { app, connectedId: picked.id, connectedApp: far, role: form.role.trim() || undefined, note: form.note.trim() || undefined });
-      if (reply.ok) continue;
-      // The next app would get the same answer. What is connected by now shows in the list.
-      if (reply.status === 0 || reply.status === 401) { setBusy(false); toast(failure(`${far ?? picked.name} was not connected.`, reply), "error"); conns.reload(); return; }
-      failed.push(sentence(`${far ?? picked.name}: ${refusal("It was not connected.", reply)}`));
-    }
+    const { left, why } = await connectEach(targets, (far) => far ?? picked.name, (far) =>
+      send("POST", `/api/projects/${projectId}/connections`, { app, connectedId: picked.id, connectedApp: far, role: form.role.trim() || undefined, note: form.note.trim() || undefined }));
     setBusy(false);
-    if (failed.length > 0) toast(failed.join(" "), failed.length === targets.length ? "error" : "warning");
-    if (failed.length === targets.length) return;
-    close();
+    // What is connected by now shows in the list. An answer that was lost may have been a yes.
     conns.reload();
+    if (left.length) setForm((now) => now && { ...now, apps: left.filter((far) => far !== undefined), why }); else close();
   }
   async function remove(c: Conn) {
     const reply = await send("DELETE", `/api/connections/${c.id}`);
@@ -145,6 +138,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
             <Field label="What they share" hint="Optional. Claude reads this before changing anything that crosses the boundary.">
               <input className="input" maxLength={4000} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
             </Field>
+            {form.why && !busy && <p className="error-text" role="alert">{form.why}</p>}
             <div className="cluster">
               <button type="submit" className="btn btn-primary" disabled={busy || !form.pick || !!appsFailed}>Connect</button>
               <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>

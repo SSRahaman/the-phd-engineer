@@ -18,6 +18,7 @@ as a one-off inline style.
 | `Badge` | `tone?: "neutral" \| "accent" \| "ok" \| "warn" \| "danger"`, `children` |
 | `StatusDot` | `tone: "ok" \| "warn" \| "danger" \| "muted"`, `label`, `hideLabel?` |
 | `Field` | `label`, `hint?`, `error?`, one child control (gets `id` and the aria wiring) |
+| `TagField` | `label`, `onAdd: (tag) => boolean \| Promise<boolean>` — the small field behind the tags of a note or a file. Enter and leaving the field take the tag. It stays in the field until `onAdd` says yes |
 | `Dialog` | `open`, `onClose`, `title`, `children`, `footer?` (primary first), `wide?` |
 | `Drawer` | `open`, `onClose`, `title`, `meta?`, `children`, `footer?`, `side?: "right" \| "left"` |
 | `MenuButton` | `label`, `items: { id, label, icon?, onSelect, disabled?, danger?, checked? }[]`, `children?`, `className?`, `align?`, `header?`, `showLabel?` |
@@ -71,8 +72,8 @@ form without it (#card1720). The browser forgets the focus of a button that is s
 A list that is closed gets the focus on its heading (`summary`): Chrome refuses it to what is inside. Before that was known, the
 keyboard was on nothing after the last entry of Memory was removed.
 
-`keepFocus(el)` does the same for a button that is new on the page: `ConfirmButton` after its question, `PromptButton` after its field, and
-whatever opened a dialog. `useFocusBack` holds its button in the same way: an SOP step that Claude deleted goes as its editor closes.
+`keepFocus(el)` does the same for a button that is new on the page: `ConfirmButton` after its question, and whatever opened a dialog.
+`useFocusBack` holds its button in the same way, as in `PromptButton` after its field: an SOP step that Claude deleted goes as its editor closes.
 A product under **Settings → Resources** stands in place of the list: `takeFocus` on **All products** has the keyboard, and the same product
 in the list has it again afterwards.
 It also stands in a button that goes away as it is pressed: the choice between two texts (`OtherText`).

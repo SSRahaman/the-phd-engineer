@@ -397,6 +397,8 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - What the server refuses as it stands is told in its own words, because they name the text and the number: "The title was
   not saved. The title is too long: 412 characters, and 300 is the most." `failure` puts what did not work in front,
   `refusal` gives the server's words alone. A page writes no sentence of its own for it (#card1796).
+- A field or a form closes when the server has what was typed, not when the button is pressed. After a refusal or a lost
+  connection it is still open with the words, says why, and what is sent again is only what is left.
 - Times are relative with the absolute time on hover; dates `13 Dec 2026`.
 - Numbers get units and context ("267 files · indexed 4 min ago by macbook").
 - Refs (`#card34`, `#proj1`) are mono, muted, copyable.

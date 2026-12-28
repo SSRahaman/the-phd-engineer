@@ -31,7 +31,7 @@ What a person types stays in their browser from the first key until the server h
 | What the projects of a group share, the role and note of a connected app | `group/ID/text`, `connection/ID` |
 | The request of the prompt | the address it is saved at |
 
-On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search boxes, one line in a small form (a new project, a folder, a pull request, an abbreviation, the note of a skill upload) and passwords.
+On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search boxes, one line in a small form (a new project, a folder, a pull request, an abbreviation, the note of a skill upload) and passwords. Such a line stays in its field until the server has it, also after a refusal or a lost connection (`PromptButton`, `TagField`, the names in the Drive and of a lane, the forms that connect projects, #card1796). A reload loses it.
 
 ## Add it to a field
 
@@ -59,4 +59,4 @@ Use the hooks in `src/components/useDraft.ts`, never `localStorage` itself:
 
 ## Tests
 
-`test/drafts.test.ts` holds the store and the hooks, `test/promptDraftPage.test.ts` the request in the browser, `test/promptDraft.test.ts` its route, `test/staleSaves.test.ts` and `test/notes.test.ts` the refusals. By hand, for a field you add: type, close the editor in every way there is, reload, and open it again. Switch the network off in the browser’s tools and save. Type on while a slow save is under way. Change the text on another computer before you save. Sign in as somebody else.
+`test/drafts.test.ts` holds the store and the hooks, `test/promptDraftPage.test.ts` the request in the browser, `test/promptDraft.test.ts` its route, `test/staleSaves.test.ts` and `test/notes.test.ts` the refusals, `test/keptForms.test.ts` the small forms. By hand, for a field you add: type, close the editor in every way there is, reload, and open it again. Switch the network off in the browser’s tools and save. Type on while a slow save is under way. Change the text on another computer before you save. Sign in as somebody else.
