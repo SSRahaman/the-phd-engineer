@@ -24,6 +24,7 @@ import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
 import { getJson, useFetched } from "./ui/useFetched";
+import { keepFocus } from "./ui/keepFocus";
 import { useFocusBack } from "./ui/useFocusBack";
 import { useLive } from "@/lib/useLive";
 import { useDraft, useDraftOwner, useEdit, type Edit } from "./useDraft";
@@ -81,7 +82,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
   /** The audience that was chosen, or "" until then. */
   const [audience, setAudience] = useState("");
   const [busy, setBusy] = useState(false);
-  const newButton = useRef<HTMLButtonElement>(null);
+  const newButton = useRef<HTMLButtonElement>(null), layout = useRef<HTMLDivElement>(null);
   const [panel, editButton, leaving] = useFocusBack();
   const { data, failed, reload, setData } = useFetched<Doc[]>(`/api/projects/${projectId}/docs?list=1${app ? `&app=${encodeURIComponent(app)}` : ""}`);
 
@@ -119,6 +120,16 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     setEditing((now) => (left && here ? { key: editorKey, app, id: page.id } : now?.id === id ? null : now));
     reload();
   }
+  /**
+   * The open page is deleted, and its own buttons go with it. The next page of the list has the keyboard, or **New page** when none is left (#card1795).
+   * >>> WHY its row in the list is given it first: that row is there until the list is read again, and hands on to the row beside it as it goes.
+   */
+  function handOn() {
+    const at = document.activeElement, row = layout.current?.querySelector<HTMLElement>('.docs-pages [aria-current="page"]');
+    if (at && at !== document.body && !panel.current?.contains(at)) return;       // the person has gone on
+    const to = docs.length > 1 && row ? row : newButton.current;
+    if (to) keepFocus(to, newButton);
+  }
   async function remove(id: string) {
     const from = window.location.href;
     const reply = await send("DELETE", `/api/docs/${id}?base=${encodeURIComponent(open?.updatedAt || "")}`);
@@ -126,7 +137,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
     // 404: somebody else deleted it before. The page is gone, as this person wanted.
     if (!reply.ok && reply.status !== 404) { toast(failure("The page was not deleted.", reply), "error"); return; }
     clearDrafts(owner, `doc/${id}`);
-    if (window.location.href === from) close();
+    if (window.location.href === from) { handOn(); close(); }
     reload();
   }
 
@@ -145,7 +156,7 @@ export function DocsTab({ projectId, docsIndex, defaultApp }: { projectId: strin
       </div>
 
       {failed?.stale && <LoadFailed what="The list of pages" {...failed} />}
-      <div className="two-pane docs-layout">
+      <div ref={layout} className="two-pane docs-layout">
         <DocPageList key={JSON.stringify([projectId, app, kind])} pages={data ? docs : undefined} selected={open?.id}
           onSelect={id => { opened.open(id); setEditing(null); }}>
           {kind === "user" && <Screenshots images={images.map(img => ({ name: screenshotPath(img.syncPath), url: imageUrl(img) }))} />}

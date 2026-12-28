@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { ArrowLeft, ChevronLeft, ChevronRight, FileDown, Pin, Plus, Trash2, X } from "lucide-react";
 import { clearDrafts } from "@/lib/drafts";
 import { plural } from "@/lib/fmt";
@@ -244,6 +244,14 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
     setDoc((doc, p) => { doc.tabs[p.tab].pages.push({ id: newPageId(), html: "", ...seed }); return { page: doc.tabs[p.tab].pages.length - 1 }; });
   };
   const addTag = (tag: string) => { update((w) => (w.tags.includes(tag) ? w : { ...w, tags: [...w.tags, tag] })); return true; };
+  /** The field for a tag. With 20 of them it is not there, and comes back as one goes: `takeFocus` gives it the keyboard then. */
+  const tagField = useRef<HTMLInputElement | null>(null);
+  const tagFieldIs = useCallback((el: HTMLInputElement | null) => { tagField.current = el; takeFocus(el); }, []);
+  /**
+   * >>> RULE: the keyboard goes to the field and never to the x of the next tag. An Enter that is held down would take all of them away (#card1795).
+   * >>> WHY only after a key (`detail` is 0): on a phone the field would open the keyboard over half of the note, with each tag that is taken out.
+   */
+  const removeTag = (tag: string, e: MouseEvent<HTMLElement>) => { if (e.detail === 0) keepFocus(tagField.current ?? e.currentTarget); update((w) => ({ ...w, tags: w.tags.filter((t) => t !== tag) })); };
 
   /** Brings what is typed so far to the server. Returns whether nothing is left. */
   async function write(asked: boolean): Promise<boolean> {
@@ -352,10 +360,10 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
       <div className="cluster">
         <span className="label">Tags</span>
         {d.tags.map((t) => (
-          <span key={t} className="tag">{t}<button type="button" aria-label={`Remove tag ${t}`} onClick={() => update((w) => ({ ...w, tags: w.tags.filter((x) => x !== t) }))}><X size={10} /></button></span>
+          <span key={t} className="tag">{t}<button type="button" aria-label={`Remove tag ${t}`} onClick={(e) => removeTag(t, e)}><X size={10} /></button></span>
         ))}
         {/* >>> WHY the sentence takes the keyboard: it went on to the last tag, and one more Enter took that tag away. */}
-        {d.tags.length < NOTE_LIMITS.tags ? <TagField label="Add a tag" onAdd={addTag} /> : <span ref={takeFocus} tabIndex={-1} className="meta">A note takes up to {NOTE_LIMITS.tags} tags.</span>}
+        {d.tags.length < NOTE_LIMITS.tags ? <TagField ref={tagFieldIs} label="Add a tag" onAdd={addTag} /> : <span ref={takeFocus} tabIndex={-1} className="meta">A note takes up to {NOTE_LIMITS.tags} tags.</span>}
       </div>
 
       {format === "doc" ? (

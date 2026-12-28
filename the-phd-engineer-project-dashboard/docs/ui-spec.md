@@ -412,13 +412,16 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - Contrast ≥ 4.5:1 for text (the tokens above satisfy this in both themes).
 - Targets ≥ 32px (≥ 40px on touch widths).
 - A button is switched off with `disabled` while its request runs, and the shell keeps the place of the keyboard: the button
-  has the focus again afterwards, or the next control of its row or list when it is gone (`ui/keepFocus.ts`).
+  has the focus again afterwards, or the next control of its row or list when it is gone (`ui/keepFocus.ts`). When the last row
+  goes with its whole list, the button has named who has it then: the field or the button that adds a new one.
+- A refusal stands under the field it is about. Any other one has a line of its own above the buttons of its form.
 - After a refused save the question **Someone changed … after you began** has the focus, unless the person is elsewhere by then.
 - A button that is off because there is nothing to save is `aria-disabled`, so that it keeps the focus after a save (#card1721).
 - A question that is answered gives the focus back to its button (`ConfirmButton`), and **All notes** to the note that was open.
   An editor that closes gives it back to the button that opened it (`ui/useFocusBack.ts`): the texts of a card, the pages in Docs,
   the text of a group, the words of a connection and the form **Connect a project** (**Connected projects**). The choice between two
-  texts (`OtherText`) hands on to the field below it.
+  texts (`OtherText`) hands on to the field below it. The field for a new name of a lane, a file or a folder does the same after
+  Enter and Escape, and not when the person leaves it: that saves too.
 - Overlays trap focus and restore it on close; Esc closes. An element with `tabindex="-1"` (a listbox
   option, an unselected tab) is not a Tab stop and is not counted as one by the trap.
 - Loading inside a page that is open: keep the previous content and show a small `Spinner` in the

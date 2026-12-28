@@ -4,7 +4,7 @@
   More than a hundred buttons are switched off while their request runs, and the browser then forgets the focus: Enter does
   nothing any more, and a screen reader loses its place. So the shell watches for all of them (`watchFocus`, AppShell.tsx).
   The button gets the focus back when it is switched on again. When it is gone by then, the next control of its row or list
-  has it.
+  has it. Where a list goes with its last row, nothing is beside it: the button names who has it then (`orElse`, #card1795).
 
   >>> RULE: nobody who has moved on is called back. A focus on something else and a press of the mouse both end it.
   >>> RULE: while nothing waits, only the attribute `disabled` is watched. A board with 300 cards changes all the time.
@@ -28,8 +28,10 @@ function beside(el: Element): HTMLElement[] {
 const canHave = (el: HTMLElement) => el.isConnected && !el.matches(":disabled") && el.tabIndex >= 0 && el.getClientRects().length > 0;
 const nobodyHasIt = () => !document.activeElement || document.activeElement === document.body;
 
-/** The control that is owed the focus, and what stood beside it while it was there. */
-let held: { el: HTMLElement; beside: HTMLElement[]; page: MutationObserver } | null = null;
+/** The `ref` of a control. */
+type Named = { readonly current: HTMLElement | null };
+/** The control that is owed the focus, what stood beside it while it was there, and who has it when that is gone too. */
+let held: { el: HTMLElement; beside: HTMLElement[]; orElse?: Named; page: MutationObserver } | null = null;
 
 function release() {
   held?.page.disconnect();
@@ -39,9 +41,9 @@ function release() {
 }
 function movedOn(e: Event) { if (e.target !== held?.el) release(); }
 
-function hold(el: HTMLElement) {
+function hold(el: HTMLElement, orElse?: Named) {
   release();
-  held = { el, beside: beside(el), page: new MutationObserver(settle) };
+  held = { el, beside: beside(el), orElse, page: new MutationObserver(settle) };
   held.page.observe(document.body, { subtree: true, childList: true });
   document.addEventListener("focusin", movedOn);
   document.addEventListener("pointerdown", release, true);
@@ -49,15 +51,15 @@ function hold(el: HTMLElement) {
 /** Gives the focus back, or on. It stays held after that: a list is often read again a moment later, without this row. */
 function settle() {
   if (!held || !nobodyHasIt()) return;
-  const { el } = held, to = el.isConnected ? [el] : held.beside;
+  const { el, orElse } = held, to = el.isConnected ? [el] : held.beside.concat(orElse?.current ?? []);
   to.find(canHave)?.focus({ preventScroll: true });
   if (!el.isConnected) release();
 }
 
-/** Gives `el` the focus, now or as soon as it is switched on. When it goes away, the control beside it has the focus. */
-export function keepFocus(el: HTMLElement) {
+/** Gives `el` the focus, now or as soon as it is switched on. When it goes away, the control beside it has the focus, and `orElse` when nothing is beside it. */
+export function keepFocus(el: HTMLElement, orElse?: Named) {
   el.focus({ preventScroll: true });
-  hold(el);
+  hold(el, orElse);
 }
 
 /**

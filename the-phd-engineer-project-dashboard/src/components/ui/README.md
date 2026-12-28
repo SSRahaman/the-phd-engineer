@@ -18,10 +18,10 @@ as a one-off inline style.
 | `Badge` | `tone?: "neutral" \| "accent" \| "ok" \| "warn" \| "danger"`, `children` |
 | `StatusDot` | `tone: "ok" \| "warn" \| "danger" \| "muted"`, `label`, `hideLabel?` |
 | `Field` | `label`, `hint?`, `error?`, one child control (gets `id` and the aria wiring) |
-| `TagField` | `label`, `onAdd: (tag) => boolean \| Promise<boolean>` — the small field behind the tags of a note or a file. Enter and leaving the field take the tag, and another window in front does not. It stays in the field until `onAdd` says yes |
+| `TagField` | `ref?`, `label`, `onAdd: (tag) => boolean \| Promise<boolean>` — the small field behind the tags of a note or a file. Enter and leaving the field take the tag, and another window in front does not. It stays in the field until `onAdd` says yes |
 | `Dialog` | `open`, `onClose`, `title`, `children`, `footer?` (primary first), `wide?` |
 | `Drawer` | `open`, `onClose`, `title`, `meta?`, `children`, `footer?`, `side?: "right" \| "left"` |
-| `MenuButton` | `label`, `items: { id, label, icon?, onSelect, disabled?, danger?, checked? }[]`, `children?`, `className?`, `align?`, `header?`, `showLabel?` |
+| `MenuButton` | `ref?` (the trigger, for `useFocusBack`), `label`, `items: { id, label, icon?, onSelect, disabled?, danger?, checked? }[]`, `children?`, `className?`, `align?`, `header?`, `showLabel?` |
 | `RelativeTime` | `iso`, `className?` — the one way a time is shown |
 | `CopyButton` | `text`, `label?` (text button when set, icon button otherwise), `name?` |
 | `Pager` | `page`, `pages`, `hrefFor(page)`. Server-safe. |
@@ -65,6 +65,10 @@ form without it (#card1720). The browser forgets the focus of a button that is s
 | It is gone, as after **Restore** in the Bin | The next control of its row, else of the row below or above. Never of another panel |
 | It went away without waiting for anything, as **Cancel** under **Access → Sign-in**, **Clear** on the **Skills** page, **Discard** in a note and **Use it** under **Code → Git** | The same. Such a button calls `keepFocus(e.currentTarget)` as it is pressed (#card1721) |
 | **Cancel**, **Discard**, Escape or a save closed an editor or a form, as **Add card** on a board | The button that opened it (`useFocusBack`). Under **Settings → Git credentials** that is **Add account**, or **Update access** of the row |
+| The last row took its whole list along, as on the **Roadmap** and under **Access → People → Invitations** | What the button has named: `orElse` of `ConfirmButton`, or of `keepFocus`. It is a `ref`: the field **New roadmap item**, the button **Invite person** (#card1795) |
+| Enter or Escape closed the field for a new name, of a lane and of a file or folder in the **Drive** | The button that opened it (`useFocusBack`, #card1795). Leaving the field saves too, and calls nobody back. Enter needs `preventDefault`, or the same press opens the menu or the field again |
+| The open page of **Docs** was deleted | The next page in the list, or **New page** after the last one (#card1795) |
+| The **x** took a tag out of a note | The field **Add a tag**, also when it only comes back with that. Never the **x** of the next tag: an Enter that is held down would take all of them away. Only after a key: on a phone the field would open the keyboard (#card1795) |
 | The last tag that fits took the field for tags away, in a note | The sentence that stands there then, with `ref={takeFocus}` and `tabIndex={-1}`. The next control is the **x** of that tag, and one more Enter took it away (#card1797) |
 | A question stands in its way: someone changed the text meanwhile (`OtherText`) | The question. Its box is `ref={takeFocus}` with `tabIndex={-1}` (#card1721). Of several questions, as in the form of a project, the first has it, and an answer hands on to the next |
 | Nothing is left to save, as in **Settings**, after **Grant view access**, **Enable auto-sync** and **Open pull request** | The button. It is dimmed with `aria-disabled` and not switched off, and the save does nothing then |
@@ -76,7 +80,8 @@ keyboard was on nothing after the last entry of Memory was removed.
 `keepFocus(el)` does the same for a button that is new on the page: `ConfirmButton` after its question, and whatever opened a dialog.
 `useFocusBack` holds its button in the same way, as in `PromptButton` after its field: an SOP step that Claude deleted goes as its editor closes.
 A product under **Settings → Resources** stands in place of the list: `takeFocus` on **All products** has the keyboard, and the same product
-in the list has it again afterwards.
+in the list has it again afterwards. `takeFocus` gives it only to who was held: the field of **Add product** goes with the list too, so
+`PromptButton` holds it on Enter, as `TagField` does (#card1795).
 It also stands in a button that goes away as it is pressed: the choice between two texts (`OtherText`).
 While nothing waits, only the attribute `disabled` is watched. On a board with 300 cards that is nine short calls for a search, three
 refreshes and an opened card (measured on 28 December 2026).

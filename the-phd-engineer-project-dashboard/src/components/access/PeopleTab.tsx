@@ -1,5 +1,5 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import { fmtDate } from "@/lib/fmt";
 import { useRefresh } from "@/lib/useRefresh";
@@ -49,6 +49,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
   const [busy, setBusy] = useState("");
   const [viewing, setViewing] = useState<Person | null>(null);
   const [naming, setNaming] = useState<Person | null>(null);
+  const inviteButton = useRef<HTMLButtonElement>(null);   // has the keyboard when the last invitation goes, whoever revoked it (#card1795)
   const refresh = useRefresh();   // the own name stands in the frame around the page too
   const users = people.data?.users ?? [];
   const pending = invites.data?.invites ?? [];
@@ -104,7 +105,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
   return (
     <div className="stack-lg">
       <Section title="People" what="The people" loaded={people.loaded} failed={people.failed} failure={failure} isEmpty={users.length === 0}
-        action={<button type="button" className="btn btn-primary" onClick={() => setInviting(true)}><Plus size={14} aria-hidden /> Invite person</button>}
+        action={<button ref={inviteButton} type="button" className="btn btn-primary" onClick={() => setInviting(true)}><Plus size={14} aria-hidden /> Invite person</button>}
         empty={<p className="muted">Nobody has an account yet.</p>}>
         <ul className="list">
           {users.map((u) => (
@@ -145,7 +146,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
                 </span>
               </span>
               <span className="row-end">
-                <ConfirmButton className="btn btn-sm btn-danger" question="Revoke this invitation?" confirmLabel="Revoke" onConfirm={() => void revokeInvite(i)}>Revoke</ConfirmButton>
+                <ConfirmButton className="btn btn-sm btn-danger" question="Revoke this invitation?" confirmLabel="Revoke" orElse={inviteButton} onConfirm={() => void revokeInvite(i)}>Revoke</ConfirmButton>
               </span>
             </li>
           ))}

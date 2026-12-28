@@ -2,7 +2,7 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { NOTE_LIMITS, type NoteDoc } from "../src/lib/noteDoc";
 import { noteFields, noteTooLong, type NoteBody } from "../src/lib/noteFields";
-import { fresh, labelled, load, refuse, saying, server, shown, told, typing, type El } from "./screen";
+import { control, fresh, labelled, load, on, refuse, saying, server, shown, told, typing, type El } from "./screen";
 
 /*
   The editor of a note (#card1796): why it is not saved stands there until it is, no button makes more than a note holds, and what is
@@ -78,9 +78,30 @@ test("no button makes a tab, a page or a tag more than a note holds, and the pag
   assert.equal(find(saying("Tab")), undefined);
   assert.ok(find(pages), "the new tab has room for pages");
   // What is taken out makes room again.
-  await go(() => get(labelled("Remove tag last"), "the tag").props.onClick());
+  await go(() => get(labelled("Remove tag last"), "the tag").props.onClick({ detail: 1, currentTarget: control() }));
   await go(() => get((el) => String(el.props.question).startsWith("Delete the tab"), "Delete tab").props.onConfirm());
   assert.ok(find(tag) && find(saying("Tab")));
+  await leave();
+});
+
+test("a tag that is taken out leaves the keyboard in the field for tags, also when the field comes back with it, and never on the next tag (#card1795)", async () => {
+  for (const many of [3, NOTE_LIMITS.tags]) {
+    const { find, get, go, leave } = await opened({ tags: Array.from({ length: many }, (_, i) => `t${i}`) });
+    const field = () => find(labelled("Add a tag"))?.props, input = control(), x = control();
+    assert.equal(!!field(), many < NOTE_LIMITS.tags);
+    field()?.ref(input);
+    on.keyboard = x;
+    await go(() => get(labelled("Remove tag t1"), "the tag").props.onClick({ detail: 0, currentTarget: x }));
+    if (many === NOTE_LIMITS.tags) { on.keyboard = null; field()!.ref(input); }      // the x is gone, and the field is new on the page
+    assert.equal(on.keyboard, input, `${many} tags`);
+    assert.equal(find(labelled("Remove tag t1")), undefined);
+    await leave();
+  }
+  // Nobody pressed an x: the title has the keyboard as the note opens. And a finger on an x opens no keyboard on a phone.
+  const { get, go, leave } = await opened({ tags: ["one"] }), title = control();
+  on.keyboard = title; get(labelled("Add a tag"), "the field").props.ref(control());
+  await go(() => get(labelled("Remove tag one"), "the tag").props.onClick({ detail: 1, currentTarget: control() }));
+  assert.equal(on.keyboard, title);
   await leave();
 });
 

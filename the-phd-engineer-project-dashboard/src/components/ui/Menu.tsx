@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Check } from "lucide-react";
 
@@ -29,7 +29,9 @@ export interface MenuAction {
 
 interface Placement { top?: number; bottom?: number; left?: number; right?: number; maxHeight: number }
 
-export function MenuButton({ label, items, children, className = "icon-btn", align = "end", header, showLabel = false }: {
+export function MenuButton({ ref, label, items, children, className = "icon-btn", align = "end", header, showLabel = false }: {
+  /** The trigger, for `useFocusBack`. */
+  ref?: Ref<HTMLButtonElement>;
   /** Accessible name of the trigger (and its visible text when `showLabel`). */
   label: string;
   items: readonly MenuAction[];
@@ -43,6 +45,7 @@ export function MenuButton({ label, items, children, className = "icon-btn", ali
 }) {
   const [at, setAt] = useState<Placement | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(ref, () => trigger.current!, []);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const open = at !== null;
