@@ -26,6 +26,8 @@ import { laterServices, linkNew, openPoints } from "../upkeep.mjs";
 /** Who the dashboard says this token belongs to — its text, made safe to print. */
 const whoIs = (me) => printable(me?.user?.name || me?.user?.email || me?.name || "this token");
 
+/** On a branch from before the link (`onlyOnBranch`): why it works without the file. */
+const byBranch = (link) => `    link        from ${branchOf(link)}. This branch has no ${LINK_FILE}, and it needs none`;
 /** The command that links this folder. A bench is one project with all its apps, and only `--all` takes them along. */
 const linkCommand = (cwd, env) => masterFolder(cwd, env).then((m) => (m.bench ? "phd link --all" : "phd link"), () => "phd link");
 
@@ -66,11 +68,13 @@ export async function status(argv, { env, cwd }) {
 
   const { link, reason, found } = activeLink(cwd, cfg, env);
   if (!link) {
-    say(`  this folder ${reason === "other-dashboard" ? warn(`linked to another dashboard (${shownUrl(found.url)})`) : dim("not linked")}  → ${b(found ? "phd link" : await linkCommand(cwd, env))}\n`);
+    const elsewhere = reason === "other-dashboard" ? warn(`linked to another dashboard (${shownUrl(found.url)})`) : null;
+    if (onlyOnBranch(found)) say(`  this folder ${elsewhere ?? dim("linked by another branch, and Git did not say in time to which project")}\n${byBranch(found)}\n`);
+    else say(`  this folder ${elsewhere ?? dim("not linked")}  → ${b(found ? "phd link" : await linkCommand(cwd, env))}\n`);
   } else {
     const p = state.projects[link.project] ?? {};
     say(`  this folder ${b(printable(p.name ?? link.project))}${p.ref ? dim(` #${printable(p.ref)}`) : ""}  ${dim(link.root)}`);
-    if (onlyOnBranch(link)) say(`    link        from ${branchOf(link)}. This branch has no ${LINK_FILE}, and it needs none`);
+    if (onlyOnBranch(link)) say(byBranch(link));
     const asked = await askHere({ api: me && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
     if (asked.gone) say(`    ${bad(GONE.what)}\n      ${GONE.way}`);      // a link that leads nowhere looks right from here
     say(`    index       ${ago(p.indexedAt)}`);

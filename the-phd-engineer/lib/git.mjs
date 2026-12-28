@@ -317,7 +317,7 @@ const moment = { began: 0, left: 0, said: new Map() };
 
 /**
  * For a folder that has the file `name` not: the branches of its repository that have it, `[{ branch, text, usual }]`, the newest first. `usual`: the
- * one that the others are made from. Empty: none has it, or it was taken out here, in this folder or by a commit that those branches do not have.
+ * one that the others are made from. Empty: none has it, or it was taken out: in this folder, by a commit of this branch, or by one of the usual branch.
  * Null: Git does not say.
  *
  * >>> RULE (#card1798): all folders that are asked about within 5 seconds share one second, and an answer counts for these 5 seconds. A hook asks
@@ -350,10 +350,12 @@ function askBranches(root, name, until) {
   const first = refs.flatMap(([, to]) => (to ? [to, to.replace(/^refs\/remotes\/[^/]+\//, "refs/heads/")] : [])), usual = first.length ? first : ["refs/heads/main", "refs/heads/master"];
   const out = ask(["cat-file", "--batch"], ["HEAD", ...tips].map((at) => `${at}:${name}\n`).join(""));
   if (!out) return null;
-  const [here, ...there] = texts(out), have = here === null ? tips.map((ref, i) => ({ ref, text: there[i] ?? null })).filter((b) => b.text !== null) : [];
+  const [here, ...there] = texts(out), ends = tips.map((ref, i) => ({ ref, text: there[i] ?? null })), have = here === null ? ends.filter((b) => b.text !== null) : [];
   if (!have.length) return [];
+  // >>> WHY the usual branch as well: who takes a link out does it there, for everybody. One forgotten branch that still has the file brought it back in each older one
+  const without = ends.filter((b) => b.text === null && usual.includes(b.ref)).map((b) => b.ref);
   // `--ignore-missing`: a new branch without a commit has no HEAD
-  const taken = ask(["rev-list", "-1", "--ignore-missing", "--stdin"], ["HEAD", ...have.map((b) => `^${b.ref}`), "--", name, ""].join("\n"));
+  const taken = ask(["rev-list", "-1", "--ignore-missing", "--stdin"], ["HEAD", ...without, ...have.map((b) => `^${b.ref}`), "--", name, ""].join("\n"));
   if (!taken) return null;
   return taken.length ? [] : have.map(({ ref, text }) => ({ branch: ref.replace(/^refs\/(heads|remotes)\//, ""), text, usual: usual.includes(ref) }));
 }

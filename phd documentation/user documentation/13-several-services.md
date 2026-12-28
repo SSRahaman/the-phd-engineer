@@ -355,7 +355,7 @@ In the project of a bench, **Code → Frappe** also shows the other projects of 
 
 A conversation belongs to the project of the folder in which you started it. `phd sync` sends those of the folder you are in, and `phd sync --all` those of every linked folder. Claude knows the other services and tells you when a change here needs one there. It does not edit another service unless you ask.
 
-**On an older branch there is nothing to do.** A **branch** is a separate line of work in one repository. If you go to one that began before you linked the service, the file `.phd.json` is not in the folder. The service keeps its project all the same: Claude works with its rules and its board, and the conversation is saved there. `phd status` in that folder says from which branch the link comes.
+**On an older branch there is nothing to do.** A **branch** is a separate line of work in one repository. If you go to one that began before you linked the service, the file `.phd.json` is not in the folder. The service keeps its project all the same: Claude works with its rules and its board, and the conversation is saved there. Only pages wait: what you write in the folder `phd documentation` on the older branch reaches the dashboard after that work is merged into the newer branch. `phd status` in that folder says from which branch the link comes.
 
 **If Claude Code asks about an account before a push**, Claude wants to send code with another account than you chose. The question names both. Say no, and tell Claude to run the command that stands in the question. If the other account is right, say yes.
 

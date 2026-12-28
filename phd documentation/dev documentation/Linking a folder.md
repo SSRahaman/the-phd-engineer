@@ -39,24 +39,26 @@ The two folders are compared by their number on the disk, not by name. A Mac ope
 | --- | --- |
 | This computer has no note of a link in the folder | Nothing changes, and Git is not asked. A service without a project of its own and an app of a bench are such folders, the common case |
 | The commit that is checked out has the file, or a commit of this branch took it out | Somebody took the link out here. That counts, as before |
+| The usual branch took it out, and another branch still has it. The usual one is what the others are made from: `origin/HEAD`, else `main` or `master` | It was taken out for everybody, so this counts on each older branch too. Else one forgotten branch would bring the link back there |
 | No branch has the file | The same |
 | One or more branches have it, `origin/…` too | The one that names the project of the note, else the newest. What it says is checked like a file on the disk, so nothing is sent when it names another dashboard |
 | That branch names the project of the folder around | The folder has no link of its own: a worktree, or an app with the `.phd.json` of its bench |
 | Git does not answer in time | The note. A folder that stands only in the list of the last code index is not linked for that moment, and it never counts for the folder around |
 
-**The note** is the link in `state.json` (`links`), or `apart` of the project around it: the folders that its last code index left out because they had a link of their own. For a bench that list has its linked apps too. In a second working copy (`git worktree`) the note of the repository's own folder counts. A folder that this computer never linked and never indexed is unknown, and there everything is as before.
+**The note** is the link in `state.json` (`links`), or `apart` of the project around it: the folders that its last code index left out because they had a link of their own. For a bench that list has its linked apps too. It names the project that was used in this folder last, so when two branches name two projects, that one counts. In a second working copy (`git worktree`) the note of the repository's own folder counts. A folder that this computer never linked and never indexed is unknown, and there everything is as before.
 
-**Why the note comes first:** nothing before the request of a hook may wait for Git, because Git on a disk in the network can need longer than the whole hook has (#card1715). With a note Git gets one second, for all folders that are asked about within 5 seconds (`onBranches` in `lib/git.mjs`). On a normal disk it needs 0.05 s. A Git hook that starts `phd` sets `GIT_DIR`, and Git would speak of that repository then, so this question goes without it (`gitEnvHere`).
+**Why the note comes first:** nothing before the request of a hook may wait for Git, because Git on a disk in the network can need longer than the whole hook has (#card1715). With a note Git gets one second, for all folders that are asked about within 5 seconds (`onBranches` in `lib/git.mjs`). On a normal disk it needs 0.05 s. The start of a session asks only about the folders of its own product. For the others on this computer the note counts, because with an old branch in thirteen services each start took 0.4 s longer, also in a folder that has nothing to do with them. A worktree that Claude Code made inside the folder gets the answer of that folder, without Git. A Git hook that starts `phd` sets `GIT_DIR`, and Git would speak of that repository then, so this question goes without it (`gitEnvHere`).
 
 **Nothing is written into the folder there** (`onlyOnBranch`). `git switch` stops with “The following untracked working tree files would be overwritten by checkout” at each file that Git does not know here and the other branch has, also when both say the same. So `.phd.json`, `.phd/SOP.md`, the line in `CLAUDE.md`, `.gitignore` and the pages wait for the other branch. Claude has the rules and the cards from the brief. The conversation, the state of Git and the code index go to the project of the folder, as on every other branch.
 
 | Command | On such a branch |
 | --- | --- |
 | `phd status`, `phd doctor` | Say from which branch the link comes |
-| `phd link` | Says that the folder is linked already, by which branch, and how the file gets here: `git merge main` |
+| `phd link` | Says that the folder is linked already, by which branch, and how the file gets here: `git merge main`. It also says that this brings all other work of that branch, because nobody wants that in an old release branch by surprise |
 | `phd link --all` | Says the same in the list, and links the others |
 | `phd unlink`, `phd link --unlink` | Change nothing. The link goes only on the branch that has it |
-| `phd docs sync` | Says how the file gets here. The automatic sync waits without a word |
+| `phd docs sync` | Says the same, and that the pages wait until that branch is checked out. The automatic sync waits without a word |
+| Every other command in a folder that is linked to another dashboard | Names the branch whose file says so. `phd link` would change nothing here, so it is named for that branch |
 
 ## An app never takes the place of its bench
 
@@ -322,7 +324,7 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 
 `the-phd-engineer/test/unlink.test.mjs` covers `phd unlink`: every reason for which a project stays out of the Bin, the files of the person byte for byte, a run that is killed before and after every single write for each answer, and that a folder stays taken out. `test/questions.test.mjs` has Ctrl+C and Ctrl+D at its questions.
 
-`the-phd-engineer/test/older-branch.test.mjs` covers a branch from before the link, with real repositories: the hooks, `phd sync`, every command, a client's folder, a bench, a worktree, a branch that only the server has, a link that somebody took out, a Git that does not answer, and that no Git runs for a folder without a note.
+`the-phd-engineer/test/older-branch.test.mjs` covers a branch from before the link, with real repositories: the hooks, `phd sync`, every command, a client's folder, a bench, a worktree, a branch that only the server has, a link that somebody took out, also on the usual branch only, a Git that does not answer, and that no Git runs for a folder without a note, for a worktree of Claude Code, and for the folders of another product.
 
 `the-phd-engineer/test/new-service.test.mjs` covers a service that comes later: what is new and what is not, who hears it and how often, what Claude is told, a slow Git, and a `state.json` that is gone.
 

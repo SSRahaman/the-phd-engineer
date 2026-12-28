@@ -6,7 +6,7 @@ import { clientFor } from "../client.mjs";
 import { loadConfig, requireLogin, shownUrl } from "../config.mjs";
 import { isRegistered, registerDevice } from "../device.mjs";
 import { err, Fail, warn } from "../log.mjs";
-import { activeLink } from "../project.mjs";
+import { activeLink, branchOf, onlyOnBranch } from "../project.mjs";
 import { readState } from "../state.mjs";
 
 /** → `{ cfg, api }`, or a Fail that says exactly what to run. */
@@ -25,8 +25,9 @@ export async function withDevice({ env, cwd }, cfg, api) {
 export function linked({ env, cwd }, cfg) {
   const { link, reason, found } = activeLink(cwd, cfg, env);
   if (link) return link;
+  const away = onlyOnBranch(found);      // `phd link` changes nothing on this branch then
   // >>> the other URL came from a file in the repository: name it, never hand it over as the command to run
-  if (reason === "other-dashboard") throw new Fail(`this folder's .phd.json names another dashboard (${shownUrl(found.url)}) — this machine is signed in to ${cfg.url}`, { fix: `phd link     (link this folder to a project on ${cfg.url})\n       To use the other dashboard instead, sign in to it only if you know it is your team's: phd login --url <that dashboard>` });
+  if (reason === "other-dashboard") throw new Fail(`this folder's .phd.json ${away ? `on ${branchOf(found)} ` : ""}names another dashboard (${shownUrl(found.url)}) — this machine is signed in to ${cfg.url}`, { fix: `phd link     (link this folder to a project on ${cfg.url}${away ? ". Run it on that branch" : ""})\n       To use the other dashboard instead, sign in to it only if you know it is your team's: phd login --url <that dashboard>` });
   throw new Fail("this folder is not linked to a dashboard project", { fix: "phd link" });
 }
 

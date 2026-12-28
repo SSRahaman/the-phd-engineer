@@ -346,7 +346,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     Object.assign(report,{git:true,branch:git.branch,commit:git.head});
     // The code is for a caller that says it in its own words: a submodule stands on no branch after every clone, and that is no fault (#card1610).
     const stop = message => { throw Object.assign(new Error(message),{code:"branch"}); };
-    if (onlyOnBranch(link)) stop(`The link of this folder is on ${branchOf(link)}, not on this one, so its pages wait. To bring it here, ${bringsLink(link)}. Then run phd docs sync.`);
+    if (onlyOnBranch(link)) stop(`The link of this folder is on ${branchOf(link)}, not on this one, so its pages wait until you are on that branch. To bring it here, ${bringsLink(link)}. Then run phd docs sync.`);
     if (!git.branch) stop("No branch is checked out in this folder, so its pages wait. Check one out, such as git switch main, and run phd docs sync.");
     if (!git.safe && !accept) stop("Git branch or history changed. Return to the linked branch or review and run phd docs pull --accept-cloud.");
     const contextPath = path.join(location,"context.json");

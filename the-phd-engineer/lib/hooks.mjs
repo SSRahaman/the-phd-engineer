@@ -255,7 +255,10 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     try { goesOn(env, state, sessionId); } catch (e) { debug("goes on:", e?.message); }      // a full disk must not cost the brief
     // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
     const look = !unknown && (!backgroundSync(env) || waitingSessions(state, cfg, { env, except: sessionId, most: 1 }).length > 0);
-    const links = knownLinks(state, cfg, env);      // once for all below: it reads a file in every linked folder
+    // Once for all below: it reads a file in every linked folder. >>> WHY Git only about the ones in this product: with an old branch in each of its
+    // services, every session on this computer waited for them, also in a folder that has nothing to do with it (#card1798).
+    const product = (dir) => { const up = activeLink(path.dirname(dir), cfg, env).link; return up && up.root !== dir ? product(up.root) : dir; }, top = product(root);
+    const links = knownLinks(state, cfg, env, (dir) => holds(top, dir));
     // >>> The skills question travels WITH the brief request, not before it: the brief is what the
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
