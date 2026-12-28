@@ -124,9 +124,14 @@ async function indexTarget(root, { facet, app, frappeApp, isOther }) {
   };
 }
 
-/** The apps and sites of a bench, as `scanBench` read them. */
+/**
+ * The apps and sites of a bench, as `scanBench` read them.
+ * >>> RULE (#card1797): an app that is linked to another dashboard stands there with its name, version, branch and address. The folders in it stay
+ * here, like its commits and changed files (`repoState` in lib/git.mjs).
+ */
 export async function pushBench({ api, cfg, env = process.env, root, projectId, facet, timeoutMs = 120_000 }) {
-  heardApp(env, projectId, await api.put(`/api/projects/${encodeURIComponent(projectId)}/facets/frappe`, { ...who(cfg), data: facet }, { timeoutMs }));
+  const apps = facet.apps.map((a) => (onOtherDashboard(path.join(root, "apps", a.name), cfg.url) ? { ...a, modules: [] } : a));
+  heardApp(env, projectId, await api.put(`/api/projects/${encodeURIComponent(projectId)}/facets/frappe`, { ...who(cfg), data: { ...facet, apps } }, { timeoutMs }));
   told(env, projectId, root, { bench: benchMark(facet) });
 }
 

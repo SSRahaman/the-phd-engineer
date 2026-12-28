@@ -141,10 +141,13 @@ test("the next phd index and phd git follow the project app that was chosen in t
 });
 
 test("the code of an app with a project of its own never goes to the bench, also when it is the project app or the only one", async () => {
-  const { bench, env, project, run, index } = await linkedBench("A client's app inside");
+  const { bench, env, project, run, index, facet } = await linkedBench("A client's app inside"), inList = () => facet().apps.find((a) => a.name === "sales_app");
   const elsewhere = (name) => writeTree(path.join(bench, "apps", name), { ".phd.json": JSON.stringify({ project: "p_client", url: "https://client.example.com" }) });
+  await run("index");
+  assert.deepEqual(inList().modules, ["api"]);
   project.frappeApp = "sales_app"; elsewhere("sales_app");
   await run("index");
+  assert.deepEqual([inList().branch, inList().modules], ["main", []], "the list of the bench names the app of another dashboard, and not what is in it");
   assert.equal(index().root, path.join(bench, "apps", "hr_tools"), "the other one is what the bench has");
   elsewhere("hr_tools");
   const said = await run("index");
