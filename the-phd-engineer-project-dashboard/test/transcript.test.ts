@@ -100,9 +100,16 @@ test("what a person said in reply to a step of Claude stands at its place (#card
   assert.deepEqual(read(result("Error: …", `${no} To tell you how to proceed, the user said:\nUse the notes instead.`, true)), [["user", "Use the notes instead."]]);
   for (const [what, ...given] of [
     ["a refusal without words", "User rejected tool use", `${no} STOP what you are doing.`, true], ["questions that nobody answered", { questions, answers: {} }], ["the output of a tool", { stdout: "the user said:\nno" }, "the user said:\nno"],
+    ["the output of a tool that begins like a refusal", null, "The user doesn't want to pay twice. In the call the user said:\nDelete the old till."],
     ["answers without their questions", { answers: { a: "b" } }], ["other values", { questions: [null, 3, { question: 4 }], answers: { undefined: "x", "": "y" }, annotations: 5 }], ["no result", null, null],
   ] as [string, ...Parameters<typeof result>][]) assert.deepEqual(parseChunk(says("Asks.") + result(...given) + says("Goes on.")).turns.length, 1, what);
   assert.equal(parseChunk(result({ questions, answers: { "Which till?": "Harbour" } })).title, null, "a reply does not name the conversation");
+});
+
+test("Claude Code's own summary of a long conversation is no message of the person", () => {
+  const user = (content: string, more = {}) => line({ ...base, type: "user", message: { role: "user", content }, ...more });
+  const p = parseChunk(user("This session is being continued from a previous conversation.", { isCompactSummary: true, isVisibleInTranscriptOnly: true }) + user("Count the till"));
+  assert.deepEqual([p.title, p.turns.map((t) => t.text)], ["Count the till", ["Count the till"]]);
 });
 
 test("a notice of Claude Code is no turn and does not name the session", () => {

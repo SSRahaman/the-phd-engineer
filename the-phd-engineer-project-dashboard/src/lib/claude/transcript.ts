@@ -122,7 +122,7 @@ const REFUSED = /^The user doesn't want to [^\n]*the user said:\n/;
 function saidInResult(e: Record<string, unknown>): string {
   const content = (e.message as { content?: unknown } | undefined)?.content;
   for (const b of Array.isArray(content) ? content as Block[] : []) {
-    const words = b?.type === "tool_result" ? str(b.content) : "";
+    const words = b?.type === "tool_result" && b.is_error === true ? str(b.content) : "";
     if (REFUSED.test(words)) return words.replace(REFUSED, "").trim();
   }
   const { questions, answers, annotations } = (e.toolUseResult ?? {}) as { questions?: unknown; answers?: unknown; annotations?: unknown };
@@ -218,7 +218,8 @@ export function parseChunk(chunk: string): ParsedChunk {
     // Before the side-chain check: a skill a sub-agent loaded was used in this project all the same.
     if (e.type === "assistant") asked.push(...skillCalls(message?.content));
     else if (e.type === "user") for (const call of failedCalls(message?.content)) failed.add(call);
-    if (e.isSidechain === true || e.isMeta === true) continue;
+    // The last of the three is Claude Code's own summary, which takes the place of what came before when a conversation gets too long.
+    if (e.isSidechain === true || e.isMeta === true || e.isCompactSummary === true) continue;
 
     const uuid = storable(str(e.uuid), 80) || null;
     const said = e.type === "user" ? message?.content : sentMeanwhile(e);

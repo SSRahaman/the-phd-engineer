@@ -9,11 +9,11 @@
  * both. Its test (test/asked.test.ts) runs both on the same prompts.
  */
 
-/** Claude Code puts a pasted text between two lines of its own. */
-const PASTE_MARK = /^<(\/?)pasted_content id="([^"\n]*)">(?:\n|$)/gm;
+/** Claude Code puts a pasted text between two lines of its own. The first of them can also name a file. */
+const PASTE_MARK = /^<(\/?)pasted_content id="([^"\n]*)"(?: path="[^"\n]*")?>(?:\n|$)/gm;
 /** The first line of a project's whole prompt, also behind a command (`/name # …`), and the line of its part 2 (the second form is from before 0.3.9). */
 const WHOLE_PROMPT = /^(\/[\w:.-]+[ \t]+)?# .*standing prompt[ \t]*$/im;
-const PART_2 = /^_____\n## 2(?:\. Request| — Requirements \/ Query \/ Fix)\n/m;
+const PART_2 = /^_____\n## 2(?:\. Request| — Requirements \/ Query \/ Fix)[ \t]*\n/m;
 const LEFT_EMPTY = /^_\((?:describe the request, or paste a card|nothing specified yet)\)_$/;
 /** For the log, in place of words: a whole prompt was sent, and nobody had written a request in it. */
 export const NOTHING_ASKED = "(the whole prompt of the project, with nothing under 2. Request)";
@@ -41,7 +41,7 @@ function requestIn(text) {
   const first = WHOLE_PROMPT.exec(text), head = first && PART_2.exec(text);
   if (!head || head.index < first.index) return null;
   const rest = `\n${text.slice(head.index + head[0].length)}`;      // so that the border counts when nothing is left between the two
-  // A request can hold such a border itself: the one in front of part 3 is the end, if part 3 still has its heading.
+  // A dashboard before 0.3.9 left a border in the request as it was: the one in front of part 3 is the end, if part 3 still has its heading.
   const end = [rest.indexOf("\n_____\n## 3 "), rest.indexOf("\n_____\n")].find((i) => i >= 0) ?? rest.length;
   const request = rest.slice(0, end).trim();
   return { before: text.slice(0, first.index + (first[1]?.length ?? 0)).trim(), request: LEFT_EMPTY.test(request) ? "" : request };
@@ -62,6 +62,7 @@ export function askedIn(prompt, room) {
     return { text: words && `${words}\n`, pasted: false };
   });
   const all = parts.map((p) => p.text).join("");
+  if (!all.trim()) return WHOLE_PROMPT.test(prompt) ? "" : all;      // the empty lines around a paste are no words
   if (all.trim().length <= room) return all;
   const [own, pasted] = [false, true].map((which) => parts.filter((p) => p.pasted === which).map((p) => p.text).join("").trim());
   return own && pasted ? `${own}\n\n${pasted}` : all;

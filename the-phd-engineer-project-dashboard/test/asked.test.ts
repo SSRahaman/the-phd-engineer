@@ -39,10 +39,15 @@ const CASES: [string, string, string][] = [
   ["the form of an older dashboard", older("Add a Print button"), "Add a Print button"],
   ["words before and after it", `Answer only.\n${paste("1", whole("Is this right?"))}\nIn two sentences.`, "Answer only.\nIs this right?\nIn two sentences."],
   ["words before it, without the two lines", `Answer only.\n\n${whole("Is this right?")}`, "Answer only.\n\nIs this right?"],
-  ["a border in the request", paste("1", whole("First\n_____\nSecond")), "First\n_____\nSecond"],
+  ["a border in the request, and part 3 in words of their own", paste("1", whole("First\n_____\nSecond", "Tell me what you tried.")), "First\n______\nSecond"],
+  ["a whole prompt quoted in the request", paste("1", whole(`This was sent:\n${whole("Old words")}\nWhy did nothing happen?`)).replaceAll(RULES, "Read."), `This was sent:\n${whole("Old words").replaceAll(RULES, "Read.").replace(/^_____$/gm, "______")}\nWhy did nothing happen?`],
+  ["a border in the request, from an older dashboard", paste("1", whole("Two blocks").replace("Two blocks", "First\n_____\nSecond")), "First\n_____\nSecond"],
   ["part 3 in words of their own", paste("1", whole("Add a button", "Tell me what you tried.")), "Add a button"],
   ["the request beside a long error", `${paste("1", error)}\n${paste("2", whole("Mend this error"))}`, `Mend this error\n\n${error}`],
   ["no request in it", paste("1", whole("")), ""],
+  ["the same as the window of Claude Code hands it over, with empty lines around it", `\n\n${paste("4b05", whole(""))}\n`, ""],
+  ["a blank behind the heading of part 2", paste("1", whole("Add a **Print** button").replace("## 2. Request\n", "## 2. Request \n")), "Add a **Print** button"],
+  ["a paste that lies in a file", `${paste("1", error).replace('id="1">', 'id="1" path="/tmp/paste.txt">')}\nWhy does this fail?`, `Why does this fail?\n\n${error}`],
   ["no request in it, and words below", `${paste("1", whole(""))}\nFix the login`, "Fix the login"],
   ["no request in it, and nobody can tell what follows", whole(""), whole("")],
   ["the whole prompt behind a command, where nothing marks a paste", `/till ${whole("Count the harbour")}`, "/till\n\nCount the harbour"],
@@ -59,6 +64,10 @@ test("the words of the person come first, and a whole prompt counts as the reque
   for (const [name, prompt, words] of CASES) {
     assert.equal(askedIn(prompt, 2000).trim(), words.trim(), name);
     assert.equal(agent.askedIn(prompt, 2000), askedIn(prompt, 2000), `phd: ${name}`);
+  }
+  for (const read of [askedIn, agent.askedIn]) {
+    assert.equal(read(`\n\n${paste("1", whole(""))}\n`, 2000), "", "nothing at all: then the log says that nobody asked anything");
+    assert.notEqual(read(paste("1", "   "), 2000), "", "a paste of blanks was no whole prompt");
   }
   assert.equal(agent.NOTHING_ASKED, NOTHING_ASKED);
   assert.equal(withoutPasteMarks(`Why?\n${paste("1", "exit 1")}\nNow`), "Why?\nexit 1\nNow");
@@ -80,6 +89,7 @@ test("every whole prompt that the dashboard writes gives its request back", asyn
     for (const app of [undefined, "till", "hr_tools"]) assert.equal(askedIn(await composePrompt(project.id, "Add a field", app), 2000).trim(), "Add a field", `${name}, ${app}`);
     const md = await (await template(new Request("http://localhost/x?format=md"), { params: Promise.resolve({ id: project.id }) })).text();
     assert.ok(md.includes(requestPart("")), "the empty form has the same part 2");
+    assert.equal(askedIn(md.replace(requestPart(""), requestPart("Add a field")), 2000).trim(), "Add a field", "and what somebody writes into it is found");
   }
 });
 
@@ -91,7 +101,7 @@ test("the log shows the request also when an older phd sends the first 8,000 cha
     return (await store.listLog(project.id, 1))[0]?.action;
   };
   assert.equal(await log(whole("complete all the pending cards").slice(0, 8000)), "Asked Claude: complete all the pending cards");
-  assert.equal(await log(paste("1", whole(""))), `Asked Claude: ${NOTHING_ASKED}`);
+  assert.equal(await log(`\n\n${paste("1", whole(""))}\n`), `Asked Claude: ${NOTHING_ASKED}`);
   assert.equal(await log(whole("x".repeat(3000))), `Asked Claude: ${"x".repeat(2000)}…`);
   assert.equal(await log(paste("1", "/work/shop/a.txt")), "Asked Claude: /work/shop/a.txt", "a pasted path is not a command");
   assert.equal(await log("/work/shop/a.txt is empty. Why?"), "Asked Claude: /work/shop/a.txt is empty. Why?");

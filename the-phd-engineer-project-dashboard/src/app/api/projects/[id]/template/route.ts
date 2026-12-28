@@ -1,4 +1,3 @@
-import { requestPart } from "@/lib/asked";
 import { getTemplate, saveTemplate, resetTemplate, composePrompt } from "@/lib/promptTemplate";
 import { wrongApp } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
@@ -6,8 +5,6 @@ import { isStaleDoc } from "@/lib/store/rows";
 import { textWords } from "@/lib/sanitize";
 import { json, fail, guard, notText, readJson, actorOf, withBody, tooLong, wrongQuery } from "@/lib/api";
 import { tell } from "@/lib/live";
-import { withStandingRules } from "@/lib/standingRules";
-import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -23,7 +20,7 @@ function noProject(e: unknown): Response {
  * `?requirement=…` (or `?card=#card12`) returns the COMPOSED three-part prompt with §2
  * filled in — that's what Claude should pull when it picks up a card (a task, a bug or a
  * rework request), so a terse ticket still carries the project's full standard.
- * `?format=md` returns it as plain markdown, ready to paste. Without it, the two parts come beside the prompt,
+ * `?format=md` returns it as plain markdown, ready to paste, also without a request. Without it, the two parts come beside the prompt,
  * with what is saved of them, because an edit names the text it began from.
  */
 export async function GET(req: Request, ctx: Ctx) {
@@ -48,17 +45,13 @@ export async function GET(req: Request, ctx: Ctx) {
       }
     }
 
-    if (requirement || url.searchParams.get("compose") === "1") {
-      const t = await getTemplate(id, url.searchParams.get("app")), md = await composePrompt(id, requirement, t.app, t);
-      if (url.searchParams.get("format") === "md") return new Response(md, { headers: { "content-type": "text/markdown; charset=utf-8" } });
+    const t = await getTemplate(id, url.searchParams.get("app")), asMarkdown = url.searchParams.get("format") === "md";
+    if (requirement || asMarkdown || url.searchParams.get("compose") === "1") {
+      const md = await composePrompt(id, requirement, t.app, t);
+      if (asMarkdown) return new Response(md, { headers: { "content-type": "text/markdown; charset=utf-8" } });
       return json({ prompt: md, before: t.before, after: t.after, beforeSaved: t.beforeSaved, afterSaved: t.afterSaved });
     }
 
-    const t = await getTemplate(id, url.searchParams.get("app"));
-    if (url.searchParams.get("format") === "md") {
-      const load = skillsToLoad(`${t.before}\n${t.after}`, t.skills);
-      return new Response(`${t.before}\n${load ? `\n${load}\n` : ""}\n${requestPart("")}\n${withSkillUpdate(withStandingRules(t.after, t.project, t.app), load)}\n${t.connected}\n`, { headers: { "content-type": "text/markdown; charset=utf-8" } });
-    }
     return json({ before: t.before, after: t.after, connected: t.connected, skills: t.skills, beforeGenerated: t.beforeGenerated, afterGenerated: t.afterGenerated, beforeSaved: t.beforeSaved, afterSaved: t.afterSaved, generated: t.generated, updatedAt: t.updatedAt, app: t.app, path: t.path, project: { id: t.project.id, ref: t.project.ref, name: t.project.name, rootPath: t.project.rootPath, framework: t.project.framework, frappeApp: t.project.frappeApp } });
   } catch (e) { return noProject(e); }
 }

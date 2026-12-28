@@ -74,13 +74,14 @@ The prompt hook sends what the person asked (`question` in `lib/hooks.mjs`, and 
 - **A notice of Claude Code** (`<task-notification>`) is not logged and names no session. Claude still gets its digest.
 - **Pasted text** goes without the two lines around it, `<pasted_content id="…">` and its end. They are removed only when both are there with the same id.
 - **A question with a long paste** gives the words that the person wrote first, then the paste. Before 0.3.9 a long error in front of a question filled the entry, and the question was not in it.
-- **The whole prompt of a project** counts as the request in it, together with the words written around it. If nobody wrote a request, the entry says so.
+- **The whole prompt of a project** counts as the request in it, together with the words written around it. If nothing stands under **2. Request**, the entry says so.
 - **`/name words`** is logged as it was typed. It starts a skill or a command of the project, and the words behind the name are the request. Before 0.3.9 none of them was in the log. Claude Code does not call the hook for its own commands, such as `/compact` and `/model` (tried with 2.1.357).
-- **A paste behind `/name`** has no lines around it. The entry keeps the first 2,000 characters there, so words below a long paste are cut off.
+- **A paste behind `/name`** has no lines around it, and none has them with `claude -p`. The entry keeps the first 2,000 characters there, so words below a long paste are cut off.
+- **What the log cannot have.** Without these lines nobody can tell where a whole prompt ends, so words below it are not in the entry. And a request that somebody writes into another part of the whole prompt, and not under **2. Request**, is not found.
 
-The dashboard has the same rule in `src/lib/asked.ts`: for an older `phd`, and for the title of a conversation. `test/asked.test.ts` runs both on the same prompts, so change both. Everything that writes a whole prompt takes its part 2 from `requestPart` there: otherwise its request is not found.
+The dashboard has the same rule in `src/lib/asked.ts`: for an older `phd`, and for the title of a conversation. `test/asked.test.ts` runs both on the same prompts, so change both. Everything that writes a whole prompt takes its part 2 from `requestPart` there: otherwise its request is not found. A line of five underscores in a request gets a sixth one, so that the next border is always its end.
 
-**What an older `phd` cannot give.** It sends the first 8,000 characters without the two lines. Words below a long paste are lost, and so is a request that begins later than that.
+**What an older `phd` cannot give.** It sends the first 8,000 characters without the two lines. Words below a long paste or below a whole prompt are lost, and so is a request that begins later than that.
 
 ## What a stored conversation shows
 
@@ -94,10 +95,10 @@ The raw transcript is stored whole. `parseChunk` in `src/lib/claude/transcript.t
 | Started a skill: `/till the harbour` | `<command-name>` and `<command-args>` | `/till the harbour` |
 | Ran a command: `! ls` | `<bash-input>`, and the output in a line of its own | `! ls`, without the output |
 
-- **Left out:** the report of a helper (`origin.kind` = `peer`), the end of a background task, reminders, and the output of tools.
+- **Left out:** the report of a helper (`origin.kind` = `peer`), the end of a background task, reminders, the output of tools, and the summary that Claude Code writes itself when a conversation gets too long (`isCompactSummary`). When a person stops Claude, its line `[Request interrupted by user]` stays: it says why an answer ends there.
 - **Pasted text** is shown without the two lines around it.
 - **The title** is the first message that says what the conversation is about. `/compact`, `! ls`, a skill without words behind it, a reply and a whole prompt without a request name none.
-- **Conversations stored before agent 0.3.9** (28 December 2026) lack such messages in the readable view. Nothing is lost: the raw copy has them, and `phd pull` brings it back.
+- **A conversation is read once, when it arrives.** What arrived before the release of 28 December 2026 lacks such messages in the readable view, and still shows the lines around a paste and the summaries of Claude Code. Nothing is lost: the raw copy is whole, and `phd pull` brings it back.
 
 ## Diagnose a gap
 

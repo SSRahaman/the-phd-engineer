@@ -148,7 +148,7 @@ test("UserPromptSubmit: the log gets what the person typed, not the notices and 
   assert.deepEqual(await logged(`${paste("1", "x".repeat(9000))}\nWhy does this fail?`), [`Why does this fail?\n\n${"x".repeat(7979)}`], "what the person wrote comes first (#card1799)");
   const whole = (request) => `# Shop - standing prompt\n\n${"Read the code first. ".repeat(500)}\n\n_____\n## 2. Request\n\n${request}\n\n_____\n## 3 — Standard Instruction WHEN Work Is Done\n\nSay what is left.`;
   assert.deepEqual(await logged(paste("1", whole("Add a Print button"))), ["Add a Print button"], "of a project's whole prompt it is the request in it");
-  assert.deepEqual(await logged(paste("1", whole("_(describe the request, or paste a card)_"))), ["(the whole prompt of the project, with nothing under 2. Request)"]);
+  assert.deepEqual(await logged(`\n\n${paste("4b05", whole("_(describe the request, or paste a card)_"))}\n`), ["(the whole prompt of the project, with nothing under 2. Request)"], "with the empty lines that the window puts around it");
   assert.deepEqual(await logged("   "), [], "blanks are no question");
   assert.deepEqual(await logged(`/till ${whole("Count the harbour")}`), ["/till\n\nCount the harbour"], "behind a command Claude Code puts no lines around a paste");
 
