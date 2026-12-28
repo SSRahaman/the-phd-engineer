@@ -34,6 +34,8 @@ export const SOP_REL = ".phd/SOP.md";
 const BEGIN = "<!-- phd:begin — managed by phd (The PhD Engineer). This block is rewritten; edit the SOP in the dashboard. -->";
 const END = "<!-- phd:end -->";
 const BLOCK_RE = /<!-- phd:begin\b[^\n]*-->\n[\s\S]*?<!-- phd:end -->\n?/;
+/** Also with the line ends that Git writes on Windows. Only for taking it out: with this, `ensureImport` would mix both kinds in one file. */
+const ANY_BLOCK_RE = /<!-- phd:begin\b[^\n]*-->\r?\n[\s\S]*?<!-- phd:end -->(\r?\n)?/;
 
 const read = (file) => { try { return readFileSync(file, "utf8"); } catch { return null; } };
 function writeAtomic(file, text) {
@@ -140,9 +142,9 @@ export function importedIn(root) {
     const file = path.join(root, rel);
     if (fileState(file, root) !== "file") continue;     // never rewrite or delete through a link
     const cur = read(file);
-    const m = cur === null ? null : BLOCK_RE.exec(cur);
+    const m = cur === null ? null : ANY_BLOCK_RE.exec(cur);
     if (!m) continue;
-    const rest = cur.slice(0, m.index).replace(/\n+$/, "\n") + cur.slice(m.index + m[0].length);
+    const rest = cur.slice(0, m.index).replace(/(\r?\n)+$/, "$1") + cur.slice(m.index + m[0].length);
     found.push({ file, rel, rest: rest.trim() === "" ? "" : rest });
   }
   return found;

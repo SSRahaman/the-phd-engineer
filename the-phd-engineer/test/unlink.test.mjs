@@ -81,6 +81,10 @@ test("what phd wrote into a folder is told from what the person wrote", () => {
     assert.equal(hasSop(repo), true);
     assert.deepEqual(importedIn(repo).map((x) => [x.rel, x.rest]), rest, name);
   }
+  // Git on Windows writes other line ends into the same file
+  const windows = path.join(at("mine"), "CLAUDE.md"), crlf = (text) => text.replace(/\n/g, "\r\n");
+  writeFileSync(windows, crlf(readFileSync(windows, "utf8")));
+  assert.deepEqual(importedIn(at("mine")).map((x) => x.rest), [crlf("# Mine\n\nTabs, never spaces.\n")]);
   // somebody put a text of their own in that place: it is not the file that phd wrote
   writeFileSync(at("mine/.phd/SOP.md"), "# My own rules\n");
   assert.equal(hasSop(at("mine")), false);
