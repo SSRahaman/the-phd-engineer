@@ -3,7 +3,7 @@ import type {
   CardKind, MemoryEntry, RoadmapItem, TechEntry, DirNode, FeatureRef, DepGraph,
   LogEntry, SopStep, AssetFolder, Asset, IconConfig, PaletteColor, Library, Cheatsheet,
   ProjectDocsIndex, Doc, DocInfo, DriveNode, ProjectGroup, Note, TrashEntry, AppConnection,
-  ClaudeSessionMark,
+  ClaudeSessionMark, DoneBy, Signed,
 } from "./types";
 import { readAppAccounts } from "@/lib/appAccounts";
 import { normalizeDoc } from "@/lib/noteDoc";
@@ -67,10 +67,18 @@ export const toGroup = (r: Row): ProjectGroup => ({
   description: (r.description as string) ?? null,
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
-export const toLog = (r: Row): LogEntry => ({
+/** The column with the account of whoever did it. Only beside "you" (`DoneBy`). Without sign-in there is none. */
+export const personColumn = ({ by, personId }: DoneBy): Row => (by === "you" && personId ? { person_id: personId } : {});
+/**
+ * The account of whoever did it, with its entry. Entries from before 28 Dec 2026 have none.
+ * >>> RULE: not enumerable (`Signed`), so no answer, no copy on a computer and no fingerprint of an entry holds it.
+ */
+export const withPerson = <T extends object>(entry: T, r: Row): T & Signed => (r.person_id ? Object.defineProperty(entry, "personId", { value: r.person_id }) : entry);
+
+export const toLog = (r: Row): LogEntry => withPerson({
   id: r.id as string, projectId: r.project_id as string, actor: r.actor as string,
   action: r.action as string, sessionId: (r.session_id as string) ?? null, createdAt: r.created_at as string,
-});
+}, r);
 export const toSop = (r: Row): SopStep => ({
   id: r.id as string, projectId: r.project_id as string, position: num(r.position) ?? 0,
   text: r.text as string, dirRef: (r.dir_ref as string) ?? null, skillRef: (r.skill_ref as string) ?? null,
@@ -102,12 +110,12 @@ export const toDocInfo = (r: Row): DocInfo => ({
   ...(r.image_hash ? { imageHash: String(r.image_hash) } : {}),
   id: r.id as string, projectId: r.project_id as string, kind: r.kind as Doc["kind"], appRef: (r.app_ref as string) ?? null, title: r.title as string, updatedAt: r.updated_at as string });
 export const toDoc = (r: Row): Doc => ({ ...toDocInfo(r), content: r.content as string });
-export const toDrive = (r: Row): DriveNode => ({
+export const toDrive = (r: Row): DriveNode => withPerson({
   id: r.id as string, parentId: (r.parent_id as string) ?? null, kind: r.kind as DriveNode["kind"], name: r.name as string,
   objectKey: (r.object_key as string) ?? null, contentType: (r.content_type as string) ?? null, size: num(r.size) ?? 0,
   color: (r.color as string) ?? null, addedBy: (r.added_by as string) ?? "you", createdAt: r.created_at as string, updatedAt: r.updated_at as string,
-});
-export const toMemory = (r: Row): MemoryEntry => ({ id: r.id as string, projectId: r.project_id as string, content: r.content as string, author: r.author as string, appRef: (r.app_ref as string) ?? null, createdAt: r.created_at as string, deletedAt: (r.deleted_at as string) ?? null });
+}, r);
+export const toMemory = (r: Row): MemoryEntry => withPerson({ id: r.id as string, projectId: r.project_id as string, content: r.content as string, author: r.author as string, appRef: (r.app_ref as string) ?? null, createdAt: r.created_at as string, deletedAt: (r.deleted_at as string) ?? null }, r);
 export const toRoadmap = (r: Row): RoadmapItem => ({
   id: r.id as string, projectId: r.project_id as string, title: r.title as string,
   detail: (r.detail as string) ?? null, status: r.status as RoadmapItem["status"], appRef: (r.app_ref as string) ?? null,
@@ -121,11 +129,11 @@ export const toColumn = (r: Row): BoardColumn => ({
   id: r.id as string, boardId: r.board_id as string, title: r.title as string,
   position: num(r.position) ?? 0, color: (r.color as string) ?? null, kind: (r.kind as string) ?? null,
 });
-export const toCardMove = (r: Row): CardMove => ({
+export const toCardMove = (r: Row): CardMove => withPerson({
   id: r.id as string, cardId: r.card_id as string, kind: (r.kind as "move" | "feedback"),
   fromCol: (r.from_col as string) ?? null, toCol: (r.to_col as string) ?? null,
   note: (r.note as string) ?? null, by: r.by as string, createdAt: r.created_at as string,
-});
+}, r);
 /** Every column of a card but its description. >>> RULE: a new column that `toCardInfo` returns is named here, or boards lack it. */
 export const CARD_INFO = ["id", "ref", "column_id", "app_ref", "title", "tags", "priority", "kind", "position", "created_at", "updated_at"] as const;
 export const toCardInfo = (r: Row): CardInfo => ({
@@ -168,11 +176,11 @@ export const toNote = (r: Row): Note => ({
   pinned: !!(r.pinned as number),
   createdAt: r.created_at as string, updatedAt: r.updated_at as string,
 });
-export const toTrash = (r: Row): TrashEntry => ({
+export const toTrash = (r: Row): TrashEntry => withPerson({
   id: r.id as string, kind: r.kind as TrashEntry["kind"], entityId: r.entity_id as string,
   projectId: (r.project_id as string) ?? null, label: r.label as string, origin: (r.origin as string) ?? null,
   deletedBy: (r.deleted_by as string) ?? "you", deletedAt: r.deleted_at as string,
-});
+}, r);
 
 /** One app-wise connection row (the far end is resolved by the adapter, not here). */
 export const toAppConnection = (r: Row): AppConnection => ({
