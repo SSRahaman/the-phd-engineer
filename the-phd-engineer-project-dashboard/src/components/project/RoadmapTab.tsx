@@ -36,7 +36,7 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
   const { data, failed, reload } = useFetched<RoadmapItem[]>(`${base}${app ? `?app=${encodeURIComponent(app)}` : ""}`);
   // A new item stays in this browser until it is added (docs/drafts.md).
   const words = useDraft<{ text: string }>(`project/${projectId}/roadmap${app && `?${app}`}`);
-  const form = useRef<HTMLFormElement>(null);
+  const form = useRef<HTMLFormElement>(null), field = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
   useLive({ areas: ["roadmap"], projectId }, reload);   // what Claude planned or finished meanwhile, as in Memory (#card1721)
@@ -56,7 +56,7 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
     <div className="stack">
       <form ref={form} className="toolbar" onSubmit={(e) => { e.preventDefault(); if (!busy) void add(); }}>
         {apps.length > 0 && <AppScopePicker apps={apps} value={app} onChange={setApp} noun="roadmap" />}
-        <input className="input grow form-narrow" aria-label="New roadmap item" placeholder="A feature or milestone" value={words.now?.text ?? ""} onChange={(e) => words.set(e.target.value ? { text: e.target.value } : null)} />
+        <input ref={field} className="input grow form-narrow" aria-label="New roadmap item" placeholder="A feature or milestone" value={words.now?.text ?? ""} onChange={(e) => words.set(e.target.value ? { text: e.target.value } : null)} />
         <button type="submit" className="btn btn-primary" disabled={busy || !words.now?.text.trim()}><Plus size={14} aria-hidden /> Add item</button>
       </form>
       {/* Its own row: beside the field it leaves a phone no room for the words. */}
@@ -82,7 +82,7 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
                   <span className="row-end is-inline">
                     <Dropdown size="sm" ariaLabel={`Status of ${r.title}`} value={r.status} options={STATUSES} disabled={busy}
                       onChange={(status) => void send(`/api/roadmap/${r.id}`, "PATCH", { status })} />
-                    <ConfirmButton className="icon-btn" aria-label={`Delete ${r.title}`} question="Delete this item?" confirmLabel="Delete" onConfirm={() => void send(`/api/roadmap/${r.id}`, "DELETE")}><Trash2 size={14} /></ConfirmButton>
+                    <ConfirmButton className="icon-btn" aria-label={`Delete ${r.title}`} question="Delete this item?" confirmLabel="Delete" orElse={field} onConfirm={() => void send(`/api/roadmap/${r.id}`, "DELETE")}><Trash2 size={14} /></ConfirmButton>
                   </span>
                 </li>
               ))}

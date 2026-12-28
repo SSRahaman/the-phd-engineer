@@ -164,6 +164,18 @@ test("the button that opened an editor has the focus back as it comes, and later
   search.focus(); closing(); comesBack(); assert.equal(active, search);
 });
 
+test("the last row takes its whole list along: what the button has named has the focus then, and nobody who has moved on (#card1795)", () => {
+  const field = find("Add"), planned = () => { const part = new El("planned", "edge", new El("rows", "box", row("Status 1", "Remove 1"), row("Status 2", "Remove 2"))); find("panel").add(part); return part; };
+  const removed = (name: string, orElse?: { current: HTMLElement | null }) => { const b = find(name); keepFocus(b as unknown as HTMLElement, orElse); takeAway(b.parentElement!); };
+  const named = { current: field as unknown as HTMLElement };
+  const part = planned();
+  removed("Remove 1", named); assert.equal(active.name, "Status 2", "another row is there");
+  keepFocus(find("Remove 2") as unknown as HTMLElement, named); takeAway(part); assert.equal(active, field);
+  const again = planned(); keepFocus(find("Remove 1") as unknown as HTMLElement, named); find("Elsewhere").focus(); takeAway(again);
+  assert.equal(active.name, "Elsewhere");
+  const third = planned(); keepFocus(find("Remove 1") as unknown as HTMLElement); takeAway(third); assert.equal(active, body, "nobody was named: another panel is another subject");
+});
+
 test("while nothing waits, only the attribute `disabled` is watched", () => {
   const all = () => [...watching].map((w) => w.what);
   assert.deepEqual(all(), [{ subtree: true, attributes: true, attributeFilter: ["disabled"] }]);

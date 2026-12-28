@@ -5,6 +5,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { Ellipsis } from "lucide-react";
 import type { BoardColumn, CardInfo, CardKind } from "@/lib/store/types";
 import { MenuButton } from "../ui/Menu";
+import { useFocusBack } from "../ui/useFocusBack";
 import { toast } from "../Toaster";
 import { AddCard } from "./AddCard";
 import { CardTile } from "./CardTile";
@@ -45,17 +46,20 @@ export function Lane({ lane, lanes, cards, matching, total, filtered, dropTarget
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(lane.title);
   const [busy, setBusy] = useState(false);
+  const [field, options, closing] = useFocusBack<HTMLInputElement>();
 
+  /** The menu that opened the field has the keyboard again. >>> WHY only from the field: leaving it saves too, and whoever has gone on is not called back (#card1795). */
+  const close = () => { if (document.activeElement === field.current) closing(); setRenaming(false); };
   /** Enter and leaving the field both save. >>> RULE: the field stays with the name until the server has it (#card1796). */
   async function rename() {
     const title = name.trim();
     if (busy) return;
-    if (!title || title === lane.title) { setRenaming(false); return; }
+    if (!title || title === lane.title) { close(); return; }
     setBusy(true);
     const reply = await send("PATCH", `/api/columns/${lane.id}`, { title });
     setBusy(false);
     if (!reply.ok) { toast(failure("The lane was not renamed.", reply), "error"); return; }
-    setRenaming(false);
+    close();
     onChanged();
   }
 
@@ -70,14 +74,15 @@ export function Lane({ lane, lanes, cards, matching, total, filtered, dropTarget
     <section className={`lane${dropTarget ? " is-over" : ""}`} data-lane={lane.id} aria-label={`${lane.title}, ${total} ${total === 1 ? "card" : "cards"}`}>
       <header className="lane-head">
         {renaming ? (
-          <input className="input input-sm grow" autoFocus aria-label="Lane name" value={name} maxLength={120} readOnly={busy}
+          <input ref={field} className="input input-sm grow" autoFocus aria-label="Lane name" value={name} maxLength={120} readOnly={busy}
             onChange={(e) => setName(e.target.value)} onBlur={() => void rename()}
-            onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") { e.stopPropagation(); setName(lane.title); setRenaming(false); } }} />
+            // >>> WHY preventDefault: the button has the keyboard before the key is up, and the same press of Enter would open its menu.
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void rename(); } if (e.key === "Escape") { e.stopPropagation(); setName(lane.title); close(); } }} />
         ) : (
           <>
             <h2 className="lane-title truncate">{lane.title}</h2>
             <span className="meta grow">{filtered && matching !== total ? `${matching} of ${total}` : total}</span>
-            <MenuButton label={`${lane.title} lane options`} className="icon-btn icon-btn-sm"
+            <MenuButton ref={options} label={`${lane.title} lane options`} className="icon-btn icon-btn-sm"
               items={[{ id: "rename", label: "Rename lane", onSelect: () => { setName(lane.title); setRenaming(true); } }]}>
               <Ellipsis size={16} aria-hidden />
             </MenuButton>

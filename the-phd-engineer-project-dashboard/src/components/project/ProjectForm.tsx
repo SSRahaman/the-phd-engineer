@@ -110,10 +110,10 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
   return (
     <Drawer open={open} onClose={() => { if (!busy) onClose(); }} title="Edit project"
       footer={<>
+        {error && <p className="error-text" role="alert">{error}</p>}
         <button type="submit" form="project-form" className="btn btn-primary" disabled={busy || strayed.length > 0}>{busy ? "Saving" : "Save"}</button>
         <button type="button" className="btn" disabled={busy} onClick={() => { draft.set(null); onClose(); }}>{draft.waiting ? "Discard" : "Cancel"}</button>
         <Unsaved waiting={draft.waiting} kept={draft.kept} />
-        {error && <p className="error-text" role="alert">{error}</p>}
       </>}>
       <form id="project-form" className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {strayed.map((k) => (

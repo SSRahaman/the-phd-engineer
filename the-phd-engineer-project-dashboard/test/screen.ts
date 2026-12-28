@@ -9,7 +9,8 @@ import type { ReactElement, ReactNode } from "react";
   A screen without a browser: `load` bundles components, and `shown` runs one in the real React, inside one that draws nothing.
   A test looks through the elements it gives, calls what a click calls, and answers for the server. A component inside is only an
   element with its props. To see that one too, name it in `open`.
-  >>> RULE: how it looks and where the keyboard is cannot be seen here. That needs a browser.
+  >>> RULE: how it looks and where the keyboard is cannot be seen here. That needs a browser. What a component does with a control can:
+  a test gives the `ref` of the element a `control()`, as React gives it the real one.
 */
 
 // ── a stand-in for the page ──
@@ -60,7 +61,10 @@ export async function load<Name extends string>(parts: Record<Name, string>): Pr
       contents: `
         import { act, createElement } from "react";
         import { createRoot } from "react-dom/client";
+        import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+        import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
         import { RuntimeProvider } from "@/components/RuntimeProvider";
+        const router = { push() {}, replace() {}, refresh() {}, prefetch() {}, back() {}, forward() {} };
         export { act };
         ${Object.entries(parts).map(([name, from]) => `export { ${name} } from ${JSON.stringify(from)};`).join("\n")}
         const Inner = ({ el, onDrawn }) => { onDrawn(el.type(el.props)); return null; };
@@ -72,7 +76,8 @@ export async function load<Name extends string>(parts: Record<Name, string>): Pr
             onDrawn(now);
             return null;
           };
-          await act(async () => root.render(createElement(RuntimeProvider, { value: { authRequired: false, live: false, user: null } }, createElement(Probe))));
+          const inApp = createElement(AppRouterContext.Provider, { value: router }, createElement(SearchParamsContext.Provider, { value: new URLSearchParams(location.search) }, createElement(Probe)));
+          await act(async () => root.render(createElement(RuntimeProvider, { value: { authRequired: false, live: false, user: null } }, inApp)));
           return () => act(async () => root.unmount());
         }`,
       resolveDir: path.resolve(import.meta.dirname, ".."), loader: "tsx",
@@ -112,4 +117,8 @@ export async function shown(part: Part, props: object, open: (el: El) => boolean
 export const saying = (words: string) => (el: El) => el.type === "button" && [el.props.children].flat().some((c) => typeof c === "string" && c.trim() === words);
 export const labelled = (label: string) => (el: El) => el.props["aria-label"] === label || el.props.label === label || el.props.ariaLabel === label;
 export const typing = (value: string) => ({ target: { value } });
+/** A control for the `ref` of an element. It has the keyboard of the page when it is given it. */
+export function control() { const el = { focus() { on.keyboard = el; }, contains: (other: unknown) => other === el, matches: () => false }; return el; }
+/** Who has the keyboard, in the stand-in for the page. */
+export const on = { get keyboard() { return page.activeElement as unknown; }, set keyboard(el: unknown) { (page as { activeElement: unknown }).activeElement = el; } };
 export const key = (name: string) => ({ key: name, preventDefault() {}, stopPropagation() {}, currentTarget: { blur() {}, focus() {}, value: "" } });

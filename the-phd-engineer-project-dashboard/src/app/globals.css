@@ -529,6 +529,8 @@ button.row-title { text-align: left; }
   display: flex; align-items: center; gap: var(--s-2); flex: none; flex-wrap: wrap;
   padding: var(--s-3) var(--s-4); border-top: 1px solid var(--line);
 }
+/* Why a form was refused: a line of its own above its buttons. Without this a short one stands beside them. */
+.overlay-footer > .error-text { flex-basis: 100%; }
 
 .toaster {
   position: fixed; z-index: var(--z-toast); top: var(--s-4); right: var(--s-4);

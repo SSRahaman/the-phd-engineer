@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { keepFocus } from "./ui/keepFocus";
 import { useFocusBack } from "./ui/useFocusBack";
 
 /*
@@ -48,7 +49,8 @@ export function PromptButton({ onSubmit, label, placeholder, defaultValue = "", 
     <span ref={part} className="cluster">
       <input ref={field} className="input input-sm w-short" autoFocus aria-label={label} placeholder={placeholder} maxLength={maxLength} value={value} readOnly={busy}
         onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit(); } if (e.key === "Escape") { e.stopPropagation(); if (!busy) close(); } }} />
+        // A product that was added opens in place of the list, and the field goes with it. What stands there then is `ref={takeFocus}`, as in TagField.tsx.
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); keepFocus(e.currentTarget); void submit(); } if (e.key === "Escape") { e.stopPropagation(); if (!busy) close(); } }} />
       <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void submit()}>{submitLabel}</button>
       <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={close}>Cancel</button>
     </span>

@@ -87,6 +87,7 @@ export function DriveManager() {
   const [sortDir, setSortDir] = useState<1 | -1>(1);
   const [chosenView, setChosenView] = useState<"grid" | "list" | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string; busy?: boolean } | null>(null);
+  const [field, pencil, leaving] = useFocusBack<HTMLInputElement>();
   const [preview, setPreview] = useState<OpenFile | null>(null);
   const owner = useDraftOwner();
   const picker = useRef<HTMLInputElement>(null);
@@ -171,13 +172,16 @@ export function DriveManager() {
     if (!d) { toast(failure("The file could not be opened.", { ok: false, status: status ?? 0, data: null, error: null }), "error"); return; }
     setPreview({ ...d, content: d.content ?? "" });
   }
+  /** The pencil of the row has the keyboard again. >>> WHY only from its field: leaving it saves too, and whoever has gone on is not called back (#card1795). */
+  const handBack = (from: HTMLInputElement | null) => { if (document.activeElement === from) leaving(); };
   /** Enter and leaving the field both save. >>> RULE: the field stays with the name until the server has it (#card1796). */
   async function rename(n: Node) {
-    const r = renaming, name = r?.name.trim();
+    const r = renaming, name = r?.name.trim(), from = field.current;
     if (!r || r.busy) return;
-    if (!name || name === n.name) { setRenaming(null); return; }
+    if (!name || name === n.name) { handBack(from); setRenaming(null); return; }
     setRenaming({ ...r, busy: true });
     const { ok } = await send(`/api/drive/${r.id}`, { name }, "PATCH");
+    if (ok) handBack(from);
     setRenaming((now) => (now?.id !== r.id ? now : ok ? null : r));
     if (ok) reload();
   }
@@ -191,13 +195,15 @@ export function DriveManager() {
   }
 
   const nameOf = (n: Node) => renaming?.id === n.id ? (
-    <input autoFocus className="input input-sm" aria-label={`New name for ${n.name}`} value={renaming.name} maxLength={Math.max(NAME, n.name.length)} readOnly={renaming.busy}
+    <input ref={field} autoFocus className="input input-sm" aria-label={`New name for ${n.name}`} value={renaming.name} maxLength={Math.max(NAME, n.name.length)} readOnly={renaming.busy}
       onChange={(e) => setRenaming({ id: n.id, name: e.target.value })} onBlur={() => void rename(n)}
-      onKeyDown={(e) => { if (e.key === "Enter") void rename(n); if (e.key === "Escape") setRenaming(null); }} />
+      // >>> WHY preventDefault: the pencil has the keyboard before the key is up, and the same press of Enter would open the field again.
+      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void rename(n); } if (e.key === "Escape") { handBack(e.currentTarget); setRenaming(null); } }} />
   ) : null;
   const actions = (n: Node) => (
     <span className="cluster">
-      <button type="button" className="icon-btn icon-btn-sm" aria-label={`Rename ${n.name}`} onClick={() => setRenaming({ id: n.id, name: n.name })}><Pencil size={13} /></button>
+      {/* >>> WHY the `ref` goes and comes back with the field: the pencil stays on the page, and React calls a `ref` only when it is new. */}
+      <button ref={renaming?.id === n.id ? undefined : pencil} type="button" className="icon-btn icon-btn-sm" aria-label={`Rename ${n.name}`} onClick={() => setRenaming({ id: n.id, name: n.name })}><Pencil size={13} /></button>
       {n.kind === "file" && <a className="icon-btn icon-btn-sm" href={`${address(n)}&download=1`} aria-label={`Download ${n.name}`}><Download size={13} /></a>}
       <ConfirmButton className="icon-btn icon-btn-sm" aria-label={`Delete ${n.name}`} question={n.kind === "folder" ? `Delete ${n.name} and everything in it?` : `Delete ${n.name}?`} confirmLabel="Delete" onConfirm={() => void remove(n)}><Trash2 size={13} /></ConfirmButton>
     </span>
