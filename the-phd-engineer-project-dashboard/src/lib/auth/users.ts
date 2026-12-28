@@ -181,10 +181,11 @@ const UNSEEN = /^[\p{Cf}\s]+$|(?![\u200c\u200d])\p{Cf}/gu;
  * The name to keep of what a person typed or a provider sent.
  * >>> RULE: no e-mail address stays in it, because everybody in the workspace reads names: "Mia (mia@example.com)" is Mia, and
  * "mia@example.com" is mia. Cut to a length first: the search for an address takes the square of it, and anybody can send this.
+ * What a person types is refused when it is too long, before it comes here. The cut is for what a provider sends (#card1797).
  */
 export function cleanName(name: unknown): string {
   const line = (typeof name === "string" ? name.slice(0, 400) : "").replace(UNSEEN, "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-  return line.replace(/ ?(?:[(<[][^)>\]]*| \S*)@.*$/, "").split("@")[0].slice(0, 80).trim();
+  return [...line.replace(/ ?(?:[(<[][^)>\]]*| \S*)@.*$/, "").split("@")[0]].slice(0, 80).join("").trim();
 }
 
 /**

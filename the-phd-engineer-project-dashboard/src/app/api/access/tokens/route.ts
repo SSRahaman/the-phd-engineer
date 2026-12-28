@@ -1,4 +1,4 @@
-import { BodyError, fail, json, person, readJson, notOneOf, notWhole } from "@/lib/api";
+import { BodyError, fail, json, person, readJson, notOneOf, notWhole, tooLong } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { audit, reserveAttempts, tooMany } from "@/lib/auth/audit";
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) { await hold.release(); return fail("give the token a name, so you can tell it apart later"); }
     // >>> RULE: a key that can do more, or works for longer, than somebody asked for is worse than none (#card1797).
-    const wrong = notOneOf("scope", body.scope, ["read", "write", "admin"]) ?? (body.expiresInDays === null ? null : notWhole("expiresInDays", body.expiresInDays, 0, MAX_DAYS));
+    const wrong = tooLong("The name", name, 80) ?? notOneOf("scope", body.scope, ["read", "write", "admin"]) ?? (body.expiresInDays === null ? null : notWhole("expiresInDays", body.expiresInDays, 0, MAX_DAYS));
     if (wrong) { await hold.release(); return wrong; }
     const scope = (body.scope ?? "write") as Scope;
     // A key can never do more than the person who made it.

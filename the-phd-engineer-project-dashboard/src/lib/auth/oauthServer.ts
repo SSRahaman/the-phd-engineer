@@ -4,7 +4,7 @@ import { isSafeDocKey, type DocRow } from "../store/docs";
 import { DEVICE_CODES, OAUTH_CLIENTS, OAUTH_CODES, TOKENS } from "../store/collections";
 import { audit, countAttempt, retryAfter } from "./audit";
 import { newUserCode, normalizeUserCode, pkceChallenge, publicId, randomHex, safeEqual, sha256hex } from "./crypto";
-import type { Principal, Scope } from "./principal";
+import { expandScopes, type Principal, type Scope } from "./principal";
 import {
   ACCESS_TOKEN_MS, DEVICE_TOKEN_MS, REFRESH_TOKEN_MS, capScopes, findTokenByRaw, liveTokens, mintToken, revokeToken, revokeTokensWhere, scopesOf,
   tokenUsable,
@@ -105,12 +105,22 @@ export async function getClient(id: string): Promise<OAuthClient | null> {
   return (await getDocStore()).get<OAuthClientDoc>(OAUTH_CLIENTS, id);
 }
 
-/** "read write" (or a list) → the scopes this server issues. Unknown words are dropped; nothing asked = read + write. */
-export function parseScope(scope: unknown): Scope[] {
-  const words = (typeof scope === "string" ? scope : "").split(/[\s,]+/).filter(Boolean);
+/** Words that programs send by themselves: those of OpenID, and Claude on the web its own. They ask for nothing that this server has. */
+const NO_PERMISSION = ["openid", "profile", "email", "offline_access", "claudeai"];
+const UNKNOWN_SCOPE = "The app asked for a permission that this dashboard does not have. It can ask for read or write.";
+
+/**
+ * "read write" → the scopes this server issues. Nothing asked = read + write. Unknown words beside a known one are dropped.
+ * Null: something was asked for, and no word of it is known. That is `invalid_scope` (RFC 6749).
+ * >>> RULE: nobody gets more than they asked for. "readonly", "READ" and a list counted as nothing asked, and a program that
+ * wanted to read could write (#card1797).
+ */
+export function parseScope(scope: unknown): Scope[] | null {
+  if (scope != null && typeof scope !== "string") return null;
+  const words = (scope ?? "").split(/[\s,]+/).filter((w) => w && !NO_PERMISSION.includes(w));
   const asked = OAUTH_SCOPES.filter((s) => words.includes(s));
-  if (!asked.length) return ["read", "write"];
-  return asked.includes("write") ? ["read", "write"] : ["read"];
+  if (words.length && !asked.length) return null;
+  return !words.length || asked.includes("write") ? ["read", "write"] : ["read"];
 }
 
 /* ── authorization code + PKCE ────────────────────────────────────────────────────────── */
@@ -156,11 +166,13 @@ export async function readAuthorizeRequest(q: Record<string, string | undefined>
   if (q.response_type !== "code") return back("unsupported_response_type", "Only the authorization-code flow is supported.");
   if (!q.code_challenge || (q.code_challenge_method ?? "plain") !== "S256") return back("invalid_request", "PKCE with S256 is required.");
   if (!/^[A-Za-z0-9._~-]{43,128}$/.test(q.code_challenge)) return back("invalid_request", "The PKCE challenge is malformed.");
+  const scope = parseScope(q.scope);
+  if (!scope) return back("invalid_scope", UNKNOWN_SCOPE);
   return {
     ok: true,
     request: {
       clientId: client.id, clientName: client.name, redirectUri, redirectHost: new URL(redirectUri).host,
-      scope: parseScope(q.scope), state, challenge: q.code_challenge, resource: q.resource ? q.resource.slice(0, 500) : null,
+      scope, state, challenge: q.code_challenge, resource: q.resource ? q.resource.slice(0, 500) : null,
     },
   };
 }
@@ -261,6 +273,9 @@ async function grantCode(p: Record<string, string>): Promise<TokenResult> {
 }
 
 async function grantRefresh(p: Record<string, string>): Promise<TokenResult> {
+  // Before the token is looked at: its single use is not spent, and the client can ask again with the same one.
+  const asked = parseScope(p.scope);
+  if (!asked) return oauthError("invalid_scope", `${UNKNOWN_SCOPE} Nothing was done.`);
   const docs = await getDocStore();
   const t = p.refresh_token ? await findTokenByRaw(p.refresh_token) : null;
   if (!t || t.kind !== "oauth_refresh" || !t.clientId || !t.family) return oauthError("invalid_grant", "unknown refresh token");
@@ -293,8 +308,7 @@ async function grantRefresh(p: Record<string, string>): Promise<TokenResult> {
   await revokeToken(t, { rotated: true });
   // The previous access token of this family dies with the refresh token that came with it.
   await revokeTokensWhere("family", t.family, { kind: "oauth_access" });
-  let scopes = capScopes(scopesOf(t), holder);
-  if (p.scope) scopes = capScopes(parseScope(p.scope), scopes); // a refresh may narrow, never widen
+  const scopes = capScopes(asked, capScopes(scopesOf(t), holder)); // a refresh may narrow, never widen
   const body = await issuePair({ clientId: client.id, clientName: client.name, userId: t.userId, scopes, family: t.family });
   if (await presentedAgain(TOKENS, t.id)) {
     await revokeTokensWhere("family", t.family);
@@ -322,7 +336,10 @@ interface DeviceCodeDoc {
   redeemed: number;
 }
 
+/** What the program needs to go on, or `error` as RFC 6749 names it. */
 export async function startDeviceFlow(input: { clientName?: unknown; scope?: unknown; origin: string; ip: string | null }): Promise<Record<string, unknown>> {
+  const scope = parseScope(input.scope);
+  if (!scope) return { error: "invalid_scope", error_description: `${UNKNOWN_SCOPE} Nothing was done.` };
   const docs = await getDocStore();
   const deviceCode = randomHex(32);
   let userCode = newUserCode();
@@ -336,7 +353,7 @@ export async function startDeviceFlow(input: { clientName?: unknown; scope?: unk
   const doc: DeviceCodeDoc = {
     userCode,
     clientName: (typeof input.clientName === "string" ? input.clientName : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || "phd CLI",
-    scope: parseScope(input.scope).join(" "),
+    scope: scope.join(" "),
     status: "pending", userId: null, deviceName: null, approved: false,
     createdAt: new Date(now).toISOString(), expiresAt: expires, expireAt: new Date(now + 3_600_000).toISOString(), lastPollAt: null, ip: input.ip, redeemed: 0,
   };
@@ -362,7 +379,7 @@ async function pendingByUserCode(input: string): Promise<DocRow<DeviceCodeDoc> |
 /** What the /activate page shows before the person decides. null = no such (live) code. */
 export async function describeDeviceRequest(userCode: string): Promise<DeviceRequestView | null> {
   const r = await pendingByUserCode(userCode);
-  return r ? { userCode: r.userCode, clientName: r.clientName, scope: parseScope(r.scope), createdAt: r.createdAt, ip: r.ip } : null;
+  return r ? { userCode: r.userCode, clientName: r.clientName, scope: expandScopes(r.scope.split(" ")), createdAt: r.createdAt, ip: r.ip } : null;
 }
 
 /**
@@ -374,7 +391,7 @@ export async function describeDeviceRequest(userCode: string): Promise<DeviceReq
 export async function decideDevice(userCode: string, who: Principal, approve: boolean, name?: unknown): Promise<boolean> {
   const r = await pendingByUserCode(userCode);
   if (!r) return false;
-  const deviceName = (typeof name === "string" ? name : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || null;
+  const deviceName = [...(typeof name === "string" ? name : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim()].slice(0, 80).join("") || null;
   await (await getDocStore()).patch(DEVICE_CODES, r.id, { status: approve ? "approved" : "denied", approved: approve, userId: who.userId, deviceName });
   audit(approve ? "device.approve" : "device.deny", { actor: who.name, userId: who.userId, detail: deviceName || r.clientName });
   return true;
@@ -398,7 +415,7 @@ async function grantDevice(p: Record<string, string>): Promise<TokenResult> {
   if ((await docs.increment(DEVICE_CODES, id, "redeemed", 1)) > 1) return oauthError("invalid_grant", "device code already used");
   const holder = await holderScopes(r.userId);
   if (!holder) { await docs.delete(DEVICE_CODES, id); return oauthError("access_denied", "the approving account is no longer active"); }
-  const scopes = capScopes(parseScope(r.scope), holder);
+  const scopes = capScopes(r.scope.split(" "), holder);
   const { raw } = await mintToken({ kind: "device", name: r.deviceName || r.clientName, userId: r.userId, scopes, ttlMs: DEVICE_TOKEN_MS });
   await docs.delete(DEVICE_CODES, id);
   // `device_name` is what the approver typed on the confirmation page, if anything — the agent

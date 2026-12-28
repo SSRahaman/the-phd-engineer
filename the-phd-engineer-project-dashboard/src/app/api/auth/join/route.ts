@@ -1,4 +1,4 @@
-import { BodyError, fail, json, readJson } from "@/lib/api";
+import { BodyError, fail, json, notText, readJson, tooLong } from "@/lib/api";
 import { authRequired } from "@/lib/runtime";
 import { reserveAttempts, tooMany } from "@/lib/auth/audit";
 import { clientIp, fromOurPages, jsonWithCookies, knownBrowserCookie, throttleAddress } from "@/lib/auth/http";
@@ -32,7 +32,9 @@ export async function POST(req: Request) {
   const hold = await reserveAttempts(WINDOW, [[`join:${throttleAddress(clientIp(req))}`, LIMIT]]);
   if (!hold.granted) return tooMany(WINDOW);
   try {
-    const body = await readJson<{ code?: unknown; name?: unknown; password?: unknown }>(req, { code: 1, name: 1, password: 1 });
+    const body = await readJson<{ code?: unknown; name?: string; password?: unknown }>(req, { code: 1, name: 1, password: 1 });
+    const wrong = notText(body, "name") ?? tooLong("The name", body.name?.trim(), 80);
+    if (wrong) { await hold.release(); return wrong; }
     const r = await joinWithInvite(req, body);
     if (!r.ok) {
       if (r.error !== "invite_invalid") await hold.release();

@@ -18,3 +18,8 @@ Discovery lives at `/.well-known/oauth-authorization-server` and
 Rules: every endpoint here is PUBLIC in the proxy and authenticates by its own protocol; none
 reads a cookie (so `Access-Control-Allow-Origin: *` is safe); errors use the OAuth shape
 `{ error, error_description }`; `register` and `device/code` are throttled per address.
+
+**Permissions** (`parseScope`) are `read` and `write`. Nothing sent asks for both, and so do the words that programs send by
+themselves (`openid`, `profile`, `email`, `offline_access`, `claudeai`). An unknown word beside a known one is dropped. Anything
+else is refused as `invalid_scope` (RFC 6749): the consent page says it to the person, `device/code` makes no code, and a refresh
+spends no token. It counted as nothing sent before, and a program that asked for `readonly` could write (#card1797).

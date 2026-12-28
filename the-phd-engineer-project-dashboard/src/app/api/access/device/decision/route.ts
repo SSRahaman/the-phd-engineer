@@ -1,4 +1,4 @@
-import { BodyError, fail, json, person, readJson } from "@/lib/api";
+import { BodyError, fail, json, notSwitch, notText, person, readJson, tooLong } from "@/lib/api";
 import { publish } from "@/lib/live";
 import { reserveAttempts, tooMany, type Reservation } from "@/lib/auth/audit";
 import { decideDevice } from "@/lib/auth/oauthServer";
@@ -15,6 +15,7 @@ import { usableDeviceTokens } from "@/lib/auth/tokens";
  * The hour's slot is RESERVED before the code is checked, and an approval KEEPS it; a decline, a
  * code that is not waiting and an error give it back. The 409 at 100 keeps it too: it reads all
  * the person's device tokens, so asking again and again must not be free.
+ * >>> RULE: only `true` approves and only `false` declines. "true" in quotes declined, and used the code up (#card1797).
  */
 const WINDOW = 15 * 60;
 const APPROVE_WINDOW = 60 * 60;
@@ -28,7 +29,9 @@ export async function POST(req: Request) {
   if (!hold.granted) return tooMany(WINDOW);
   let approval: Reservation | null = null;
   try {
-    const body = await readJson<{ user_code?: unknown; approve?: unknown; name?: unknown }>(req, { user_code: 1, approve: 1, name: 1 });
+    const body = await readJson<{ user_code?: string; approve?: unknown; name?: string }>(req, { user_code: 1, approve: 1, name: 1 });
+    const wrong = notSwitch("approve", body.approve ?? null) ?? notText(body, "user_code", "name") ?? tooLong("The name", body.name?.trim(), 80);
+    if (wrong) { await hold.release(); return wrong; }
     const approve = body.approve === true;
     if (approve) {
       approval = await reserveAttempts(APPROVE_WINDOW, [[`devapprove:${p.userId ?? "local"}`, APPROVALS_PER_HOUR]]);
@@ -41,7 +44,7 @@ export async function POST(req: Request) {
         return fail(`You already have ${MAX_DEVICES} devices signed in with phd login. Revoke the ones you no longer use in Access → Devices, then approve this one.`, 409);
       }
     }
-    const ok = await decideDevice(typeof body.user_code === "string" ? body.user_code : "", p, approve, body.name);
+    const ok = await decideDevice(body.user_code ?? "", p, approve, body.name);
     if (!ok) {
       await approval?.release(); // nothing was approved; the miss stays counted in `hold`
       return fail("That code is not waiting for approval. Check it, or run `phd login` again.", 404);

@@ -85,7 +85,7 @@ export async function mintToken(input: MintInput): Promise<{ raw: string; token:
   const doc: TokenDoc = {
     tid: publicId("tok_", 12),
     kind: input.kind,
-    name: (input.name || "Token").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || "Token",
+    name: [...(input.name || "Token").replace(/[\u0000-\u001f\u007f]/g, " ").trim()].slice(0, 80).join("") || "Token",
     prefix: raw.slice(0, 12),
     userId: input.userId,
     scopes: scopeString(input.scopes),

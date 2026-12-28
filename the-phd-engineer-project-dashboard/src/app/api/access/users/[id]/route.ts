@@ -1,4 +1,4 @@
-import { BodyError, fail, json, person, readJson, notOneOf, notText } from "@/lib/api";
+import { BodyError, fail, json, person, readJson, notOneOf, notSwitch, notText, tooLong } from "@/lib/api";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
 import { evictAllCredentials } from "@/lib/auth/credentialCache";
@@ -25,14 +25,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (p instanceof Response) return p;
   const { id } = await ctx.params;
   try {
-    const body = await readJson<{ role?: unknown; disabled?: unknown; name?: unknown }>(req, { role: 1, disabled: 1, name: 1 });
+    const body = await readJson<{ role?: unknown; disabled?: unknown; name?: string }>(req, { role: 1, disabled: 1, name: 1 });
     // >>> RULE: with anything else beside the name it is an owner's to decide, and nobody hears here who has an account.
     const denied = p.userId === id && Object.keys(body ?? {}).join() === "name" ? null : await person(req, "admin");
     if (denied instanceof Response) return denied;
     const user = await getUser(id);
     if (!user) return fail("no such person", 404);
-    const wrong = notOneOf("role", body.role, ["owner", "member"]) ?? (body.disabled === undefined || typeof body.disabled === "boolean" ? null : fail("disabled must be true or false. Nothing was saved."))
-      ?? notText(body as { name?: unknown }, "name");
+    const wrong = notOneOf("role", body.role, ["owner", "member"]) ?? notSwitch("disabled", body.disabled) ?? notText(body, "name") ?? tooLong("The name", body.name?.trim(), 80);
     if (wrong) return wrong;
     const patch: Partial<UserDoc> = {};
     if (body.role) patch.role = body.role as UserDoc["role"];
