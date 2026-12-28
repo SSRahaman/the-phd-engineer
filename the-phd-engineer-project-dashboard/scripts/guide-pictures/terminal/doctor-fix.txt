@@ -9,7 +9,7 @@
   ✓ /Users/alex/.config/phd/config.json is private (mode 600)
   ✗ hooks missing in /Users/alex/.claude/settings.json: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, Stop, SessionEnd
       fix: phd setup
-  ✓ skill 0.3.7 installed in /Users/alex/.claude/skills/the-phd-engineer
+  ✓ skill 0.3.8 installed in /Users/alex/.claude/skills/the-phd-engineer
   ✗ MCP server "phd" is not registered at user scope
       fix: phd setup     (in a normal terminal, not inside a Claude Code session)
   ✓ this folder is linked to project My website (/Users/alex/Work/website)

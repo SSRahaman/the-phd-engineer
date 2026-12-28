@@ -1,6 +1,6 @@
 [2] $ phd status
 
-  phd 0.3.7
+  phd 0.3.8
   dashboard   https://your-dashboard.example.com
   signed in   yes — owner@example.com  (device token; read + write)
   device      Office Mac  dev_071df43df1b22ce30150c9aa
