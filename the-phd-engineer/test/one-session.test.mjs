@@ -210,6 +210,18 @@ test("a service that is renamed or moved away does not give its sessions to the 
   }
 });
 
+test("a merged worktree goes along when its folder is linked to another project", async () => {
+  const repo = makeRepo(at("relinked"), box.env, linkFile("p_backend")), tree = path.join(repo, ".claude", "worktrees", "merged"), { sessionId, file } = wrote(tree);
+  const sync = () => runCli(["sync", "--no-files"], { env: box.env, cwd: repo });
+  await sync();
+  assert.equal(fake.calls("/api/claude/sync").at(-1).body.projectId, "p_backend");
+  appendLines(file, { cwd: tree, sessionId });      // its last words were not sent before the merge
+  writeFileSync(path.join(repo, ".phd.json"), linkFile("p_blog")[".phd.json"]);
+  fake.reset();
+  const { stdout } = await sync();
+  assert.deepEqual(fake.calls("/api/claude/sync").map((q) => [q.body.sessionId, q.body.projectId]), [[sessionId, "p_blog"]], stdout);
+});
+
 /** A question as Claude Code writes it: its text comes before the folder. */
 const behind = (text, { cwd, sessionId }) => JSON.stringify({ type: "user", message: { role: "user", content: text }, cwd, sessionId }) + "\n";
 

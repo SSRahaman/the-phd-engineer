@@ -9,7 +9,7 @@ A link ties a Git repository on a computer to one project of the dashboard. `phd
 | An app of a bench | The top folder of the app's repository. It is then a project of its own beside the bench. If the bench is linked, only `--create` or `--project` does it (below) |
 | A repository inside another one | The inner repository. The outer one keeps its own link |
 
-A conversation belongs to the project of the folder in which Claude Code was started (`CLAUDE_PROJECT_DIR`), then to the folder it works in.
+A conversation belongs to the project of the folder in which Claude Code was started (`CLAUDE_PROJECT_DIR`). Without a link there it stays on the computer, wherever the shell stands later ([Claude session sync](Claude%20session%20sync.md#whose-sessions-a-folder-sends)).
 
 ## A folder inside a repository never moves the link
 
