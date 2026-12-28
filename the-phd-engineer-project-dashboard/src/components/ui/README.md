@@ -86,8 +86,9 @@ It also stands in a button that goes away as it is pressed: the choice between t
 While nothing waits, only the attribute `disabled` is watched. On a board with 300 cards that is nine short calls for a search, three
 refreshes and an opened card (measured on 28 December 2026).
 
-`watchPaste` (`pasteFits.ts`) runs once in the shell too. A field with `maxLength` takes the beginning of a longer text that is pasted,
-and the browser says nothing. A message counts what is missing (#card1796).
+`watchLimits` (`fieldLimits.ts`) runs once in the shell too. A field with `maxLength` takes the beginning of a longer text that is pasted,
+and no letter more once it is full. The browser says nothing of either. A message counts what is missing (#card1796), or says that the
+field is full, once until there is room again (#card1801).
 
 `startHere` is the `ref` of a form that opens inside a page: its first field takes the keyboard, so the window goes there. The form
 that connects a project opens below the services of a product, and was out of sight (#card1611). When it closes, the button that

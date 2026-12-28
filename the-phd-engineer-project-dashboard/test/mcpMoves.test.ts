@@ -21,7 +21,7 @@ const { getTemplate } = await import("../src/lib/promptTemplate");
 
 type Store = Awaited<ReturnType<typeof dashboard>>["store"];
 /** Somebody else is quicker by a moment: `first` runs once, just before the store does `method`. */
-function before(store: Store, method: "moveCard" | "updateCard" | "updateSopStep" | "updateProject", first: () => Promise<unknown>) {
+function before(store: Store, method: "moveCard" | "updateCard" | "updateSopStep" | "updateProject" | "updateAsset" | "setProjectPalette", first: () => Promise<unknown>) {
   const s = store as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   const real = s[method].bind(store);
   s[method] = async (...args) => { s[method] = real; await first(); return real(...args); };
@@ -284,6 +284,33 @@ for (const backend of BACKENDS) {
       afterLook(looks[0] ?? await (held.__phdStores as { objects: Promise<object> }).objects, looks[1], looks[2], () => save("The person was faster.", "Count the till."));
       assert.match((await call("Claude's words.", last)).text, new RegExp(`^Nothing was saved\\. ${what} is another one by now\\. [^]*The person was faster\\.$`), tool);
       assert.equal(await now(), "The person was faster.", tool);
+    }
+  });
+
+  test(`${backend}: a tag or a colour that somebody has added does not go with Claude's list (#card1801)`, async () => {
+    const { store, project, claude } = await dashboard(backend), projectId = project.id;
+    const logo = await store.upsertAsset({ projectId, folder: "assets", name: "logo.png", key: "k", contentType: "image/png", size: 1 });
+    const colour = (name: string) => ({ name, color: { Ink: "#111111", Sea: "#2F6FED", Sand: "#e0c090" }[name]! });
+    const lists: [string, string, "updateAsset" | "setProjectPalette", (all: string[]) => Record<string, unknown>, (all: string[]) => Promise<unknown>, () => Promise<string[]>, string[], string][] = [
+      ["phd_tag_asset", "tagsVersion", "updateAsset", (tags) => ({ assetId: logo.id, tags }), (tags) => store.updateAsset(logo.id, { tags }), async () => (await store.getAsset(logo.id))!.tags, ["logo", "print", "dark"], "logo\nprint"],
+      ["phd_set_palette", "paletteVersion", "setProjectPalette", (all) => ({ projectId, palette: all.map(colour) }), (all) => store.setProjectPalette(projectId, all.map(colour)), async () => (await store.getProjectInfo(projectId))!.palette!.map((c) => c.name), ["Ink", "Sea", "Sand"], "#111111 Ink\n#2f6fed Sea"],
+    ];
+    for (const [tool, field, set, args, person, now, [one, two, three], shown] of lists) {
+      assert.equal((await claude(tool, args([one]))).failed, false, `${tool}: nothing was there`);
+      await person([one, two]);
+      const late = await claude(tool, args([one, three]));
+      assert.ok(late.failed && late.text.startsWith(`Nothing was saved. Say in \`${field}\` which text you began with.`) && late.text.endsWith(`\n\n${shown}`), late.text);
+      assert.deepEqual(await now(), [one, two]);
+      assert.equal((await claude(tool, args([one, two, three]))).failed, false, `${tool}: a longer list takes nothing away`);
+      const version = new RegExp(`${field} "([0-9a-f]{12})"`).exec((await claude(tool, args([one]))).text)![1];
+      assert.equal((await claude(tool, { ...args([one]), [field]: version })).failed, false, `${tool}: and with the version it does what it says`);
+      assert.deepEqual(await now(), [one]);
+      assert.equal((await claude(tool, { ...args([one]), [field]: version })).failed, false, `${tool}: the same call twice is no fault`);
+      // A person saves between Claude's look and the write.
+      before(store, set, () => person([one, two]));
+      const beaten = await claude(tool, { ...args([three]), [field]: new RegExp(`${field} "([0-9a-f]{12})"`).exec((await claude(tool, args([three]))).text)![1] });
+      assert.ok(beaten.failed && beaten.text.startsWith("Nothing was saved."), beaten.text);
+      assert.deepEqual(await now(), [one, two]);
     }
   });
 

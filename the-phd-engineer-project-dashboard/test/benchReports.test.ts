@@ -275,3 +275,12 @@ test("the answer to a report names the project app, so that phd follows the choi
   assert.equal((await facet(["hr_tools", "sales_app"])).frappeApp, "sales_app");
   assert.equal((await git(wholeBench())).frappeApp, "sales_app");
 });
+
+test("what the limits of phd left out of the index is kept beside it, until an index is whole (#card1801)", async () => {
+  const left = async (more: object) => { assert.equal((await index("/home/alex/shop", more)).status, 200); return (await getIndexStamp(id))?.leftOut; };
+  const said = "The index names 24 of 31 features";
+  assert.deepEqual(await left({ leftOut: [said, ` ${said} `] }), [said, said]);
+  assert.equal(await left({}), undefined, "an older phd says nothing of it");
+  for (const odd of [said, [7, null, "", " "], { 0: said }, null]) assert.equal(await left({ leftOut: odd }), undefined, JSON.stringify(odd));
+  assert.equal((await left({ leftOut: Array(9).fill("w".repeat(9_000)) }))?.join("").length, 10_000);
+});

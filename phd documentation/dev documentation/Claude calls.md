@@ -41,16 +41,19 @@ A call that broke, or whose server stopped, may have stored its thing without te
 | `phd_set_cheatsheet` for a library that has a cheatsheet | `textVersion` | `phd_list_cheatsheets`, or the answer of the last change |
 | `phd_set_work_prompt` when somebody has rewritten the prompt | `textVersion`, one for both parts | The first line of `phd_work_prompt`, or the answer of the last change |
 | `phd_set_resource_doc` for a product that has notes | `textVersion` | The first line of `phd_resource_doc`, or the answer of the last change |
+| `phd_tag_asset` when a tag that is there is not in the new list | `tagsVersion` | The refusal, which holds the present tags |
+| `phd_set_palette` when a colour that is there is not in the new list, or has another name | `paletteVersion` | The refusal, which holds the present colours |
 
 A version is twelve characters of the SHA-256 of the text. When things have changed, nothing is written. The answer says where the card is, who moved it last and when. For a text it holds the present one and its version, so Claude can put both together and send the call again.
 
-The tool looks first. The route compares once more in the write (`fromColumnId`, `bodyWas`, `textWas`, `was`, `beforeWas`, `afterWas`), because a person can be quicker by a moment. Its 409 means: look again.
+The tool looks first. The route compares once more in the write (`fromColumnId`, `bodyWas`, `textWas`, `was`, `beforeWas`, `afterWas`, `tagsWas`), because a person can be quicker by a moment. Its 409 means: look again.
 
 - **A card that is in the new lane already is no fault,** and neither is a text that is there already. The note is kept once, and the order of the lane stays.
 - **An empty place asks for no version,** because there are no words to lose. When Claude names a version and a person has emptied the text since, Claude is told.
+- **A longer list of tags or colours asks for no version,** because nothing of a person goes with it. Only a list that leaves something out does (#card1801).
 - **A part of the work prompt that nobody has rewritten** is the dashboard's own text. It counts as empty: the version does not change with it, and the answer says so in place of the text.
 - **A cheatsheet keeps the version of its library** when the call names none. Before, it was lost with every change (#card1797).
-- **Not checked:** title, kind, tags, priority and app of a card; name, addresses, framework and colour of a project; the descriptions of features, the palette, an icon and the tags of a picture. There the last change of Claude's counts. A person's form names all its fields ([Releases](Releases.md)).
+- **Not checked:** title, kind, tags, priority and app of a card; name, addresses, framework and colour of a project; the descriptions of features and an icon. There the last change of Claude's counts. A person's form names all its fields ([Releases](Releases.md)).
 - **One version for the four texts of a project,** because one call can bring several. When a person changed another of the four meanwhile, Claude is asked too, and sends the call again with the new version (#card1562).
 - **A late copy of a move is carried out** when the card is back in the lane it names. Nothing in the call tells the two apart.
 - **A place beyond the last card is the end of the lane,** also a very large number.

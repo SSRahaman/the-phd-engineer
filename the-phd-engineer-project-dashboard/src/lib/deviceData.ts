@@ -395,12 +395,14 @@ export async function everyApp(p: Pick<Project, "id" | "frappeApp" | "appAccount
 
 /* ── who indexed the project, and when ──────────────────────────────────────────────────────── */
 
-export interface IndexStamp extends FacetStamp { fileCount: number; root: string | null }
+/** `leftOut`: what the limits of `phd` took away from the index, a sentence each without its full stop. Not there: nothing, or `phd` before 0.3.9. */
+export interface IndexStamp extends FacetStamp { fileCount: number; root: string | null; leftOut?: string[] }
 
-export async function saveIndexStamp(projectId: string, input: { deviceId?: string | null; deviceName?: string | null; fileCount: number; root?: string | null }): Promise<IndexStamp> {
+export async function saveIndexStamp(projectId: string, input: { deviceId?: string | null; deviceName?: string | null; fileCount: number; root?: string | null; leftOut?: unknown }): Promise<IndexStamp> {
+  const leftOut = (Array.isArray(input.leftOut) ? input.leftOut.slice(0, 5) : []).flatMap((line) => clip(line, 2000) ?? []);
   const stamp: IndexStamp = {
     deviceId: clip(input.deviceId, 80), deviceName: clip(input.deviceName, 120), at: new Date().toISOString(),
-    fileCount: num(input.fileCount), root: folder(input.root),
+    fileCount: num(input.fileCount), root: folder(input.root), ...(leftOut.length && { leftOut }),
   };
   await (await getDocStore()).set(projectFacets(projectId), "index", { ...stamp });
   return stamp;

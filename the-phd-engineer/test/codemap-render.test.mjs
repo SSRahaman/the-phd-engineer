@@ -75,7 +75,7 @@ test("phd_code_map: the most central code, and around a focus path", () => {
 test("phd_find_symbol: exact, a member path, a line, case-insensitive, prefix, kind miss, none, a framework name", () => {
   assert.equal(tool("phd_find_symbol", { name: "withBody" }), lines(
     H,
-    "1 definition(s) of withBody",
+    "1 definition of withBody",
     "src/lib/api.ts:30-45 function withBody — export async function withBody<T>(req: Request, max: number, fn: (b: T) => Promise<Response>)",
     "  doc: Read a JSON body under the cap, then call fn.",
     "  explained in src/lib/README.md:12 (Request bodies)",
@@ -83,27 +83,27 @@ test("phd_find_symbol: exact, a member path, a line, case-insensitive, prefix, k
   ));
   assert.equal(tool("phd_find_symbol", { name: "BodyError/status" }), lines(
     H,
-    "1 definition(s) of BodyError/status",
+    "1 definition of BodyError/status",
     "src/lib/api.ts:11-11 field BodyError.status — readonly status: number",
     "  explained in src/lib/README.md:12 (Request bodies)",
   ));
   assert.equal(tool("phd_find_symbol", { name: "BodyError.status" }).split("\n")[2], "src/lib/api.ts:11-11 field BodyError.status — readonly status: number", "Parent.name works too");
   assert.equal(tool("phd_find_symbol", { name: "src/lib/api.ts:33" }).split("\n")[2], "src/lib/api.ts:30-45 function withBody — export async function withBody<T>(req: Request, max: number, fn: (b: T) => Promise<Response>)");
-  assert.equal(tool("phd_find_symbol", { name: "withbody" }).split("\n")[1], "1 definition(s) of withbody — no exact match; showing case-insensitive matches");
+  assert.equal(tool("phd_find_symbol", { name: "withbody" }).split("\n")[1], "1 definition of withbody — no exact match; showing case-insensitive matches");
   assert.equal(tool("phd_find_symbol", { name: "maxBody" }), lines(
     H,
-    "1 definition(s) of maxBody — no exact match; showing prefix matches",
+    "1 definition of maxBody — no exact match; showing prefix matches",
     "src/lib/auth/policy.ts:8-20 function maxBodyFor — export function maxBodyFor(pathname: string, method: string): number",
     "  doc: The body cap for one route.",
     "  explained in src/lib/README.md:1 (lib)",
     "  used by 2 files (phd_find_refs)",
   ));
-  assert.equal(tool("phd_find_symbol", { name: "odyErr" }).split("\n")[1], "1 definition(s) of odyErr — no exact match; showing substring matches");
+  assert.equal(tool("phd_find_symbol", { name: "odyErr" }).split("\n")[1], "1 definition of odyErr — no exact match; showing substring matches");
   assert.equal(tool("phd_find_symbol", { name: "withBody", kind: "class" }), lines(H, "No class named withBody; other kinds: function at src/lib/api.ts:30"));
   assert.equal(tool("phd_find_symbol", { name: "nothingHere" }), lines(H, 'No definition named nothingHere in the map (@3f2a9c1d). Try phd_code_search("nothingHere").'));
   assert.equal(tool("phd_find_symbol", { name: "GET /api/projects" }), lines(
     H,
-    "1 definition(s) of GET /api/projects",
+    "1 definition of GET /api/projects",
     "src/app/api/projects/route.ts:6-12 route GET /api/projects — export async function GET(req: Request)",
     "  doc: List the projects of the workspace.",
   ));
@@ -141,7 +141,7 @@ test("phd_find_refs: grouped by file in rank order, the how counts, a cut with m
     "maxBodyFor — src/lib/auth/policy.ts:8-20 (function). 2 references in 2 files (import 2, same folder 0, string 0, name only 0) — matched by name, not type-checked; read a line to confirm.",
     "src/lib/api.ts",
     "  33  in withBody  [import]",
-    '… 1 more in 1 files — pass path: "<folder>" or a larger max',
+    '… 1 more in 1 file — pass path: "<folder>" or a larger max',
   ));
   assert.equal(tool("phd_find_refs", { symbol: "sendsBody" }).split("\n").at(-1), "  20  [local]", "a reference at the top level has no enclosing definition");
   assert.equal(tool("phd_find_refs", { symbol: "nope" }), lines(H, 'No definition named nope in the map (@3f2a9c1d). Try phd_code_search("nope").'));

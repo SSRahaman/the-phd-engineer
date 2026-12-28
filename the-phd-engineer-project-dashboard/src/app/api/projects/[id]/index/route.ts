@@ -11,9 +11,9 @@ import { tell } from "@/lib/live";
 type Ctx = { params: Promise<{ id: string }> };
 
 /**
- * Store an index a DEVICE computed. Body: `{ index: ProjectIndex, deviceId?, root?, bench? }`. `bench`: the bench in which
+ * Store an index a DEVICE computed. Body: `{ index: ProjectIndex, deviceId?, root?, bench?, leftOut? }`. `bench`: the bench in which
  * `phd index` ran, so a person asked there for the app in `root`. Without it, one app is not taken for the whole bench
- * (`lib/benchReports.ts`).
+ * (`lib/benchReports.ts`). `leftOut`: what the limits of `phd` took away, a sentence each, for the page **Code** (#card1801).
  *
  * >>> The server cannot index — the code is not here. `phd index` walks the folder on the user's
  * machine (size, tech, dir tree, feature ↔ dir map, the import graph) and sends the result; this
@@ -25,7 +25,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const who = await caller(req); if (who instanceof Response) return who;
   const { id } = await ctx.params;
   return withBody(async () => {
-    const b = await readJson<{ index?: unknown; deviceId?: unknown; root?: string; bench?: unknown }>(req, "any");
+    const b = await readJson<{ index?: unknown; deviceId?: unknown; root?: string; bench?: unknown; leftOut?: unknown }>(req, "any");
     const index = cleanIndex(b.index);
     if (typeof index === "string") return fail(index);
     const info = await (await getStore()).getProjectInfo(id);
@@ -43,7 +43,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     }
     const project = await (await getStore()).saveProjectIndex(id, index);
     if (!project) return fail("project not found", 404);
-    const stamp = await saveIndexStamp(id, { ...device, fileCount: index.fileCount, root: b.root });
+    const stamp = await saveIndexStamp(id, { ...device, fileCount: index.fileCount, root: b.root, leftOut: b.leftOut });
     tell({ area: "index", by: stamp.deviceName ?? "a device", projectId: id, text: `${project.name} was re-indexed${stamp.deviceName ? ` from ${stamp.deviceName}` : ""}` });
     return json({ ok: true, indexedAt: stamp.at, fileCount: index.fileCount, features: index.features.length });
   });

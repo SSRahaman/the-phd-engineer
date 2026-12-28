@@ -13,7 +13,7 @@ import { cmp, defScores, orderByScore, pagerank, seedWeights, teleport } from ".
 import { buildLexicon, isTestPath, searchDefs, topFiles } from "./lexical.mjs";
 import { baseName, folderOf, notRanked } from "./snapshot.mjs";
 import { looksSecret } from "./secrets.mjs";
-import { READ_RULE, capText, checkoutNote, headerText, hookLines, noMapText, packRows, sha8, staleNote, toolRow } from "./render.mjs";
+import { READ_RULE, capText, checkoutNote, count, headerText, hookLines, noMapText, packRows, sha8, staleNote, toolRow } from "./render.mjs";
 import { checkArgs } from "./tools.mjs";
 
 export { checkoutNote, noMapText, staleNote };
@@ -180,12 +180,12 @@ export function answerSymbol(snap, args, ctx = {}) {
   } else if (!shown.length) {
     lines.push(`No definition named ${name} in the map (@${sha8(header.commit)}). Try phd_code_search("${name}").`);
   } else {
-    lines.push(`${total} definition(s) of ${name}${stage === "exact" ? "" : ` — no exact match; showing ${STAGE_LABEL[stage]} matches`}`);
+    lines.push(`${count(total, "definition")} of ${name}${stage === "exact" ? "" : ` — no exact match; showing ${STAGE_LABEL[stage]} matches`}`);
     for (const h of shown) {
       lines.push(toolRow(h) + (h.core ? ` (core app ${h.core})` : ""));
       if (h.doc) lines.push(`  doc: ${h.doc}`);
       if (h.docRef) lines.push(`  explained in ${h.docRef.path}:${h.docRef.line}${h.docRef.heading ? ` (${h.docRef.heading})` : ""}`);
-      if (h.usedBy > 0) lines.push(`  used by ${h.usedBy} files (phd_find_refs)`);
+      if (h.usedBy > 0) lines.push(`  used by ${count(h.usedBy, "file")} (phd_find_refs)`);
     }
     if (json.more.length) lines.push(`${total - shown.length} more in: ${json.more.map((x) => `${x.path} (${x.count})`).join(", ")} — pass path or kind to narrow`);
   }
@@ -246,12 +246,12 @@ export function answerRefs(snap, args, ctx = {}) {
   const json = { header, def, total: got.total, byHow, files, more, also };
 
   const c = (...hows) => hows.reduce((n, h) => n + (byHow[h] || 0), 0);
-  lines.push(`${d.name} — ${def.path}:${def.line}-${def.end} (${def.kind}). ${got.total} references in ${byFile.size} files (import ${c("import", "scip")}, same folder ${c("dir", "local")}, string ${c("string")}, name only ${c("unique", "name")}) — matched by name, not type-checked; read a line to confirm.`);
+  lines.push(`${d.name} — ${def.path}:${def.line}-${def.end} (${def.kind}). ${count(got.total, "reference")} in ${count(byFile.size, "file")} (import ${c("import", "scip")}, same folder ${c("dir", "local")}, string ${c("string")}, name only ${c("unique", "name")}) — matched by name, not type-checked; read a line to confirm.`);
   for (const f of files) {
     lines.push(f.path);
     for (const r of f.rows) lines.push(`  ${r.line}  ${r.enclosing ? `in ${r.enclosing}  ` : ""}[${r.how}]`);
   }
-  if (more > 0) lines.push(`… ${more} more in ${moreFiles.size} files — pass path: "<folder>" or a larger max`);
+  if (more > 0) lines.push(`… ${more} more in ${count(moreFiles.size, "file")} — pass path: "<folder>" or a larger max`);
   alsoRows.forEach((r, i) => {
     lines.push(`Also defined at ${also[i].path}:${also[i].line} (${refsTo(snap, snap.defs[r])?.total ?? 0} refs) — pass path to choose.`);
   });
@@ -352,7 +352,7 @@ export function answerOutline(snap, args, ctx = {}) {
   };
   walk(outline, "");
   for (const s of json.styles) lines.push(`${s.line} ${s.kind} ${s.name}`);
-  if (usedBy.length) lines.push(`used by ${usedBy.length} files — top: ${usedBy.slice(0, 5).map((u) => `${u.path} (${u.count})`).join(", ")}`);
+  if (usedBy.length) lines.push(`used by ${count(usedBy.length, "file")} — top: ${usedBy.slice(0, 5).map((u) => `${u.path} (${u.count})`).join(", ")}`);
   if (tests.length) lines.push(`tests that reach it: ${tests.join(", ")}`);
   return { json, text: capText(lines) };
 }
@@ -443,7 +443,7 @@ export function textMatchLines(rows, { scanned = null, of = null } = {}) {
   for (const r of rows) {
     out.push(r.shownBefore ? `${r.path}:${r.line} (shown before)` : `${r.path}:${r.line} in ${r.kind} ${r.name} (${r.start}-${r.end}): ${printableText(String(r.text).trim()).slice(0, 120)}`);
   }
-  if (scanned !== null && of !== null && scanned < of) out.push(`(text scan stopped after ${scanned} of ${of} files)`);
+  if (scanned !== null && of !== null && scanned < of) out.push(`(text scan stopped after ${scanned} of ${count(of, "file")})`);
   return out;
 }
 
@@ -524,7 +524,7 @@ export function answerMap(snap, args, ctx = {}) {
   const { scores } = rankWith(snap, seeds, new Set(seeds.paths));
   const items = rankedItems(snap, scores, { inScope });
   const head = [headerText(header, now(snap, ctx)), READ_RULE];
-  const tail = (k) => `… ${k} more files ranked — pass focus or a larger budget`;
+  const tail = (k) => `… ${count(k, "more file")} ranked — pass focus or a larger budget`;
   const reserve = tail(rankedFileCount(items)).length + 1;
   const room = cap - head.join("\n").length - 1 - reserve;
   const { files } = packRows(items, Math.max(0, room));
@@ -563,13 +563,13 @@ export function answerSession(snap, opts = {}, ctx = {}) {
   const { scores, seeded } = rankWith(snap, seeds, new Set(work));
   const all = m.tiers.ts + m.tiers.rx + m.tiers.json + m.tiers.scip;
   const pct = all ? Math.floor(100 * (m.tiers.ts + m.tiers.json + m.tiers.scip) / all) : 100;
-  const first = `[Code map] ${header.project}${header.app ? ` · app ${header.app}` : ""}${header.part ? ` · ${header.part}/` : ""} @ ${sha8(header.commit)}${header.dirty > 0 ? ` +${header.dirty} uncommitted` : ""} — ${m.counts.files} files, ${m.counts.defs} definitions${pct < 100 ? ` (${pct}% parsed, rest by pattern)` : ""}${ctx.note ? ` ${ctx.note}` : ""}`;
+  const first = `[Code map] ${header.project}${header.app ? ` · app ${header.app}` : ""}${header.part ? ` · ${header.part}/` : ""} @ ${sha8(header.commit)}${header.dirty > 0 ? ` +${header.dirty} uncommitted` : ""} — ${count(m.counts.files, "file")}, ${count(m.counts.defs, "definition")}${pct < 100 ? ` (${pct}% parsed, rest by pattern)` : ""}${ctx.note ? ` ${ctx.note}` : ""}`;
   const lines = [first, SESSION_RULE];
   const workSet = new Set(work);
   const workItems = work.length ? orderByScore(work.flatMap((fi) => snap.defsByFile[fi]), scores, (r) => snap.files[snap.defs[r].file].path, (r) => snap.defs[r].line).map((r) => item(snap, snap.defs[r])) : [];
   const ranked = rankedItems(snap, scores, { skipFiles: workSet });
   const top = work.length ? snap.files[work.slice().sort((a, b) => cmp(snap.files[a].path, snap.files[b].path))[0]].path : ranked[0]?.path || "";
-  const tail = (k) => `… ${k} more files ranked — phd_code_map(focus: "${top}")`;
+  const tail = (k) => `… ${count(k, "more file")} ranked — phd_code_map(focus: "${top}")`;
   let used = lines.join("\n").length;
   const reserve = tail(rankedFileCount(ranked)).length + 1;
   let shownWork = [];
@@ -598,7 +598,7 @@ export function answerSubagent(snap, opts = {}, ctx = {}) {
   const ranked = rankedItems(snap, scores);
   const first = `[Code map] ${header.project} @ ${sha8(header.commit)} — for this subagent: find code with phd_find_symbol / phd_file_outline / phd_code_map, then Read only the listed line ranges.`;
   const top = touched.length ? snap.files[touched[0]].path : ranked[0]?.path || "";
-  const tail = (k) => `… ${k} more files ranked — phd_code_map(focus: "${top}")`;
+  const tail = (k) => `… ${count(k, "more file")} ranked — phd_code_map(focus: "${top}")`;
   const reserve = tail(rankedFileCount(ranked)).length + 1;
   const { files } = packRows(ranked, Math.max(0, chars - first.length - 1 - reserve));
   const k = rankedFileCount(ranked) - files.length;
@@ -724,7 +724,7 @@ export function answerImpact(snap, def) {
   if (!users.size) return "";
   const rankOf = (p) => snap.files[snap.byPath.get(p)]?.rank ?? -1;
   const order = [...users.keys()].sort((a, b) => rankOf(b) - rankOf(a) || cmp(a, b));
-  const head = `[Code map] You changed ${def.name} (${def.path}:${def.line}); ${users.size} other files use it — check `;
+  const head = `[Code map] You changed ${def.name} (${def.path}:${def.line}); ${count(users.size, "other file uses", "other files use")} it — check `;
   const end = ` (phd_find_refs("${def.name}") lists all).`;
   const items = [];
   for (const p of order) {

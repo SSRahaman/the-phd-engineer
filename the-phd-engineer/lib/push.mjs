@@ -244,7 +244,9 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   onPhase("sending");
   const { index, tooLarge } = fitting(built.index);
   // `bench`: asked for in the bench, so an app in `root` is what the person wants to see. Without it the dashboard keeps what it has.
-  await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target, ...(t.bench && { bench: t.bench }) }, { timeoutMs });
+  // `leftOut`: only what the limits took away. Which app belongs to another project is for the person in front of this computer (`linkedApp`).
+  const capped = [...built.leftOut, ...tooLarge];
+  await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target, ...(t.bench && { bench: t.bench }), ...(capped.length && { leftOut: capped }) }, { timeoutMs });
   sent.push("index");
   if (built.rust) { await api.put(`/api/projects/${id}/facets/rust`, { ...who(cfg), data: built.rust }, { timeoutMs }); sent.push("facets/rust"); }
   if (facet) appsTold(env, projectId, facet);
@@ -263,6 +265,6 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, changedOnly, timeoutMs });
   if (apis.some((a) => !a.failed)) sent.push("app-api");
-  const linked = t.linked ?? [], leftOut = [...built.leftOut, ...tooLarge, ...(facet ? benchCapped(facet, found) : []), ...linked.map(linkedApp)];
+  const linked = t.linked ?? [], leftOut = [...capped, ...(facet ? benchCapped(facet, found) : []), ...linked.map(linkedApp)];
   return { target: t.target, app: t.app ?? null, linked, apart: built.apart, leftOut, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }

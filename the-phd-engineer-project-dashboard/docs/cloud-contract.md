@@ -472,6 +472,7 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
   (DocStore `mcpCalls`, one for each such call, expiring). `phd_move_card` names the lane it saw the card in (`from`),
   and a tool that replaces a whole text the version of the one it began with: `phd_update_card` (`bodyVersion`), `phd_update_sop`,
   `phd_update_project`, `phd_set_cheatsheet`, `phd_set_work_prompt` and `phd_set_resource_doc` (`textVersion`). An empty place asks for none.
+  `phd_tag_asset` (`tagsVersion`) and `phd_set_palette` (`paletteVersion`) ask only when a tag or a colour that is there would go.
   Unauthenticated → `401` + `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
   A computer that is marked offline → `403` with a JSON-RPC error under the id of the call, and no `WWW-Authenticate`.
 
