@@ -356,6 +356,8 @@ export async function startFakeDashboard(opts = {}) {
       const answer = (status, data) => (fake.hangUp(entry, "after") ? req.socket.destroy() : send(res, status, data));
       if (req.method === "POST") { fake.docReports.push(body); return answer(200, { ok: true }); }
       const shown = ({ data, ...file }) => file;
+      // as on the server: a computer that names itself gets an answer only for a project that it has linked
+      if (req.method === "GET" && url.searchParams.has("deviceId") && !fake.devices.get(url.searchParams.get("deviceId"))?.paths[project.id]) return fail(res, 403, "Link the project on this device.");
       if (req.method === "GET" && url.searchParams.has("manifest")) {
         const files = [...fake.docs.values()].map(shown);
         const context = { project: { id: project.id, name: project.name, ref: project.ref }, pages: files.length, ...fake.context };

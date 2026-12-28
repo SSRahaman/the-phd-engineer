@@ -185,7 +185,7 @@ Somebody puts a new folder into a product that is linked. `phd link --all` links
 - a card, a note, a changed step of the SOP, an entry in Memory or the Roadmap, a file, a text such as the description, or something that somebody set up
 - a number that this `phd` does not know, so a newer dashboard can count more
 - an answer without the numbers, as an older dashboard gives it
-- a page or picture that this folder does not have in the same words (`pagesOnlyThere` in `lib/documentation.mjs`)
+- a page or picture that this folder does not have in the same words (`pagesOnlyThere` in `lib/documentation.mjs`). A page about one app of a bench is one of them, because it is only in the dashboard. The question does not name this computer: the dashboard would refuse one that has no folder for the project, as after a run that was cut off
 - another computer that has the project linked, or a second clone on this one
 
 Pages that the folder has too and entries of the Log go along. Conversations with Claude stay in the dashboard, because nothing deletes them. The question names the pages and the conversations. All of it is asked a second time right before the project goes, because somebody can write a card while the person reads the question. Between that answer and the deletion a moment remains. Only a condition in the dashboard's own route could close it.

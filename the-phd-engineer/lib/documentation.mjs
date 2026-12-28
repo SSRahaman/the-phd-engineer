@@ -176,13 +176,17 @@ export function forgetContexts(env) {
 
 /**
  * How many pages of the project does this folder not have, or not in the same words? Only reads, here and there.
+ * `counted`: how many pages the dashboard counts. Its list for the sync leaves out those about one app of a bench, and no folder has them.
  * >>> RULE: a folder that cannot be read has none of them. `phd unlink` keeps the project then, and no page is lost (#card1716).
+ * >>> WHY the request does not name this computer: the dashboard refuses one that has no folder for the project. That is so after a run
+ * that was cut off, and in a clone whose link came with Git.
  */
-export async function pagesOnlyThere({api,cfg,root,projectId}) {
-  const there = cloudFiles(await api.get("/api/projects/" + encodeURIComponent(projectId) + "/docs/sync",{query:{manifest:1,deviceId:cfg.deviceId}}));
+export async function pagesOnlyThere({api,root,projectId},counted = 0) {
+  const there = [...cloudFiles(await api.get("/api/projects/" + encodeURIComponent(projectId) + "/docs/sync",{query:{manifest:1}}))];
   let here = new Map();
   try { here = scan(setupDocs(root,false)).files; } catch { /* no folder, or something in it that phd does not sync */ }
-  return [...there].filter(([p,f]) => here.get(p)?.hash !== f.hash).length;
+  const listed = there.filter(([p]) => /\.md$/i.test(p)).length;      // the dashboard counts no picture
+  return there.filter(([p,f]) => here.get(p)?.hash !== f.hash).length + Math.max(0,counted - listed);
 }
 
 /** The copy of one folder that is not linked any more. For versions.json and backups/ the RULE above holds: linked again, it goes on from there. */

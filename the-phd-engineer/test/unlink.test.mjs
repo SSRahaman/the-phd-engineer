@@ -275,11 +275,26 @@ test("pages that the folder has too do not keep the project, and they stay here"
   fake.docs = page(createHash("sha256").update("# Another plan\n").digest("hex"));
   assert.match(flat(await talk(folder("website"), [""])), /holds 1 page or picture that this folder does not have\./, "the same page with other words");
   fake.docs = page(createHash("sha256").update("# Plan\n").digest("hex"));
+  fake.holds.set(web.id, { pages: 2 });      // a page about one app of a bench: the dashboard counts it, and its list for the sync leaves it out
+  const left = await talk(folder("website"), ["1", ""]);
+  assert.match(flat(left), /My product website #proj\d+ holds 1 page or picture that this folder does not have\. It stays\./, "a page that the list leaves out");
+  assert.doesNotMatch(left.stdout, /delete the project too/);
+  fake.holds.delete(web.id);
   fake.sessions.set("s_12345678", { projectId: web.id }); fake.sessions.set("s_22345678", { projectId: web.id });
   const r = await talk(folder("website"), ["1", "y"]);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(flat(r), /moves to the Bin, for everybody, with 1 page that this folder has too\. Its 2 conversations with Claude stay in the dashboard /);
   assert.deepEqual([fake.bin.map((p) => p.id), readFileSync(path.join(top, file), "utf8")], [[web.id], "# Plan\n"]);
+});
+
+test("a folder whose link came with Git, and that this computer never reported, can be taken out with its project", async () => {
+  const { fake, phd, folder, named, places } = await product(), old = named("My product old website"), here = folder("old website"), link = readFileSync(path.join(here, ".phd.json"));
+  assert.equal((await phd(here, "unlink", "--yes", "--here")).code, 0);
+  writeFileSync(path.join(here, ".phd.json"), link);      // git checkout, or a fresh clone
+  assert.equal(places()[old.id], undefined);
+  const r = await phd(here, "unlink", "--yes", "--bin");
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual([fake.bin.map((p) => p.id), existsSync(path.join(here, ".phd.json"))], [[old.id], false]);
 });
 
 test("a run that is cut off at any moment is finished by the next one, and nothing is done twice", { timeout: 300_000 }, async () => {

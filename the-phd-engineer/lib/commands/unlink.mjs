@@ -218,7 +218,7 @@ async function staysFor({ api, cfg, env }, f, leaving) {
   if (others.length) return stays(`${name} is linked on ${listed([...new Set(others.map((at) => printable(at?.computer) || "another computer"))])} too.`);
   const heir = await heirOf(where, leaving);
   if (heir) return stays(`${name} is linked to ${printable(heir)} on this computer too.`);
-  const only = await pagesOnlyThere(where);      // pictures too, which the dashboard does not count
+  const only = await pagesOnlyThere(where, holds.pages);      // pictures too, which the dashboard does not count
   if (only) return stays(`${name} holds ${plural(only, "page or picture", "pages or pictures")} that this folder does not have.`);
   return { stays: null, pages: holds.pages, conversations };
 }
