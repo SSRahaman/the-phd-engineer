@@ -120,7 +120,7 @@ with `phd login` and API tokens have their own screens and are not touched by th
 
 Make sure Node.js 18 or newer, Git and Claude Code are installed ([how to check](phd%20documentation/user%20documentation/05-connect-mac.md#before-you-start)). Open **Connect** on your dashboard. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.8 is installed**. The two commands in that line are steps 3 and 4. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.9 is installed**. The two commands in that line are steps 3 and 4. The private command expires in 15 minutes. Reload Connect if you need a fresh one.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write `~/.bashrc` in place of `~/.zshrc`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
 4. Run the command under **Set up Claude Code**. It enables Claude Code tools, session uploads and Git updates. You can close the browser afterwards.
@@ -141,7 +141,7 @@ Make sure Node.js 18 or newer, Git and Claude Code are installed ([how to check]
 
 ![Devices, where Office Mac has a link that begins with Update to](phd%20documentation/user%20documentation/screen%20shots/devices-update.webp)
 
-Look for a line such as `✓ skill: 0.3.7 → 0.3.8`: the command updates `phd` and the PhD Engineer skill that Claude Code uses. Your sign-in and project links stay in place, and background sync if you switched it on yourself. If Terminal says **Background sync is off from now on**, an older version had switched it on without asking. [More on updates](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
+Look for a line such as `✓ skill: 0.3.8 → 0.3.9`: the command updates `phd` and the PhD Engineer skill that Claude Code uses. Your sign-in and project links stay in place, and background sync if you switched it on yourself. If Terminal says **Background sync is off from now on**, an older version had switched it on without asking. [More on updates](phd%20documentation/user%20documentation/05-connect-mac.md#update-an-existing-agent).
 
 **Project SOP.** Each linked checkout gets its project’s rules when you start Claude Code online with the PhD Engineer hooks installed. To get the latest rules and documentation once, run `phd context pull` inside that linked Git folder. You can close your browser.
 

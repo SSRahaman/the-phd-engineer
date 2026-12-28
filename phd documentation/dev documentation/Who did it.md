@@ -46,7 +46,7 @@ Two answers had one until release 5 (#card1719):
 - **The status of the documentation** said whose computer each one is, so that the page could offer **Mark offline**. Now the server says whether the reader may do that (`manage`). A tab from before does not find the account and shows the button to everybody. The server refuses whoever may not.
 - **The copy of a project** had it beside each conversation. No `phd` since 0.3.2 reads it there, but without it every copy would be a new one, and every linked computer would load it again as a whole. So only a conversation that starts in 2027 or later goes without (`listed` in `src/lib/projectContext.ts`), and the older ones leave the copy with time.
 
-`GET /api/claude/sessions` still names the account of a conversation. `phd pull` compares it with the one of its own person, in every version up to 0.3.8.
+`GET /api/claude/sessions` still names the account of a conversation. `phd pull` compares it with the one of its own person, in every version so far.
 
 ## The name of a person
 

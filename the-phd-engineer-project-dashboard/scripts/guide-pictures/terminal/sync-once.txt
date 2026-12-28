@@ -1,5 +1,5 @@
 [2] $ phd status
-  phd 0.3.8
+  phd 0.3.9
   dashboard   https://your-dashboard.example.com
   signed in   yes — owner@example.com  (device token; read + write)
   device      Home Mac  dev_05a6245dee6fd718be0052f5
