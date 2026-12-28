@@ -36,7 +36,7 @@ import { sameDashboard, shownUrl } from "./config.mjs";
 import { waitLock } from "./lock.mjs";
 import { Fail, printable } from "./log.mjs";
 import { asOnDisk, claudeProjectsDir, lockDir } from "./paths.mjs";
-import { activeLink, findLink } from "./project.mjs";
+import { activeLink, findLink, knownLinks } from "./project.mjs";
 import { readState, updateState } from "./state.mjs";
 
 /** A chunk of SEVERAL lines may be at most 4 MiB (4,194,304 bytes of UTF-8); stay clearly under it. */
@@ -157,15 +157,19 @@ export function findTranscript(env, sessionId, root = null) {
  *
  * >>> RULE (#card1797): the folder it ran in decides, as for every other session, never the one in which somebody asks. What was done in a folder
  * that is not linked to this dashboard stays on this computer. By its id it was sent, and stood under the project that was open just then.
- * A session that a hook noted goes where `phd sync` sends it too: its worktree can be gone since.
+ * When that folder is gone, as a worktree is after the merge, it goes where a hook noted it for, or where this computer sent it before, if that
+ * project is still linked here. `phd sync` tells a person to delete a diverged one on its page and to send it again: a refusal then came too late.
  */
 export function sessionById(env, cfg, sessionId, root = null) {
-  const t = findTranscript(env, sessionId, root), noted = waitingSessions(readState(env), cfg).find((w) => w.sessionId === sessionId);
+  const state = readState(env), t = findTranscript(env, sessionId, root), noted = waitingSessions(state, cfg).find((w) => w.sessionId === sessionId);
   if (!t || noted) return t && { ...t, ...noted };
   if (!t.cwd) throw new Fail("This session does not say in which folder it ran, so phd cannot tell its project, and nothing was sent. Ask for it in the folder of its project.");
   const { link, found } = activeLink(t.cwd, cfg), ran = `This session ran in ${printable(t.cwd)}. That folder is`;
   if (link) return { ...t, root: link.root, projectId: link.project };
-  if (!found && !existsSync(t.cwd)) throw new Fail(`${ran} not there any more, so phd cannot tell its project, and nothing was sent. If you moved it, move it back and try again.`);
+  const gone = !found && !existsSync(t.cwd), asked = root && activeLink(root, cfg).link;
+  const before = gone && [...(asked ? [{ root: asked.root, projectId: asked.project }] : []), ...knownLinks(state, cfg)].find((l) => l.projectId === state.sessions[sessionId]?.projectId);
+  if (before) return { ...t, ...before };
+  if (gone) throw new Fail(`${ran} not there any more, so phd cannot tell its project, and nothing was sent. If you moved it, move it back and try again.`);
   throw new Fail(`${ran} ${found ? `linked to another dashboard (${shownUrl(found.url)})` : "not linked to a project of this dashboard"}, so nothing was sent. If it belongs here, run phd link in that folder first.`);
 }
 

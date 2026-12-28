@@ -248,3 +248,11 @@ test("the import cache is reused, and dropped when the crate layout changes", as
   assert.deepEqual(stale.index.depGraph.edges, first.index.depGraph.edges);
   assert.ok(path.isAbsolute(first.rust.workspaceRoot));
 });
+
+test("a workspace with more crates and modules than the index has room for says how many features are in it (#card1797)", async () => {
+  const files = { "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n' };
+  for (let i = 0; i < 85; i++) Object.assign(files, { [`crates/c${i}/Cargo.toml`]: `[package]\nname = "c${i}"\nversion = "0.1.0"\n`, [`crates/c${i}/README.md`]: "x", [`crates/c${i}/src/net/a.rs`]: "" });
+  const { index, leftOut } = await buildProjectIndex(writeTree(tempDir("phd-crates-"), files));
+  assert.equal(index.features.length, 160, "80 crates with their module");
+  assert.deepEqual(leftOut, ["The index names 160 of 170 features and 60 of 85 folders in crates"]);
+});

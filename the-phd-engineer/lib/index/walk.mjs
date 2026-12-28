@@ -11,6 +11,8 @@
  * cap file count + depth, prune the stored tree, and only collect parseable SOURCE files (capped
  * in count + size) for the dep graph. The numbers are the server's; its validator clamps to the
  * same shape (`src/lib/projectIndex.ts`), so sending more would only be thrown away.
+ * >>> RULE (#card1797): a cap that takes something away counts it in `found`, and `build.mjs` says it to the person or to Claude who asked for
+ * the index. Generated code reaches two of them in many projects, and a folder that is missing without a word looks like a fault.
  *
  * >>> RULE: symlinks are never followed (`Dirent.isDirectory()` is false for a link), so a link
  * cycle cannot trap the walk and nothing outside the project folder is ever read.
@@ -31,10 +33,10 @@ export const IGNORE = new Set([
   "Pods", "DerivedData", ".dart_tool", ".expo", ".svelte-kit", ".nuxt", ".output", ".angular",
   "obj", ".build", ".kotlin", ".cxx", "cmake-build-debug", "cmake-build-release",
 ]);
-const MAX_FILES = 200_000;
-const MAX_DEPTH = 12;
+export const MAX_FILES = 200_000;
+export const MAX_DEPTH = 12;
 const STORE_DEPTH = 3;     // how deep the bubble tree is kept
-const MAX_CHILDREN = 60;   // per node in the stored tree
+export const MAX_CHILDREN = 60;   // per node in the stored tree
 const MAX_PARSE_FILES = 30_000;    // cap on source files fed to the dep parser
 const MAX_PARSE_SIZE = 1_500_000;  // skip huge generated source files
 const MAX_DOC_FILES = 500;
@@ -59,7 +61,7 @@ export const LANG_EXT = {
 
 /**
  * @param {string} rootAbs
- * @param {{ skipDirs?: string[], from?: string, isApart?: (abs: string, entries: import("node:fs").Dirent[]) => boolean, wantManifest?: (name: string, rel: string, isDir: boolean) => boolean }} [opts]
+ * @param {{ skipDirs?: string[], from?: string, isApart?: (abs: string, entries: import("node:fs").Dirent[]) => boolean, wantManifest?: (name: string, rel: string, isDir: boolean) => boolean, maxFiles?: number, maxParseFiles?: number }} [opts]
  *   `from`: walk this folder of the project only, such as `apps` of a bench. The tree begins there, and every path still
  *   begins at `rootAbs`.
  *   `isApart`: asked for each folder below, with what is in it. True: the folder belongs to another project, so nothing of it is
@@ -67,15 +69,17 @@ export const LANG_EXT = {
  *   `wantManifest` says which entries stack detection wants to hear about; the index hands in the
  *   registry's rule (`manifestWanted()` in lib/stacks.mjs), so a marker a new row asks for is kept
  *   with no change here.
- * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, found: { documents: number, undocumented: number }, cargoManifests: string[], manifests: string[], apart: string[], sizeBytes: number, fileCount: number }>}
+ * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, found: { documents: number, undocumented: number, sources: number, wide: { path: string, folders: number }[], deep: number, late: number, shut: number }, cargoManifests: string[], manifests: string[], apart: string[], sizeBytes: number, fileCount: number }>}
  *   `dirTree` is pruned for storage; `fullTree` is the complete one (feature derivation needs
  *   the real children, not the 60 biggest). Paths are repo-relative with forward slashes.
  *   `manifests` holds at most MAX_STACK_MANIFESTS paths, the shallowest first.
- *   `found` counts what `docs` has no room for too, so a person hears that it is not all (#card1797).
+ *   `found` counts all there is, so a person hears what has no room: documents, folders without a README, source files. `wide`:
+ *   the folders with more than MAX_CHILDREN inside. Not read at all: folders too `deep`, those after `maxFiles` (`late`), and those
+ *   that phd may not read (`shut`).
  */
-export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart = null, wantManifest = anyManifest } = {}) {
+export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart = null, wantManifest = anyManifest, maxFiles = MAX_FILES, maxParseFiles = MAX_PARSE_FILES } = {}) {
   const ctx = {
-    languages: new Map(), incomplete: false,
+    languages: new Map(), incomplete: false, maxFiles, maxParseFiles, sources: 0, deep: 0, late: 0, shut: 0,
     files: 0, documents: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs), from, isApart, apart: [],
     want: typeof wantManifest === "function" ? wantManifest : anyManifest,
     top: real(rootAbs), git: real((await gitDirs(rootAbs)).shared),
@@ -88,11 +92,11 @@ export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart =
     stack: Array.from({ length: MANIFEST_DEPTH + 1 }, () => []),
   };
   const root = await walk(path.join(rootAbs, from), path.basename(rootAbs) || rootAbs, from, 0, ctx);
-  const found = { documents: ctx.documents, undocumented: ctx.docs.undocumentedDirs.length };
+  const found = { documents: ctx.documents, undocumented: ctx.docs.undocumentedDirs.length, sources: ctx.sources, wide: [], deep: ctx.deep, late: ctx.late, shut: ctx.shut };
   ctx.docs.files = ctx.docs.files.slice(0, MAX_DOC_FILES).sort();
   ctx.docs.undocumentedDirs = ctx.docs.undocumentedDirs.slice(0, MAX_UNDOCUMENTED);
   const manifests = ctx.stack.flat().slice(0, MAX_STACK_MANIFESTS);
-  const dirTree = prune(root, 0);
+  const dirTree = prune(root, 0, found.wide);
   dirTree.languages = [...ctx.languages.values()].sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
   if (ctx.incomplete) dirTree.languagesPartial = true;
   return { dirTree, fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, found, cargoManifests: ctx.cargo, manifests, apart: ctx.apart, sizeBytes: root.size, fileCount: root.files };
@@ -124,10 +128,10 @@ function noteManifest(ctx, name, rel, isDir, depth) {
 
 async function walk(abs, name, rel, depth, ctx) {
   const node = { name, path: rel, size: 0, files: 0, children: [] };
-  if (depth > MAX_DEPTH || ctx.files > MAX_FILES) { ctx.incomplete = true; return node; }
+  if (depth > MAX_DEPTH || ctx.files > ctx.maxFiles) { ctx.incomplete = true; ctx[depth > MAX_DEPTH ? "deep" : "late"]++; return node; }
   let entries;
   try { entries = await readdir(abs, { withFileTypes: true }); }
-  catch { ctx.incomplete = true; return node; }
+  catch (e) { ctx.incomplete = true; if (e.code === "EACCES" || e.code === "EPERM") ctx.shut++; return node; }
   if (rel !== ctx.from && ctx.isApart?.(abs, entries)) { ctx.apart.push(rel); return null; }      // first: `phd link --all` counts these
   if (rel !== ctx.from && await isSecondCopy(abs, entries, ctx)) return null;
   let hasReadme = false, hasCode = false;  // >>> flag dirs with code but no README
@@ -156,8 +160,8 @@ async function walk(abs, name, rel, depth, ctx) {
       node.size += sz;
       const lang = LANG_EXT[path.extname(e.name).toLowerCase()];
       if (lang) {
-        hasCode = true;
-        if (sz <= MAX_PARSE_SIZE && ctx.src.length < MAX_PARSE_FILES) ctx.src.push({ rel: fileRel, abs: fileAbs, mtimeMs, size: sz, lang });
+        hasCode = true; ctx.sources++;
+        if (sz <= MAX_PARSE_SIZE && ctx.src.length < ctx.maxParseFiles) ctx.src.push({ rel: fileRel, abs: fileAbs, mtimeMs, size: sz, lang });
       }
     }
   }
@@ -165,10 +169,11 @@ async function walk(abs, name, rel, depth, ctx) {
   return node;
 }
 
-/** Prune the tree for storage: cap depth + children, keep the biggest. */
-function prune(node, depth) {
-  const children = depth >= STORE_DEPTH ? [] :
-    [...node.children].sort((a, b) => b.size - a.size).slice(0, MAX_CHILDREN).map((c) => prune(c, depth + 1));
+/** Prune the tree for storage: cap depth + children, keep the biggest. `wide` gets the folders that lose some that way. */
+function prune(node, depth, wide) {
+  const all = depth >= STORE_DEPTH ? [] : [...node.children].sort((a, b) => b.size - a.size);
+  if (all.length > MAX_CHILDREN) wide.push({ path: node.path, folders: all.length });
+  const children = all.slice(0, MAX_CHILDREN).map((c) => prune(c, depth + 1, wide));
   return { name: node.name, path: node.path, size: node.size, files: node.files, children };
 }
 

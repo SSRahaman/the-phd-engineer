@@ -13,7 +13,7 @@ import { expectUpload } from "../lib/sessions.mjs";
 import { updateState } from "../lib/state.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
-import { line, transcriptPath, writeTranscript } from "./helpers/transcripts.mjs";
+import { appendLines, line, transcriptPath, writeTranscript } from "./helpers/transcripts.mjs";
 
 const OTHER = "https://other.example.com", DEVICE = "dev_0123456789abcdef01234567";
 let fake, box, shop;
@@ -103,6 +103,20 @@ for (const way of Object.keys(ways)) {
     assert.deepEqual([r.refused, r.project, fake.sessions.get(sessionId)?.status], [false, "p_shop", "ended"], r.said);
   });
 
+  test(`${way}: a session that was sent before goes on to the same project when its worktree is gone since, as long as that project is linked here`, async () => {
+    const { root, sessionId, file } = inWorktree(`fix-${way.length}`);
+    assert.equal((await ask(way, sessionId)).project, "p_shop");
+    git(shop, box.env, "worktree", "remove", "--force", root);
+    appendLines(file, { cwd: root, sessionId });
+    const r = await ask(way, sessionId);
+    assert.deepEqual([r.refused, r.project], [false, "p_shop"], r.said);
+    updateState((s) => { s.sessions[sessionId].projectId = "p_elsewhere"; }, box.env);
+    fake.sessions.delete(sessionId);
+    const no = await ask(way, sessionId);
+    assert.deepEqual([no.refused, no.project, no.sent], [true, undefined, 0], no.said);
+    assert.match(no.said, /That folder is not there any more, so phd cannot tell its project, and nothing was sent\./);
+  });
+
   test(`${way}: a session from another computer belongs to the folder that phd pull put it in`, async () => {
     const sessionId = randomUUID(), file = transcriptPath(box.claudeDir, at("blog"), sessionId);
     mkdirSync(path.dirname(file), { recursive: true });
@@ -124,6 +138,22 @@ test("the way out that is said works: phd link in the folder of the session, the
   }
 });
 
+test("what phd sync prints for a session that diverged works when its worktree is gone since", async () => {
+  // the person deletes the dashboard's copy first, so a refusal after that would leave the session nowhere but here
+  const { root, sessionId, file } = inWorktree("diverged");
+  await ask("phd sync --session", sessionId);
+  const there = fake.sessions.get(sessionId);
+  there.raw += '{"type":"user","elsewhere":true}\n'.repeat(9); there.byteCount = Buffer.byteLength(there.raw);
+  appendLines(file, { cwd: root, sessionId });
+  expectUpload(box.env, { url: fake.url, deviceId: DEVICE }, { sessionId, file, cwd: root, root, projectId: "p_shop", ended: true });
+  git(shop, box.env, "worktree", "remove", "--force", root);
+  const { stdout } = await runCli(["sync", "--no-files"], { env: box.env, cwd: shop });
+  assert.match(stdout, new RegExp(`diverged: [^]*Delete session, then {2}phd sync --session ${sessionId}\n`), stdout);
+  fake.sessions.delete(sessionId);      // the person does what the line says
+  const r = await ask("phd sync --session", sessionId);
+  assert.deepEqual([r.refused, r.project], [false, "p_shop"], r.said);
+});
+
 test("a session is found by its id from a folder without a link too, and one that is not here is said as before", async () => {
   const { sessionId } = wrote(at("blog")), away = randomUUID();
   assert.equal((await ask("phd sync --session", sessionId, box.home)).project, "p_blog");
@@ -131,6 +161,13 @@ test("a session is found by its id from a folder without a link too, and one tha
   rmSync(path.join(box.claudeDir, "projects"), { recursive: true });
   assert.match((await ask("phd_sync_session", away)).said, /is not on this computer, so nothing was sent\./);
 });
+
+/** A session in a second working copy beside the repository, which goes away after the merge. */
+function inWorktree(branch) {
+  const root = at(`shop-${branch}`);
+  git(shop, box.env, "worktree", "add", "-q", "-b", branch, root);
+  return { root, ...wrote(root) };
+}
 
 function wrote(cwd) {
   const sessionId = randomUUID();
