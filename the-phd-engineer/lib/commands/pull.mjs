@@ -84,7 +84,11 @@ export async function pull(argv, ctx) {
   }
   // whose it is: from the list, else from the session itself
   const owner = chosen && "userId" in chosen ? chosen : await ownerOf(api, id);
-  const whose = ownership(owner, myId);
+  const whose = ownership(owner, myId), its = owner?.project;
+  // >>> RULE (#card1797): only a session of this folder's project. What is said here is sent for that project, and the dashboard would move the whole conversation to it.
+  if (its && ![its.id, its.ref].includes(String(link.project).replace(/^#/, ""))) {
+    throw new Fail(`This conversation belongs to ${printable(its.name)} #${its.ref}, and this folder to another project. Nothing was written.`, { fix: `run the same command in the folder of ${printable(its.name)}` });
+  }
 
   const r = await pullSession({ api, env, cwd, id, projectId: link.project, force: !!args.force });
   if (r.outcome === "identical") say(`  ${ok("✓")} already up to date  ${dim(`(${bytes(r.bytes)})`)}`);

@@ -176,6 +176,14 @@ test("a run that is cut off at any moment is finished by the next one", { timeou
   }));
 });
 
+test("a bench with more apps than its list has room for: the plan says how many there are", async () => {
+  const pc = await computer(), top = bench(pc, []);
+  for (let i = 0; i < 80; i++) writeTree(path.join(top, "apps", `z${i}`), { [`z${i}/__init__.py`]: "", [`z${i}/hooks.py`]: "" });
+  const { stdout } = await pc.run(["--all", "--check"], top);
+  assert.match(stdout, /sales-bench is a Frappe bench with 82 apps\n/);
+  assert.match(stdout, /\n {2}80 of 82 apps are named, the most that PhD Engineer keeps of one bench\.\n/);
+});
+
 test("a run that is cut off between the files and git init is finished too, and each line is there once", async () => {
   const { leaveOut, makeRepository } = await import("../lib/masterRepo.mjs");
   const folders = ["backend", "website", "mobile app", "desktop app"];

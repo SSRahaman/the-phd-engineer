@@ -94,7 +94,7 @@ This sends only the conversation. Bring the project files to the second Mac sepa
 
 **You should see** Claude Code open with the earlier conversation.
 
-**To continue another conversation**, run `phd pull --list` to see them. Then type `phd pull`, add a space, paste the session ID from the list and press **Return**.
+**To continue another conversation**, run `phd pull --list` to see them. Then type `phd pull`, add a space, paste the session ID from the list and press **Return**. Do this in the folder of the project that the conversation belongs to. In another folder, `phd` names the right project and changes nothing.
 
 **If the Mac has newer messages**, run `phd sync` there first. Avoid editing the same conversation on two Macs at once. If the sessions list is empty, check the sign-in, device and folder before creating a second project.
 
