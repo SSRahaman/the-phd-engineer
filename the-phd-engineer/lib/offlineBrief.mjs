@@ -22,6 +22,8 @@ const line = (s, max) => {
   const text = String(s ?? ""), t = (HTML_START.test(text) ? shown(text) : text).replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
+/** A comment, as the brief of the dashboard has it: who wrote it stands first. This copy is the same for everybody, so the person of this computer has a name in it too. */
+const comment = (most) => (f) => `${f.person ? `${line(f.person, 24)} ` : ""}on "${line(f.cardTitle, 60)}": ${line(f.note, most)}`;
 /** What is being worked on comes before the backlog, as in the brief of the dashboard (`agentBriefing.ts` there). */
 const rank = (lane) => (/work|progress|doing/i.test(lane) ? 0 : /test|review|uat/i.test(lane) ? 1 : 2);
 /** Room for an app's own rules together. All of them are named, each cut to its share: a missing one reads as "no such rule". */
@@ -47,7 +49,7 @@ export function readableCopy(saved) {
   return [
     `# ${line(saved.project.name, 120)} (#${saved.project.ref})`,
     section("Rules", saved.sop, every, (s) => line(s.text, 1000)),
-    section("What a person wrote on cards", saved.humanFeedback, every, (f) => `on "${line(f.cardTitle, 60)}": ${line(f.note, 600)}`),
+    section("What a person wrote on cards", saved.humanFeedback, every, comment(600)),
     section(`Open cards: ${cards.length}`, cards, every, (c) => `${card(c)}${c.appRef ? ` · ${line(c.appRef, 60)}` : ""}`),
     section("Memory", saved.memory, every, (m) => line(m.content, 1000)),
     ...apps.flatMap((a) => [
@@ -78,7 +80,7 @@ export function offlineBrief({ cfg, projectId, root, here = root, env, app }) {
     "Call phd_briefing once before you start: the dashboard may only have been asleep. If you do not have that tool, this session began without a connection. Ask the person to type /mcp and reconnect phd when they are online again. While the dashboard does not answer, nothing is recorded there. Do not say that a card was moved or something was logged before a phd tool confirms it, and record what you did when the tools answer again.",
     `\n# ${line(saved.project.name, 120)} (#${saved.project.ref})\nThe project's rules are in ${here === root ? SOP_REL : printable(path.join(root, SOP_REL))}. They hold now too. The whole copy: phd context show`,
     section(`Rules of ${app} only, beside those in .phd/SOP.md`, rules, rules.length, (s) => line(s.text, Math.max(60, Math.floor(RULES_ROOM / rules.length)))),
-    section("What the person wrote on cards", saved.humanFeedback, 5, (f) => `on "${line(f.cardTitle, 60)}": ${line(f.note, 300)}`),
+    section("What the person wrote on cards", saved.humanFeedback, 5, comment(300)),
     section("Open cards", cards, 12, card, noAppLine(noApp)),
     section("Memory (what earlier sessions recorded)", memory, 8, (m) => line(m.content, 240)),
     section("Last entries in the log", saved.recentLog, 5, logged),

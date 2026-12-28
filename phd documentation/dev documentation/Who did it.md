@@ -29,9 +29,9 @@ Each entry has a word: `you` for every person, `ai` for Claude. Beside it stands
 | a name | somebody else | the name |
 | `null` | somebody nobody knows | A person |
 
-- **Release 4 beside release 5.** The word is the same in every answer. A tab that is still open goes on saying **You**, and `phd` does not read these fields at all.
+- **Release 4 beside release 5.** The word is the same in every answer. A tab that is still open goes on saying **You**, and `phd` up to 0.3.7 does not read these fields at all.
 - **Claude reads as the person whose token it has.** A `person` in an answer is a colleague, and `null` is somebody unknown. The server's instructions say so in one sentence (`src/app/api/mcp/tools.ts`). In the brief and in the digest of a prompt the name stands before the note: `- Ravi Nair on "Checkout": The total is wrong`. The digest has a fixed length, so the title of the card gives way to the name. Cards that were accepted one after another stay one line, whoever accepted them: it has a name only when all of them are one person's. With a line for each change of hands, a card that was sent back came after all of them.
-- **The copy of a project on a computer** is the same for everybody. It names each person whose account is known. It says nothing about older entries. With anything new in them, every linked computer would load the whole copy again after the release.
+- **The copy of a project on a computer** is the same for everybody. It names each person whose account is known. A session that starts without the dashboard reads the name before each comment (`offlineBrief` in the agent, #card1717). That of the person at this computer stands there too, because nothing in the copy says whose computer it is. It says nothing about older entries. With anything new in them, every linked computer would load the whole copy again after the release.
 - **Without sign-in** there is one person, and every answer is as it was.
 - **A guest** never gets a word, a name or an account. `sharing.ts` lists the fields that go out.
 
