@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ id: string }> };
  * Update a card OR move it (the drag-and-drop primitive).
  * Body for edit: { title?, body?, tags?, kind?, priority?, app?, titleWas?, bodyWas?, tagsWas? } — kind ∈ task|bug|null (untyped);
  * priority ∈ high|medium|low|"" (none);
- * `app` is the Frappe bench app this card's work belongs to ("" = the bench itself).
+ * `app` is the Frappe bench app this card's work belongs to ("" or null = the bench itself).
  * `titleWas`, `bodyWas` and `tagsWas` are what the edit started from: 409, and nothing saved, when the card holds something else by now.
  * Body for move: { toColumnId, toPosition, note?, fromColumnId? } — `toPosition` is a place in the lane
  * (0 = top) or "end". `fromColumnId` is the lane the caller saw the card in: 409, and nothing moved, when
@@ -33,7 +33,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ title?: string; titleWas?: string; body?: string; bodyWas?: string; tags?: string[]; tagsWas?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; fromColumnId?: string; note?: string; app?: string; brief?: boolean }>(req);
+  const b = await readJson<{ title?: string | null; titleWas?: string; body?: string; bodyWas?: string; tags?: string[]; tagsWas?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; fromColumnId?: string; note?: string; app?: string; brief?: boolean }>(req);
   const wrong = notText(b, "title", "body", "app", "toColumnId", "note"); if (wrong) return wrong;
   if (b.toColumnId !== undefined) {
     const by = actorOf(req);
@@ -58,7 +58,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
     return json({ ok: true, ...(briefing ? { briefing } : {}) });
   }
   const patch: CardPatch = {};
-  if (b.title !== undefined) patch.title = b.title.slice(0, 300);
+  if (b.title !== undefined) {
+    if (!b.title?.trim()) return fail("title cannot be empty");
+    patch.title = b.title.slice(0, 300);
+  }
   if (b.body !== undefined) patch.body = b.body ? cardText(b.body) : null;
   if (Array.isArray(b.tags)) patch.tags = b.tags.slice(0, 20).map((t) => String(t).slice(0, 60));
   if (b.kind !== undefined) {
@@ -67,7 +70,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   if (b.priority !== undefined) patch.priority = PRIORITIES.has(b.priority) ? b.priority : null; // anything else clears it
   if (b.app !== undefined) {
-    const app = b.app.trim() || null;                                  // "" clears it — back to the bench itself
+    const app = b.app?.trim() || null;                                 // "" or null clears it — back to the bench itself
     if (app && !APP_NAME.test(app)) return fail("invalid app name", 400);
     patch.appRef = app;
   }

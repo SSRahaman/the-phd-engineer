@@ -98,3 +98,21 @@ test("a route that takes a text out of a body looks whether it is one", () => {
   }).map((file) => file.replace("/route.ts", "")).filter((route) => !otherwise.includes(route));
   assert.deepEqual(forgot, [], "use notText (lib/api.ts), and give the route a line above");
 });
+
+test("a project keeps its name and a card its title, and null for the app of a card is the bench itself", async () => {
+  const store = await getStore(), card = rows.find((r) => r[1] === "cards/[id]")![2];
+  const edit = async (route: string, id: string, body: Record<string, unknown>) => {
+    const { PATCH } = (await import(`../src/app/api/${route}/route`)) as Record<string, Handler>;
+    const r = await PATCH(new Request(`http://localhost:4300/api/${route.replace("[id]", id)}`, { method: "PATCH", headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+    return [r.status, ((await r.json()) as { error?: string }).error];
+  };
+  for (const nothing of [null, "", "  "]) {
+    assert.deepEqual(await edit("projects/[id]", project, { name: nothing, description: "Not stored" }), [400, "name cannot be empty"]);
+    assert.deepEqual(await edit("cards/[id]", card, { title: nothing, body: "Not stored" }), [400, "title cannot be empty"]);
+  }
+  const kept = await store.getProject(project);
+  assert.deepEqual([kept?.name, kept?.description, (await store.getCard(card))?.title], ["Atlas", null, "A card"]);
+  await store.updateCard(card, { appRef: "shop" });
+  assert.deepEqual(await edit("cards/[id]", card, { app: null }), [200, undefined]);
+  assert.equal((await store.getCard(card))?.appRef, null);
+});
