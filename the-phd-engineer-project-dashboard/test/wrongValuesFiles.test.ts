@@ -9,6 +9,7 @@ const { getAttachment, setAttachmentProject } = await import("../src/lib/attachm
 const { cleanPath, getDevice, linkDevicePath } = await import("../src/lib/devices");
 
 const folder = (letters: number) => `/${"a".repeat(letters - 1)}`;
+const skillMd = "---\nname: till-rules\ndescription: How the till counts. Use it for the till.\n---\n# Till\n";
 
 refuses([
   // A picture that lost its project: `noProject` keeps the search for its place from putting it back.
@@ -25,6 +26,11 @@ refuses([
   ["more folders than a computer has", "PATCH", "devices/[id]", "mac", { paths: Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`p${i}`, "/x"])) }, /^These are 501 folders, and 500 is the most\. Nothing was saved\.$/],
   ["a name of spaces", "PATCH", "devices/[id]", "mac", { name: "   " }, SAVED],
   ["a switch in words", "PATCH", "devices/[id]", "mac", { offline: "yes" }, /^offline must be true or false\. Nothing was saved\.$/],
+
+  // A skill. Its request waits for the owner, who would review a version without one of the two texts.
+  ["two files of one path", "PUT", "skills/[name]/text", "skill", { files: [{ path: "a.md", content: "First" }, { path: "a.md", content: "Second" }] }, /^a\.md .*twice.*Nothing was saved\.$/],
+  ["two files of one path but for its capitals", "PUT", "skills/[name]/text", "skill", { files: [{ path: "a.md", content: "First" }, { path: "A.md", content: "Second" }] }, /^A\.md .*twice.*Nothing was saved\.$/],
+  ["a file to take out that the skill does not have", "PUT", "skills/[name]/text", "skill", { files: [{ path: "a.md", content: "A" }], remove: ["b.md"] }, /^b\.md is not in this skill, so it cannot be taken out\. Nothing was saved\.$/],
 ]);
 
 test("PATCH attachments/[id]: a project that is not there is refused, a project takes the picture, and null takes it out, as the page does", async () => {
@@ -77,4 +83,18 @@ test("what `phd` sends by itself is stored whole or left out, and never cut: a f
   assert.deepEqual((await getDevice(deviceId))!.paths, { [at.site]: "/Users/ada/site" });
   assert.equal(cleanPath(folder(4097)), null);
   assert.equal((await ask("POST", "agent/link", "", { deviceId: "dev-unknown", projectId: at.site, path: folder(4097) })).status, 404);
+});
+
+test("a call that takes a file out of a skill is sent again after its answer was lost: it is no new version and no error", async () => {
+  const put = (body: object) => ask("PUT", "skills/[name]/text", at.skill, body);
+  const first = await put({ files: [{ path: "SKILL.md", content: skillMd }, { path: "old.md", content: "Old" }], mode: "replace" });
+  assert.equal(first.status, 200, first.error);
+  const call = { files: [{ path: "new.md", content: "New" }], remove: ["old.md"], note: "First" };
+  const done = await put(call), again = await put(call);
+  assert.deepEqual([done.status, done.body.unchanged], [200, false], done.error);
+  assert.deepEqual([again.status, again.body.unchanged], [200, true], again.error);
+  assert.equal((again.body.version as { seq: number }).seq, (done.body.version as { seq: number }).seq);
+  // Other words in the same call are another call, and the file that it names is not there.
+  assert.match((await put({ ...call, files: [{ path: "new.md", content: "Newer" }] })).error, /^old\.md is not in this skill/);
+  assert.equal((await put({ files: [{ path: "a.md", content: "A" }], remove: ["new.md", "new.md"] })).status, 200, "named twice, and there");
 });

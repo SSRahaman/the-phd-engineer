@@ -2,13 +2,13 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { OCTET } from "../contentType";
 import { getObjectStore } from "../store";
-import { hasBlob } from "./blobs";
+import { hasBlob, manifestDigest } from "./blobs";
 import { checkSkillMd, parseFrontMatter } from "./content";
 import {
   checkSkillPath, ingestSkip, isTextPath, SKILL_LIMITS, skillBlobKey, skillError, skillPathKey, wrapperFolder,
   type SkillCommitResult, type SkillFile,
 } from "./contract";
-import { checkNote, checkRoom, finalizeVersion, newestFiles, requireName, type Who } from "./service";
+import { checkNote, checkRoom, finalizeVersion, newestFiles, requireName, unchangedSkill, type Who } from "./service";
 import { requireFiles } from "./uploads";
 import { listZip, readZipEntry, ZipError, type ZipEntry } from "./zip";
 import { inflateRaw } from "./zipNode";
@@ -103,6 +103,9 @@ export async function importZip(input: { bytes: Buffer; name?: string | null; no
  * Text files from Claude (MCP `phd_publish_skill`) or the dashboard's editor.
  * `merge` starts from the newest version and replaces, adds or removes the named files, so one
  * reference file of a large skill can be corrected without sending the rest.
+ *
+ * >>> RULE: a call whose answer was lost is sent again, and hears the same: no new version. The file to take out is gone by then, so
+ * that is an error only when the newest version is not what the call makes (#card1797).
  */
 export async function putText(nameRaw: unknown, body: unknown, who: Who): Promise<SkillCommitResult> {
   const name = requireName(nameRaw);
@@ -127,12 +130,13 @@ export async function putText(nameRaw: unknown, body: unknown, who: Who): Promis
 
   const result = new Map<string, SkillFile>();
   if (mode === "merge") for (const f of base!) result.set(skillPathKey(f.path), f);
-  for (const r of removes as unknown[]) {
+  let absent = "";
+  for (const r of new Set(removes as unknown[])) {
     const { path, key } = cleanPath(r);
-    if (!result.delete(key)) throw skillError("bad_path", `${path} is not in this skill, so it cannot be taken out. Nothing was saved.`, { path });
+    if (!result.delete(key)) absent ||= path;
   }
 
-  const blobs: { sha256: string; data: Buffer }[] = [];
+  const blobs: { sha256: string; data: Buffer }[] = [], written = new Set<string>();
   let total = 0;
   for (const w of writes as unknown[]) {
     if (typeof w !== "object" || w === null) throw skillError("bad_request", "Each file is { path, content }.");
@@ -140,6 +144,8 @@ export async function putText(nameRaw: unknown, body: unknown, who: Who): Promis
     const { path, key } = cleanPath(rawPath);
     if (typeof content !== "string") throw skillError("bad_request", `Give the content of ${path} as text.`, { path });
     if (!isTextPath(path)) throw skillError("not_text", `${path} is not a text file. Add it with the folder upload or \`phd skills push\`.`, { path });
+    if (written.has(key)) throw skillError("bad_path", `${path} is in files twice. Capital letters do not make another file. Nothing was saved.`, { path });
+    written.add(key);
     const data = Buffer.from(content, "utf8");
     if (data.length > SKILL_LIMITS.textFileBytes) throw skillError("too_large", `${path} is larger than 2 MB, the most that can be sent as text.`, { path });
     total += data.length;
@@ -150,6 +156,7 @@ export async function putText(nameRaw: unknown, body: unknown, who: Who): Promis
   }
 
   const { files, bytes } = requireFiles([...result.values()]);
+  if (absent && !await unchangedSkill(name, manifestDigest(name, files))) throw skillError("bad_path", `${absent} is not in this skill, so it cannot be taken out. Nothing was saved.`, { path: absent });
   await checkRoom(name, bytes);
   for (const b of blobs) await storeBlob(b.sha256, b.data);
   return finalizeVersion({ name, files, note: raw.note as string | undefined, who });
