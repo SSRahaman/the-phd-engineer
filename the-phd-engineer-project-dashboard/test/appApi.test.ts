@@ -381,6 +381,17 @@ test("what breaks an old app stays in the brief behind many small changes, and t
   assert.ok(lines.includes("- … more — phd_list_log"), text);
 });
 
+test("what changed leaves the brief after 30 days, and at once when the projects are not connected any more", async () => {
+  await put(bench, list([fn("a"), fn("z")])); await put(bench, list([fn("a")]));
+  const docs = await getDocStore(), coll = projectFacets(phone), { items } = (await docs.get<{ items: object[] }>(coll, "apiNews"))!;
+  const told = async (days: number) => { await docs.patch(coll, "apiNews", { items: items.map((n) => ({ ...n, at: new Date(Date.now() - days * 86_400_000).toISOString() })) }); return /`shop_api\.api\.z` is gone/.test((await agentBriefing(phone))!.text); };
+  assert.deepEqual([await told(29), await told(31)], [true, false]);
+  const other = await store.createGroup({ name: `Other shop ${made}` });
+  await project("Other backend", { framework: "frappe", frappeApp: "other_api", groupId: other.id });
+  await store.updateProject(phone, { groupId: other.id });
+  assert.equal(await told(1), false, "it builds on another app now");
+});
+
 test("Claude without phd reads where to look as well: in the mission of a card and in the prompt a person copies", async () => {
   const ref = (await store.getProjectInfo(bench))!.ref, line = `  - functions and DocTypes: \`phd_app_api { projectId: "#${ref}" }\``;
   assert.ok((await buildBriefing(phone))!.connectedText.split("\n").includes(line));
