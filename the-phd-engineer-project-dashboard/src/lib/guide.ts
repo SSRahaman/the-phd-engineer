@@ -802,7 +802,7 @@ If you run it in the folder itself, it does not ask which one.
 
 ![Terminal says what will be removed, and then that the folder old website is unlinked](/guide/unlink-done.webp)
 
-**Is an answer missing?** Terminal leaves out answer 1 when somebody worked in the project, or when another computer has it too. You can still delete it in the dashboard. It leaves out answer 2 when the project is not connected with others.
+**Is an answer missing?** Answer 1 is not there when somebody worked in the project, or when another computer has it too. You can still delete the project in the dashboard. Answer 2 is not there when the project is not connected with others.
 
 If Terminal says \`unknown command: unlink\`, \`phd\` on this computer is an older one. Open [Connect](/connect) and update it.
 
@@ -816,7 +816,7 @@ If Terminal says \`unknown command: unlink\`, \`phd\` on this computer is an old
 
 ![The window Disconnect projects, where My product old website is ticked and Keep the project is chosen](/guide/disconnect-choose.webp)
 
-The folder on the computer is still linked. The window names it, so that you can finish there.
+The folder on the computer is still linked. The window names it and has the command that unlinks it. It closes by itself when no computer has the folder.
 
 1. Choose **Copy command** beside the folder.
 2. On that computer, paste the line into Terminal and press Return.
