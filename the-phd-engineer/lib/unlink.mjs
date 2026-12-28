@@ -58,7 +58,9 @@ export async function clearFolder({ cfg, env, root, projectId, heir }) {
   await betweenSyncs({ cfg, env, root, projectId }, () => { removeSop(root); removeImport(root); removeEmptyDocs(root); removeLink(root); });
   forgetContext(cfg, projectId, root, env);
   updateState((s) => {
+    const { leftOut, connected } = s.links?.[root] ?? {};
     if (s.links) delete s.links[root];
+    if (leftOut) s.links[root] = { leftOut, connected };      // the services that a person took out of this folder stay out
     const known = s.projects[projectId];
     if (!heir || !known) { delete s.projects[projectId]; return; }
     delete known.sop?.[root];

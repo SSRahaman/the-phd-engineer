@@ -55,14 +55,28 @@ export const projectState = (state, projectId) => (state.projects[projectId] ??=
  * The folders in the linked folder `root` that a person saw in `phd link --all` and left without a project. No session calls one of them
  * new until that command runs again (`newServices` in lib/services.mjs, #card1715). What comes after this run is news at once, so the day
  * of the last word (`newAt`) begins again. A run that changes nothing writes nothing.
+ *
+ * `leftOut`: the way to each of them → null, or the time at which somebody took it out (`noteTakenOut`). `connected`: the projects that the
+ * run left connected with each other. One that is not any more was taken out in the dashboard (#card1716).
  */
-export function noteLeftOut(env, root, rels) {
+export function noteLeftOut(env, root, rels, connected) {
   const now = readState(env), link = now.links?.[root];
-  if (!link || (JSON.stringify(link.leftOut) === JSON.stringify(rels) && !now.projects[link.projectId]?.newAt)) return;
+  if (!link) return;
+  const leftOut = Object.fromEntries(rels.map((rel) => [rel, link.leftOut?.[rel] ?? null]));
+  if (JSON.stringify([link.leftOut, link.connected]) === JSON.stringify([leftOut, connected]) && !now.projects[link.projectId]?.newAt) return;
   updateState((s) => {
     if (!s.links?.[root]) return;
-    s.links[root].leftOut = rels;
-    delete projectState(s, link.projectId).newAt;
+    Object.assign(s.links[root], { leftOut, connected });
+    if (link.projectId) delete projectState(s, link.projectId).newAt;
+  }, env);
+}
+
+/** A person took the folder `rel` out of the product in `root` (`phd unlink`). `phd link --all` leaves it out from now on, until its number is typed there. */
+export function noteTakenOut(env, root, rel, projectId) {
+  updateState((s) => {
+    const link = (s.links ??= {})[root] ??= {};
+    link.leftOut = { ...link.leftOut, [rel]: new Date().toISOString() };
+    link.connected = link.connected?.filter((id) => id !== projectId);      // linked again later, it is connected again
   }, env);
 }
 

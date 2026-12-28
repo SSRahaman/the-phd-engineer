@@ -172,7 +172,8 @@ export function rememberLink(env, { root, projectId, url }) {
     s.links ??= {};
     const prev = s.links[root];
     if (prev?.projectId === projectId && prev?.url === url) return;
-    s.links[root] = { projectId, url, at: new Date().toISOString() };
+    const { leftOut, connected } = prev ?? {};      // what a person decided in this folder outlives the link (`noteTakenOut` in lib/state.mjs)
+    s.links[root] = { projectId, url, at: new Date().toISOString(), leftOut, connected };
   }, env);
 }
 

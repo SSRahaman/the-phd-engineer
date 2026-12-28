@@ -10,8 +10,11 @@ import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readF
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { removeEmptyDocs, setupDocs } from "../lib/documentation.mjs";
+import { createApi } from "../lib/api.mjs";
+import { removeEmptyDocs, setupDocs, syncDocs } from "../lib/documentation.mjs";
+import { runWorker } from "../lib/hooks.mjs";
 import { applySop, hasSop, importedIn, removeSop } from "../lib/sop.mjs";
+import { updateState } from "../lib/state.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { CLI, cleanup, git, makeRepo, runCli, sandbox, talkToCli, writeTree } from "./helpers/fixtures.mjs";
 
@@ -261,7 +264,7 @@ test("pages that the folder has too do not keep the project, and they stay here"
   fake.sessions.set("s_12345678", { projectId: web.id }); fake.sessions.set("s_22345678", { projectId: web.id });
   const r = await talk(folder("website"), ["1", "y"]);
   assert.equal(r.code, 0, r.stdout + r.stderr);
-  assert.match(flat(r), /moves to the Bin, for everybody, with 2 conversations with Claude and 1 page that this folder has too /);
+  assert.match(flat(r), /moves to the Bin, for everybody, with 1 page that this folder has too\. Its 2 conversations with Claude stay in the dashboard /);
   assert.deepEqual([fake.bin.map((p) => p.id), readFileSync(path.join(top, file), "utf8")], [[web.id], "# Plan\n"]);
 });
 
@@ -433,4 +436,92 @@ test("a project that is not in the dashboard any more: status, doctor and phd li
   assert.deepEqual(below(files(top), "old website"), below(before, "old website"));
   assert.equal(state().links[folder("old website")], undefined);
   assert.deepEqual(writes(fake), ["POST /api/agent/link"]);
+});
+
+const TODAY = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+test("a folder that was taken out stays out, until its number is typed in phd link --all", async () => {
+  const { fake, phd, talk, top, folder, named, box, env } = await product(), web = named("My product website"), out = new RegExp(`\\n +4 +website +left out: you took it out on ${TODAY} +github\\.com/demo-shop/website\\n`);
+  assert.equal((await phd(folder("website"), "unlink", "--yes", "--keep")).code, 0);      // in the folder itself, and the folder of the product knows it
+  fake.requests.length = 0;
+  const look = await phd(top, "link", "--all", "--check");
+  assert.match(look.stdout, out);
+  assert.match(look.stdout, /\n {2}website: to link it again, type its number in phd link --all\.\n[\s\S]*Everything else is linked already\. Nothing was changed\./);
+  for (let i = 0; i < 2; i++) assert.match((await phd(top, "link", "--all", "--yes")).stdout, out, `run ${i + 1}: it is not forgotten`);
+  for (const [cwd, ...words] of [[top, "status"], [top, "doctor"], [folder("website"), "status"]]) assert.doesNotMatch((await phd(cwd, ...words)).stdout, /website is new|has no project/, words.join());
+  const start = await runCli(["hook", "SessionStart"], { env, cwd: top, input: JSON.stringify({ hook_event_name: "SessionStart", session_id: "s_unlink_0001", cwd: top, source: "startup" }) });
+  assert.doesNotMatch(start.stdout, /website is new/);
+  assert.deepEqual([web.groupId, existsSync(path.join(folder("website"), ".phd.json"))], [null, false]);
+
+  // Return leaves it, its number takes it back: the same project, connected again
+  const link = (...answers) => talkToCli(["link", "--all"], { env, cwd: top, answers });
+  let r = await link("");
+  assert.deepEqual([r.code, r.unasked], [0, 0]);
+  assert.match(r.stdout, /A number, or Return to change nothing: [\s\S]*Nothing was changed\.\n\n$/);
+  assert.match((await phd(top, "link", "--all", "--check")).stdout, out);
+  r = await link("9", "4", "y");
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(flat(r), /9 .*Type one of the numbers in the list, or press Return\..* 4 website goes to My product website #proj4, by its Git address .*✓ website My product website #proj4 .*Connected as My product/);
+  assert.equal(web.groupId, named("My product").groupId);
+  assert.equal(fake.projects.length, 5, "no second project");
+  assert.match((await phd(top, "link", "--all", "--check")).stdout, /Everything is linked already\. Nothing was changed\./);
+  assert.ok(box);
+});
+
+test("a project that somebody disconnected in the dashboard stays by itself, and this computer connects it again only when its number is typed", async () => {
+  const { fake, phd, top, named, env } = await product(), web = named("My product website"), group = web.groupId, apart = /website +is linked to My product website #proj4\. Somebody disconnected it in the dashboard, and it stays so /;
+  web.groupId = null;
+  fake.requests.length = 0;
+  for (const words of ["--check", "--yes", "--yes"]) {
+    const r = await phd(top, "link", "--all", words);
+    assert.match(flat(r), apart, words);
+    assert.match(r.stdout, /\n {2}website: to connect it again, type its number in phd link --all\.\n/);
+    assert.doesNotMatch(r.stdout, /joins? the group/);
+  }
+  assert.deepEqual([web.groupId, writes(fake)], [null, []]);
+  const r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["4", "y"] });
+  assert.match(r.stdout, /website joins the group My product, so Claude knows that they belong together\.[\s\S]*✓ Connected as My product/);
+  assert.equal(web.groupId, group);
+
+  // a computer that never ran it knows nothing of that, and says what it is about to do
+  web.groupId = null;
+  updateState((s) => { delete s.links[top].connected; }, env);
+  assert.match((await phd(top, "link", "--all", "--check")).stdout, /website joins the group My product/);
+});
+
+test("the folder of the product alone, and then everything", async () => {
+  const { fake, phd, talk, top, before, named, state, places } = await product(), group = named("My product").groupId;
+  const r = await talk(top, ["0", "2", "y"]);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.match(flat(r), / 0 This folder My product #proj5 leaves the group My product, for everybody, and stays in Projects .*backend, old website, playground and website stay linked and connected\./);
+  assert.ok(!existsSync(path.join(top, ".phd.json")) && existsSync(path.join(top, ".git")) && existsSync(path.join(top, ".gitignore")), "the repository that phd made stays");
+  assert.deepEqual(fake.projects.filter((p) => p.groupId === group).length, 4);
+  assert.match((await phd(top, "link", "--all", "--check")).stdout, new RegExp(`\\n +0 +This folder +left out: you took it out on ${TODAY}\\n`));
+
+  // the services alone still make a list
+  assert.match((await phd(top, "unlink", "--check")).stdout, /My product has 4 linked folders\n/);
+  const all = await phd(top, "unlink", "--all", "--yes", "--bin");
+  assert.equal(all.code, 0, all.stdout + all.stderr);
+  assert.deepEqual([fake.bin.length, fake.projects.map((p) => p.name), Object.keys(places())], [4, ["My product"], []]);
+  for (const name of ["backend", "old website", "playground", "website"]) assert.deepEqual(below(files(top), name), below(before, name), name);
+  assert.deepEqual(Object.values(state().links).filter((l) => l.projectId), []);
+  const none = await phd(top, "unlink");
+  assert.deepEqual([none.code, /My product is not linked, so there is nothing to take out\n +fix: run phd unlink in the folder that was linked/.test(none.stderr)], [1, true], none.stderr);
+
+  // who links a product again after all of it was taken out begins anew
+  const again = await phd(top, "link", "--all", "--check");
+  assert.doesNotMatch(again.stdout, /you took it out/);
+  assert.match(again.stdout, /backend +a new project "My product backend"/);
+});
+
+test("a worker of the last session that comes too late puts nothing back", async () => {
+  const { fake, phd, top, folder, before, places, env, state } = await product(), dir = folder("old website"), { id } = fake.projects.find((p) => p.name === "My product old website");
+  const job = { kind: "stop", root: dir, cwd: dir, projectId: id, sessionId: "s_unlink_0002", transcript: path.join(dir, "none.jsonl") }, cfg = { url: fake.url, deviceId: [...fake.devices.keys()][0] };
+  assert.equal((await phd(dir, "unlink", "--yes", "--here")).code, 0);
+  fake.requests.length = 0;
+  fake.docs = new Map([["d1", { id: "d1", path: "dev documentation/plan.md", hash: createHash("sha256").update("# Plan\n").digest("hex"), updatedAt: "2026-12-28T00:00:00.000Z", data: Buffer.from("# Plan\n") }]]);
+  await runWorker({ ...process.env, ...env, PHD_HOOK_PAYLOAD: JSON.stringify(job) });
+  await syncDocs({ api: createApi({ url: fake.url, token: TEST_TOKEN }), cfg, env, root: dir, projectId: id, auto: true });      // it waited for the lock while the folder was cleared
+  assert.deepEqual([writes(fake), places()[id], state().links[dir]], [[], undefined, undefined]);
+  assert.deepEqual(below(files(top), "old website"), below(before, "old website"));
 });
