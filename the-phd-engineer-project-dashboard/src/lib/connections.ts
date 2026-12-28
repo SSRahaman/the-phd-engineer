@@ -77,9 +77,12 @@ export interface ConnectionsAnswer {
 export interface AllConnections extends ConnectionsAnswer {
   connected: ConnectedRef[];
   shared: string | null;
-  /** `app`: the app of this bench that the group is about. */
+  /** `app`: the app of this bench that the group is about (`groupApp`). */
   group: { name: string; app: string | null } | null;
 }
+
+/** The app of a bench that its group is about. A product that names none means the project app, and so does the folder of its row. */
+export const groupApp = (p: Project): string | null => p.groupAppRef ?? p.frappeApp;
 
 /** The folder that IS the code for one end of a connection. */
 function endPath(p: Project, app: string | null): string | null {

@@ -109,6 +109,7 @@ What `2025-11-25` asks, and where it is answered (each row is pinned in `test/mc
 | JSON Schema 2020-12 is the dialect when a schema names none | the schemas name none and use seven keywords that read the same in every dialect: `type`, `description`, `properties`, `required`, `additionalProperties`, `items`, `enum` |
 | Wrong or missing arguments are a tool result with `isError: true`, not a protocol error | `need()` throws `ToolError`; the test calls every tool that has a required argument with nothing, and with the wrong kind of value |
 | A field that the schema calls a text takes a whole number too | `withTexts()` in `rpc.ts`, for every tool in one place: 19 is stored as "19". A list, an object, true or 3.1 is said back with the name of the field, because 3.10 arrives as 3.1 (#card1720). Before, all of them were dropped without a word |
+| A field that the schema calls a list takes only a list | In the same place: `` `tags` must be a list, like ["one", "two"]. `` `phd_tag_asset` with `tags: "logo"` took all tags off the picture before. `kinds` of `phd_search` takes one text with commas too, because its words are fixed |
 
 - **Why `initialize` is let through whatever the header says:** the header carries the revision
   that was agreed, and at `initialize` nothing is agreed yet. A client that puts its own newest

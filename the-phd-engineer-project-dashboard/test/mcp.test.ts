@@ -286,6 +286,21 @@ test("a number where a text belongs is stored as that text, and what cannot be o
   assert.equal(card.data.title, "2027", card.text);
 });
 
+test("a text where a list belongs is said back, and the list that is there stays (#card1720)", async () => {
+  const card = (await tool("phd_update_card", { card: cardRef, tags: ["billing"] })).data, before = card.tags, now = async () => (await (await getStore()).getCard(card.id as string))!;
+  const tags = async () => (await now()).tags;
+  for (const wrong of ["bug", "", { a: 1 }, 7, true]) {
+    const said = await tool("phd_update_card", { card: cardRef, title: "Not stored", tags: wrong });
+    assert.deepEqual([said.isError, said.text, await tags()], [true, '`tags` must be a list, like ["one", "two"].', before], JSON.stringify(wrong));
+  }
+  assert.equal((await now()).title, card.title);
+  // null is a field that is left out, as before, and a list is a list
+  assert.equal((await tool("phd_update_card", { card: cardRef, priority: "low", tags: null })).isError, false);
+  assert.deepEqual(await tags(), before);
+  assert.deepEqual((await tool("phd_update_card", { card: cardRef, tags: [] })).data.tags, []);
+  assert.deepEqual((await tool("phd_update_card", { card: cardRef, tags: before })).data.tags, before);
+});
+
 test("the remaining read tools answer on a fresh workspace instead of failing", async () => {
   const skip = new Set(["phd_resolve_ref", "phd_get_card", "phd_card_history", "phd_get_session", "phd_resource_doc", "phd_search_drive", "phd_get_board", "phd_get_skill", "phd_read_skill_file", "phd_search_skill", "phd_search"]); // the three skill tools need a skill: test/skillsMcp.test.ts
   const tools = buildTools({ origin: ORIGIN, headers: {} }).filter((t) => t.scope === "read" && !skip.has(t.name));

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getStore } from "@/lib/store";
 import { currentWork } from "@/lib/boardWork";
 import { recentSessions } from "@/lib/claude/sessions";
-import { plural } from "@/lib/fmt";
+import { NO_PROJECT, plural } from "@/lib/fmt";
 import type { CardInfo, LogEntry, Project } from "@/lib/store/types";
 import { currentPrincipal } from "@/lib/auth/current";
 import { withNames } from "@/lib/whoDidIt";
@@ -145,7 +145,7 @@ export default async function Home() {
                     <span className="row-main">
                       <span className="row-title truncate">{s.title || "Untitled session"}</span>
                       <span className="row-meta">
-                        <span>{(s.projectId && nameOf.get(s.projectId)) || "No project"}</span>
+                        <span>{(s.projectId && nameOf.get(s.projectId)) || NO_PROJECT}</span>
                         {s.deviceName && <span>{s.deviceName}</span>}
                       </span>
                     </span>

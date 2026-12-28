@@ -19,6 +19,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { LoadFailed } from "../ui/LoadFailed";
 import { Spinner } from "../ui/Spinner";
 import { useFetched } from "../ui/useFetched";
+import { useFocusBack } from "../ui/useFocusBack";
 
 /*
   The SOP — the numbered steps Claude follows before it touches this project's code.
@@ -171,25 +172,27 @@ function Step({ step, n, projectId, busy, send, onDelete }: {
 }) {
   const edit = useEdit<StepDraft>(`step/${step.id}`, draftOf(step));
   const [open, setOpen] = useState(false);
+  const [row, editButton, closing] = useFocusBack<HTMLLIElement>();
 
+  function close() { closing(); edit.discard(); setOpen(false); }
   async function save() {
     const sent = edit.read();
-    if (!sent) { setOpen(false); return; }
+    if (!sent) { close(); return; }
     const { value, was } = sent;
     const { data } = await send("PATCH", `/api/sop/${step.id}`, { text: value.text, textWas: was.text, dirRef: value.dirRef.trim() || null, skillRef: value.skillRef.trim() || null });
-    if (data && edit.saved(sent, draftOf(data))) setOpen(false); else edit.wait();
+    if (data && edit.saved(sent, draftOf(data))) { closing(); setOpen(false); } else edit.wait();
   }
 
   return (
-    <li className="row is-top">
+    <li ref={row} className="row is-top">
       <span className="step-n" aria-hidden>{n}</span>
       {open || edit.now ? (                     // unsaved words open the editor by themselves
         <div className="row-main" data-editing><div className="stack-sm">
-          {edit.changed && <OtherText what="the step" onKeep={edit.keep} onUse={() => { edit.discard(); setOpen(false); }}><StepText step={step} /></OtherText>}
+          {edit.changed && <OtherText what="the step" onKeep={edit.keep} onUse={close}><StepText step={step} /></OtherText>}
           <StepFields draft={edit.value} onChange={(d) => { setOpen(true); edit.type(d); }} projectId={projectId} />
           <div className="cluster">
             <button type="button" className="btn btn-primary" disabled={busy || edit.changed || !edit.value.text.trim()} onClick={() => void save()}>Save step</button>
-            <button type="button" className="btn" onClick={() => { edit.discard(); setOpen(false); }}>{edit.waiting ? "Discard" : "Cancel"}</button>
+            <button type="button" className="btn" onClick={close}>{edit.waiting ? "Discard" : "Cancel"}</button>
             {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} />}
           </div>
         </div></div>
@@ -197,7 +200,7 @@ function Step({ step, n, projectId, busy, send, onDelete }: {
         <>
           <StepText step={step} />
           <span className="row-end is-inline step-actions">
-            <button type="button" className="icon-btn" aria-label={`Edit step ${n}`} onClick={() => setOpen(true)}><Pencil size={14} /></button>
+            <button ref={editButton} type="button" className="icon-btn" aria-label={`Edit step ${n}`} onClick={() => setOpen(true)}><Pencil size={14} /></button>
             <ConfirmButton className="icon-btn" aria-label={`Delete step ${n}`} question="Delete this step?" confirmLabel="Delete" onConfirm={onDelete}><Trash2 size={14} /></ConfirmButton>
           </span>
         </>

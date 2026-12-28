@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { askFor, changesOf, type Change, type ApiArg, type ApiDocType, type ApiEntry, type ApiField, type ApiFunction, type AppApi, type ConnectedApp } from "./appApiText";
-import { connectedRefs, type ConnectedRef } from "./connections";
+import { connectedRefs, groupApp, type ConnectedRef } from "./connections";
 import { isoOrNull, notAfterNow, type FacetStamp } from "./deviceData";
 import { fmtRelative } from "./fmt";
 import { hasFramework } from "./frameworks";
@@ -187,7 +187,7 @@ export async function dropAppApi(project: Project, app: string): Promise<void> {
 
 /** Those of `refs` that build on `app`. A bench is in a group with one of its apps, and its other apps are nobody's business there. */
 export function buildsOn(project: Project, app: string | null, refs: ConnectedRef[]): ConnectedRef[] {
-  const inGroup = project.groupAppRef ?? project.frappeApp;
+  const inGroup = groupApp(project);
   return refs.filter((r) => r.projectId !== project.id && (r.source === "app" || !app || !inGroup || inGroup === app));
 }
 

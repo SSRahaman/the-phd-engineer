@@ -393,13 +393,20 @@ export function schema(properties: Record<string, Prop> = {}, required: string[]
   return { type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false };
 }
 
+/** What a list holds, for the sentence that asks for one: `{ name, color }`, or two texts. */
+const listOf = ({ properties }: { properties?: object }) => (properties ? ` of { ${Object.keys(properties).join(", ")} }` : ', like ["one", "two"]');
+
 /**
  * The arguments with a text wherever the schema says one. A model writes 19 for the version "19", and the tool dropped it without
  * a word (#card1720). A list is no text, and neither is a number with a point: 3.10 reaches us as 3.1. Both are said back.
+ * So is anything that is no list where the schema says one: `tags: "logo"` was dropped, and took all tags off a picture.
+ * >>> WHY not where the schema names the words (`kinds` of phd_search): one text with commas says the same there, and works.
  */
 function withTexts(inputSchema: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown> {
   const out = { ...args };
   for (const [key, prop] of Object.entries((inputSchema.properties ?? {}) as Record<string, Prop>)) {
+    const items = prop.type === "array" && (prop.items as Prop);
+    if (items && out[key] != null && !Array.isArray(out[key]) && !(items.enum && typeof out[key] === "string")) throw new ToolError(`\`${key}\` must be a list${listOf(items)}.`);
     if (prop.type !== "string" || out[key] == null || typeof out[key] === "string") continue;
     if (!Number.isSafeInteger(out[key])) throw new ToolError(`\`${key}\` must be a text, in quotes.`);
     out[key] = String(out[key]);

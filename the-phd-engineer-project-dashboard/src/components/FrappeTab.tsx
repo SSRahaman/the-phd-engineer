@@ -76,7 +76,7 @@ export function FrappeTab({ projectId, frappeApp, onChange }: { projectId: strin
       )}
 
       {/* Connections belong to an APP of the bench, so they are shown for the project app. */}
-      {frappeApp && <AppConnectionsPanel projectId={projectId} app={frappeApp} only={apps.data ? apps.data.rows.filter((a) => !a.stock).length === 1 : undefined} />}
+      {frappeApp && <AppConnectionsPanel projectId={projectId} app={frappeApp} />}
 
       <AppApiPanel projectId={projectId} />
     </div>

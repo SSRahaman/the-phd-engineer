@@ -68,3 +68,9 @@ export function plural(n: number, one: string, many: string = `${one}s`): string
 
 /** "3 cards, 1 note and 12 pages". */
 export const listed = (words: string[]): string => new Intl.ListFormat("en-GB").format(words);
+
+/**
+ * In place of the project's name beside a conversation. It has none, or one that was deleted. These words are true for both,
+ * and the list, Home and the conversation itself say the same (#card1720).
+ */
+export const NO_PROJECT = "Not in Projects";

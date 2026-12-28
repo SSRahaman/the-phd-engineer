@@ -221,6 +221,26 @@ test("what goes away as it is pressed hands the keyboard on: a form in the page,
   assert.equal(read("src/components/Unsaved.tsx").match(/onClick=\{goes\(on(Keep|Use)\)\}/g)?.length, 2);
 });
 
+test("a button that is gone after it was pressed leaves the keyboard on something (#card1721)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, "src/components", f), "utf8");
+  // Nothing takes their place: the button beside them has it.
+  for (const [f, name] of [["access/SignInTab.tsx", "Cancel"], ["skills/SkillSelection.tsx", "Clear"]]) assert.match(read(f), new RegExp(`onClick=\\{\\(e\\) => \\{ keepFocus\\(e\\.currentTarget\\); [^\\n]*>${name}</button>`), `${f}: ${name}`);
+  // The question or the field that stood in its place: the button is there again, and has it.
+  for (const f of ["ConfirmButton.tsx", "PromptButton.tsx"]) assert.match(read(f), /<button ref=\{button\} type="button" className=\{className\}/, f);
+  // The editor of a row, on every way out of it. Also when the row goes a moment later.
+  assert.match(read("ui/useFocusBack.ts"), /el\.focus\(\);\n\s+keepFocus\(el\);/);
+  for (const f of ["project/SopTab.tsx", "project/Connect.tsx"]) assert.equal(read(f).match(/closing\(\);/g)?.length, 2, `${f}: after a save, and in close()`);
+  // A product stands in place of the list, and the list in place of the product.
+  assert.match(read("ResourcesTab.tsx"), /ref=\{it\.code === last \? tile : undefined\}[^\n]*keepFocus\(e\.currentTarget\); setOpen\(it\);/);
+  assert.match(read("ResourcesTab.tsx"), /<button ref=\{takeFocus\}[^\n]*> All products<\/button>/);
+});
+
+test("the button that sends a form is switched off while the server is asked, so nothing is sent twice (#card1720)", () => {
+  const waits = FILES.flatMap((f) => (readFileSync(join(ROOT, f), "utf8").match(/<button type="submit"[^\n]*/g) ?? []).filter((b) => !/\sdisabled=\{[^}]*\bbusy\b/.test(b)).map(() => f));
+  // The palette is sent as a whole: a second press sends the same one.
+  assert.deepEqual(waits, ["src/components/AssetsTab.tsx"]);
+});
+
 test("a button with nothing left to save is dimmed and not switched off, so it keeps the keyboard (#card1721)", () => {
   const read = (f: string) => readFileSync(join(ROOT, f), "utf8"), help = "use aria-disabled, and let the save itself do nothing then";
   for (const f of FILES) assert.doesNotMatch(read(f), /\sdisabled=\{[^}]*(draft === null|!edit\.now|!key\.trim|!passphrase|!email\.trim|!newPr)/, `${f}: ${help}`);
@@ -235,4 +255,15 @@ test("what Claude writes to a project comes into the open list by itself (#card1
   assert.ok(code("SopTab").includes('useLive({ areas: ["sop"], projectId }, () => setOwed(true))'));
   assert.match(code("SopTab"), /onceFree\(\(\) => \{ setOwed\(false\); reload\(\); reloadShared\(\); \}, \(\) => !!list\.current\?\.querySelector\("\[data-editing\]"\)\)/);
   assert.match(code("SopTab"), /open \|\| edit\.now \? \( .*\n\s+<div className="row-main" data-editing>/);
+});
+
+test("a conversation without a project and one whose project is in the Bin are called the same, wherever they are listed (#card1720)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, "src", f), "utf8");
+  for (const f of ["app/page.tsx", "components/sessions/SessionList.tsx", "components/sessions/SessionView.tsx"]) {
+    assert.match(read(f), /\bNO_PROJECT\}/, f);
+    assert.doesNotMatch(read(f), /"Project"|No project\b/, f);
+  }
+  // Nothing is said before the names are here, and they are read again for a project that is not among them: it can be new.
+  assert.match(read("components/sessions/SessionList.tsx"), /\(projects \|\| !s\.projectId\) && <span>/);
+  assert.match(read("components/sessions/SessionList.tsx"), /\}, \[projectId, unknown\]\);/);
 });

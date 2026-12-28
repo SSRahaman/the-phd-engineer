@@ -45,7 +45,8 @@ async function edit(req: Request, ctx: Ctx) {
   const patch: Record<string, string | null> = {};
   const wrong = notText(b, ...TEXTS); if (wrong) return wrong;
   if (b.name !== undefined && !b.name?.trim()) return fail("name cannot be empty");
-  for (const k of TEXTS) if (b[k] !== undefined) patch[k] = b[k]?.slice(0, 20000) || null;
+  // Only spaces is nothing: a `groupId` of them put the project into a product that nobody can see (#card1720).
+  for (const k of TEXTS) if (b[k] !== undefined) patch[k] = b[k]?.trim() ? b[k].slice(0, 20000) : null;
   if ("framework" in b || "frameworks" in b) {
     const picked = frameworkInput("frameworks" in b ? b.frameworks : b.framework);
     if (picked === undefined) return fail("Choose valid technologies under Built on.");

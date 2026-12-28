@@ -53,13 +53,15 @@ listens with `useLive`.
 `useFocusBack()` `→ [section, button, closing]` gives the focus back to the button that opened an editor or a form. Both refs go on
 the elements, and `closing()` is called as it closes.
 
-**A button that waits for the server** needs `disabled={busy}` and nothing more. The browser forgets the focus of a button that is
-switched off, so the shell watches for it (`watchFocus` in `keepFocus.ts`, #card1677):
+**A button that waits for the server** needs `disabled={busy}` and nothing more. `test/uiRules.test.ts` finds the button of a
+form without it (#card1720). The browser forgets the focus of a button that is switched off, so the shell watches for it
+(`watchFocus` in `keepFocus.ts`, #card1677):
 
 | When the answer is there | The keyboard is on |
 | --- | --- |
 | The button is switched on again | The button |
 | It is gone, as after **Restore** in the Bin | The next control of its row, else of the row below or above. Never of another panel |
+| It went away without waiting for anything, as **Cancel** under **Access → Sign-in** and **Clear** on the **Skills** page | The same. Such a button calls `keepFocus(e.currentTarget)` as it is pressed (#card1721) |
 | A question stands in its way: someone changed the text meanwhile (`OtherText`) | The question. Its box is `ref={takeFocus}` with `tabIndex={-1}` (#card1721). Of several questions, as in the form of a project, the first has it, and an answer hands on to the next |
 | Nothing is left to save, as in **Settings**, after **Grant view access**, **Enable auto-sync** and **Open pull request** | The button. It is dimmed with `aria-disabled` and not switched off, and the save does nothing then |
 | The person went on meanwhile, with Tab or the mouse | Whatever they chose |
@@ -67,7 +69,10 @@ switched off, so the shell watches for it (`watchFocus` in `keepFocus.ts`, #card
 A list that is closed gets the focus on its heading (`summary`): Chrome refuses it to what is inside. Before that was known, the
 keyboard was on nothing after the last entry of Memory was removed.
 
-`keepFocus(el)` does the same for a button that is new on the page: `ConfirmButton` after its question, and whatever opened a dialog.
+`keepFocus(el)` does the same for a button that is new on the page: `ConfirmButton` after its question, `PromptButton` after its field, and
+whatever opened a dialog. `useFocusBack` holds its button in the same way: an SOP step that Claude deleted goes as its editor closes.
+A product under **Settings → Resources** stands in place of the list: `takeFocus` on **All products** has the keyboard, and the same product
+in the list has it again afterwards.
 It also stands in a button that goes away as it is pressed: the choice between two texts (`OtherText`).
 While nothing waits, only the attribute `disabled` is watched. On a board with 300 cards that is nine short calls for a search, three
 refreshes and an opened card (measured on 28 December 2026).

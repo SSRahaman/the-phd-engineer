@@ -301,6 +301,17 @@ test("a tool called with nothing, or with the wrong kind of value, is a result t
     const { result } = (await handleMessage(rpc("tools/call", { name: t.name, arguments: { [key]: ["a"] } }), deps))! as { result: { isError?: boolean; content: { text: string }[] } };
     assert.deepEqual([result.isError, result.content[0].text], [true, `\`${key}\` must be a text, in quotes.`], t.name);
   }
+  // and so is a text for any list. The names that can stand in it are fixed for `kinds` of phd_search: one text with commas works there.
+  const listed: string[] = [];
+  for (const t of tools) for (const [key, prop] of Object.entries((t.inputSchema as { properties: Record<string, { type: string; items?: { enum?: string[]; properties?: object } }> }).properties)) if (prop.type === "array" && !prop.items?.enum) {
+    const { result } = (await handleMessage(rpc("tools/call", { name: t.name, arguments: { [key]: "bug" } }), deps))! as { result: { isError?: boolean; content: { text: string }[] } };
+    listed.push(`${t.name}: ${result.isError ? result.content[0].text : "taken"}`);
+  }
+  assert.deepEqual(listed, [
+    'phd_add_card: `tags` must be a list, like ["one", "two"].', 'phd_update_card: `tags` must be a list, like ["one", "two"].', 'phd_tag_asset: `tags` must be a list, like ["one", "two"].',
+    "phd_set_palette: `palette` must be a list of { name, color }.", "phd_publish_skill: `files` must be a list of { path, content }.", 'phd_publish_skill: `remove` must be a list, like ["one", "two"].',
+    "phd_delete_files: `files` must be a list of { kind, id }.",
+  ]);
   // nothing was made by any of those calls
   const projects = (await handleMessage(rpc("tools/call", { name: "phd_list_projects", arguments: {} }), deps))!.result as { content: { text: string }[] };
   assert.doesNotMatch(projects.content[0].text, /"id"\s*:/);

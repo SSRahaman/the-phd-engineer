@@ -35,7 +35,7 @@ async function add(req: Request, ctx: Ctx) {
   const b = await readJson<{ content?: string; author?: string; app?: string }>(req);
   const wrong = notText(b, "content", "author", "app"); if (wrong) return wrong;
   if (!b.content?.trim()) return fail("content is required");
-  const actor = (b.author || actorOf(req)).slice(0, 80);
+  const actor = (b.author?.trim() || actorOf(req)).slice(0, 80);
   const m = await (await getStore()).addMemory({ projectId: id, content: b.content.slice(0, 20000), author: actor, personId: personOf(req), appRef: b.app ?? null });
   tell({ by: actor, text: `${actor === "ai" ? "Claude" : "You"} updated project memory`, area: "memory", projectId: id });
   return json(m, 201);

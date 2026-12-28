@@ -8,7 +8,7 @@ import { DEVICES, SKILL_INSTALLS, SKILLS, skillVersions } from "../store/collect
 import { loadManifest, manifestDigest, missingBlobs, putManifest, readBlob } from "./blobs";
 import { checkSkillMd, looksSecret, versionFlags, indexPath, missingLinks } from "./content";
 import {
-  checkSkillName, cleanTags, diffFiles, isTextPath, publishesAtOnce, seqId, SEQ_MAX, SKILL_FLAGS, SKILL_LIMITS, skillError, versionLabel,
+  checkSkillName, cleanTags, diffFiles, isTextPath, publishesAtOnce, seqId, SEQ_MAX, SKILL_FLAGS, SKILL_LIMITS, SkillError, skillError, versionLabel,
   type SkillCommitResult, type SkillDetail, type SkillDoc, type SkillFile, type SkillFlag, type SkillInstallView, type SkillRef,
   type SkillsList, type SkillSummary, type SkillVersionDoc,
 } from "./contract";
@@ -548,6 +548,12 @@ export async function publishedSkillsForSearch(limit: number): Promise<{ rows: P
     rows: live.slice(0, max).map((s) => ({ name: s.name, title: s.title, description: s.description, tags: s.tags, updatedAt: s.updatedAt })),
     capped: live.length > max,
   };
+}
+
+/** For the page of a skill: null when there is none, also under a name that no skill can have (#card1720). Somebody typed that address, and `skillDetail` says 400 to it. */
+export async function findSkill(name: string, seq: number | undefined, viewer: Viewer): Promise<SkillDetail | null> {
+  if (!checkSkillName(name).ok) return null;
+  return skillDetail(name, seq, viewer).catch((e: unknown) => { if (e instanceof SkillError && e.status === 404) return null; throw e; });
 }
 
 export async function skillDetail(name: unknown, seq: number | undefined, viewer: Viewer): Promise<SkillDetail> {

@@ -96,7 +96,7 @@ const ask = async <T>(method: "GET" | "POST" | "PATCH", route: string, id: strin
 };
 const connectionsAt = (id: string, query = "") => ask<Asked>("GET", "projects/[id]/connections", id, undefined, query);
 /** One product as `phd link --all` leaves it: one group, each project with its role, and the app of the bench that the others build on. */
-async function product(name: string, more: { groupAppRef?: string } = { groupAppRef: "shop_api" }) {
+async function product(name: string, more: { groupAppRef?: string; frappeApp?: string | null } = { groupAppRef: "shop_api" }) {
   const store = await getStore(), group = await store.createGroup({ name, description: "They share the orders" });
   const make = async (part: string, patch: object) => { const p = await store.createProject({ name: `${name} ${part}`, slug: `${name} ${part}`.toLowerCase().replaceAll(" ", "-"), rootPath: `/${name}/${part}` }); return (await store.updateProject(p.id, { groupId: group.id, ...patch }))!; };
   return { group, bench: await make("bench", { framework: "frappe", frappeApp: "shop_api", groupRole: "backend", ...more }), phone: await make("phone", { framework: "react-native", groupRole: "mobile app" }), master: await make("folder", { groupRole: "master folder" }) };
@@ -122,6 +122,13 @@ test("a phone app that `phd link --all` connected is there for the app of the be
   assert.deepEqual(await connectionsAt(alone.id, "?all=1"), { frappe: false, connections: [], connected: [], shared: null, group: null });
   await store.updateProject(alone.id, { groupId: group.id });
   assert.deepEqual(Object.keys(await connectionsAt(alone.id)), ["frappe", "connections"], "Overview has the group in its table, and does not pay for it twice");
+});
+
+test("a product that names no app of a bench is about the project app: Code → Frappe asks for that, and lists its projects (#card1718)", async () => {
+  const about = async (name: string, more: { groupAppRef?: string; frappeApp?: string | null }) => (await connectionsAt((await product(name, more)).bench.id, "?app=shop_api&all=1")).group;
+  assert.deepEqual(await about("Kiosk", {}), { name: "Kiosk", app: "shop_api" }, "the project app was chosen after the product was connected, or two apps were connected at once");
+  assert.deepEqual(await about("Tram", { groupAppRef: "stock_app" }), { name: "Tram", app: "stock_app" }, "it names another app: that is on Overview");
+  assert.deepEqual(await about("Ferry", { frappeApp: null }), { name: "Ferry", app: null }, "nobody has said which app the project is");
 });
 
 test("a bench is named once for each app that is linked, and not once more for the group (#card1718)", async () => {

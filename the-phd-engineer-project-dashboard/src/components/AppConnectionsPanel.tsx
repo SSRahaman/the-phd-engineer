@@ -38,8 +38,7 @@ type Proj = { id: string; name: string; framework: string | null };
 
 const EMPTY = { pick: "", apps: [] as string[], role: "", note: "" };
 
-/** `only`: the bench has no other app of its own. Undefined as long as nobody knows. */
-export function AppConnectionsPanel({ projectId, app, only }: { projectId: string; app: string; only: boolean | undefined }) {
+export function AppConnectionsPanel({ projectId, app }: { projectId: string; app: string }) {
   const conns = useFetched<AllConnections>(`/api/projects/${projectId}/connections?app=${encodeURIComponent(app)}&all=1`);
   const projects = useFetched<Proj[]>("/api/projects");
   const [form, setForm] = useState<typeof EMPTY | null>(null);
@@ -86,7 +85,7 @@ export function AppConnectionsPanel({ projectId, app, only }: { projectId: strin
   const all = conns.data?.connections ?? [];
   const outgoing = all.filter((c) => !c.inbound);
   const incoming = all.filter((c) => c.inbound);
-  const group = conns.data?.group, inGroup = conns.data?.connected.filter((r) => r.source === "group") ?? [], here = group?.app === app || only;
+  const group = conns.data?.group, inGroup = conns.data?.connected.filter((r) => r.source === "group") ?? [];
   const overview = (text: string) => <Link className="link" href={`/projects/${projectId}`}>{text}</Link>;
   const failed = anyFailed(conns, projects);
 
@@ -117,7 +116,7 @@ export function AppConnectionsPanel({ projectId, app, only }: { projectId: strin
             ))}
           </ul>
         )}
-        {group && inGroup.length > 0 && here !== undefined && (here ? (
+        {group && inGroup.length > 0 && (group.app === app ? (
           <div className="stack-sm">
             <h3 className="label">Connected through {group.name}</h3>
             <ul className="list">

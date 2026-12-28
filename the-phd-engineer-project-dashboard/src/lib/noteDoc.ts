@@ -30,6 +30,9 @@ export interface NoteDoc { tabs: NoteTab[] }
 
 export const UNTITLED_PAGE = "Untitled page";
 
+/** What a note is called in the list. Its title can be emptied, and then the row had no words to read or to press (#card1720). */
+export const noteTitle = (title: string | undefined): string => title?.trim() || "Untitled";
+
 /** A short, collision-resistant id. Deterministic enough for our purposes, no dependency. */
 export const newPageId = (): string => `p${Math.random().toString(36).slice(2, 8)}${Math.random().toString(36).slice(2, 6)}`;
 
