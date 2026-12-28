@@ -22,7 +22,7 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
     if (doc.imageHash) return fail("Replace the screenshot from your Git checkout.");
     const b = await readJson<{base?: string; title?: string; content?: string; kind?: unknown; app?: unknown}>(req, { base: 1, title: 1, content: 1, kind: 1, app: 1 });
     const wrong = notText(b, "title", "content", "base"); if (wrong) return wrong;
-    if ((b.kind !== undefined && b.kind !== doc.kind) || (b.app !== undefined && (b.app || null) !== doc.appRef)) return fail("A page keeps its kind and its app. Add a new page there instead. Nothing was saved.");
+    if ((b.kind !== undefined && b.kind !== doc.kind) || (b.app !== undefined && (b.app || null) !== doc.appRef)) return fail("A page keeps its kind and its app. Add a new page of that kind or for that app. Nothing was saved.");
     const patch: { title?: string; content?: string } = {};
     if (typeof b.title === "string") {
       if (!b.title.trim()) return fail("title cannot be empty");
