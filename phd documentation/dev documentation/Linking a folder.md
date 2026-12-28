@@ -1,6 +1,6 @@
 # Linking a folder
 
-A link ties a Git repository on a computer to one project of the dashboard. `phd link` writes it to `.phd.json` in the top folder of the repository, where it is committed. Hooks, the documentation sync and every `phd` command find the project by the nearest `.phd.json` at or above the folder they run in (`findLink` in `the-phd-engineer/lib/project.mjs`).
+A link ties a Git repository on a computer to one project of the dashboard. `phd link` writes it to `.phd.json` in the top folder of the repository, where it is committed. Hooks, the documentation sync and every `phd` command find the project by the nearest `.phd.json` at or above the folder they run in (`findLink` in `the-phd-engineer/lib/project.mjs`). On a branch that is older than that file, the one on another branch counts ([below](#a-branch-from-before-the-link)).
 
 | Folder | Where the link is written |
 | --- | --- |
@@ -28,6 +28,35 @@ The first link from a folder inside is still made for the whole repository, as b
 In a bench the message is another one, because a new repository in `sites` would hold the passwords of its databases. It names the way for one app. In the folder of an app that has no repository, it says to make one there first.
 
 The two folders are compared by their number on the disk, not by name. A Mac opens the same folder as `Desktop` and `desktop`.
+
+## A branch from before the link
+
+`.phd.json` is a file in Git, so a branch that is older than the link does not have it. Before #card1798 `phd` then went on to the folder around. A service with a project of its own counted for the product: its whole conversation moved there, Claude got the rules of the product, what was typed stood in the **Activity** of the product, and `phd link --all` was about to make a second project for the service. A client's folder inside, linked to another dashboard, sent its conversation to this one. With nothing linked around, nothing was recorded, and nobody was told.
+
+**The link belongs to the repository, not to the branch that is checked out.** `findLink` decides it, so the hooks and their worker, the sessions that wait, every command and the local tools of `phd mcp` agree. It needs the notes of this computer, so it gets `env`. Without `env` only the files on the disk count.
+
+| What Git and the notes say | What counts |
+| --- | --- |
+| This computer has no note of a link in the folder | Nothing changes, and Git is not asked. A service without a project of its own and an app of a bench are such folders, the common case |
+| The commit that is checked out has the file, or a commit of this branch took it out | Somebody took the link out here. That counts, as before |
+| No branch has the file | The same |
+| One or more branches have it, `origin/…` too | The one that names the project of the note, else the newest. What it says is checked like a file on the disk, so nothing is sent when it names another dashboard |
+| That branch names the project of the folder around | The folder has no link of its own: a worktree, or an app with the `.phd.json` of its bench |
+| Git does not answer in time | The note. A folder that stands only in the list of the last code index is not linked for that moment, and it never counts for the folder around |
+
+**The note** is the link in `state.json` (`links`), or `apart` of the project around it: the folders that its last code index left out because they had a link of their own. For a bench that list has its linked apps too. In a second working copy (`git worktree`) the note of the repository's own folder counts. A folder that this computer never linked and never indexed is unknown, and there everything is as before.
+
+**Why the note comes first:** nothing before the request of a hook may wait for Git, because Git on a disk in the network can need longer than the whole hook has (#card1715). With a note Git gets one second, for all folders that are asked about within 5 seconds (`onBranches` in `lib/git.mjs`). On a normal disk it needs 0.05 s.
+
+**Nothing is written into the folder there** (`onlyOnBranch`). `git switch` stops with “The following untracked working tree files would be overwritten by checkout” at each file that Git does not know here and the other branch has, also when both say the same. So `.phd.json`, `.phd/SOP.md`, the line in `CLAUDE.md`, `.gitignore` and the pages wait for the other branch. Claude has the rules and the cards from the brief. The conversation, the state of Git and the code index go to the project of the folder, as on every other branch.
+
+| Command | On such a branch |
+| --- | --- |
+| `phd status`, `phd doctor` | Say from which branch the link comes |
+| `phd link` | Says that the folder is linked already, by which branch, and how the file gets here: `git merge main` |
+| `phd link --all` | Says the same in the list, and links the others |
+| `phd unlink`, `phd link --unlink` | Change nothing. The link goes only on the branch that has it |
+| `phd docs sync` | Says how the file gets here. The automatic sync waits without a word |
 
 ## An app never takes the place of its bench
 
@@ -164,7 +193,7 @@ Somebody puts a new folder into a product that is linked. `phd link --all` links
 
 ### What else follows from it
 
-- The code index of the master folder leaves out each folder that is linked to a project of its own (`isApart` in `pushIndex`). Else every service would be there twice. The `.phd.json` on the disk decides, so this holds for a fresh clone too, and for a service that is linked to another dashboard: nothing of it goes to this one. Until 28 Dec 2026 `phd` left out only the folders that this computer had linked to this dashboard. A second working copy (Git worktree) of what is in the folder is left out too: [Documentation sync](Documentation%20sync.md#work-in-a-worktree-reaches-the-dashboard-after-the-merge).
+- The code index of the master folder leaves out each folder that is linked to a project of its own (`isApart` in `pushIndex`). Else every service would be there twice. The `.phd.json` on the disk decides (or the one on [another branch](#a-branch-from-before-the-link)), so this holds for a fresh clone too, and for a service that is linked to another dashboard: nothing of it goes to this one. Until 28 Dec 2026 `phd` left out only the folders that this computer had linked to this dashboard. A second working copy (Git worktree) of what is in the folder is left out too: [Documentation sync](Documentation%20sync.md#work-in-a-worktree-reaches-the-dashboard-after-the-merge).
 - An app of a bench that is linked to another dashboard keeps its commits and its changed files for that one (#card1715). `phd` does not even read them for the report of the bench. The report says `elsewhere: true`, and the row in the table and the Git tab say it in words. Its name, version, branch and address stand in the list of the bench, as before, without the names of the folders in it (#card1797). An app with a project of its own on the same dashboard is reported as before. An older dashboard does not know the word and shows a repository without commits.
 - A bench stays one project. If it has one app of its own, that becomes the project app. With several, the person is asked. An app that has a project of its own keeps it, and is not connected with the bench. Its code never goes to the project of the bench, also when it is the project app there or the only app (`indexTarget` in `lib/push.mjs`). Only `phd index --app NAME` sends it, because then a person asked for it.
 - `bench update` writes an app without an address into `sites/excluded_apps.txt` and skips it from then on, also when it has an address. The plan names such an app, with `bench include-app`.
@@ -249,7 +278,7 @@ The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every co
 - **A folder that never sent a code index** gets none by itself.
 - **On two computers the last change wins,** and a newer `phd` is no change. Before the index goes up only for that, the dashboard is asked once which computer sent the last one (`sentLater`, `GET /api/projects/ID/index`). When another one did after this one, nothing goes up. Else the update of a computer at home, with an old copy, took the place of the newest code from the office, and no answer in the office brought that back. What changes in a bench here still goes up, and so does what `phd index` sends.
 
-**What only a person decides is said, never done** (`openPoints`): passwords that are in the repository of the bench, a repository that would take them, and a `.phd.json` that is left over in an app. The line names `phd link --all`. It stands in `phd status`, in `phd doctor`, after `phd setup --update`, and once a day at a session start. A session in the folder of a product says it for each bench in it (#card1715), and the bench itself does not repeat it that day. That last look runs beside the brief and stops when the time of the hook is over, so it never holds up a session.
+**What only a person decides is said, never done** (`openPoints`): passwords that are in the repository of the bench, a repository that would take them, and a `.phd.json` that is left over in an app. The line names `phd link --all`. It stands in `phd status`, in `phd doctor`, after `phd setup --update`, and once a day at a session start. A session in the folder of a product says it for each bench in it (#card1715), and the bench itself does not repeat it that day. That last look runs beside the brief and stops when the time of the hook is over, so it never holds up a session. On a [branch from before the link](#a-branch-from-before-the-link) a repository that would take the passwords is not said, because `phd link --all` writes nothing there.
 
 ## A Frappe project is a bench or one app
 
@@ -292,6 +321,8 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 `the-phd-engineer/test/linkAll.test.mjs` covers `phd link --all`. "a run that is cut off at any moment …" ends the run before and after every single write, and lets the next run finish it. "a folder's name can be longer than a project's" is there for `phd link --all` and in `test/cli.test.mjs` for `phd link`. `test/projectNames.test.ts` in the dashboard covers the names.
 
 `the-phd-engineer/test/unlink.test.mjs` covers `phd unlink`: every reason for which a project stays out of the Bin, the files of the person byte for byte, a run that is killed before and after every single write for each answer, and that a folder stays taken out. `test/questions.test.mjs` has Ctrl+C and Ctrl+D at its questions.
+
+`the-phd-engineer/test/older-branch.test.mjs` covers a branch from before the link, with real repositories: the hooks, `phd sync`, every command, a client's folder, a bench, a worktree, a branch that only the server has, a link that somebody took out, a Git that does not answer, and that no Git runs for a folder without a note.
 
 `the-phd-engineer/test/new-service.test.mjs` covers a service that comes later: what is new and what is not, who hears it and how often, what Claude is told, a slow Git, and a `state.json` that is gone.
 

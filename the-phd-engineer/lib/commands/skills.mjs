@@ -57,7 +57,7 @@ async function rootsFor(ctx, { create = null } = {}) {
 async function report(ctx, cfg, api, projectRoot) {
   try {
     const fresh = await withDevice(ctx, cfg, api);
-    const projectRoots = [projectRoot, ...knownLinks(readState(ctx.env), fresh).map((l) => l.root)];
+    const projectRoots = [projectRoot, ...knownLinks(readState(ctx.env), fresh, ctx.env).map((l) => l.root)];
     return await reportInstalls(api, { deviceId: fresh.deviceId, installed: everyInstall({ env: ctx.env, projectRoots }) });
   } catch { return null; }
 }
@@ -240,7 +240,7 @@ export async function syncSelected(ctx, { background = false } = {}) {
   const result = await locked(ctx, async () => {
     const fresh = loadConfig({ env: ctx.env, cwd: ctx.cwd });
     if (device.token !== fresh.token || device.url !== fresh.url || (background && !fresh.skillsAuto)) return;
-    const projectRoots = knownLinks(readState(ctx.env), fresh).map(l => l.root);
+    const projectRoots = knownLinks(readState(ctx.env), fresh, ctx.env).map(l => l.root);
     let run;
     try {
       run = await autoUpdate({ api, env: ctx.env, deviceId: fresh.deviceId, projectRoots, declined: fresh.skillsDeclined });

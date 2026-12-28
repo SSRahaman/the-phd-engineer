@@ -72,7 +72,7 @@ export async function sync(argv, ctx) {
   // which transcripts: one session · this folder's project · every linked project on this machine,
   // and with the last two what waits from any other folder: sessions that ended without a connection
   let jobs = [];
-  const here = activeLink(ctx.cwd, cfg).link;
+  const here = activeLink(ctx.cwd, cfg, env).link;
   if (args.session) {
     const t = sessionById(env, cfg, args.session, here?.root);
     if (!t) throw new Fail(`no transcript for session ${args.session} on this machine`);
@@ -80,8 +80,8 @@ export async function sync(argv, ctx) {
     jobs = [t.projectId === here?.project ? t : { ...t, elsewhere: t.cwd }];
   } else {
     if (here) rememberLink(env, { root: here.root, projectId: here.project, url: cfg.url });
-    const links = args.all ? knownLinks(readState(env), cfg) : here ? [{ root: here.root, projectId: here.project }] : [];
-    const waiting = waitingSessions(readState(env), cfg);
+    const links = args.all ? knownLinks(readState(env), cfg, env) : here ? [{ root: here.root, projectId: here.project }] : [];
+    const waiting = waitingSessions(readState(env), cfg, { env });
     if (!links.length && !waiting.length) linked(ctx, cfg);       // `phd status` names this command in every folder
     for (const l of links) await requireGit(l.root);
     // each file once: a hook up to 0.3.7 noted a folder a second time, with the "é" of Claude Code (`asOnDisk`)
@@ -116,7 +116,7 @@ export async function sync(argv, ctx) {
   say(`  ${jobs.length} session${jobs.length === 1 ? "" : "s"} checked · ${bytes(sent)} uploaded${problems ? ` · ${problems} not synced` : ""}`);
 
   if (!args.noFiles) {
-    const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });
+    const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg, env) });
     say(dim(`  .claude files reported: ${f.memory} memory file${f.memory === 1 ? "" : "s"} (with content), ${f.skills} skill${f.skills === 1 ? "" : "s"} (name + description only)`));
     for (const line of f.leftOut) say(warn(`    ${line}`));
   }

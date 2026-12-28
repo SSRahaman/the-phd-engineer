@@ -215,7 +215,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   if (!cfg.url || !cfg.token) { debug("not signed in — nothing to do"); return ""; }
 
   // The project folder Claude Code was started in wins over wherever the shell has since cd'ed to.
-  const linkAt = (dir) => { const at = activeLink(dir, cfg); return at.link && hadOwnProject(readState(env), { cwd: dir, sessionId: input?.session_id }, at.link) ? { link: null, reason: "gone" } : at; };
+  const linkAt = (dir) => { const at = activeLink(dir, cfg, env); return at.link && hadOwnProject(readState(env), { cwd: dir, sessionId: input?.session_id }, at.link) ? { link: null, reason: "gone" } : at; };
   const began = asOnDisk(env.CLAUDE_PROJECT_DIR || given), first = linkAt(began);
   const found = first.link || began === cwd ? first : linkAt(cwd);
   if (!found.link) { debug(`not linked (${found.reason}) — nothing to do`); return ""; }
@@ -242,7 +242,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // Devices about this release, and then nothing here shows that an older one was in use.
     const line = endUnaskedSync(env, cfg) ? SWITCHED_OFF.join(" ") : "";
     startReceiver(env, cfg);                              // only where a person switched background sync on
-    const { app, bench } = await benchScope(root, cwd);
+    const { app, bench } = await benchScope(root, cwd, env);
     const inTime = (promise) => within(Promise.resolve(promise).catch((e) => debug("note:", e?.message)), deadline - Date.now());
     // >>> RULE: the brief is asked for before anything that waits for Git, and what Git says gets the time that is left. Git can be slow, and
     // waiting for it once cost the whole brief (#card1612). Without its answer the worker looks for the place itself.
@@ -254,8 +254,8 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (unknown) detach({ ...job, kind: "start" }, env);      // that worker looks at the skills as well, once the device exists
     try { goesOn(env, state, sessionId); } catch (e) { debug("goes on:", e?.message); }      // a full disk must not cost the brief
     // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
-    const look = !unknown && (!backgroundSync(env) || waitingSessions(state, cfg, { except: sessionId, most: 1 }).length > 0);
-    const links = knownLinks(state, cfg);      // once for all below: it reads a file in every linked folder
+    const look = !unknown && (!backgroundSync(env) || waitingSessions(state, cfg, { env, except: sessionId, most: 1 }).length > 0);
+    const links = knownLinks(state, cfg, env);      // once for all below: it reads a file in every linked folder
     // >>> The skills question travels WITH the brief request, not before it: the brief is what the
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
@@ -277,7 +277,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills", accounts }, env);
     else if (!unknown) detach({ ...job, kind: look ? "docs" : "accounts", accounts }, env);
     // Beside the notes, not after them. Each bench in the folder of a product has a day of its own, and a slow one does not hide the others.
-    const open = lookedAfter({ cfg, env, root, projectId, links }).then((folders) => Promise.all(folders.map((f) => inTime((async () => claimSlot(f.projectId, "openAt", OPEN_GAP_MS, env) && openPoints(f.root, f.projectId, cfg))()))));
+    const open = lookedAfter({ cfg, env, root, projectId, links }).then((folders) => Promise.all(folders.map((f) => inTime((async () => claimSlot(f.projectId, "openAt", OPEN_GAP_MS, env) && openPoints(f.root, f.projectId, cfg, env))()))));
     // >>> RULE: this look begins when the brief is here. Much of it stops the whole hook until the disk answers, and beside the request a disk in
     // the network cost the brief (#card1715). It never rejects.
     const later = laterServices({ root, cwd, cfg, env, links, quiet: (id) => Date.now() - Date.parse(state.projects[id]?.newAt) < OPEN_GAP_MS });
@@ -305,7 +305,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
 
   if (event === "UserPromptSubmit") {
     const prompt = typeof input?.prompt === "string" ? typed(input.prompt).slice(0, 8000) : "";
-    const { bench, app, folder } = await benchScope(root, cwd), own = readState(env).projects[projectId]?.frappeApp;
+    const { bench, app, folder } = await benchScope(root, cwd, env), own = readState(env).projects[projectId]?.frappeApp;
     // The app whose memory the digest names (#card1658). null: the project app, in the bench folder and where the project is that one app.
     // Outside a bench it is left out: a clone there can be of any app.
     const inApp = bench ? app ?? (folder === own ? null : folder) : undefined;
@@ -355,7 +355,7 @@ export async function runWorker(env = process.env) {
     if (!await repoRoot(job.root)) return;
     let cfg = loadConfig({ env, cwd: job.root });
     if (!cfg.url || !cfg.token) return;
-    if (activeLink(job.root, cfg).link?.project !== job.projectId) return;      // unlinked since the hook began (#card1716): nothing of it comes back
+    if (activeLink(job.root, cfg, env).link?.project !== job.projectId) return;      // unlinked since the hook began (#card1716): nothing of it comes back
     const api = clientFor(cfg, env, { timeoutMs: 30_000 });
     const uploads = !atStart && job.sessionId && job.transcript;
     // >>> RULE: the note names this computer as the later look for it will: with an id also before the first sign-in
@@ -386,7 +386,7 @@ export async function runWorker(env = process.env) {
     }
     if (!speaks && readState(env).links?.[job.root]) forgetLink(env, job.root);      // up to 0.3.7 a session made it one of the folders of the project
 
-    const accounts = job.kind === "start" ? accountsDue(readState(env), { root: job.root, projectId: job.projectId, links: knownLinks(readState(env), cfg) }) : job.accounts ?? [];
+    const accounts = job.kind === "start" ? accountsDue(readState(env), { root: job.root, projectId: job.projectId, links: knownLinks(readState(env), cfg, env) }) : job.accounts ?? [];
     try { await fewAtATime(accounts, (projectId) => askAccounts({ api, env, projectId })); if (accounts.length) done.did.push(`accounts:${accounts.length}`); }
     catch (e) { log("accounts", e.message); }
     const lookAfter = async () => {
@@ -445,7 +445,7 @@ export async function runWorker(env = process.env) {
       } catch (e) { log("docs",e.message); }
     }
     let silent = 0;
-    if (atStart) for (const w of waitingSessions(readState(env), cfg, { except: job.sessionId, most: WAITING_AT_ONCE })) {
+    if (atStart) for (const w of waitingSessions(readState(env), cfg, { env, except: job.sessionId, most: WAITING_AT_ONCE })) {
       try {
         const r = await syncSession({ api, env, deviceId: cfg.deviceId, ...w });
         done.did.push(`sync:${r.status}:${r.sent}`);
@@ -465,7 +465,7 @@ export async function runWorker(env = process.env) {
         const beat = setInterval(() => lock.touch(), 60_000);     // one large file can take longer than the lock's stale time
         try {
           const { autoUpdate } = await import("./skillsLibrary.mjs");
-          const run = () => autoUpdate({ api, env, deviceId: cfg.deviceId, projectRoots: [job.root, ...knownLinks(readState(env), cfg).map((l) => l.root)], declined: cfg.skillsDeclined });
+          const run = () => autoUpdate({ api, env, deviceId: cfg.deviceId, projectRoots: [job.root, ...knownLinks(readState(env), cfg, env).map((l) => l.root)], declined: cfg.skillsDeclined });
           let r;
           try { r = await run(); }
           catch (e) { if (!UNKNOWN_DEVICE(e)) throw e; await register(); r = await run(); }
@@ -482,7 +482,7 @@ export async function runWorker(env = process.env) {
     }
 
     if (!atStart && claimSlot("_device", "filesAt", FILES_GAP_MS, env)) {
-      const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });
+      const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg, env) });
       done.did.push(`files:${f.saved}`);
     }
     if (withGit) await lookAfter();

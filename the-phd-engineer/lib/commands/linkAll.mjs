@@ -22,7 +22,7 @@ import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "..
 import { leaveOut, makeRepository, notLeftOut, notSearched, passwordsInGit, sameFolder, takesTooMuch } from "../masterRepo.mjs";
 import { lockDir } from "../paths.mjs";
 import { liveLine, plural } from "../progress.mjs";
-import { knownLinks } from "../project.mjs";
+import { branchOf, knownLinks, onlyOnBranch } from "../project.mjs";
 import { IGNORE } from "../index/walk.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
@@ -103,9 +103,9 @@ async function look({ env, cwd }, cfg, api) {
     const services = withBenches(found, master.root);      // a bench without a repository gets it here, as in its own run
     line.show("  Asking the dashboard for its projects…");
     const [projects, groups] = await Promise.all([api.get("/api/projects"), api.get("/api/groups")]);
-    const state = readState(env), links = knownLinks(state, cfg);
+    const state = readState(env), links = knownLinks(state, cfg, env);
     const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null, loose: master.repository && await hasNoBranch(master.root), none: !master.repository }, ...services];
-    for (const f of folders) { f.own = ownLink(f.dir, cfg); f.bench = await benchIn(f, cfg); }
+    for (const f of folders) { f.own = ownLink(f.dir, cfg, env); f.bench = await benchIn(f, cfg, env); }
     // Where nothing is linked any more, the person begins anew.
     const { leftOut, connected } = (folders.some((f) => f.own) && state.links?.[master.root]) || {};
     for (const f of folders) f.takenOut = leftOut?.[f.rel];
@@ -124,9 +124,9 @@ async function look({ env, cwd }, cfg, api) {
 }
 
 /** What a bench holds, and what its repository would take. Null for another folder. The same questions when the command runs in it and when it runs in the folder around it. */
-async function benchIn({ rel, dir, none }, cfg) {
+async function benchIn({ rel, dir, none }, cfg, env) {
   if (!await isBench(dir)) return null;
-  const found = {}, apps = await findApps(dir, cfg, found);
+  const found = {}, apps = await findApps(dir, cfg, env, found);
   return {
     apps, all: found.apps, links: await appLinks(dir),
     tooMuch: !none && await takesTooMuch(dir), hidden: none ? [] : await notSearched(dir, ["apps"]),
@@ -160,7 +160,8 @@ function leftFor(f, { cfg, env, state }) {
   if (f.does === "out") return [];
   if (f.does !== "linked") return ["link", "index"];
   const { id } = f.project, at = state.links?.[f.dir], known = state.projects[id] ?? {}, apps = f.bench?.apps;
-  const linked = at?.posted && at.projectId === id && at.url === cfg.url && (f.loose || cachedAt(cfg, id, f.dir, env)) && ruled(state, f) && known.gitPushedAt;
+  // on a branch from before its link nothing is written there, and the next session tells the dashboard what it does not know of the folder
+  const linked = onlyOnBranch(f.own) || at?.posted && at.projectId === id && at.url === cfg.url && (f.loose || cachedAt(cfg, id, f.dir, env)) && ruled(state, f) && known.gitPushedAt;
   const told = apps ? JSON.stringify(known.benchApps) === JSON.stringify(apps.map((a) => [a.name, a.address])) : (known.gitAddress ?? null) === f.address;
   return [linked ? !told && "git" : "link", (!known.indexedAt || (apps && !told)) && "index"].filter(Boolean);
 }
@@ -183,7 +184,7 @@ function planOf(seen, choices) {
     if (own.some((f) => !without.some((at) => `${f.rel.normalize("NFC")}/`.startsWith(`${at}/`)))) todo.get(master).push("index");
   }
   for (const f of folders) {
-    const going = f.does !== "out", bench = going && f.bench, mine = going && f === master && !bench;
+    const going = f.does !== "out" && !onlyOnBranch(f.own), bench = going && f.bench, mine = going && f === master && !bench;
     f.repository = !!(bench || mine) && f.none;
     f.shut = !!bench && bench.tooMuch;
     f.lines = mine ? seen.open : [];
@@ -205,8 +206,8 @@ const WHY = {
   chosen: () => "as you chose, for this time",
   copy: (f) => `another copy of ${f.of ? printable(f.of) : "this folder"}`,
   elsewhere: (f) => `${shown(f.project)} is linked to ${printable(f.at)} on this computer`,
-  gone: () => "its .phd.json names a project that is not in this dashboard",
-  dashboard: () => "its .phd.json names another dashboard",
+  gone: (f) => `${itsFile(f)} names a project that is not in this dashboard`,
+  dashboard: (f) => (f.own.branch === null ? "Git did not say in time what its link names. Run phd link --all again" : `${itsFile(f)} names another dashboard`),
   none: () => LEFT.none,
   closed: () => "Git does not open its repository. git status in that folder says why",
   link: () => `${LEFT.link}. Run phd link in that folder`,
@@ -215,6 +216,8 @@ const WHY = {
   deep: (f) => `${LEFT.deep}. Run phd link${f.bench ? " --all" : ""} in that folder`,
   unread: () => LEFT.unread,
 };
+/** On a branch from before the link the folder does not have the file (`onlyOnBranch`), so the line says where it is. */
+const itsFile = ({ own }) => `its .phd.json${onlyOnBranch(own) ? ` on ${branchOf(own)}` : ""}`;
 const leftOut = (f) => (f.more ? "left out for the same reason" : `left out: ${WHY[f.why](f)}`);
 const leftOutOf = (seen, plan) => [...plan.folders.filter((f) => f.does === "out"), ...few(seen.left.filter((l) => !l.part))];
 const BY = { address: ", by its Git address", path: ", which was made for this folder", name: ", which has this name already", choice: ", as you chose" };
@@ -223,7 +226,7 @@ function becomes(f, plan) {
   const stays = plan.group?.stays.find((s) => s.folder === f);
   const text = f.does === "out" ? leftOut(f)
     : f.does === "new" ? `a new project "${f.name}"`
-      : f.does === "linked" ? `is linked to ${shown(f.project)}` : `goes to ${shown(f.project)}${BY[f.by]}`;
+      : f.does === "linked" ? `is linked to ${shown(f.project)}${onlyOnBranch(f.own) ? `, by ${branchOf(f.own)}` : ""}` : `goes to ${shown(f.project)}${BY[f.by]}`;
   return stays ? `${text}. It stays in the group ${stays.group}` : f.apart ? `${text}. Somebody disconnected it in the dashboard, and it stays so` : text;
 }
 
@@ -284,7 +287,7 @@ function show(seen, plan, asks) {
   const rows = services.map((f, i) => ({ no: i + 1, name: nameOf(f), text: [becomes(f, plan), ...gets(f)].join(". "), where: f.bench && !f.address ? null : where(f.address) }));
   for (const l of few(left)) rows.push({ name: nameOf(l), text: !l.part ? leftOut(l) : l.more ? "a part of this folder too" : `a part of this folder: ${LEFT.none}` });
   for (const a of own || []) {
-    rows.push({ name: printable(a.name), text: withOwn(master, a) ? (projectOf(a) ? `has a project of its own, ${shown(projectOf(a))}` : WHY.gone()) : "a part of this bench's project", where: where(a.address) });
+    rows.push({ name: printable(a.name), text: withOwn(master, a) ? (projectOf(a) ? `has a project of its own, ${shown(projectOf(a))}` : WHY.gone(a)) : "a part of this bench's project", where: where(a.address) });
   }
   rows.push({ no: 0, name: "This folder", text: [becomes(master, plan), ...gets(master)].join(". "), where: master.address ? where(master.address) : null, gap: rows.length > 0 });
   table(rows);
@@ -295,7 +298,7 @@ function show(seen, plan, asks) {
   const stock = [...new Set(benches.filter((f) => f === master || f.does !== "out").flatMap((f) => f.bench.apps.filter((a) => a.core).map((a) => printable(a.name))))];
   if (stock.length) more.push(`${listed(stock, 6)} ${stock.length === 1 ? "comes" : "come"} from Frappe and ${stock.length === 1 ? "stays as it is" : "stay as they are"}.`);
   for (const f of benches) if (cutShort(f) && f.does !== "out") more.push(`${inIt(f)}${f.bench.apps.length} of ${f.bench.all} apps are named, the most that PhD Engineer keeps of one bench.`);
-  for (const f of benches) if (f !== master && f.does !== "out") for (const a of ownOf(f)) if (withOwn(f, a)) more.push(`${inIt(f)}${printable(a.name)} ${projectOf(a) ? `has a project of its own, ${shown(projectOf(a))}` : `is left out: ${WHY.gone()}`}.`);
+  for (const f of benches) if (f !== master && f.does !== "out") for (const a of ownOf(f)) if (withOwn(f, a)) more.push(`${inIt(f)}${printable(a.name)} ${projectOf(a) ? `has a project of its own, ${shown(projectOf(a))}` : `is left out: ${WHY.gone(a)}`}.`);
   for (const f of benches) if (f.app) more.push(`${inIt(f)}${printable(f.app)} becomes the project app: the pull requests and the code index are its own.`);
   const cut = plan.folders.flatMap((f, i) => (f.cut ? [i] : [])), many = cut.length > 1;      // the numbers in the list above
   if (cut.length) more.push(`${NAME_CUT} the new ${many ? "names in lines" : "name in line"} ${listed(cut, 9)} ${many ? "are" : "is"} cut. To give ${many ? "one of them" : "it"} another name, type its number${asks ? "" : " in phd link --all"}.`);
@@ -309,7 +312,7 @@ function show(seen, plan, asks) {
     const kept = f.does !== "out" && f.project && otherRepository(f.project, f.address);      // a bench can have the address of its project app
     if (kept && !ownOf(f).some((a) => shortAddress(a.address)?.toLowerCase() === kept.toLowerCase())) more.push(`${nameOf(f)}: the dashboard has another repository for ${plainName(f.project.name)}, ${printable(kept)}, and keeps it. To change it, open that project and press Edit.`);
   }
-  const other = plan.folders.filter((f) => f.why === "dashboard").map(nameOf);
+  const other = plan.folders.filter((f) => f.why === "dashboard" && !onlyOnBranch(f.own)).map(nameOf);
   if (other.length) more.push(`${listed(other)}: to link ${other.length > 1 ? "them" : "it"} to this dashboard instead, run phd link in ${other.length > 1 ? "each of them" : "it"}.`);
   for (const f of plan.folders) if (f.why === "elsewhere") more.push(`${nameOf(f)}: to use this folder instead of the other one, run phd link in it.`);
   for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}. If the link was a mistake, run phd unlink ${f.rel ? `"${printable(f.rel)}"` : "."} here.`);
@@ -336,6 +339,7 @@ async function change(f, seen, plan, choices) {
   const answer = await ask("  Type it here: ");
   if (!answer || /^(y|n|yes|no)$/i.test(answer)) { say(`  Nothing was changed for ${inText([f])}.`); return false; }      // y and n belong to the question before
   if (answer === "-") { choices.set(f.dir, { out: true }); return true; }
+  if (onlyOnBranch(f.own)) { say(`  The link of ${inText([f])} is on ${branchOf(f.own)}, not on the one that is checked out. To change it, go to that branch first.`); return false; }
   const name = plainName(answer), others = plan.folders.filter((x) => x !== f && x.does !== "out");
   const project = pick(seen.projects, answer) ?? pick(seen.projects, `proj${answer}`) ?? seen.projects.find((p) => nameKey(p.name) === nameKey(name));
   const taken = others.find((x) => (project ? x.project?.id === project.id : x.name && nameKey(x.name) === nameKey(name)));

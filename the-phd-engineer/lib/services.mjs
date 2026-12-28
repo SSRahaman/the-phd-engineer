@@ -17,7 +17,7 @@ import { IGNORE } from "./index/walk.mjs";
 import { Fail, printable, wholeLetters } from "./log.mjs";
 import { sameFolder } from "./masterRepo.mjs";
 import { home } from "./paths.mjs";
-import { activeLink, knownLinks } from "./project.mjs";
+import { activeLink, knownLinks, onlyOnBranch } from "./project.mjs";
 import { describeRemote } from "./remoteUrl.mjs";
 import { readOwnFile } from "./safeFiles.mjs";
 import { manifestWanted } from "./stacks.mjs";
@@ -189,16 +189,16 @@ export function withBenches({ services, left }, root) {
  * `links`: what `knownLinks` said, when somebody asked already. `forCwd`: only a new folder around this one counts, so for the others Git is not asked.
  * → the ways to them, such as `["admin panel"]`. Throws where that command stops too, as in a folder that nobody may read.
  */
-export async function newServices(root, { cfg, env, links = knownLinks(readState(env), cfg), forCwd = null }) {
+export async function newServices(root, { cfg, env, links = knownLinks(readState(env), cfg, env), forCwd = null }) {
   const state = readState(env), leftOut = state.links?.[root]?.leftOut;
   if (!leftOut && !links.some((l) => holds(root, l.root) && !sameFolder(l.root, root))) return [];
   if (await isBench(root) || wholeHome(root, env)) return [];
-  const command = "phd link --all", isNew = (rel) => leftOut?.[rel] === undefined && !ownLink(path.join(root, rel), cfg);
+  const command = "phd link --all", isNew = (rel) => leftOut?.[rel] === undefined && !ownLink(path.join(root, rel), cfg, env);
   const near = await walk(root, command, DEPTH);
   const linked = new Set(links.map((l) => l.root)), unseen = [...near.repositories, ...near.benches].filter((rel) => !linked.has(path.join(root, rel)) && isNew(rel));
   if (!unseen.some((rel) => !forCwd || holds(path.join(root, rel), forCwd))) return [];
   const services = withBenches(await findServices({ root, repository: holdsRepository(root), command }, near), root);
-  const folders = [{ rel: "", dir: root, address: await remoteOf(root) }, ...services].map((f) => ({ ...f, own: ownLink(f.dir, cfg) }));
+  const folders = [{ rel: "", dir: root, address: await remoteOf(root) }, ...services].map((f) => ({ ...f, own: ownLink(f.dir, cfg, env) }));
   const ids = new Set([...Object.keys(state.projects), ...folders.flatMap((f) => f.own?.project ?? [])]);
   const projects = [...ids].map((id) => ({ id, name: state.projects[id]?.name ?? id, repoUrl: state.projects[id]?.gitAddress }));
   return planFolders({ folders, projects, elsewhere: elsewhereIn(state, links) }).folders.filter((f) => f.rel && f.does !== "out" && isNew(f.rel)).map((f) => f.rel);
@@ -219,10 +219,10 @@ export const elsewhereIn = (state, links) => (project, dir) => {
  * `skipped`: it has an address, and `bench update` still leaves it out. bench writes an app without an address into this file, and it
  * stays there after the address came. `found` counts them all (`scanBench`): the list ends at 80.
  */
-export async function findApps(bench, cfg, found) {
+export async function findApps(bench, cfg, env, found) {
   const skipped = (readOwnFile(path.join(bench, "sites", "excluded_apps.txt"), bench) ?? "").split(/\r?\n/).map((l) => l.trim());
   return (await scanBench(bench, found)).apps.map((a) => ({
-    name: a.name, core: a.core, address: a.remoteUrl, project: ownLink(path.join(bench, "apps", a.name), cfg)?.project ?? null,
+    name: a.name, core: a.core, address: a.remoteUrl, project: ownLink(path.join(bench, "apps", a.name), cfg, env)?.project ?? null,
     skipped: !!a.remoteUrl && skipped.includes(a.name),
   }));
 }
@@ -238,10 +238,10 @@ export async function appLinks(bench) {
  * >>> RULE (#card1657): such an app belongs to the project of its bench. A link to that same project in the app takes the place of
  * the bench in Devices, in the report of Git and in the code index.
  */
-export async function linkedBench(app, cfg) {
+export async function linkedBench(app, cfg, env) {
   const apps = path.dirname(app), bench = path.dirname(apps);
   if (path.basename(apps) !== "apps" || !await isBench(bench)) return null;
-  const project = ownLink(bench, cfg)?.project;
+  const project = ownLink(bench, cfg, env)?.project;
   return project ? { root: bench, project } : null;
 }
 
@@ -271,11 +271,11 @@ export async function whereToLink(around, bench, env) {
   try { return (await servicesIn(await masterFolder(around, env))).some((s) => sameFolder(path.join(around, s.rel), bench)) ? around : bench; } catch { return bench; }
 }
 
-/** What `.phd.json` in this very folder says. → `{ project }`, `{ other: true }` (another dashboard) or null */
-export function ownLink(dir, cfg) {
-  const { link, found } = activeLink(dir, cfg), at = link ?? found;
+/** The link of this very folder. → `{ project }`, `{ other: true }` (another dashboard, or nobody can say which) or null. With `branch` when only another branch has it (`findLink`) */
+export function ownLink(dir, cfg, env) {
+  const { link, found } = activeLink(dir, cfg, env), at = link ?? found;
   if (!at || !sameFolder(at.root, dir)) return null;
-  return link ? { project: link.project } : { other: true };
+  return { ...(link ? { project: link.project } : { other: true }), ...(onlyOnBranch(at) && { branch: at.branch }) };
 }
 
 /** Two names that differ only in capital letters and signs are one name to the dashboard (`slugify` in its projects route). */

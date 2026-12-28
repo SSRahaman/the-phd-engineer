@@ -18,7 +18,7 @@ import { buildProjectIndex } from "./index/build.mjs";
 import { benchContext, isAppName, isCoreApp, loneApp, scanBench } from "./index/frappe.mjs";
 import { cacheDir } from "./paths.mjs";
 import { Fail, printable } from "./log.mjs";
-import { findLink, LINK_FILE, placeOf } from "./project.mjs";
+import { findLink, LINK_FILE, one, placeOf } from "./project.mjs";
 import { partOf } from "./progress.mjs";
 import { listed } from "./services.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
@@ -67,7 +67,7 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   const ctx = await benchContext(root);
   const bench = ctx && ctx.app === null ? ctx.bench : null;
   const frappeApp = projectApp(env, projectId);
-  const { repos, left } = await projectRepos({ root, bench, frappeApp, fetch, elsewhere: (dir) => onOtherDashboard(dir, cfg.url) });
+  const { repos, left } = await projectRepos({ root, bench, frappeApp, fetch, elsewhere: (dir) => onOtherDashboard(dir, cfg.url, env) });
   await fewAtATime(repos.filter((r) => r.isRepo && !r.elsewhere), async (r) => { r.account = await reportedLogin(r); });
   const at = new Date().toISOString();
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
@@ -130,7 +130,7 @@ async function indexTarget(root, { facet, app, frappeApp, isOther }) {
  * here, like its commits and changed files (`repoState` in lib/git.mjs).
  */
 export async function pushBench({ api, cfg, env = process.env, root, projectId, facet, timeoutMs = 120_000 }) {
-  const apps = facet.apps.map((a) => (onOtherDashboard(path.join(root, "apps", a.name), cfg.url) ? { ...a, modules: [] } : a));
+  const apps = facet.apps.map((a) => (onOtherDashboard(path.join(root, "apps", a.name), cfg.url, env) ? { ...a, modules: [] } : a));
   heardApp(env, projectId, await api.put(`/api/projects/${encodeURIComponent(projectId)}/facets/frappe`, { ...who(cfg), data: { ...facet, apps } }, { timeoutMs }));
   told(env, projectId, root, { bench: benchMark(facet) });
 }
@@ -145,14 +145,14 @@ export const importCache = (env, projectId, target) => path.join(cacheDir(env), 
  * The disk says which they are: what this computer remembers knows nothing of a fresh clone or of another dashboard, and the code
  * of a client's service went to this one with the index of the folder around it.
  */
-function hasOwnProject(dir, projectId, url) {
-  const link = findLink(dir);
-  return link?.root === path.resolve(dir) && (link.project !== projectId || onOtherDashboard(dir, url));
+function hasOwnProject(dir, projectId, url, env) {
+  const link = findLink(dir, env);
+  return link?.root === path.resolve(dir) && (link.project !== projectId || onOtherDashboard(dir, url, env));
 }
-/** Does the folder `dir` itself name another dashboard than `url`? */
-function onOtherDashboard(dir, url) {
-  const link = findLink(dir);
-  return link?.root === path.resolve(dir) && !!link.url && !sameDashboard(link.url, url);
+/** Does the folder `dir` itself name another dashboard than `url`? One of which nobody can say what it names counts as well (`findLink`). */
+function onOtherDashboard(dir, url, env) {
+  const link = findLink(dir, env);
+  return link?.root === path.resolve(dir) && (!link.project || (!!link.url && !sameDashboard(link.url, url)));
 }
 
 /**
@@ -171,7 +171,7 @@ export async function pushAppApis({ api, cfg, env = process.env, root, projectId
   if (!apps.length) return [];
   const { readFrappeApi } = await import("./index/frappeApi.mjs"), sent = [];      // the engine of the code map: only where there is an app to read
   for (const { name, dir, branch } of apps) {
-    const known = readState(env).projects[projectId]?.appApis?.[name] ?? null, apart = !!bench && hasOwnProject(dir, projectId, cfg.url);
+    const known = readState(env).projects[projectId]?.appApis?.[name] ?? null, apart = !!bench && hasOwnProject(dir, projectId, cfg.url, env);
     const list = apart ? known && { apart } : await readFrappeApi(dir, name, { branch, seen: changedOnly ? known : null });
     if (!list) continue;
     const { mark, ...data } = list;
@@ -230,9 +230,10 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
     sent.push("facets/frappe");
   }
   const frappeApp = projectApp(env, projectId);
-  const isOther = (dir) => hasOwnProject(dir, projectId, cfg.url);
+  const isOther = (dir) => hasOwnProject(dir, projectId, cfg.url, env);
   const t = await indexTarget(root, { facet, app, frappeApp, isOther });
-  const isApart = (dir, entries) => entries.some((e) => e.name === LINK_FILE) && isOther(dir);
+  // on a branch from before its link a repository has no file that names its project (`findLink`)
+  const isApart = (dir, entries) => entries.some((e) => e.name === LINK_FILE || e.name === ".git") && isOther(dir);
 
   const cacheFile = importCache(env, projectId, t.target);
   let cache = {};
@@ -251,9 +252,13 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   updateState((s) => { delete projectState(s, projectId).indexTriedAt; }, env);      // it got through, so the next one waits for nothing (lib/upkeep.mjs)
   // and this with the services: one that got a project of its own since then is still in the index that went up.
   // >>> WHY one that is gone stays in the list: its sessions are not this project's, and nothing else says so (`hadOwnProject` in lib/sessions.mjs)
+  // >>> WHY the apps of a bench too, which nobody walked beside its project app: on a branch from before the link of a client's app, only this list
+  // knows that it has one (`findLink` in lib/project.mjs)
+  const apps = (facet?.apps ?? []).filter((a) => !a.core).map((a) => `apps/${a.name}`).filter((rel) => isOther(path.join(root, rel)));
+  const apart = [...built.apart.map((rel) => (t.app ? `apps/${t.app}/${rel}` : rel)), ...apps].map(one);
   updateState((s) => {
     const known = projectState(s, projectId), gone = (known.apart ?? []).filter((rel) => !existsSync(path.join(root, rel)));
-    known.apart = [...new Set([...built.apart.map((rel) => rel.normalize("NFC")), ...gone])];      // the disk of a Mac can write a name in two ways
+    known.apart = [...new Set([...apart, ...gone])];
   }, env);
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, changedOnly, timeoutMs });

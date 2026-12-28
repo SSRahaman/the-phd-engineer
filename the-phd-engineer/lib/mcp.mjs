@@ -113,7 +113,7 @@ async function callLocal(name, args, { env, cwd }) {
   if (wrong) return text(`${wrong}. Nothing was sent.`, true);
   if (!cfg.url || !cfg.token) return text("This machine is not signed in to the dashboard. In a terminal run: phd login", true);
   const dir = path.resolve(args.path || env.CLAUDE_PROJECT_DIR || cwd);
-  const { link, reason } = activeLink(dir, cfg);
+  const { link, reason } = activeLink(dir, cfg, env);
   if (!link) return text(reason === "other-dashboard" ? `${dir} is linked to a different dashboard than the one this machine is signed in to.` : `${dir} is not linked to a dashboard project. In a terminal run: phd link`, true);
   const api = clientFor(cfg, env);
   try {

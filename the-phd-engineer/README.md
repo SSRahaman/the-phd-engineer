@@ -359,6 +359,10 @@ phd git account --all                                 # each service of a master
 what a Frappe app offers come from the repository's own folder, with the first answer there after the merge. The code index is that of the own folder too, and
 holds no worktree that lies in it. `phd` writes no file there: `.phd/SOP.md` comes with the branch. `phd link` typed in the worktree changes that.
 
+**On a branch that is older than `.phd.json`** the hooks work as on every other branch: the `.phd.json` of another branch counts,
+when this machine knows that the folder had a link. `phd` writes no file there, because `git switch` would stop at it.
+`phd status` says which branch the link comes from.
+
 **A hook never blocks or breaks Claude Code:** ~4 s budget, every request has a timeout, every
 failure is swallowed (exit 0, silent unless `PHD_DEBUG=1`), slow work runs in a detached process,
 and a folder that is not linked is a no-op.
@@ -444,7 +448,8 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
   each linked checkout.
 
 Never sent: source files (outside transcripts), `.env` / credentials / SSH keys, tokens embedded in
-git remotes, Claude Code settings, anything from a folder without a `.phd.json` for this dashboard.
+git remotes, Claude Code settings, anything from a folder without a `.phd.json` for this dashboard
+(on a branch that is older than that file, the one of another branch counts).
 `phd` never runs `git fetch` on its own, never runs a program a repository's own `.git/config`
 names (fsmonitor, hooks, filters, a signature program, an upload-pack, an ssh command, a credential
 helper or a gc hook — a fetch is refused rather than run with those, and so is one through the
@@ -501,6 +506,7 @@ On Windows the page is opened with `rundll32 url.dll,FileProtocolHandler`, never
 | `the project of this folder is not in the dashboard any more` | it is in the Bin, or was removed for good → take it back from the Bin, or link the folder to another project: `phd link --project <ref>`, `phd link --create "<name>"`. If the link was a mistake: `phd unlink` |
 | `the dashboard does not know the folder … for the project` | it was never linked on this computer, as after a fresh `git clone`, or another folder took its place → `phd link` in the folder that is named: for an app of a bench that is the bench |
 | `This is a second working copy (git worktree) of …` | the pages of a project come from one folder of this computer, the repository's own → merge the branch. The next answer of Claude in the folder that is named sends them, or `phd docs sync` there. Who works in a worktree beside the repository for good runs `phd link` in it once, and it takes the place |
+| `The link of this folder is on the branch …, not on this one` | the branch that is checked out is older than `.phd.json`. Your work needs nothing: rules, cards and conversations go to the project of the folder → to have the file here, merge that branch, such as `git merge main`. To take the link out or to change it, run the command on that branch |
 | `… would be overwritten by merge`, and Git names `.phd/SOP.md` | a rule changed, `phd` wrote the file here, and what you merge or pull brings it too → `git checkout -- .phd/SOP.md`, then the same command again. The text is the dashboard's, so nothing is lost |
 | `unknown device` | the dashboard forgot this device → `phd login` (or any `phd link` / `phd sync`) |
 | MCP "not registered — … inside a session" | Claude Code refuses registrations made from within a session → run `phd setup` in a normal terminal, or the printed manual step |
@@ -541,6 +547,10 @@ against you:
 - **When phd cannot check a repository's config, `git status` is skipped** and the dashboard shows
   that repository with no changed files.
 - **`phd git --fetch` never starts git's automatic gc or maintenance**; your own git commands still do.
+- **On a branch that is older than `.phd.json`, `phd` knows only from its notes that the folder has a link**: from `phd link` there, or
+  from the last code index of the folder around it. A folder that came later and was never linked on this machine counts as a part of
+  the folder around it on such a branch. To let `phd` know it, run `phd index` once in the folder around it, while the branch that has the
+  file is checked out.
 - **`phd pull` looks through at most 500 sessions** (the most the dashboard sends at once), newest
   first. Pull an older one of yours by its id.
 - Between the check of a file and its read, only a process already running on this machine could

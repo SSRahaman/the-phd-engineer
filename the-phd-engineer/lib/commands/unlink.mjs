@@ -21,7 +21,7 @@ import { isBench } from "../index/frappe.mjs";
 import { b, bad, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
-import { activeLink, detectRoot, findLink, LINK_FILE, placeOf } from "../project.mjs";
+import { activeLink, branchOf, detectRoot, findLink, LINK_FILE, onlyOnBranch, placeOf } from "../project.mjs";
 import { findServices, linkedBench, listed, masterFolder, ownLink, plainName, shortAddress, withBenches } from "../services.mjs";
 import { noteTakenOut } from "../state.mjs";
 import { clearFolder, heirOf, leaveDevices, whyLocked, written } from "../unlink.mjs";
@@ -60,7 +60,7 @@ export async function unlink(argv, ctx) {
 
   let chosen = args._.length ? named(seen, args._, ctx.cwd) : args.all || !product ? linked : null;
   const [only] = chosen ?? [];
-  if (chosen?.length === 1) say(`\n  ${only.name} ${isLinkedTo(only)}${only.group ? `, in the group ${only.group}` : ""}.`);
+  if (chosen?.length === 1) say(`\n  ${only.name} ${isLinkedTo(only, seen.env)}${only.group ? `, in the group ${only.group}` : ""}.`);
   if (!chosen) {
     showList(seen);
     if (args.check) return say(`  ${LOOKED} To choose one: phd unlink\n`);
@@ -68,6 +68,8 @@ export async function unlink(argv, ctx) {
     chosen = await askWhich(seen);
     if (!chosen) return nothing();
   }
+  const [there] = chosen.filter((f) => onlyOnBranch(f.own));
+  if (there) throw new Fail(`${there.rel ? `${there.name}: ` : ""}${whyLocked(there.dir, seen.env)}. Nothing was changed`);
   const command = commandFor(seen, chosen), { offers, why } = await answersFor(seen, chosen, given[0]);
   for (const line of why) text(line);
 
@@ -100,7 +102,7 @@ const nameIn = (f) => (f.rel ? f.name : "this folder");
 const namesIn = (folders) => listed(folders.map(nameIn));
 /** The same folders again, for a terminal. */
 const commandFor = ({ product, linked }, chosen) => (!product ? "phd unlink" : chosen.length > 1 && chosen.length === linked.length ? "phd unlink --all" : `phd unlink ${chosen.map((f) => (f.rel ? `"${printable(f.rel)}"` : ".")).join(" ")}`);
-const isLinkedTo = (f) => (f.project ? `is linked to ${shown(f.project)}` : f.own.other ? `is linked to another dashboard, ${shownUrl(findLink(f.dir).url)}` : "is linked to a project that is not in the dashboard any more");
+const isLinkedTo = (f, env) => (f.project ? `is linked to ${shown(f.project)}` : f.own.other ? `is linked to another dashboard, ${shownUrl(findLink(f.dir, env).url)}` : "is linked to a project that is not in the dashboard any more") + (onlyOnBranch(f.own) ? `, by ${branchOf(f.own)}` : "");
 
 /* ── which folders ────────────────────────────────────────────────────────────────────────────── */
 
@@ -112,14 +114,14 @@ async function look({ env, cwd }, { cfg, api }) {
   const line = liveLine();
   try {
     line.show("  Looking through this folder…");
-    const root = await detectRoot(cwd), own = ownLink(root, cfg), services = await servicesOf(root, env, !!own), product = services.some((s) => ownLink(s.dir, cfg));
-    if (!own && !product) throw await notLinked(root, cfg);
+    const root = await detectRoot(cwd), own = ownLink(root, cfg, env), services = await servicesOf(root, env, !!own), product = services.some((s) => ownLink(s.dir, cfg, env));
+    if (!own && !product) throw await notLinked(root, cfg, env);
     if (own?.project && !product) await notACopy({ cfg, env, root, projectId: own.project });
     const found = [{ rel: "", dir: root, address: await remoteOf(root) }, ...services];
     line.show("  Asking the dashboard for its projects…");
     const [projects, groups] = await Promise.all([api.get("/api/projects"), api.get("/api/groups")]);
     const folders = await Promise.all(found.map(async (f, no) => {
-      const link = ownLink(f.dir, cfg), project = projects.find((p) => p.id === link?.project) ?? null, group = groups.find((g) => g.id === project?.groupId);
+      const link = ownLink(f.dir, cfg, env), project = projects.find((p) => p.id === link?.project) ?? null, group = groups.find((g) => g.id === project?.groupId);
       return { ...f, no, own: link, project, group: group ? plainName(group.name) : null, bench: await isBench(f.dir), name: product || f.rel ? nameOf(f) : printable(path.basename(root)) };
     }));
     return { api, cfg, env, projects, product, title: plainName(path.basename(root)), folders, linked: folders.filter((f) => f.own) };
@@ -135,8 +137,8 @@ async function servicesOf(root, env, isLinked) {
 }
 
 /** A folder can have its project from the folder around it, and then there is nothing in it to take out. */
-async function notLinked(root, cfg) {
-  const bench = await linkedBench(root, cfg), around = bench ?? activeLink(root, cfg).link, name = printable(path.basename(root));
+async function notLinked(root, cfg, env) {
+  const bench = await linkedBench(root, cfg, env), around = bench ?? activeLink(root, cfg, env).link, name = printable(path.basename(root));
   if (!around) return new Fail(`${name} is not linked, so there is nothing to take out`, { fix: "run phd unlink in the folder that was linked. phd status says to which project a folder belongs" });
   return new Fail(`${name} has no link of its own. It is in ${bench ? "the bench " : ""}${printable(around.root)}, which is linked. Nothing was changed`, { fix: `to unlink that one, run phd unlink there` });
 }
@@ -148,10 +150,10 @@ async function notACopy(where) {
   throw new Fail(`This folder is a second working copy (git worktree) of ${printable(place)}, and has its link from there. Nothing was changed`, { fix: `run phd unlink in that folder` });
 }
 
-function showList({ title, linked }) {
+function showList({ env, title, linked }) {
   const where = (f) => shortAddress(f.address) ?? (f.rel ? "no address on GitHub yet" : null), last = linked.filter((f) => !f.rel);
   say(`\n  ${b(title)} has ${plural(linked.length, "linked folder")}\n`);
-  table([...linked.filter((f) => f.rel), ...last].map((f) => ({ no: f.no, name: f.name, text: isLinkedTo(f), where: where(f), gap: !f.rel && linked.length > 1 })));
+  table([...linked.filter((f) => f.rel), ...last].map((f) => ({ no: f.no, name: f.name, text: isLinkedTo(f, env), where: where(f), gap: !f.rel && linked.length > 1 })));
   say("");
 }
 
@@ -281,7 +283,7 @@ function becomes(f, choice) {
 }
 
 /** One line for each folder, then what goes from the disk. `choice` null: a look without the answer, so only the disk. */
-async function showPlan({ cfg, projects, linked }, chosen, choice) {
+async function showPlan({ cfg, env, projects, linked }, chosen, choice) {
   if (choice) { say(""); table(chosen.map((f) => ({ no: linked.length > 1 ? f.no : undefined, name: f.name, text: becomes(f, choice) }))); }
   const same = new Map();
   for (const f of chosen) { const goes = listed(written(f.dir), 9); same.set(goes, [...(same.get(goes) ?? []), f]); }
@@ -291,16 +293,16 @@ async function showPlan({ cfg, projects, linked }, chosen, choice) {
   if (committed.length) text(`${LINK_FILE} is in the Git repository of ${namesIn(committed)}. Until you commit that it is gone, the link comes back with the next checkout.`);
   const stay = linked.filter((f) => f.rel && !chosen.includes(f));
   if (chosen.some((f) => !f.rel) && stay.length) text(`${namesIn(stay)} ${stay.length > 1 ? "stay" : "stays"} linked${stay.filter((f) => f.group).length > 1 ? " and connected" : ""}.`);
-  for (const [around, folders] of await under(cfg, projects, chosen)) text(`Claude in ${namesIn(folders)} then works with the rules of ${around}, the project of the folder around ${folders.length > 1 ? "them" : "it"}.`);
+  for (const [around, folders] of await under(cfg, env, projects, chosen)) text(`Claude in ${namesIn(folders)} then works with the rules of ${around}, the project of the folder around ${folders.length > 1 ? "them" : "it"}.`);
   say("");
 }
 const inGit = async (folders) => { const yes = await Promise.all(folders.map(async (f) => (await trackedBelow(f.dir, [LINK_FILE])).length > 0)); return folders.filter((_, i) => yes[i]); };
 
 /** A folder without a link of its own belongs to the linked folder around it. → the name of that project, and the folders that go to it */
-async function under(cfg, projects, chosen) {
+async function under(cfg, env, projects, chosen) {
   const to = new Map();
   for (const f of chosen) {
-    const above = activeLink(path.dirname(f.dir), cfg).link, project = projects.find((p) => p.id === above?.project);
+    const above = activeLink(path.dirname(f.dir), cfg, env).link, project = projects.find((p) => p.id === above?.project);
     if (project && project.id !== f.project?.id && !chosen.some((x) => sameFolder(x.dir, above.root))) to.set(shown(project), [...(to.get(shown(project)) ?? []), f]);
   }
   return to;
@@ -332,7 +334,7 @@ async function carryOut(seen, chosen, choice) {
   } finally { line.clear(); process.off("SIGINT", stop); }
 
   async function oneFolder(f) {
-    const locked = whyLocked(f.dir), projectId = f.own.project ?? findLink(f.dir)?.project;
+    const locked = whyLocked(f.dir, env), projectId = f.own.project ?? findLink(f.dir, env)?.project;
     if (locked) throw new Fail(locked);
     const where = { api, cfg, env, root: f.dir, projectId }, heir = f.own.other ? null : await heirOf(where, leaving);
     if (f.project && choice === "bin") {
@@ -346,7 +348,7 @@ async function carryOut(seen, chosen, choice) {
     if (!f.own.other) await leaveDevices({ ...where, heir });
     if (f.project && choice === "bin") await api.del(`/api/projects/${encodeURIComponent(projectId)}`, { repeat: true });
     // `phd link --all` leaves it out from now on, and no session calls it new
-    const product = f.rel ? seen.folders[0].dir : activeLink(path.dirname(f.dir), cfg).link?.root;
+    const product = f.rel ? seen.folders[0].dir : activeLink(path.dirname(f.dir), cfg, env).link?.root;
     if (product && !(heir && sameFolder(heir, product))) noteTakenOut(env, product, path.relative(product, f.dir).split(path.sep).join("/"), projectId);
     if (!f.rel && stay.length) noteTakenOut(env, f.dir, "", projectId);
     await clearFolder({ ...where, heir });
@@ -356,7 +358,7 @@ async function carryOut(seen, chosen, choice) {
   const refs = done.filter((f) => f.project).map((f) => printable(f.project.ref)), next = [];
   if (committed.length) next.push(["Commit", `that ${LINK_FILE} is gone, in ${namesIn(committed)}`]);
   // In a product `phd link --all` connects the project again as well. In a bench it has no number for an app.
-  const [first] = done, above = activeLink(path.dirname(first.dir), cfg).link, around = seen.product ? "here" : above && !await isBench(above.root) && `in ${printable(above.root)}`, anew = seen.product && done.length === seen.linked.length;
+  const [first] = done, above = activeLink(path.dirname(first.dir), cfg, env).link, around = seen.product ? "here" : above && !await isBench(above.root) && `in ${printable(above.root)}`, anew = seen.product && done.length === seen.linked.length;
   const again = around ? `run phd link --all ${around}${anew ? "" : " and type its number"}` : `run phd link --project ${refs[0]} in the folder`;
   if (refs.length) next.push(["The wrong one?", ...(choice === "bin" ? ["open Bin in the dashboard and press Restore", `then ${again}`] : [again])]);
   const column2 = Math.max(0, ...next.map(([what]) => what.length));

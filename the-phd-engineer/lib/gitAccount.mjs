@@ -22,7 +22,7 @@ import { isGone } from "./api.mjs";
 import { loadConfig } from "./config.mjs";
 import { gitEnv, SAFE_CONFIG } from "./git.mjs";
 import { isAppName } from "./index/frappe.mjs";
-import { Fail, printable } from "./log.mjs";
+import { Fail, printable, spoken } from "./log.mjs";
 import { home } from "./paths.mjs";
 import { activeLink, benchScope } from "./project.mjs";
 import { pushesIn } from "./pushCommand.mjs";
@@ -71,11 +71,6 @@ export function addressParts(url) {
 /** `github.com/demo-work/backend`: how the dashboard names a repository, and all that is shown of an address. */
 const repositoryOf = ({ host, path: at }) => (host ? printable(`${host}${at.replace(/\/+$/, "").replace(/\.git$/i, "")}`) : null);
 const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-/**
- * A name, a folder or an address in a command that a person or Claude may copy: in quotes when it has to be.
- * >>> RESTRICTION: it can come from a repository that somebody else wrote. In single quotes a shell starts nothing.
- */
-export const spoken = (s) => (/^[\p{L}\p{N}\p{M}._/:@+-][\p{L}\p{N}\p{M}._/~:@+-]*$/u.test(s) ? s : /["$`\\!]/.test(s) ? `'${s.replaceAll("'", "'\\''")}'` : `"${s}"`);
 /** The address with this login name in front of the host. */
 export const addressFor = (login, a) => `${a.protocol === "http" ? "http" : "https"}://${login}@${a.host}${a.path}`;
 
@@ -324,7 +319,7 @@ export function accountsDue(state, { root, projectId, links, project = null, app
  */
 export async function askHere({ api, env, cwd, link }) {
   const accounts = (api && await askAccounts({ api, env, projectId: link.project }).catch(() => null)) ?? knownAccounts(readState(env), link.project);
-  const { app } = await benchScope(link.root, cwd), chosen = chosenFor(accounts, app), other = chosen && otherAccount(await readAccount(cwd), chosen);
+  const { app } = await benchScope(link.root, cwd, env), chosen = chosenFor(accounts, app), other = chosen && otherAccount(await readAccount(cwd), chosen);
   return { gone: !!accounts?.gone, ...(other && { uses: other.login, chosen: chosen.account }) };
 }
 
@@ -360,10 +355,10 @@ export async function wordBeforePush(input, env = process.env) {
   if (!cfg.url || !cfg.token) return "";
   const state = readState(env);
   const words = await Promise.all(pushes.map(async ({ dir, remote }) => {
-    const { link } = activeLink(dir, cfg);
+    const { link } = activeLink(dir, cfg, env);
     const accounts = link && knownAccounts(state, link.project);
     if (!accounts) return null;
-    const { app } = await benchScope(link.root, dir), chosen = chosenFor(accounts, app);
+    const { app } = await benchScope(link.root, dir, env), chosen = chosenFor(accounts, app);
     const read = chosen && await readAccount(dir, { remote }), other = read && !read.guessed && otherAccount(read, chosen);      // for a guess Git itself stops
     if (!other) return null;
     const own = app && chosen === accounts.apps[app], away = path.relative(cwd, dir), where = away.startsWith("..") ? dir : away;

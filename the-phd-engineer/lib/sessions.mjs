@@ -36,7 +36,7 @@ import { sameDashboard, shownUrl } from "./config.mjs";
 import { waitLock } from "./lock.mjs";
 import { Fail, printable } from "./log.mjs";
 import { asOnDisk, claudeProjectsDir, lockDir } from "./paths.mjs";
-import { activeLink, findLink, knownLinks } from "./project.mjs";
+import { activeLink, findLink, foldersApart, knownLinks, one, sameLink } from "./project.mjs";
 import { readState, updateState } from "./state.mjs";
 
 /** A chunk of SEVERAL lines may be at most 4 MiB (4,194,304 bytes of UTF-8); stay clearly under it. */
@@ -126,7 +126,6 @@ export function listTranscripts(env = process.env, { dirs = null } = {}) {
 }
 
 const within = (inner, outer) => inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep);
-const one = (dir) => dir.normalize("NFC");
 
 /**
  * A folder that is gone counts for the linked one around it (`link`), as a worktree does after the merge. Had it a project of its own? What this
@@ -138,11 +137,11 @@ const one = (dir) => dir.normalize("NFC");
 export function hadOwnProject(state, { cwd, sessionId }, link) {
   // a worktree that Claude Code made there is a copy of that very folder, also when its link names another project by now
   if (existsSync(cwd) || within(one(cwd), one(path.join(link.root, ".claude", "worktrees")))) return false;
-  const sent = state.sessions[sessionId]?.projectId, { told, apart } = state.projects[link.project] ?? {};
+  const sent = state.sessions[sessionId]?.projectId, known = state.projects[link.project];
   const was = (dir) => one(dir) !== one(link.root) && within(one(dir), one(link.root)) && within(one(cwd), one(dir));
   return (!!sent && sent !== link.project)
     || Object.entries(state.links ?? {}).some(([dir, l]) => l.projectId && (l.projectId !== link.project || (link.url && !sameDashboard(l.url, link.url))) && was(dir))
-    || (told?.root === link.root && !!apart?.some((rel) => was(path.join(link.root, rel))));
+    || (known?.told?.root === link.root && foldersApart(known).some(was));
 }
 
 /**
@@ -159,9 +158,9 @@ export function transcriptsForRoot(env, root) {
   const names = bothNames(root);
   let dirs;
   try { dirs = readdirSync(claudeProjectsDir(env), { withFileTypes: true }).filter((d) => d.isDirectory() && names.some((n) => d.name === n || d.name.startsWith(n + "-"))).map((d) => d.name); } catch { return []; }
-  const state = readState(env), mine = findLink(root);
-  const sameLink = (l) => l?.project === mine?.project && (!l?.url || !mine.url || sameDashboard(l.url, mine.url));
-  const itsOwn = (t) => { const l = findLink(t.cwd); return sameLink(l) && !(l && hadOwnProject(state, t, l)); };
+  const state = readState(env), mine = findLink(root, env), links = new Map();
+  const linkAt = (cwd) => { if (!links.has(cwd)) links.set(cwd, findLink(cwd, env)); return links.get(cwd); };      // hundreds of sessions can be from one folder
+  const itsOwn = (t) => { const l = linkAt(t.cwd); return sameLink(l, mine) && !(l && hadOwnProject(state, t, l)); };
   const found = listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(state.sessions, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(one(t.cwd), one(root)) && itsOwn(t) : names.includes(t.dir))).map((t) => ({ ...t, cwd: t.cwd ?? root }));
   if (names.length === 1) return found;
   return found.filter((t) => inPlace(t) || !found.some((o) => o.sessionId === t.sessionId && inPlace(o)));
@@ -187,16 +186,16 @@ export function findTranscript(env, sessionId, root = null) {
  * project is still linked here. `phd sync` tells a person to delete a diverged one on its page and to send it again: a refusal then came too late.
  */
 export function sessionById(env, cfg, sessionId, root = null) {
-  const state = readState(env), t = findTranscript(env, sessionId, root), noted = waitingSessions(state, cfg).find((w) => w.sessionId === sessionId);
+  const state = readState(env), t = findTranscript(env, sessionId, root), noted = waitingSessions(state, cfg, { env }).find((w) => w.sessionId === sessionId);
   if (!t || noted) return t && { ...t, ...noted };
   if (!t.cwd) throw new Fail("This session does not say in which folder it ran, so phd cannot tell its project, and nothing was sent. Ask for it in the folder of its project.");
-  const { link, found } = activeLink(t.cwd, cfg), ran = `This session ran in ${printable(t.cwd)}. That folder is`;
+  const { link, found } = activeLink(t.cwd, cfg, env), ran = `This session ran in ${printable(t.cwd)}. That folder is`;
   if (link && !hadOwnProject(state, t, link)) return { ...t, root: link.root, projectId: link.project };
-  const gone = !found && !existsSync(t.cwd), asked = root && activeLink(root, cfg).link;
-  const before = gone && [...(asked ? [{ root: asked.root, projectId: asked.project }] : []), ...knownLinks(state, cfg)].find((l) => l.projectId === state.sessions[sessionId]?.projectId);
+  const gone = !found && !existsSync(t.cwd), asked = root && activeLink(root, cfg, env).link;
+  const before = gone && [...(asked ? [{ root: asked.root, projectId: asked.project }] : []), ...knownLinks(state, cfg, env)].find((l) => l.projectId === state.sessions[sessionId]?.projectId);
   if (before) return { ...t, ...before };
   if (gone) throw new Fail(`${ran} not there any more, so phd cannot tell its project, and nothing was sent. If you moved it, move it back and try again.`);
-  throw new Fail(`${ran} ${found ? `linked to another dashboard (${shownUrl(found.url)})` : "not linked to a project of this dashboard"}, so nothing was sent. If it belongs here, run phd link in that folder first.`);
+  throw new Fail(`${ran} ${found?.url ? `linked to another dashboard (${shownUrl(found.url)})` : "not linked to a project of this dashboard"}, so nothing was sent. If it belongs here, run phd link in that folder first.`);
 }
 
 const onLineBoundary = (fd, pos) => {
@@ -272,8 +271,8 @@ export function goesOn(env, state, sessionId) {
  * >>> RESTRICTION: only what a hook noted, never an old transcript that is merely there: it can be from before the
  * folder was linked. And only to the dashboard and the sign-in it was noted for, while its folder is linked to that project.
  */
-export function waitingSessions(state, cfg, { except = null, most = Infinity } = {}) {
-  const linked = (w) => !existsSync(w.root) || activeLink(w.root, cfg).link?.project === w.projectId;
+export function waitingSessions(state, cfg, { env, except = null, most = Infinity } = {}) {
+  const linked = (w) => !existsSync(w.root) || activeLink(w.root, cfg, env).link?.project === w.projectId;
   const noted = Object.entries(state.sessions).filter(([id, s]) => s.waits && id !== except).sort(([, a], [, b]) => b.waits.since.localeCompare(a.waits.since));
   const out = [];
   for (const [sessionId, { file, waits: w }] of noted) {

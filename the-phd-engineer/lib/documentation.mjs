@@ -5,7 +5,7 @@ import { readConfigFile, readJsonFile, writeJsonFile } from "./config.mjs";
 import { documentationGit, isWorktreeOf, remoteOf } from "./git.mjs";
 import { lockDir, configDir } from "./paths.mjs";
 import { applySop } from "./sop.mjs";
-import { findLink } from "./project.mjs";
+import { branchOf, bringsLink, findLink, onlyOnBranch } from "./project.mjs";
 import { readState } from "./state.mjs";
 import { waitLock } from "./lock.mjs";
 import { ApiError, notLinkedHere } from "./api.mjs";
@@ -339,12 +339,14 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
   const save = () => { writeJsonFile(journal,state,0o600); savedAt = Date.now(); };
   const saveSoon = () => { if (Date.now() - savedAt >= SAVE_GAP_MS) save(); };
   try {
-    if (auto && findLink(root)?.project !== projectId) return;      // `phd unlink` had the lock (`betweenSyncs`), and what it took out stays out (#card1716)
+    const link = findLink(root,env);
+    if (auto && (link?.project !== projectId || onlyOnBranch(link))) return;      // `phd unlink` had the lock (`betweenSyncs`), and what it took out stays out (#card1716)
     const git = await documentationGit(root,state);
     if (!git) throw new Error("Git required. Open the linked Git checkout.");
     Object.assign(report,{git:true,branch:git.branch,commit:git.head});
     // The code is for a caller that says it in its own words: a submodule stands on no branch after every clone, and that is no fault (#card1610).
     const stop = message => { throw Object.assign(new Error(message),{code:"branch"}); };
+    if (onlyOnBranch(link)) stop(`The link of this folder is on ${branchOf(link)}, not on this one, so its pages wait. To bring it here, ${bringsLink(link)}. Then run phd docs sync.`);
     if (!git.branch) stop("No branch is checked out in this folder, so its pages wait. Check one out, such as git switch main, and run phd docs sync.");
     if (!git.safe && !accept) stop("Git branch or history changed. Return to the linked branch or review and run phd docs pull --accept-cloud.");
     const contextPath = path.join(location,"context.json");

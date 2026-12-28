@@ -19,7 +19,7 @@ import { waitLock } from "./lock.mjs";
 import { debug, printable } from "./log.mjs";
 import { passwordsInGit, sameFolder, takesTooMuch } from "./masterRepo.mjs";
 import { lockDir } from "./paths.mjs";
-import { activeLink, knownLinks, placeOf } from "./project.mjs";
+import { activeLink, knownLinks, onlyOnBranch, placeOf } from "./project.mjs";
 import { appsTold, benchMark, importCache, ownApps, pushBench, pushIndex, told as note } from "./push.mjs";
 import { holds, linkedBench, listed, newServices, ownLink } from "./services.mjs";
 import { claimSlot, projectState, readState, updateState } from "./state.mjs";
@@ -33,9 +33,9 @@ const leadsNowhere = (file) => { try { return lstatSync(file).isSymbolicLink() &
 const away = (root) => existsSync(path.join(root, "sites", "apps.txt")) || ["apps", "sites"].some((name) => leadsNowhere(path.join(root, name)));
 
 /** The bench that `root` stands for, or null: the folder itself, or the one around an app that has the `.phd.json` of an older `phd` in it. */
-async function benchOf(root, projectId, cfg) {
+async function benchOf(root, projectId, cfg, env) {
   if (await isBench(root)) return root;
-  const around = await linkedBench(root, cfg);
+  const around = await linkedBench(root, cfg, env);
   return around?.project === projectId ? around.root : null;
 }
 
@@ -46,8 +46,8 @@ async function benchOf(root, projectId, cfg) {
  */
 async function speaker(env, cfg, projectId) {
   const state = readState(env), roots = [];
-  for (const l of knownLinks(state, cfg)) {
-    if (l.projectId !== projectId || (await linkedBench(l.root, cfg))?.project === projectId) continue;
+  for (const l of knownLinks(state, cfg, env)) {
+    if (l.projectId !== projectId || (await linkedBench(l.root, cfg, env))?.project === projectId) continue;
     if (await placeOf({ cfg, env, root: l.root, projectId }) === l.root) roots.push(l.root);      // up to 0.3.7 a session in a worktree made it one of them (#card1674)
   }
   const { told, indexedAt } = state.projects[projectId] ?? {};
@@ -68,7 +68,7 @@ async function sentLater({ api, cfg, projectId, since }) {
 }
 
 /** The folders that a session in `root` looks after: this one, and the benches in it. Who works in the folder of a product opens no session in its bench (#card1669). */
-export async function lookedAfter({ cfg, env, root, projectId, links = knownLinks(readState(env), cfg) }) {
+export async function lookedAfter({ cfg, env, root, projectId, links = knownLinks(readState(env), cfg, env) }) {
   const folders = [{ root, projectId }];
   for (const l of links) if (l.root !== root && holds(root, l.root) && await isBench(l.root)) folders.push(l);
   return folders;
@@ -81,7 +81,7 @@ export async function lookedAfter({ cfg, env, root, projectId, links = knownLink
  *   here), `away` (a bench without its apps) or `busy` (another `phd` is at it)
  */
 export async function upkeep({ api, cfg, env = process.env, root: from, projectId, byHand = false, onPhase }) {
-  const bench = await benchOf(from, projectId, cfg), root = bench ?? from;
+  const bench = await benchOf(from, projectId, cfg, env), root = bench ?? from;
   // two sessions that start in one moment would send everything twice
   const lock = await waitLock(path.join(lockDir(env), `upkeep-${projectId}.lock`), { waitMs: byHand ? 30_000 : 0 });
   if (!lock) return { sent: null, busy: true };
@@ -125,10 +125,12 @@ export async function upkeep({ api, cfg, env = process.env, root: from, projectI
  * >>> RULE: nothing of it is done from here. A file of a person's repository is changed when that person says yes, and passwords that are in
  * Git already need more than a command.
  */
-export async function openPoints(root, projectId, cfg) {
-  const bench = await benchOf(root, projectId, cfg);
+export async function openPoints(root, projectId, cfg, env) {
+  const bench = await benchOf(root, projectId, cfg, env);
   if (!bench) return null;
-  const [passwords, lets] = await Promise.all([passwordsInGit(bench), takesTooMuch(bench)]);
+  // on a branch from before the link `phd link --all` writes nothing, so it is not named there. The other branch has these lines
+  const [passwords, lets] = await Promise.all([passwordsInGit(bench), !onlyOnBranch(ownLink(bench, cfg, env)) && takesTooMuch(bench)]);
+  // without `env`: it is about the file that lies in the folder of the app
   const left = appFolders(bench).filter((app) => ownLink(app, cfg)?.project === projectId).map((app) => printable(path.basename(app)));
   const what = [
     passwords.length ? "passwords of this bench are in its Git repository" : lets && "the Git repository of this bench does not leave out its passwords",
@@ -160,7 +162,7 @@ export async function newIn({ root, projectId, cwd = root, cfg, env, links, forC
  */
 export async function laterServices({ root, cwd = root, cfg, env, links, quiet = () => false }) {
   for (let dir = root; ;) {
-    const { link } = activeLink(dir, cfg);
+    const { link } = activeLink(dir, cfg, env);
     if (!link) return null;
     const found = await newIn({ root: link.root, projectId: link.project, cwd, cfg, env, links, forCwd: quiet(link.project) ? cwd : null });
     dir = path.dirname(link.root);
