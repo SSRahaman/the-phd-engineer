@@ -90,7 +90,7 @@ phd unlink                  # asks which folders, asks what happens with their p
 
 - In the folder of a product you choose from the list. In any other linked folder it is about that one. You can also name
   them: `phd unlink "old website" playground`.
-- The project moves to the Bin for 30 days (`--bin`), or it stays and is not connected with the others any more (`--keep`),
+- The project is deleted too and moves to the Bin (`--bin`), or it stays and is not connected with the others any more (`--keep`),
   or nothing changes in the dashboard and only this computer lets go of the folder (`--here`).
 - **A project with work in it never goes to the Bin from here,** nor one that another computer has linked. `phd` says why.
   To delete it, open **Projects** in the dashboard.

@@ -38,7 +38,7 @@ const HELP = `
 
   ${b("What happens with the project")}: phd asks, or you say it
 
-    --bin                             it was a mistake, so the project moves to the Bin too, for 30 days.
+    --bin                             it was a mistake, so the project is deleted too. It moves to the Bin.
                                       Only one that holds no work, and that no other computer has linked
     --keep                            the project stays, and is not connected with the others any more
     --here                            nothing changes in the dashboard. Only this computer lets go of the folder
@@ -74,7 +74,7 @@ export async function unlink(argv, ctx) {
   let choice = given[0] ?? (chosen.some((f) => f.project) ? null : "here");      // without a project in this dashboard only the folder is left
   if (choice === "bin" && why.length) throw new Fail("Nothing was changed. The Bin is not for a project with work in it, or one that is linked somewhere else", { fix: offers.filter((c) => c !== "bin").map((c) => `${command} --${c}`).join("\n         ") });
   const asks = !choice, words = args.check || !interactive();
-  if (asks && (words || offers.length > 1)) showAnswers(chosen, offers, words);
+  if (asks && (words || offers.length > 1)) showAnswers(chosen, offers, words, offers.includes("bin") ? await binDays(seen.api) : null);
   if (asks && !args.check) {
     if (words || args.yes) throw new Fail(args.yes ? "Nothing was changed. Say what happens with the project" : NOBODY, { fix: offers.map((c) => `${command} --yes --${c}`).join("\n         ") });
     choice = offers.length > 1 ? await askWhat(offers, why) : offers[0];
@@ -237,10 +237,13 @@ async function answersFor(seen, chosen, given) {
   return { why, offers: CHOICES.filter((c) => (c === "bin" ? here.length && !why.length : c === "keep" ? here.some((f) => f.group) : true)) };
 }
 
-function showAnswers(chosen, offers, words) {
+/** How long the Bin keeps a project: the owner chooses it, and 0 is for ever. Without an answer the question names no days. */
+const binDays = (api) => api.get("/api/files/settings").then((x) => x?.settings?.binRetentionDays, () => null);
+
+function showAnswers(chosen, offers, words, days) {
   const all = chosen.filter((f) => f.project), one = all.length === 1, groups = [...new Set(all.map((f) => f.group).filter(Boolean))];
   const line = {
-    bin: `It was a mistake: the ${one ? "project moves" : "projects move"} to the Bin too. ${one ? "It stays" : "They stay"} there for 30 days${one ? andWith(all[0]) : ""}`,
+    bin: `It was a mistake: delete the ${one ? "project too. It moves" : "projects too. They move"} to the Bin${days ? ` for ${plural(days, "day")}` : ""}${one ? andWith(all[0]) : ""}`,
     keep: `Keep the ${one ? "project" : "projects"}, and take ${one ? "it" : "them"} out of ${listed(groups)}`,
     here: `Change nothing in the dashboard. Only this computer lets go of the ${chosen.length === 1 ? "folder" : "folders"}`,
   };

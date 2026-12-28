@@ -68,6 +68,7 @@ export async function startFakeDashboard(opts = {}) {
     groups: [],              // { id, ref, name, description }; who is in one stands on the project, as on the server
     holds: new Map(),        // project id → what `GET /api/projects/<id>/contents` counts there (the dashboard's src/lib/projectContents.ts), such as `{ cards: 3 }`; `null` instead of the map is a dashboard from before that route
     bin: [],                 // the projects that were deleted, in that order
+    binDays: 30,             // how long the Bin keeps them. 0: for ever. `null`: the question for it is refused
     readOnly: false,         // the token may only read
     carries: Infinity,       // a line too bad for a large request: one with more bytes never arrives, and the connection is gone
     busyOnce: new Set(),     // session ids whose next upload is answered `409 { busy: true }`
@@ -305,6 +306,7 @@ export async function startFakeDashboard(opts = {}) {
       if (at >= 0) fake.bin.push(...fake.projects.splice(at, 1));
       return send(res, 200, { ok: true });
     }
+    if (path === "/api/files/settings" && req.method === "GET") return fake.binDays === null ? fail(res, 403, "not allowed") : send(res, 200, { settings: { attachmentRetentionDays: 30, binRetentionDays: fake.binDays }, lastRun: null });
     const contentsOf = /^\/api\/projects\/([^/]+)\/contents$/.exec(path);
     if (contentsOf && req.method === "GET" && fake.holds) {
       const id = contentsOf[1];

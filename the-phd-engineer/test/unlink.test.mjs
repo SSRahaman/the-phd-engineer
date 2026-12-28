@@ -161,7 +161,7 @@ test("a mistake: the project goes to the Bin, and the folder is as it was before
   const { fake, talk, top, folder, before, state, named, places } = await product(), old = named("My product old website"), play = named("My product playground");
   const r = await talk(top, ["2, 3", "1", "y"]);
   assert.equal(r.code, 0, r.stdout + r.stderr);
-  assert.match(flat(r), /What happens with the 2 projects\? 1 It was a mistake: the projects move to the Bin too\. They stay there for 30 days 2 Keep the projects, and take them out of My product 3 Change nothing in the dashboard\. Only this computer lets go of the folders /);
+  assert.match(flat(r), /What happens with the 2 projects\? 1 It was a mistake: delete the projects too\. They move to the Bin for 30 days 2 Keep the projects, and take them out of My product 3 Change nothing in the dashboard\. Only this computer lets go of the folders /);
   assert.match(flat(r), / 2 old website My product old website #proj2 moves to the Bin, for everybody 3 playground My product playground #proj3 moves to the Bin, for everybody /);
   assert.match(flat(r), /phd removes what it made in old website and playground: \.phd\.json, \.phd\/SOP\.md, CLAUDE\.md and the empty folders of phd documentation\. Your files stay as they are\./);
   assert.match(r.stdout, /✓ old website +unlinked, and My product old website #proj2 is in the Bin\n/);
@@ -175,6 +175,16 @@ test("a mistake: the project goes to the Bin, and the folder is as it was before
   assert.deepEqual(Object.keys(state().links).map((l) => path.relative(top, l)).sort(), ["", "backend", "website"]);
   // before the project goes, its folder leaves Devices: after that the dashboard would not know it
   assert.deepEqual(writes(fake).filter((w) => w.includes(old.id) || w.includes("agent/link")).slice(0, 2), ["POST /api/agent/link", `DELETE /api/projects/${old.id}`]);
+});
+
+test("the question names the days that the owner chose for the Bin, and none that phd does not know", async () => {
+  const { fake, phd, folder } = await product();
+  for (const [days, words] of [[7, "to the Bin for 7 days (--bin)"], [1, "to the Bin for 1 day (--bin)"], [0, "to the Bin (--bin)"], [null, "to the Bin (--bin)"]]) {
+    fake.binDays = days;
+    const r = await phd(folder("playground"), "unlink", "--check");
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(flat(r).includes(` 1 It was a mistake: delete the project too. It moves ${words} 2 Keep the project`), `${days}: ${flat(r)}`);
+  }
 });
 
 test("the project is kept and leaves the group, or nothing changes in the dashboard", async () => {

@@ -174,7 +174,7 @@ Somebody puts a new folder into a product that is linked. `phd link --all` links
 
 | Answer | Without the question | In the dashboard | Offered when |
 | --- | --- | --- | --- |
-| 1 The project moves to the Bin | `--bin` | gone for everybody, for 30 days in the Bin | no chosen project holds work, or is linked anywhere else |
+| 1 The project is deleted too | `--bin` | gone for everybody, and in the Bin for as many days as the owner chose there. The question names them (`/api/files/settings`) | no chosen project holds work, or is linked anywhere else |
 | 2 The project stays and leaves the group | `--keep` | not connected any more, for everybody | one of the projects is in a group |
 | 3 Only this computer lets go | `--here` | the folder leaves **Devices** | always |
 
