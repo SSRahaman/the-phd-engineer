@@ -1,0 +1,72 @@
+/*
+  A button that waits for the server keeps the place of the keyboard (#card1677).
+
+  More than a hundred buttons are switched off while their request runs, and the browser then forgets the focus: Enter does
+  nothing any more, and a screen reader loses its place. So the shell watches for all of them (`watchFocus`, AppShell.tsx).
+  The button gets the focus back when it is switched on again. When it is gone by then, the next control of its row or list
+  has it.
+
+  >>> RULE: nobody who has moved on is called back. A focus on something else and a press of the mouse both end it.
+  >>> RULE: while nothing waits, only the attribute `disabled` is watched. A board with 300 cards changes all the time.
+*/
+
+export const CONTROL = 'a[href], button, input, select, textarea, [contenteditable="true"], [tabindex="0"]';
+/** Never handed on past these. A dialog gives the focus back to what opened it (useModal.ts), and another panel is another subject. */
+export const EDGE = '[role="dialog"], section, main, body';
+
+/** The controls to hand on to, nearest first: what follows in its row, what stands before it, then the rows after and before. */
+function beside(el: Element): HTMLElement[] {
+  const found: HTMLElement[] = [];
+  const add = (part: Element) => { const control = part.matches(CONTROL) ? part : part.querySelector(CONTROL); if (control) found.push(control as HTMLElement); };
+  for (let at = el; at.parentElement && !at.matches(EDGE); at = at.parentElement) {
+    for (let next = at.nextElementSibling; next; next = next.nextElementSibling) add(next);
+    for (let before = at.previousElementSibling; before; before = before.previousElementSibling) add(before);
+  }
+  return found;
+}
+const canHave = (el: HTMLElement) => el.isConnected && !el.matches(":disabled") && el.tabIndex >= 0 && el.getClientRects().length > 0;
+const nobodyHasIt = () => !document.activeElement || document.activeElement === document.body;
+
+/** The control that is owed the focus, and what stood beside it while it was there. */
+let held: { el: HTMLElement; beside: HTMLElement[]; page: MutationObserver } | null = null;
+
+function release() {
+  held?.page.disconnect();
+  held = null;
+  document.removeEventListener("focusin", movedOn);
+  document.removeEventListener("pointerdown", release, true);
+}
+function movedOn(e: Event) { if (e.target !== held?.el) release(); }
+
+function hold(el: HTMLElement) {
+  release();
+  held = { el, beside: beside(el), page: new MutationObserver(settle) };
+  held.page.observe(document.body, { subtree: true, childList: true });
+  document.addEventListener("focusin", movedOn);
+  document.addEventListener("pointerdown", release, true);
+}
+/** Gives the focus back, or on. It stays held after that: a list is often read again a moment later, without this row. */
+function settle() {
+  if (!held || !nobodyHasIt()) return;
+  const { el } = held, to = el.isConnected ? [el] : held.beside;
+  to.find(canHave)?.focus({ preventScroll: true });
+  if (!el.isConnected) release();
+}
+
+/** Gives `el` the focus, now or as soon as it is switched on. When it goes away, the control beside it has the focus. */
+export function keepFocus(el: HTMLElement) {
+  el.focus({ preventScroll: true });
+  hold(el);
+}
+
+/** Runs once, in the shell. Returns the way to end it. */
+export function watchFocus(): () => void {
+  const waiting = new MutationObserver(() => {
+    // The browser takes the focus away only when it draws the page, so the button that was just switched off still has it.
+    const at = document.activeElement;
+    if (at?.matches(":disabled")) hold(at as HTMLElement);
+    else settle();
+  });
+  waiting.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["disabled"] });
+  return () => { waiting.disconnect(); release(); };
+}

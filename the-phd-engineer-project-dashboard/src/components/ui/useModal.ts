@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { keepFocus } from "./keepFocus";
 
 /*
   What makes an overlay MODAL — shared by Dialog and Drawer so the two cannot drift:
   focus moves in, Tab stays in, Esc closes, the page behind stops scrolling, and focus goes back
-  to whatever opened it.
+  to whatever opened it. When that goes away with its row, as after a deletion, the row beside it has the focus.
 
   >>> Overlays stack (a dialog over a drawer). Only the TOPMOST one answers Esc and Tab; the page
   scroll is released when the last one closes.
@@ -78,7 +79,7 @@ export function useModal(ref: RefObject<HTMLElement | null>, open: boolean, onCl
       const at = stack.indexOf(id);
       if (at >= 0) stack.splice(at, 1);
       if (stack.length === 0) { body.style.overflow = ""; body.style.paddingRight = ""; }
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      if (opener?.isConnected) keepFocus(opener);
     };
   }, [open, ref]);
 }

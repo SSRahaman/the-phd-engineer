@@ -404,7 +404,9 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - Colour is never the only signal (a Bug badge says "Bug"; a status dot has a text label).
 - Contrast ≥ 4.5:1 for text (the tokens above satisfy this in both themes).
 - Targets ≥ 32px (≥ 40px on touch widths).
-- A question that is answered with Cancel gives the focus back to its button (`ConfirmButton`), and **All notes** to the note that was open.
+- A button is switched off with `disabled` while its request runs, and the shell keeps the place of the keyboard: the button
+  has the focus again afterwards, or the next control of its row or list when it is gone (`ui/keepFocus.ts`).
+- A question that is answered gives the focus back to its button (`ConfirmButton`), and **All notes** to the note that was open.
   An editor that closes gives it back to the button that opened it (`ui/useFocusBack.ts`): the texts of a card, the pages in Docs,
   the text of a group and the words of a connection (**Connected projects**).
 - Overlays trap focus and restore it on close; Esc closes. An element with `tabindex="-1"` (a listbox

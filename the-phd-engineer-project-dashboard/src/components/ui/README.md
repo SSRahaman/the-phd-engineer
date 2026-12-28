@@ -53,6 +53,19 @@ listens with `useLive`.
 `useFocusBack()` `→ [section, button, closing]` gives the focus back to the button that opened an editor. Both refs go on the
 elements, and `closing()` is called as the editor closes.
 
+**A button that waits for the server** needs `disabled={busy}` and nothing more. The browser forgets the focus of a button that is
+switched off, so the shell watches for it (`watchFocus` in `keepFocus.ts`, #card1677):
+
+| When the answer is there | The keyboard is on |
+| --- | --- |
+| The button is switched on again | The button |
+| It is gone, as after **Restore** in the Bin | The next control of its row, else of the row below or above. Never of another panel |
+| The person went on meanwhile, with Tab or the mouse | Whatever they chose |
+
+`keepFocus(el)` does the same for a button that is new on the page: `ConfirmButton` after its question, and whatever opened a dialog.
+While nothing waits, only the attribute `disabled` is watched. On a board with 300 cards that is nine short calls for a search, three
+refreshes and an opened card (measured on 28 December 2026).
+
 `startHere` is the `ref` of a form that opens inside a page: its first field takes the keyboard, so the window goes there. The form
 that connects a project opens below the services of a product, and was out of sight (#card1611).
 
