@@ -221,6 +221,10 @@ test("what goes away as it is pressed hands the keyboard on: a form in the page,
   assert.equal(read("src/components/Unsaved.tsx").match(/onClick=\{goes\(on(Keep|Use)\)\}/g)?.length, 2);
 });
 
+test("a button with nothing left to save is dimmed and not switched off, so it keeps the keyboard (#card1721)", () => {
+  for (const f of FILES) assert.doesNotMatch(readFileSync(join(ROOT, f), "utf8"), /\sdisabled=\{[^}]*(draft === null|!edit\.now|!key\.trim)/, `${f}: use aria-disabled, and let the save itself do nothing then`);
+});
+
 test("what Claude writes to a project comes into the open list by itself (#card1675)", () => {
   for (const [tab, area] of [["ActivityTab", "log"], ["MemoryTab", "memory"]]) {
     const code = readFileSync(new URL(`../src/components/project/${tab}.tsx`, import.meta.url), "utf8");

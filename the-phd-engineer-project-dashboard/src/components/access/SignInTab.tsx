@@ -145,7 +145,7 @@ function SessionRules({ data, busy, onSave }: { data: SignInAnswer; busy: boolea
         </Field>
         <p className="hint">Devices signed in with <code className="code">phd login</code> and API tokens have their own lifetimes and are never signed out by these limits.</p>
         <div className="cluster">
-          <button type="submit" className="btn btn-primary" disabled={busy || draft === null || limitBad || daysBad}>Save</button>
+          <button type="submit" className="btn btn-primary" disabled={busy || limitBad || daysBad} aria-disabled={draft === null || undefined}>Save</button>
           {draft !== null && <button type="button" className="btn" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>}
         </div>
       </form>

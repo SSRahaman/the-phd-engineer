@@ -1,7 +1,7 @@
 /** A button that waits for the server keeps the place of the keyboard (#card1677). A small made-up page stands in for the browser. */
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { CONTROL, EDGE, keepFocus, watchFocus } from "../src/components/ui/keepFocus";
+import { CONTROL, EDGE, keepFocus, takeFocus, watchFocus } from "../src/components/ui/keepFocus";
 
 /** One element, with what `keepFocus.ts` asks of it. `kind` says whether it is a control, the heading of a list that opens, an edge or only a box. */
 class El {
@@ -108,6 +108,24 @@ test("a button that is born switched off is given the focus when it is switched 
   const b = button("Remove"); b.off = true; find("Delete 2").parentElement!.add(b);
   keepFocus(b as unknown as HTMLElement); assert.equal(active, body);
   set(false, b); assert.equal(active, b);
+});
+
+test("the question after a refused save has the focus, and what stands beside it when it goes away again (#card1721)", () => {
+  const save = find("Restore 2"), field = find("Open 2"), question = new El("question", "box", button("Keep my text"));
+  // The answer switches Save on. The newest text comes a moment later, puts the question on the page and switches Save off.
+  save.focus(); set(true, save); set(false, save);
+  save.parentElement!.add(question); save.off = true;
+  takeFocus(question as unknown as HTMLElement); assert.equal(active, question);
+  set(true, save); assert.equal(active, question);
+  takeAway(question); assert.equal(active.name, "Delete 2");
+  // Both at once: Save was never on in between, and the browser has taken the focus away by then.
+  save.off = false; save.focus(); set(true, save); assert.equal(active, body);
+  save.parentElement!.add(question); takeFocus(question as unknown as HTMLElement); assert.equal(active, question);
+  takeAway(question); takeFocus(null);
+  // A change from outside while somebody types, or who went on while the save was under way.
+  field.focus(); save.parentElement!.add(question); takeFocus(question as unknown as HTMLElement); assert.equal(active, field);
+  save.off = false; save.focus(); set(true, save); field.focus(); takeFocus(question as unknown as HTMLElement); assert.equal(active, field);
+  tell("pointerdown", body); active = body; takeFocus(question as unknown as HTMLElement); assert.equal(active, body, "nobody pressed a button");
 });
 
 test("while nothing waits, only the attribute `disabled` is watched", () => {

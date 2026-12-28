@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode } from "react";
-import { keepFocus } from "./ui/keepFocus";
+import { keepFocus, takeFocus } from "./ui/keepFocus";
 
 /**
  * One short line beside a field: the words in it are not saved. It is not there while they are typed for the first
@@ -20,7 +20,7 @@ export function OtherText({ what, children, onKeep, onUse }: { what: string; chi
   /** The question goes away with its buttons, so the keyboard goes on to what stands beside it: the field (#card1677). */
   const goes = (on: () => void) => (e: MouseEvent<HTMLButtonElement>) => { keepFocus(e.currentTarget); on(); };
   return (
-    <div className="notice stack-sm" role="status">
+    <div ref={takeFocus} tabIndex={-1} className="notice stack-sm" role="status">
       <p>Someone changed {what} after you began. Your text is not saved.</p>
       <details><summary className="link">See the other text</summary>{children}</details>
       <div className="cluster">

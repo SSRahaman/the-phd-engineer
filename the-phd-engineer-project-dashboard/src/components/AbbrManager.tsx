@@ -45,7 +45,7 @@ export function AbbrManager() {
             <input className="input" value={value} onChange={(e) => setValue(e.target.value)} />
           </Field>
         </div>
-        <div><button type="submit" className="btn btn-primary" disabled={!key.trim() || !value.trim()}><Plus size={14} aria-hidden /> Add abbreviation</button></div>
+        <div><button type="submit" className="btn btn-primary" aria-disabled={!key.trim() || !value.trim() || undefined}><Plus size={14} aria-hidden /> Add abbreviation</button></div>
       </form>
 
       {data === undefined && <Spinner label="Loading the abbreviations" />}

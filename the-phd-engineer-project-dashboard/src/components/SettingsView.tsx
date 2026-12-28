@@ -107,6 +107,7 @@ function Retention({ owner }: { owner: boolean }) {
   const wrong = (days: string) => checked && !isDays(days) ? `Type a whole number from 0 to ${MOST_DAYS}.` : undefined;
 
   async function save() {
+    if (draft === null) return;
     setChecked(true);
     if (!isDays(shown.attachments) || !isDays(shown.bin)) return;
     const was = data!.settings, attachments = Number(shown.attachments), bin = Number(shown.bin);
@@ -134,7 +135,7 @@ function Retention({ owner }: { owner: boolean }) {
           <input className="input w-short" disabled={!owner} inputMode="numeric" maxLength={4} value={shown.bin} onChange={(e) => setDraft({ ...draft, bin: e.target.value })} />
         </Field>
         <div className="cluster">
-          {owner ? <button type="submit" className="btn btn-primary" disabled={busy || draft === null}>Save</button>
+          {owner ? <button type="submit" className="btn btn-primary" disabled={busy} aria-disabled={draft === null || undefined}>Save</button>
             : <span className="muted">Only an owner can change how long files are kept.</span>}
           {data.lastRun && (
             <span className="meta">

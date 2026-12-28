@@ -60,6 +60,16 @@ export function keepFocus(el: HTMLElement) {
   hold(el);
 }
 
+/**
+ * The `ref` of what comes in the way of the button that was pressed: the question after a refused save. That button stays off
+ * until the question is answered, so the question has the keyboard (#card1721). It needs `tabIndex={-1}`.
+ */
+export function takeFocus(el: HTMLElement | null) {
+  if (!el || !held || !(nobodyHasIt() || document.activeElement === held.el)) return;
+  el.focus();     // the window goes along: the question stands above a text that can be long
+  hold(el);
+}
+
 /** Runs once, in the shell. Returns the way to end it. */
 export function watchFocus(): () => void {
   const waiting = new MutationObserver(() => {
