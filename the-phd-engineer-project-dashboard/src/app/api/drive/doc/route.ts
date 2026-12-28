@@ -36,7 +36,7 @@ export async function POST(req: Request) {
   const content = String(b.content ?? "");
   if (content.length > MAX_DRIVE_TEXT) return tooLong();
   const store = await getStore(), key = driveKey(), next = { key, contentType: MARKDOWN, size: Buffer.byteLength(content) };
-  // The page shows the answer as it is.
+  // The page shows the answer as it is. A file that was there stays the file of whoever added it.
   const answer = async (file: DriveNode) => json((await withAdders(readPrincipal(req), [file]))[0], 201);
 
   for (let left = 5; b.id && left; left--) {
@@ -67,11 +67,11 @@ export async function POST(req: Request) {
     const there = await store.findDriveFile(parentId, name);
     if (!there) break;
     // With the same words in it, it is this save, sent again. One that cannot be read is replaced, and that mends it.
-    if ((await readText(there).catch(() => null))?.text === content) return json({ ...there, replaced: false }, 201);
+    if ((await readText(there).catch(() => null))?.text === content) return answer(Object.assign(there, { replaced: false }));
     if (!b.id && b.was === undefined) break;
     if (!b.id) return fail(`There is a file called ${name} here already. Choose another name.`, 409);
   }
   const { by: addedBy, personId } = doneBy(req);
   const saved = await intoFolder(() => storeFile(key, content, MARKDOWN, () => store.upsertDriveFile({ ...next, parentId, name, addedBy, personId })));
-  return saved instanceof Response ? saved : json(saved, 201);
+  return saved instanceof Response ? saved : answer(saved!);
 }

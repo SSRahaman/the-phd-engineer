@@ -6,6 +6,9 @@ import { SVG, typeForName } from "@/lib/contentType";
 import { MAX_UPLOAD_BODY, sizeLabel } from "@/lib/auth/policy";
 import { tell } from "@/lib/live";
 import { doneBy, json, fail, guard, intoFolder } from "@/lib/api";
+import type { DriveNode } from "@/lib/store/types";
+import { readPrincipal } from "@/lib/auth/principal";
+import { withAdders } from "@/lib/whoDidIt";
 
 /**
  * Upload a file into Drive. Raw body = bytes; `?parent=&name=`. SVGs sanitized.
@@ -35,12 +38,14 @@ export async function POST(req: Request) {
   const data: Buffer | string = contentType === SVG ? sanitizeSvg(buf.toString("utf8")) : buf;
 
   const { by, personId } = doneBy(req), store = await getStore(), there = both ? null : await store.findDriveFile(parentId, asked);
-  if (there && await holds(there.objectKey, data)) return json({ ...there, replaced: false }, 201);
+  // A file that was there stays the file of whoever added it.
+  const answer = async (node: DriveNode) => json((await withAdders(readPrincipal(req), [node]))[0], 201);
+  if (there && await holds(there.objectKey, data)) return answer(Object.assign(there, { replaced: false }));
   const node = await intoFolder(async () => {
     const name = both ? await store.freeDriveName(parentId, asked) : asked, key = driveKey();
     return storeFile(key, data, contentType, () => store.upsertDriveFile({ parentId, name, key, contentType, size: buf.length, addedBy: by, personId }));
   });
   if (node instanceof Response) return node;
   tell({ by, text: `uploaded ${node!.name} to Drive`, area: "drive" });
-  return json(node, 201);
+  return answer(node!);
 }

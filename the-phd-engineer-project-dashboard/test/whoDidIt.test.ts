@@ -44,6 +44,7 @@ const routes = {
   driveSearch: await import("../src/app/api/drive/search/route"),
   driveNode: await import("../src/app/api/drive/[id]/route"),
   driveDoc: await import("../src/app/api/drive/doc/route"),
+  driveUpload: await import("../src/app/api/drive/upload/route"),
   driveFolder: await import("../src/app/api/drive/folder/route"),
   files: await import("../src/app/api/files/route"),
   prompt: await import("../src/app/api/agent/prompt/route"),
@@ -144,6 +145,14 @@ test("the Drive and Files name who added something, also in the answer to a chan
     await ask(signedIn(asha), routes.driveDoc.POST, "POST", "/api/drive/doc", "", { id: doc.id, name: "Price list", content: "Tea 22", was: "Tea 22" }),
   ];
   assert.deepEqual(answers.map((n) => n.person), Array(4).fill("Ravi Nair"));
+  // Claude, or `phd`, puts a file under a name that is there: it stays the file of whoever added it, with the same words and with others.
+  const upload = (text: string) => routes.driveUpload.POST(new Request("https://phd.example.com/api/drive/upload?name=Price list.md", { method: "POST", headers: claudeOf(asha), body: text })).then((r) => r.json() as Promise<Entry>);
+  const write = (content: string) => ask(claudeOf(asha), routes.driveDoc.POST, "POST", "/api/drive/doc", "", { name: "Price list", content });
+  assert.deepEqual([await upload("Tea 22"), await upload("Tea 23"), await write("Tea 23"), await write("Tea 24")].map((n) => [n.replaced, n.person]), [[false, "Ravi Nair"], [true, "Ravi Nair"], [false, "Ravi Nair"], [true, "Ravi Nair"]]);
+  const inside = await ask<Entry>(signedIn(ravi), routes.driveFolder.POST, "POST", "/api/drive/folder", "", { name: "Photos" });
+  const { path: way } = await ask<{ path: Entry[] }>(signedIn(asha), routes.drive.GET, "GET", "/api/drive?parent=" + inside.id);
+  assert.deepEqual(signs(way, "name", "addedBy"), [["Photos", "you", "Ravi Nair"]]);
+  await ask(signedIn(ravi), routes.driveNode.DELETE, "DELETE", "/api/drive/x", inside.id);
   for (const query of ["?list=1", ""]) {
     const { files } = await ask<{ files: Entry[] }>(signedIn(asha), routes.files.GET, "GET", "/api/files" + query);
     assert.deepEqual(files.map((f) => [f.name, f.uploadedBy]).sort(), [["Price list.md", "Ravi Nair"], ["Prices of Claude.md", "ai"]]);

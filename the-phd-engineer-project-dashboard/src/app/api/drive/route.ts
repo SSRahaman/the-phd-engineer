@@ -8,5 +8,6 @@ export async function GET(req: Request) {
   const store = await getStore();
   const parentId = new URL(req.url).searchParams.get("parent") || null;
   const [nodes, path] = await Promise.all([store.listDrive(parentId), parentId ? store.drivePath(parentId) : Promise.resolve([])]);
-  return json({ nodes: await withAdders(readPrincipal(req), nodes), path });
+  const [named, way] = await Promise.all([nodes, path].map((list) => withAdders(readPrincipal(req), list)));
+  return json({ nodes: named, path: way });
 }
