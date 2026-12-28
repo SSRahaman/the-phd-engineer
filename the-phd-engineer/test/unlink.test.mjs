@@ -404,6 +404,30 @@ test("one folder that cannot be done does not stop the others", { skip: process.
   assert.equal(fake.bin.length, 0);
 });
 
+test("a bench and its apps: an app is sent to its bench, one with a project of its own hears the way back that works there, and the passwords stay out of Git", async () => {
+  const { fake, phd, env, named, at } = await computer(), bench = at("shop-bench"), app = path.join(bench, "apps", "hr_tools"), site = "sites/shop.test/site_config.json";
+  writeTree(bench, { "Procfile": "web: bench serve\n", "sites/apps.txt": "frappe\nhr_tools\n", [site]: '{"db_password":"made-up"}', "config/redis.conf": "", "env/lib/x.py": "" });
+  for (const [name, org] of [["frappe", "frappe"], ["hr_tools", "demo-work"]]) git(makeRepo(path.join(bench, "apps", name), env, { [`${name}/hooks.py`]: "", [`${name}/__init__.py`]: "" }), env, "remote", "add", "origin", `https://github.com/${org}/${name}.git`);
+  assert.equal((await phd(bench, "link", "--all", "--yes")).code, 0);
+  let r = await phd(app, "unlink", "--yes", "--here");
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /hr_tools has no link of its own\. It is in the bench \S+shop-bench, which is linked\. Nothing was changed\n +fix: to unlink that one, run phd unlink there/);
+
+  assert.equal((await phd(app, "link", "--create", "Hr tools")).code, 0);
+  const alone = named("Hr tools");
+  r = await phd(app, "unlink", "--yes", "--bin");
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  // phd link --all in the bench has no number for an app
+  assert.match(r.stdout, new RegExp(`\\n {4}The wrong one\\? {3}open Bin in the dashboard and press Restore\\n {21}then run phd link --project ${alone.ref} in the folder\\n`));
+  fake.projects.push(...fake.bin.splice(0));
+  assert.equal((await phd(app, "link", "--project", alone.ref)).code, 0, "and that is so");
+
+  r = await phd(bench, "unlink", "--yes", "--bin");
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual([fake.bin.map((p) => p.name), existsSync(path.join(bench, ".phd.json")), existsSync(path.join(app, ".phd.json")), readFileSync(path.join(bench, site), "utf8")], [["shop-bench"], false, true, '{"db_password":"made-up"}']);
+  assert.doesNotMatch(git(bench, env, "add", "-A", "-n"), /sites|env|config/);
+});
+
 test("a file that phd may not change is said before the dashboard hears of anything, also when the link is one itself", { skip: process.getuid?.() === 0 && "root may write everywhere" }, async () => {
   const { fake, phd, top, folder, named, env, places } = await product(), backend = folder("backend"), play = named("My product playground");
   renameSync(path.join(backend, ".phd.json"), path.join(backend, "settings.json"));

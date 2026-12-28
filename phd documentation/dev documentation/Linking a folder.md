@@ -209,7 +209,7 @@ A worker of a session that ended a moment ago can come after it. It looks at `.p
 
 ### It stays taken out
 
-`noteTakenOut` writes the day into the memory of the folder around: `leftOut` at its link in `state.json`, the same one that keeps a service from being called new (above). `phd link --all` then says "left out: you took it out on 28 Dec 2026". Its number takes it back, with the same project, and connects it again. Where nothing in the folder is linked any more, the next run begins anew.
+`noteTakenOut` writes the day into the memory of the folder around: `leftOut` at its link in `state.json`, the same one that keeps a service from being called new (above). `phd link --all` then says "left out: you took it out on 28 Dec 2026". Its number takes it back, with the same project, and connects it again. An app of a bench has no number there, so `phd` names `phd link --project` for one that had a project of its own. Where nothing in the folder is linked any more, the next run begins anew.
 
 While its project is in the Bin, the number would make a second one with the same name. Only the day is kept, not the project, so `phd` cannot name it. The list says before the question what to do: answer `n`, press **Restore** in the **Bin**, run the command again.
 
