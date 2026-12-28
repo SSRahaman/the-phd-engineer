@@ -14,6 +14,8 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 
 **You should see** what you wrote and what Claude answered. In a long conversation, **Go to the latest turn** takes you to its end. For the conversations of one project only, open **Projects → My website → Sessions**.
 
+**Not in Projects** beside a conversation means that its folder has no project, or that the project was deleted. You can read the conversation as before.
+
 ## Give a conversation a name
 
 1. Open the conversation and choose the three dots at the top.

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 import { Download, Ellipsis, Pencil, Star, Trash2 } from "lucide-react";
 import type { StoredTurn } from "@/lib/claude/sync";
-import { plural } from "@/lib/fmt";
+import { NO_PROJECT, plural } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { usePageShown } from "@/lib/useRefresh";
 import { failure, send } from "@/components/board/api";
@@ -182,7 +182,7 @@ export function SessionView({ session: initial, project, initialTurns }: {
             <StatusDot tone={state.tone} label={state.label} />
             {project
               ? <Link className="title-line link" href={`/projects/${project.id}?tab=sessions`}><Swatch color={project.brandColor} />{project.name}</Link>
-              : <span>No project</span>}
+              : <span>{NO_PROJECT}</span>}
             {session.deviceName && <span>{session.deviceName}</span>}
             {session.gitBranch && <span className="mono">{session.gitBranch}</span>}
             {session.cwd && <span className="mono truncate">{session.cwd}</span>}

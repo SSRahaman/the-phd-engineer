@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Search, Star, X } from "lucide-react";
 import type { ClaudeSession } from "@/lib/claude/sessions";
+import { NO_PROJECT } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { useRuntime } from "@/components/RuntimeProvider";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -31,7 +32,8 @@ export function SessionList({ projectId }: { projectId?: string }) {
   const { live } = useRuntime();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
-  const [projects, setProjects] = useState<ReadonlyMap<string, string>>(new Map());
+  /** The names. Undefined until they are here: nothing is said about a row's project before that. */
+  const [projects, setProjects] = useState<ReadonlyMap<string, string>>();
 
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 250);
@@ -55,10 +57,12 @@ export function SessionList({ projectId }: { projectId?: string }) {
     return () => clearInterval(t);
   }, [live, anyActive, load]);
 
+  // The names are read again for a project that is not among them. It was deleted, or it is newer than they are.
+  const unknown = projects && sessions?.find((s) => s.projectId && !projects.has(s.projectId))?.projectId;
   useEffect(() => {
     if (projectId) return;
     void getJson<{ id: string; name: string }[]>("/api/projects").then(({ data }) => { if (data) setProjects(new Map(data.map((p) => [p.id, p.name]))); });
-  }, [projectId]);
+  }, [projectId, unknown]);
 
   return (
     <div>
@@ -93,7 +97,7 @@ export function SessionList({ projectId }: { projectId?: string }) {
               <span className="row-main">
                 <Link href={`/sessions/${s.id}`} className="row-title row-link clamp-2">{sessionTitle(s)}</Link>
                 <span className="row-meta">
-                  {!projectId && <span>{(s.projectId && projects.get(s.projectId)) || (s.projectId ? "Project" : "No project")}</span>}
+                  {!projectId && (projects || !s.projectId) && <span>{(s.projectId && projects?.get(s.projectId)) || NO_PROJECT}</span>}
                   {s.deviceName && <span>{s.deviceName}</span>}
                   {s.gitBranch && <span className="mono truncate">{s.gitBranch}</span>}
                 </span>

@@ -250,3 +250,14 @@ test("what Claude writes to a project comes into the open list by itself (#card1
   assert.match(code("SopTab"), /onceFree\(\(\) => \{ setOwed\(false\); reload\(\); reloadShared\(\); \}, \(\) => !!list\.current\?\.querySelector\("\[data-editing\]"\)\)/);
   assert.match(code("SopTab"), /open \|\| edit\.now \? \( .*\n\s+<div className="row-main" data-editing>/);
 });
+
+test("a conversation without a project and one whose project is in the Bin are called the same, wherever they are listed (#card1720)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, "src", f), "utf8");
+  for (const f of ["app/page.tsx", "components/sessions/SessionList.tsx", "components/sessions/SessionView.tsx"]) {
+    assert.match(read(f), /\bNO_PROJECT\}/, f);
+    assert.doesNotMatch(read(f), /"Project"|No project\b/, f);
+  }
+  // Nothing is said before the names are here, and they are read again for a project that is not among them: it can be new.
+  assert.match(read("components/sessions/SessionList.tsx"), /\(projects \|\| !s\.projectId\) && <span>/);
+  assert.match(read("components/sessions/SessionList.tsx"), /\}, \[projectId, unknown\]\);/);
+});
