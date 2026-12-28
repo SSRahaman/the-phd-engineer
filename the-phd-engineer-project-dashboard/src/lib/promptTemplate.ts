@@ -6,7 +6,7 @@ import { textScope, type TextScope } from "@/lib/appScope";
 import { changeJsonObject, readJsonObject } from "@/lib/jsonObject";
 import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills, STACK_SKILLS } from "@/lib/stackSkills";
-import { connectedBlock, connectedRefs, type ConnectedRef } from "@/lib/connections";
+import { connectedBlock, connectionsOf, type Connections } from "@/lib/connections";
 import { appCodeRoot, benchRoot } from "@/lib/projectPaths";
 import { memoryInForce } from "@/lib/projectMemory";
 import { sopInForce } from "@/lib/projectSop";
@@ -85,7 +85,7 @@ export interface PromptFacts {
   /** The steps and the notes in force for this app: `sopInForce`, `memoryInForce`. */
   sop?: Promise<SopStep[]>;
   memory?: Promise<MemoryEntry[]>;
-  connected?: Promise<ConnectedRef[]>;
+  connected?: Promise<Connections>;
 }
 
 /*
@@ -367,8 +367,8 @@ export async function getTemplate(projectId: string, asked?: string | null, know
     months ago would go stale silently. Returned separately, it is always today's answer — and
     every copy of the prompt carries it.
   */
-  const [refs, skills] = await Promise.all([known.connected ?? connectedRefs(project, app), known.skills ?? promptSkills(project)]);
-  const connected = connectedBlock(refs, app);
+  const [links, skills] = await Promise.all([known.connected ?? connectionsOf(project, app), known.skills ?? promptSkills(project)]);
+  const connected = connectedBlock(links, app);
 
   // >>> Clean legacy pollution (user directive): older SAVED §1 overrides froze the inline
   // "Connected projects — these share services…" block into their text back when §1 embedded it.

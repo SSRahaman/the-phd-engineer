@@ -46,8 +46,18 @@ export interface ConnectedRef {
   benchPath: string | null;
   /** What they are to us. */
   role: string | null;
-  /** What the two share. */
+  /** What the two share, from an app-wise connection. What a group shares is said of all its projects at once: `shared` below. */
   note: string | null;
+}
+
+export interface Connections {
+  refs: ConnectedRef[];
+  /**
+   * What the projects of its group share, as a person wrote it on the page (components/GroupText.tsx).
+   * >>> RULE: one text for the whole group, told once. It stood beside each project, cut to 120 or 300 letters. With six
+   * services Claude read its beginning six times and its end never (#card1673).
+   */
+  shared: string | null;
 }
 
 /** The folder that IS the code for one end of a connection. */
@@ -65,21 +75,22 @@ const farEnds = async (ids: string[]) => {
   return Promise.all(ids.map((id) => store.getProjectInfo(id).catch(() => null)));
 };
 
-/** The other projects of this project's group (every framework). The same for every app of a bench. */
-export async function groupPeers(project: Project): Promise<ConnectedRef[]> {
-  if (!project.groupId) return [];
+/** The other projects of this project's group (every framework), and what they share. The same for every app of a bench. */
+export async function groupPeers(project: Project): Promise<Connections> {
+  if (!project.groupId) return { refs: [], shared: null };
   const group = await (await getStore()).getGroup(project.groupId).catch(() => null);
   const members = (group?.members ?? []).filter((m) => m.id !== project.id);
   const ends = await farEnds(members.map((m) => m.id));
-  return members.flatMap((m, i): ConnectedRef[] => {
+  const refs = members.flatMap((m, i): ConnectedRef[] => {
     const sp = ends[i];
     return sp ? [{
       source: "group", fromApp: null, direction: "peer",
       projectId: sp.id, name: sp.name, ref: sp.ref, framework: sp.framework,
       app: m.app ?? null, path: endPath(sp, m.app ?? null), benchPath: benchRoot(sp),
-      role: m.role ?? null, note: group?.description ?? null,
+      role: m.role ?? null, note: null,
     }] : [];
   });
+  return { refs, shared: group?.description ?? null };
 }
 
 /**
@@ -88,9 +99,9 @@ export async function groupPeers(project: Project): Promise<ConnectedRef[]> {
  * because a group is a property of the whole project. A caller that asks for several apps reads those
  * once and hands them on as `peers`.
  */
-export async function connectedRefs(project: Project, app?: string | null, peers: Promise<ConnectedRef[]> = groupPeers(project)): Promise<ConnectedRef[]> {
+export async function connectionsOf(project: Project, app?: string | null, peers: Promise<Connections> = groupPeers(project)): Promise<Connections> {
   const store = await getStore();
-  const [siblings, links] = await Promise.all([peers, store.listAppConnections(project.id, app).catch(() => [])]);
+  const [{ refs: siblings, shared }, links] = await Promise.all([peers, store.listAppConnections(project.id, app).catch(() => [])]);
 
   // ── app-wise connections (a Frappe bench on one side) ──
   const ends = await farEnds(links.map((c) => (c.inbound ? c.projectId : c.connectedId)));
@@ -111,8 +122,14 @@ export async function connectedRefs(project: Project, app?: string | null, peers
   // Same far end reached twice (a group AND an app link) is not a duplicate — the app link is
   // more specific, so it wins and the vaguer group row is dropped.
   const specific = new Set(linked.map((r) => `${r.projectId}:${r.app ?? ""}`));
-  return [...siblings.filter((r) => !specific.has(`${r.projectId}:${r.app ?? ""}`)), ...linked];
+  return { refs: [...siblings.filter((r) => !specific.has(`${r.projectId}:${r.app ?? ""}`)), ...linked], shared };
 }
+
+/** Only which projects these are, for a caller that says nothing about what they share. */
+export const connectedRefs = async (project: Project, app?: string | null): Promise<ConnectedRef[]> => (await connectionsOf(project, app)).refs;
+
+/** The most of the text of a group in a prompt. `phd_project_context` has more of it (contextForModel.ts). */
+const LONGEST_SHARED = 4_000;
 
 /**
  * The connected-projects block appended to every copied prompt and SOP. Empty when nothing is connected.
@@ -120,8 +137,9 @@ export async function connectedRefs(project: Project, app?: string | null, peers
  * Written as instructions, not as a table: the AI is being told what to do about these paths —
  * read before changing, and SAY when a change here needs a matching change there.
  */
-export function connectedBlock(refs: ConnectedRef[], forApp?: string | null): string {
+export function connectedBlock({ refs, shared }: Connections, forApp?: string | null): string {
   if (!refs.length) return "";
+  const text = textWords(shared ?? "").trim();
   const line = (r: ConnectedRef) => {
     const who = `**${r.name}**${r.ref ? ` (${r.ref})` : ""}`;
     const what = r.role ? ` — ${r.role}` : "";
@@ -145,6 +163,11 @@ export function connectedBlock(refs: ConnectedRef[], forApp?: string | null): st
     ``,
     ...refs.map(line),
     ``,
+    // As a quote: a heading in the words of a person must not end this block.
+    ...(text ? [
+      `**What the projects of this group share:**`, ``,
+      ...(text.length > LONGEST_SHARED ? `${text.slice(0, LONGEST_SHARED).trimEnd()}… (phd_project_context has more)` : text).split("\n").map((l) => `> ${l}`.trimEnd()), ``,
+    ] : []),
     `**If a change here needs a matching change there, say so** — name the connected project, the`,
     `file, and what would break without it. Do not edit a connected project without being asked;`,
     `propose it, and let the human decide.`,
