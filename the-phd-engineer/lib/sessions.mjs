@@ -69,6 +69,10 @@ const MAX_CONFLICTS = 3;
 const dashes = (dir) => dir.replace(/[^A-Za-z0-9]/g, "-");
 /** How Claude Code names a project folder: every character that is not a letter or digit becomes `-`. An "é" is one sign for it, also where the Finder stored two (#card1717). */
 export const encodeCwd = (cwd) => dashes(String(cwd).normalize("NFC"));
+/** Its name there, and the one that `phd pull` up to 0.3.7 made from the spelling of the disk. A folder without such a letter has one name. */
+const bothNames = (dir) => [...new Set([encodeCwd(dir), dashes(asOnDisk(dir))])];
+/** A session can lie under both names. Claude Code goes on with the copy that lies where it looks. The other one stays behind, and would count as diverged. */
+const inPlace = (t) => t.dir === encodeCwd(t.cwd);
 
 const jsonString = (raw) => { try { return JSON.parse(`"${raw}"`); } catch { return null; } };
 
@@ -127,16 +131,13 @@ const within = (inner, outer) => inner === outer || inner.startsWith(outer.endsW
  * or an app with a project of its own, keeps its sessions. One that belongs to another dashboard is never sent to this one.
  */
 export function transcriptsForRoot(env, root) {
-  // the second name: `phd pull` up to 0.3.7 took the spelling of the disk. A folder without such a letter has one name
-  const names = [...new Set([encodeCwd(root), dashes(asOnDisk(root))])], one = (dir) => dir.normalize("NFC");
+  const names = bothNames(root), one = (dir) => dir.normalize("NFC");
   let dirs;
   try { dirs = readdirSync(claudeProjectsDir(env), { withFileTypes: true }).filter((d) => d.isDirectory() && names.some((n) => d.name === n || d.name.startsWith(n + "-"))).map((d) => d.name); } catch { return []; }
   const known = readState(env).sessions, mine = findLink(root);
   const sameLink = (l) => l?.project === mine?.project && (!l?.url || !mine.url || sameDashboard(l.url, mine.url));
   const found = listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(one(t.cwd), one(root)) && sameLink(findLink(t.cwd)) : names.includes(t.dir))).map((t) => ({ ...t, cwd: t.cwd ?? root }));
   if (names.length === 1) return found;
-  // a session under both names: Claude Code goes on with the copy that lies where it looks. The other one stays behind, and would count as diverged
-  const inPlace = (t) => t.dir === encodeCwd(t.cwd);
   return found.filter((t) => inPlace(t) || !found.some((o) => o.sessionId === t.sessionId && inPlace(o)));
 }
 
@@ -145,8 +146,10 @@ const pulledCwd = (sessions, t) => (sessions[t.sessionId]?.pulledCwd && sessions
 /** Find one session's transcript anywhere on the machine. */
 export function findTranscript(env, sessionId) {
   if (!SESSION_ID.test(sessionId)) return null;
-  const hit = listTranscripts(env).find((t) => t.sessionId === sessionId);
-  return hit ? { ...hit, cwd: pulledCwd(readState(env).sessions, hit) ?? transcriptHead(hit.file).cwd } : null;
+  const known = readState(env).sessions;
+  const found = listTranscripts(env).filter((t) => t.sessionId === sessionId).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd }));
+  // the first one, but not when it is the copy under the other name of a folder
+  return found.find((t) => inPlace(t) && bothNames(t.cwd).includes(found[0].dir)) ?? found[0] ?? null;
 }
 
 const onLineBoundary = (fd, pos) => {
