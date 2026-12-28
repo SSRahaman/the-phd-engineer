@@ -52,6 +52,21 @@ export function updateState(fn, env = process.env) {
 export const projectState = (state, projectId) => (state.projects[projectId] ??= {});
 
 /**
+ * The folders in the linked folder `root` that a person saw in `phd link --all` and left without a project. No session calls one of them
+ * new until that command runs again (`newServices` in lib/services.mjs, #card1715). What comes after this run is news at once, so the day
+ * of the last word (`newAt`) begins again. A run that changes nothing writes nothing.
+ */
+export function noteLeftOut(env, root, rels) {
+  const now = readState(env), link = now.links?.[root];
+  if (!link || (JSON.stringify(link.leftOut) === JSON.stringify(rels) && !now.projects[link.projectId]?.newAt)) return;
+  updateState((s) => {
+    if (!s.links?.[root]) return;
+    s.links[root].leftOut = rels;
+    delete projectState(s, link.projectId).newAt;
+  }, env);
+}
+
+/**
  * "At most once every `gapMs`" for a per-project job, decided atomically: two hooks finishing in
  * the same second both ask, exactly one gets `true`. The stamp is written BEFORE the work runs,
  * so a job that keeps failing is also retried at most once per gap.

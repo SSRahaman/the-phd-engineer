@@ -76,7 +76,7 @@ import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ON
 import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop } from "./sop.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
-import { lookedAfter, openPoints, upkeep } from "./upkeep.mjs";
+import { laterServices, linkNew, lookedAfter, openPoints, upkeep } from "./upkeep.mjs";
 
 export { readStdin } from "./stdin.mjs";
 
@@ -186,7 +186,7 @@ function transcriptOf(input, env) {
 import { LOST_AFTER, passing, REMINDER, syncDocs } from "./documentation.mjs";
 import { offlineBrief } from "./offlineBrief.mjs";
 import { backgroundSync, endUnaskedSync, startReceiver, SWITCHED_OFF } from "./receiver.mjs";
-import { ownFolder, repoRoot, remoteOf } from "./git.mjs";
+import { holdsRepository, ownFolder, repoRoot, remoteOf } from "./git.mjs";
 import { sameFolder } from "./masterRepo.mjs";
 export async function handleHook(eventArg, input, { env = process.env, started = Date.now() } = {}) {
   const event = typeof input?.hook_event_name === "string" ? input.hook_event_name : eventArg;
@@ -206,7 +206,9 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   }
   if (!found.link) { debug(`not linked (${found.reason}) — nothing to do`); return ""; }
   const { root, project: projectId } = found.link;
-  if (!await repoRoot(root)) return event === "SessionStart" ? context(event,"PhD Engineer requires Git. Open the linked Git checkout.") : "";
+  // >>> RULE: a folder with a repository in it is not asked about in Git. Git can need longer than the whole hook has, as on a disk in the
+  // network, and then Claude began without the rules (#card1715). Nothing before the request may wait for Git.
+  if (!holdsRepository(root) && !await repoRoot(root)) return event === "SessionStart" ? context(event,"PhD Engineer requires Git. Open the linked Git checkout.") : "";
   const sessionId = typeof input?.session_id === "string" && SESSION_ID.test(input.session_id) ? input.session_id : null;
   const deadline = started + budgetMs(env) - 400;      // leave time to print and exit
   const api = clientFor(cfg, env, { deadline });
@@ -226,6 +228,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     try { goesOn(env, state, sessionId); } catch (e) { debug("goes on:", e?.message); }      // a full disk must not cost the brief
     // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
     const look = !unknown && (!backgroundSync(env) || waitingSessions(state, cfg, { except: sessionId, most: 1 }).length > 0);
+    const later = laterServices({ root, cwd, cfg, env });      // a look at the folders beside the request. It never rejects
     // >>> The skills question travels WITH the brief request, not before it: the brief is what the
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
@@ -246,8 +249,13 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     const accounts = unknown ? [] : accountsDue(state, { root, projectId, links: knownLinks(state, cfg), project: brief?.project, app });
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills", accounts }, env);
     else if (!unknown) detach({ ...job, kind: look ? "docs" : "accounts", accounts }, env);
-    const open = (async () => claimSlot(projectId, "openAt", OPEN_GAP_MS, env) && openPoints(root, projectId, cfg))();      // beside the notes, not after them
-    const forPerson = async () => { const o = await inTime(open); return [line, o && `PhD Engineer: ${o.what}. Run phd link --all in ${printable(o.bench)}. It says what to do.`].filter(Boolean).join(" "); };
+    // Beside the notes, not after them. Each bench in the folder of a product has a day of its own, and a slow one does not hide the others.
+    const open = lookedAfter({ cfg, env, root, projectId }).then((folders) => Promise.all(folders.map((f) => inTime((async () => claimSlot(f.projectId, "openAt", OPEN_GAP_MS, env) && openPoints(f.root, f.projectId, cfg))()))));
+    const forPerson = async () => {
+      const [o, l] = await Promise.all([open, later].map(inTime));
+      // the day is taken when it is said: a folder that comes at noon is named at the next start
+      return [line, ...(o || []).filter(Boolean).map((p) => `PhD Engineer: ${p.what}. Run phd link --all in ${printable(p.bench)}. It says what to do.`), l && claimSlot(l.projectId, "newAt", OPEN_GAP_MS, env) && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
+    };
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return context(event, "", await forPerson());
     // >>> The notes are about THIS disk, so the dashboard cannot send them.
@@ -257,6 +265,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
       inWorktree,
       accountNote({ api, env, root: app ? bench : root, app, projectId, project: brief.project }),
       text.includes("Memory on this bench") && missingMemory(root, app ?? brief.project?.frappeApp ?? null).then(memoryNote),
+      later.then((l) => l?.note),
     ].map(inTime))).filter(Boolean).join("\n\n");
     return context(event, withNotes(text, notes), await forPerson());
   }
@@ -375,10 +384,12 @@ export async function runWorker(env = process.env) {
       // times of its files, and no request.
       // >>> WHY the end of a session does not wait for the minute: a function that the last quick answer took away would be told
       // to the phone app only when somebody works in this folder again.
-      try {
-        const lists = await pushAppApis({ api, cfg, env, root: job.root, projectId: job.projectId, changedOnly: true });
-        for (const a of lists) if (a.failed) log("app-api", a.failed); else done.did.push(`api:${a.app}`);
-      } catch (e) { log("app-api", e.message); }
+      for (const folder of await lookedAfter({ cfg, env, root: job.root, projectId: job.projectId })) {      // from the folder of a product, the bench in it too
+        try {
+          const lists = await pushAppApis({ api, cfg, env, ...folder, changedOnly: true });
+          for (const a of lists) if (a.failed) log("app-api", a.failed); else done.did.push(`api:${a.app}`);
+        } catch (e) { log("app-api", folder.root, e.message); }
+      }
     }
     if (atStart || job.kind === "stop" || job.kind === "end") {
       try {

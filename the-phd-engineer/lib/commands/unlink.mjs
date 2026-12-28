@@ -22,10 +22,10 @@ import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "..
 import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { activeLink, detectRoot, findLink, LINK_FILE, placeOf } from "../project.mjs";
-import { findServices, linkedBench, masterFolder, ownLink, plainName, shortAddress } from "../services.mjs";
+import { findServices, linkedBench, listed, masterFolder, ownLink, plainName, shortAddress, withBenches } from "../services.mjs";
 import { clearFolder, heirOf, leaveDevices, whyLocked, written } from "../unlink.mjs";
 import { ask, interactive, signedIn } from "./context.mjs";
-import { alone, listed, nameOf, said, shown, table, terminalWidth, wrapped } from "./linkAll.mjs";
+import { alone, nameOf, said, shown, table, terminalWidth, wrapped } from "./linkAll.mjs";
 
 const HELP = `
   ${b("phd unlink")}: take out what was linked by mistake. Your files stay as they are
@@ -129,9 +129,7 @@ async function look({ env, cwd }, { cfg, api }) {
 async function servicesOf(root, env, isLinked) {
   try {
     const master = await masterFolder(root, env, "phd unlink");
-    if (master.bench) return [];
-    const { services, left } = await findServices(master), depth = (s) => s.rel.split("/").length;
-    return [...services, ...left.filter((l) => l.why === "bench").map(({ rel }) => ({ rel, dir: path.join(master.root, rel), address: null }))].sort((x, y) => depth(x) - depth(y) || x.rel.localeCompare(y.rel));
+    return master.bench ? [] : withBenches(await findServices(master), master.root);
   } catch (e) { if (isLinked) return []; throw e; }
 }
 

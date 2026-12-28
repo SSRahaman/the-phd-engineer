@@ -20,8 +20,8 @@ import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, detectFramework, detectRoot, findLink, LINK_FILE, rememberLink, writeLink } from "../project.mjs";
 import { applySop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
-import { projectState, readState, updateState } from "../state.mjs";
-import { holds, holdsServices, linkedBench, ownLink, whereToLink } from "../services.mjs";
+import { noteLeftOut, projectState, readState, updateState } from "../state.mjs";
+import { holds, holdsServices, linkedBench, listed, ownLink, whereToLink } from "../services.mjs";
 import { clearFolder, heirOf, leaveDevices, written } from "../unlink.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
@@ -129,13 +129,17 @@ export async function link(argv, ctx) {
   const root = await detectRoot(cwd);
 
   if (args.unlink) {
-    const { listed } = await import("./linkAll.mjs"), cur = findLink(root);
+    const cur = findLink(root);
     if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
     const above = activeLink(path.dirname(root), cfg0).link, home = above?.project === cur.project ? above.root : null;      // who took the place of the folder around gives it back
     const where = { cfg: cfg0, api, env, root, projectId: cur.project }, goes = written(root), here = !!activeLink(root, cfg0).link, heir = here ? await heirOf(where) : null;
     let unheard = null;
     if (here) try { await leaveDevices({ ...where, heir }); } catch (e) { unheard = explain(e); }      // the local unlink still stands
     await clearFolder({ ...where, heir });
+    if (above && !home) {      // a person decided it, so no session calls this folder new
+      const rel = path.relative(above.root, root).split(path.sep).join("/"), before = readState(env).links?.[above.root]?.leftOut ?? [];
+      noteLeftOut(env, above.root, [...new Set([...before, rel])]);
+    }
     if (home) {
       const [there, around, report] = await isBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
       return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this ${there} is gone, and the ${around} has its place back\n  Now run phd link --all in ${printable(home)}. It sends ${report} again`);

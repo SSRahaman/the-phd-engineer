@@ -26,8 +26,8 @@ import { knownLinks } from "../project.mjs";
 import { IGNORE } from "../index/walk.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { appLinks, few, findApps, findServices, hasNoBranch, holds, holdsProgram, LEFT, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, shortAddress } from "../services.mjs";
-import { projectState, readState, updateState } from "../state.mjs";
+import { appLinks, elsewhereIn, few, findApps, findServices, hasNoBranch, holdsProgram, LEFT, listed, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, shortAddress, withBenches } from "../services.mjs";
+import { noteLeftOut, projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
 
@@ -38,10 +38,6 @@ const GUIDE = "The Guide in the dashboard has the steps: Several services in one
 // names of folders and of projects come from somewhere else: printed only through printable()
 const nameOf = (f) => (f.more ? plural(f.more, "more folder") : f.rel ? printable(f.rel) : "This folder");
 const shown = (p) => `${plainName(p.name)} #${printable(p.ref)}`;
-const listed = (names, most = 4) => {
-  const some = names.length > most ? [...names.slice(0, most - 1), `${names.length - most + 1} more`] : names;
-  return some.length < 2 ? some.join("") : `${some.slice(0, -1).join(", ")} and ${some.at(-1)}`;
-};
 
 const namesOf = (rels) => listed(rels.map((rel) => printable(rel)));
 const inText = (folders) => listed(folders.map((f) => (f.rel ? nameOf(f) : "this folder")));
@@ -52,6 +48,7 @@ export async function linkAll({ check, yes }, ctx) {
   let plan = planOf(seen, choices);
   show(seen, plan);
   if (!plan.work) {
+    if (!check) noteOut(ctx.env, plan);
     const some = plan.folders.some((f) => f.does !== "out");
     return say(`  ${some ? `Everything ${leftOutOf(seen, plan).length ? "else " : ""}is linked already` : "None of these folders is linked to this dashboard"}. Nothing was changed.\n`);
   }
@@ -61,7 +58,7 @@ export async function linkAll({ check, yes }, ctx) {
     for (;;) {
       const answer = await ask("  Go on? y for yes, n for no, or a number to change one: ");
       if (/^y(es)?$/i.test(answer)) break;
-      if (/^no?$/i.test(answer)) return say("\n  Nothing was changed.\n");
+      if (/^no?$/i.test(answer)) { noteOut(ctx.env, plan, true); return say("\n  Nothing was changed.\n"); }
       const folder = /^\d+$/.test(answer) ? plan.folders[Number(answer)] : null;
       if (!folder) { say("  Type y, n or one of the numbers in the list."); continue; }
       if (!await change(folder, seen, plan, choices)) continue;
@@ -70,8 +67,14 @@ export async function linkAll({ check, yes }, ctx) {
     }
   }
   for (const f of yes ? [] : plan.folders.filter((f) => f.askApp.length)) f.app = await chooseApp(f);
-  await alone(ctx.env, () => carryOut(seen, plan, ctx, cfg, api));
+  await alone(ctx.env, async () => { try { await carryOut(seen, plan, ctx, cfg, api); } finally { noteOut(ctx.env, plan); } });
 }
+
+/**
+ * What this run showed and left without a project: no session calls it new (#card1715). `all`: nothing was carried out.
+ * >>> RULE: only after an answer, or when there is nothing to ask. A look with --check is as often Claude's as a person's.
+ */
+const noteOut = (env, { folders }, all = false) => noteLeftOut(env, folders[0].dir, folders.filter((f) => f.rel && !f.own && (all || f.does === "out")).map((f) => f.rel));
 
 /**
  * >>> RULE: one run at a time on this computer. Two windows at once made half of the projects each, and a group each: the product stayed
@@ -92,9 +95,7 @@ async function look({ env, cwd }, cfg, api) {
     line.show("  Looking through this folder…");
     const master = await masterFolder(cwd, env), found = master.bench ? { services: [], left: [] } : await findServices(master);
     if (!master.bench) nothingToConnect(master, found);
-    // A bench is a service like the others (#card1669). One without a repository gets it here, as in its own run.
-    const none = found.left.filter((l) => l.why === "bench").map(({ rel }) => ({ rel, dir: path.join(master.root, rel), address: null, loose: false, none: true }));
-    const depth = (s) => s.rel.split("/").length, services = [...found.services, ...none].sort((x, y) => depth(x) - depth(y) || x.rel.localeCompare(y.rel));
+    const services = withBenches(found, master.root);      // a bench without a repository gets it here, as in its own run
     line.show("  Asking the dashboard for its projects…");
     const [projects, groups] = await Promise.all([api.get("/api/projects"), api.get("/api/groups")]);
     const state = readState(env), links = knownLinks(state, cfg);
@@ -109,12 +110,7 @@ async function look({ env, cwd }, cfg, api) {
       env, cfg, master, left, projects, groups, state, inside, folders,
       open: master.repository && !master.bench ? await notLeftOut(master.root, inside) : [],
       hidden: master.repository && !master.bench ? await notSearched(master.root, services.map((s) => s.rel)) : [],
-      elsewhere(project, dir) {
-        const at = state.links?.[dir];
-        if (at?.posted && at.projectId === project) return null;
-        // a folder inside this one that took its project is no other folder: `leftover` and `astray` put that right
-        return links.find((l) => l.projectId === project && !holds(dir, l.root))?.root ?? null;
-      },
+      elsewhere: elsewhereIn(state, links),
     };
   } finally { line.clear(); }
 }
@@ -509,4 +505,4 @@ function finish(seen, plan, { order, done, troubles, ended, cfg, env }) {
 }
 
 // `phd unlink` shows the same list, with the same words (lib/commands/unlink.mjs).
-export { alone, listed, nameOf, said, shown, table, terminalWidth, wrapped };
+export { alone, nameOf, said, shown, table, terminalWidth, wrapped };

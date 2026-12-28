@@ -32,7 +32,10 @@ const services = {
     for (const s of SERVICES) made.push(await addService(app, mac, group, { ...s, folder: `${FOLDER}/${s.folder}`, name: `My product ${s.folder}`, role: s.folder }));
     /** What the owner has done when the steps are finished: every service has its account. */
     const chooseAll = () => Promise.all(SERVICES.map((s, i) => app.put(`/api/projects/${made[i].id}/git/account`, { app: null, repoUrl: `https://github.com/${s.repo}`, forgeCredentialId: saved[s.chosen ?? s.login].id })));
-    return { master, chooseAll };
+    /** Some weeks later there is one service more, as after `phd link --all` in "Add a service later". */
+    let later;
+    const addLater = () => (later ??= addService(app, mac, group, { folder: `${FOLDER}/booking`, name: "My product booking", role: "booking", framework: "nodejs", repo: "demo-work/booking", login: "demo-work" }));
+    return { master, chooseAll, addLater };
   },
   shots: [
     { name: "link-all-plan", terminal: "link-all-plan", folder: "My product" },
@@ -51,11 +54,20 @@ const services = {
       marks: [{ target: "Choose account for My product desktop app", number: 3, side: "before" }, { target: "Use it", number: 5, side: "below" }],
       crop: { of: [{ text: "Connected projects" }, "Connect a project", { css: ".services tbody", nth: 2 }], by: 13 },
     },
-    // after the picture above, because it chooses the accounts that are asked for there
+    { name: "service-later-plan", terminal: "service-later-plan", folder: "My product", size: [760, 840] },
+    { name: "service-later-done", terminal: "service-later-done", folder: "My product" },
+    { name: "service-later-line", terminal: "service-later-line", folder: "booking" },
+    // after the pictures above, because it chooses the accounts that they ask for
     {
       name: "services-table", open: (w) => `/projects/${w.master.id}`, size: [1200, 1600],
       act: async (s, w) => { await w.chooseAll(); await s.open(`/projects/${w.master.id}`); },
       crop: { of: { css: "section[aria-labelledby=connections-title]" }, by: 8 },
+    },
+    {
+      name: "service-later-table", open: (w) => `/projects/${w.master.id}`, size: [1200, 1600],
+      act: async (s, w) => { await w.addLater(); await s.open(`/projects/${w.master.id}`); },
+      marks: [{ target: "Choose account for My product booking" }],
+      crop: { of: [{ text: "Connected projects" }, "Connect a project", { css: ".services tbody", nth: 2 }], by: 13 },
     },
     // last: the browser keeps the words that are not saved, and would open the editor in the pictures above
     {

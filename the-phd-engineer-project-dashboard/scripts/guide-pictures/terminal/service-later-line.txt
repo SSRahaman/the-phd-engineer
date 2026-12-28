@@ -1,0 +1,3 @@
+$ claude
+
+PhD Engineer: booking is new in My product and has no project yet. Run phd link --all in /Users/alex/My product. It shows what it would do first.

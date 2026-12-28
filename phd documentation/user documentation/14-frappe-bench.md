@@ -337,15 +337,9 @@ What you write for the bench holds in every app, so write it only once.
 ### Another app
 
 1. Make it as in [step 2](#2-make-an-app-and-put-it-on-the-site), and give it its place as in [step 3](#3-give-each-app-its-place-on-github).
-2. In the folder of the bench, type this line again. It keeps what is there and adds the new app.
+2. Choose its account, as in [step 5](#5-choose-the-account-of-each-app).
 
-   ```sh
-   phd link --all
-   ```
-
-3. Choose its account, as in [step 5](#5-choose-the-account-of-each-app).
-
-**You should see** the new app under **Code → Frappe** and in the menu of a card. Did you remove an app? `phd link --all` takes it out there. Its cards stay.
+**You should see** the new app under **Code → Frappe** and in the menu of a card. It comes there by itself after the next answer of Claude in the bench. To have it there at once, run `phd link --all` in the folder of the bench. An app that you remove goes the same way. Its cards stay.
 
 ### Update the bench
 
@@ -483,7 +477,7 @@ One board is right for one team. If another team works on an app, or not everybo
 | `Repository not found` | The repository is not on GitHub yet, its name is another one, or this account or its token may not open it |
 | Claude cannot push | Git waits for the token, and only you can paste it. Do one `git push` yourself in the folder of the app. On Linux, first type `git config credential.helper "cache --timeout=36000"` there, or Git forgets the token at once |
 | `Please tell me who you are` | Git does not know your name in this folder. Type `phd git account demo-work` there and answer the two questions |
-| **Code → Frappe** does not show a new app | Type `phd link --all` in the folder of the bench |
+| **Code → Frappe** does not show a new app | It comes after the next answer of Claude in the bench. To have it there at once, type `phd link --all` in the folder of the bench |
 | **Code → Frappe** shows an old state | Type `phd git` in the folder of the bench |
 | Claude does not know a card | Open the card and look at its app. Start Claude Code in the folder of that app |
 | `Site shop.localhost already exists` | You have a site with this name, or a command that was stopped halfway left one. Make the new one under another name. Never use `--force`, although `bench` names it: it throws the old site away |

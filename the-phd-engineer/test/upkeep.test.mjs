@@ -343,6 +343,12 @@ test("a session in the folder of a product looks after the bench in it, and afte
   sent();
   await worker("SessionStart", shop);
   assert.deepEqual(sent().filter((p) => /index|facets/.test(p)), []);
+  // what the app offers now goes from there too, for the phone app beside it
+  writeTree(bench, { "apps/sales_app/sales_app/api.py": "import frappe\n\n@frappe.whitelist()\ndef create_order(customer):\n    return 1\n" });
+  fake.reset();
+  await worker("Stop", shop);
+  assert.deepEqual(fake.requests.filter((q) => q.path.endsWith("/app-api")).map((q) => q.path), ["/api/projects/p_bench/app-api"]);
+  sent();
   // one of them cannot be sent: the others are looked at all the same
   change("p_shop", (p) => { p.told = { root: shop, phd: OLD }; });
   git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "main");
@@ -513,4 +519,18 @@ test("a session start tells the person once a day, and only when there is someth
   assert.match(said, OPEN); assert.match(said, LEFT);
   assert.ok(said.includes(`phd link --all in ${bench}`), said);
   assert.equal(await line(), "", "once a day");
+});
+
+test("a start in the folder of a product names what is open in the bench in it, once a day for each (#card1715)", async () => {
+  const shop = makeRepo(path.join(box.root, "Shop"), box.env, { "README.md": "Shop\n", ".phd.json": linkFile("p_shop") });
+  fake.projects.push({ id: "p_shop", ref: "proj4", name: "Shop", framework: "other", frappeApp: null, repoUrl: null });
+  linked(shop, "p_shop");
+  bench = makeBench("Shop/shop-bench");
+  neglect();
+  const line = async (cwd) => JSON.parse((await hook("SessionStart", cwd)).stdout).systemMessage ?? "";
+  const said = await line(shop);
+  assert.match(said, OPEN); assert.match(said, LEFT);
+  assert.ok(said.includes(`phd link --all in ${bench}`), said);
+  assert.equal(await line(shop), "", "once a day");
+  assert.equal(await line(bench), "", "and the bench itself does not say it again");
 });
