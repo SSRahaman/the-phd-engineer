@@ -349,8 +349,8 @@ async function carryOut(seen, chosen, choice) {
   if (done.length < order.length) throw new Fail(order.length === 1 ? `${order[0].name} is not unlinked` : `${done.length} of ${order.length} folders ${done.length === 1 ? "is" : "are"} done`, { fix: "run phd unlink again. It goes on from here, and what is done stays as it is" });
   const refs = done.filter((f) => f.project).map((f) => printable(f.project.ref)), next = [];
   if (committed.length) next.push(["Commit", `that ${LINK_FILE} is gone, in ${namesIn(committed)}`]);
-  // In a product `phd link --all` connects the project again as well.
-  const [first] = done, around = seen.product ? "here" : activeLink(path.dirname(first.dir), cfg).link && `in ${printable(activeLink(path.dirname(first.dir), cfg).link.root)}`, anew = seen.product && done.length === seen.linked.length;
+  // In a product `phd link --all` connects the project again as well. In a bench it has no number for an app.
+  const [first] = done, above = activeLink(path.dirname(first.dir), cfg).link, around = seen.product ? "here" : above && !await isBench(above.root) && `in ${printable(above.root)}`, anew = seen.product && done.length === seen.linked.length;
   const again = around ? `run phd link --all ${around}${anew ? "" : " and type its number"}` : `run phd link --project ${refs[0]} in the folder`;
   if (refs.length) next.push(["The wrong one?", ...(choice === "bin" ? ["open Bin in the dashboard and press Restore", `then ${again}`] : [again])]);
   const column2 = Math.max(0, ...next.map(([what]) => what.length));

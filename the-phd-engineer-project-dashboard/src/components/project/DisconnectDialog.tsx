@@ -8,7 +8,7 @@ import { Dialog } from "../ui/Dialog";
 import { LoadFailed } from "../ui/LoadFailed";
 import { Spinner } from "../ui/Spinner";
 import { getJson, useFetched } from "../ui/useFetched";
-import { deed, result, takeOut, thingsIn, unlinkCommand, type Fate, type Member } from "./disconnect";
+import { deed, result, takeOut, thingsIn, toBin, unlinkCommand, type Fate, type Member } from "./disconnect";
 
 /*
   Overview → Connected projects: takes one project or several out of the group, for example because the wrong folder was
@@ -184,7 +184,7 @@ export function DisconnectDialog({ groupId, projects, first, onClose, onChanged 
                   {many ? "They stay in Projects, each by itself, with their boards and pages." : "It stays in Projects by itself, with its board and pages."}
                 </Choice>
                 <Choice group={group} on={fate === "bin"} onPick={() => setFate("bin")} title={many ? "Delete the projects too" : "Delete the project too"}>
-                  {many ? "They move" : "It moves"} to the Bin{days ? ` for ${days} days` : ""}. {many ? "One that you restore" : "If you restore it, it"} is connected again.
+                  {many ? "They move" : "It moves"} {toBin(days)}. {many ? "One that you restore" : "If you restore it, it"} is connected again.
                   {chosen.some((p) => answers[p.id]?.data?.conversations) && " Conversations with Claude stay under Sessions."}
                 </Choice>
               </div>

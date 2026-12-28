@@ -9,7 +9,7 @@ process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 const { getStore, resetStores } = await import("../src/lib/store");
-const { deed, result, takeOut, thingsIn, unlinkCommand } = await import("../src/components/project/disconnect");
+const { deed, result, takeOut, thingsIn, toBin, unlinkCommand } = await import("../src/components/project/disconnect");
 const route = await import("../src/app/api/projects/[id]/route");
 
 const realFetch = globalThis.fetch, asked: string[] = [];
@@ -84,6 +84,8 @@ test("the words say how many there are, and what is in one", () => {
   assert.equal(result([all[1]], "keep"), "Website is disconnected. It stays in Projects.");
   assert.equal(result(all.slice(0, 2), "keep"), "Backend and Website are disconnected. They stay in Projects.");
   assert.equal(result(all, "bin"), "Backend, Website and Phone moved to the Bin.");
+  // The owner types the days under Settings. 0 keeps everything, and without an answer the number is not known.
+  assert.deepEqual([30, 1, 0, undefined].map(toBin), ["to the Bin for 30 days", "to the Bin for 1 day", "to the Bin", "to the Bin"]);
   const nothing = { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0, other: 0, conversations: 0, folders: [] };
   assert.equal(thingsIn(nothing), "Nobody has written anything in it yet");
   assert.equal(thingsIn({ ...nothing, cards: 1200, notes: 1, pages: 2, ownPages: 1, conversations: 4 }), "Holds 1,200 cards, 1 note, 2 pages and 4 conversations with Claude");
