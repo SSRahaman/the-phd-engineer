@@ -881,7 +881,11 @@ export function buildTools(via: Via): McpTool[] {
       destructive: true,
       description: "Set an asset's search tags. Replaces its list of tags.",
       inputSchema: schema({ assetId: s.str("the asset's id"), tags: s.list("the full list of tags") }, ["assetId", "tags"]),
-      run: (a) => { const id = need(a, "assetId"); return call(patchAsset, "PATCH", `/api/assets/${id}`, { params: { id }, body: { tags: list(a, "tags") ?? [] } }); },
+      run: (a) => {
+        const id = need(a, "assetId"), tags = list(a, "tags");
+        if (!tags) throw new ToolError("`tags` must be the full list of tags, like [\"one\", \"two\"]. An empty list takes them all off.");
+        return call(patchAsset, "PATCH", `/api/assets/${id}`, { params: { id }, body: { tags } });
+      },
     },
     {
       name: "phd_set_palette",

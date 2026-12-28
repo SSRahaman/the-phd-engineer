@@ -296,6 +296,11 @@ test("a tool called with nothing, or with the wrong kind of value, is a result t
       assert.ok(!/failed on the server/.test(result.content[0].text), `${t.name}: refused in words, not crashed`);
     }
   }
+  // a field that is needed and is the only one left out: this one took every tag off the picture (#card1720)
+  for (const more of [{}, { tags: null }]) {
+    const { result } = (await handleMessage(rpc("tools/call", { name: "phd_tag_asset", arguments: { assetId: "a1", ...more } }), deps))! as { result: { isError?: boolean; content: { text: string }[] } };
+    assert.deepEqual([result.isError, result.content[0].text], [true, '`tags` must be the full list of tags, like ["one", "two"]. An empty list takes them all off.']);
+  }
   // a list for any text of any tool is said back with its name, before the tool runs (#card1720)
   for (const t of tools) for (const [key, { type }] of Object.entries((t.inputSchema as { properties: Record<string, { type: string }> }).properties)) if (type === "string") {
     const { result } = (await handleMessage(rpc("tools/call", { name: t.name, arguments: { [key]: ["a"] } }), deps))! as { result: { isError?: boolean; content: { text: string }[] } };
