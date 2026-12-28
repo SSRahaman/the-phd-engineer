@@ -206,14 +206,16 @@ export class RowStore implements DataStore {
   /**
    * Update a row that must exist; null when it does not (a driver's update of a missing row is an error).
    * `was` holds what the caller saw in the row: `StaleDoc` when it is something else by now, or when somebody
-   * writes the row at the same moment.
+   * writes the row at the same moment. The same words sent again are no conflict: the answer to the first save was lost.
    */
-  private async patch(table: string, rid: string, patch: Row, was?: RowWhere): Promise<Row | null> {
+  private async patch(table: string, rid: string, patch: Row, was?: Row): Promise<Row | null> {
     const cur = await this.d.get(table, rid);
     if (!cur) return null;
-    if (!rowMatches(cur, was)) throw new StaleDoc();
+    // "" and null both say that nothing is there.
+    const seen = Object.entries(was ?? {}), holds = (col: string, words: unknown) => (cur[col] || null) === (words || null);
+    if (seen.some(([col, saw]) => !holds(col, saw) && !holds(col, patch[col]))) throw new StaleDoc();
     return this.unlessGone(table, rid, async () => {
-      await this.d.write([{ op: "update", table, id: rid, patch, expectedUpdatedAt: was && ((cur.updated_at as string) ?? null) }]);
+      await this.d.write([{ op: "update", table, id: rid, patch, expectedUpdatedAt: seen.length ? (cur.updated_at as string) ?? null : undefined }]);
       return { ...cur, ...patch };
     });
   }
@@ -508,11 +510,11 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "project_groups", row }]);
     return toGroup(row);
   }
-  async updateGroup(gid: string, patch: Partial<Pick<ProjectGroup, "name" | "description">>) {
+  async updateGroup(gid: string, patch: Partial<Pick<ProjectGroup, "name" | "description">>, was?: { description: string }) {
     const set: Row = { updated_at: now() };
     if (patch.name != null) set.name = patch.name;
     if (patch.description !== undefined) set.description = patch.description;
-    const next = await this.patch("project_groups", gid, set);
+    const next = await this.patch("project_groups", gid, set, was);
     return next ? toGroup(next) : null;
   }
   async deleteGroup(gid: string) {
@@ -1092,11 +1094,11 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "app_connections", row }]);
     return toAppConnection(row);
   }
-  async updateAppConnection(cid: string, patch: { role?: string | null; note?: string | null }) {
+  async updateAppConnection(cid: string, patch: { role?: string | null; note?: string | null }, was?: { role?: string; note?: string }) {
     const set: Row = { updated_at: now() };
     if (patch.role !== undefined) set.role = patch.role;
     if (patch.note !== undefined) set.note = patch.note;
-    const next = await this.patch("app_connections", cid, set);
+    const next = await this.patch("app_connections", cid, set, was);
     return next ? toAppConnection(next) : null;
   }
   async deleteAppConnection(cid: string): Promise<void> {

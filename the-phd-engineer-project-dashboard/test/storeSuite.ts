@@ -727,6 +727,29 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual(await store.listTrash(), [], "a restored entry leaves the bin");
   });
 
+  t("the text of a group and the words of a connection are not replaced by someone who has not seen the latest ones (#card1673)", async (store) => {
+    const g = await store.createGroup({ name: "Shop" }), [bench, phone] = [await store.createProject({ name: "Bench", slug: "bench" }), await store.createProject({ name: "Phone", slug: "phone" })];
+    const link = await store.addAppConnection({ projectId: bench.id, appRef: "shop", connectedId: phone.id, role: "Client", note: "" });
+    for (const [save, held] of [
+      [(text: string | null, was?: string) => store.updateGroup(g.id, { description: text }, was === undefined ? undefined : { description: was }), async () => (await store.getGroup(g.id))!.description],
+      [(note: string | null, was?: string) => store.updateAppConnection(link.id, { note }, was === undefined ? undefined : { note: was }), async () => (await store.listAppConnections(bench.id))[0].note],
+    ] as const) {
+      await save("mine", "");
+      await save("mine", "");                                          // the answer to the first one was lost
+      await assert.rejects(save("of another tab", ""), StaleDoc);
+      const both = await Promise.allSettled([save("of Claude", "mine"), save("of a person", "mine")]);
+      assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"], "two edits that began with the same text: one is refused");
+      await save(null, (await held())!);
+      assert.equal(await held(), null);
+      await save("written on the empty page", "");
+      await save("from a tab that names no text");
+      assert.equal(await held(), "from a tab that names no text");
+    }
+    await assert.rejects(store.updateAppConnection(link.id, { role: "Backend", note: "both" }, { role: "Website", note: "from a tab that names no text" }), StaleDoc);
+    assert.equal((await store.updateAppConnection(link.id, { role: "Backend", note: "both" }, { role: "Client", note: "from a tab that names no text" }))!.role, "Backend");
+    assert.deepEqual([await store.updateGroup("gone", { description: "x" }, { description: "" }), await store.updateAppConnection("gone", { note: "x" }, { note: "" })], [null, null]);
+  });
+
   t("what was deleted before its project stays in the Bin, waits for the project and comes back after it", async (store, driver) => {
     const project = await store.createProject({ name: "Harbour", slug: "harbour" }), other = await store.createProject({ name: "Atlas", slug: "atlas" });
     const [board] = await store.listBoards(project.id), lane = (await store.getBoard(board.id))!.columns[0];
