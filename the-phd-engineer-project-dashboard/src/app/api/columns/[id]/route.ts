@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -8,6 +8,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const body = await readJson<{ title?: string }>(req);
+  const wrong = notText(body, "title"); if (wrong) return wrong;
   if (!body.title) return fail("title is required");
   const lane = await (await getStore()).renameColumn(id, body.title.slice(0, 120));
   return lane ? json({ ok: true }) : fail("lane not found", 404);

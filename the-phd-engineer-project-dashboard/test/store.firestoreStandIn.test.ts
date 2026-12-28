@@ -85,7 +85,7 @@ test("a larger index stored while its project is being deleted leaves no part of
   assert.deepEqual([...db.docs.keys()].filter((path) => path.startsWith("phd_projects/")), []);
   const [entry] = await store.listTrash();
   await store.restoreTrash(entry.id);
-  assert.equal((await store.getProject(project))?.fileCount, 9_000, "restored as it was when it was deleted");
+  assert.equal((await store.getProject(project))?.fileCount, 30_000, "the index that came last, whose computer was told that it is stored (#card1675)");
 });
 
 test("two computers send their index at the same moment: one is stored whole, with no part of the other", async () => {
@@ -199,6 +199,37 @@ test("Restore while the thing is still being deleted is refused, and nothing of 
     assert.deepEqual([others, (await store.listTrash()).length], [[], 1], `${what}: one entry holds all of it`);
     await store.restoreTrash(entry.id);
     assert.deepEqual([await there(), await store.listTrash()], [whole, []], what);
+  }
+});
+
+test("a large project that is renamed while it is being deleted comes back with the new name and every card, from one entry (#card1675)", async () => {
+  const { db, store, things: [{ id, whole, remove, there }] } = await large();
+  for (const nth of [1, 2, 3]) {
+    beforeCommit(db, nth, async () => { await store.updateProject(id, { name: `Name ${nth}` }); });
+    await remove();
+    const [entry, ...others] = await entryOf(store, id);
+    assert.deepEqual([entry.label, entry.origin, others], [`Name ${nth}`, "1 board · 1,000 cards · 1 note", []], `before commit ${nth}`);
+    await store.restoreTrash(entry.id);
+    assert.deepEqual([(await store.getProject(id))!.name, (await store.listBoards(id))[0].title, await there(), await store.listTrash()], [`Name ${nth}`, `Name ${nth} board`, whole, []], `before commit ${nth}`);
+  }
+});
+
+test("a large project that gets a logo, colours or no group while it is being deleted is deleted whole, and keeps them (#card1675)", async () => {
+  // None of these writes a new version of the project, and its row is a newer one all the same.
+  const { db, store, driver, things: [{ id, whole, remove, there }] } = await large();
+  const seen = async () => { const p = (await driver.get("projects", id))!; return [p.logo_asset_id, p.palette_json, p.group_id ?? null]; };
+  for (const nth of [1, 2, 3]) for (const [change, holds] of [
+    [() => store.setProjectLogo(id, `logo-${nth}`), [`logo-${nth}`]],
+    [() => store.setProjectPalette(id, [{ name: `Blue ${nth}`, color: "#0000ff" }]), [`logo-${nth}`, `[{"name":"Blue ${nth}","color":"#0000ff"}]`]],
+    [async () => store.deleteGroup((await store.getProject(id))!.groupId!), [`logo-${nth}`, `[{"name":"Blue ${nth}","color":"#0000ff"}]`, null]],
+  ] as Array<[() => Promise<unknown>, unknown[]]>) {
+    await store.updateProject(id, { groupId: (await store.createGroup({ name: "Shop" })).id });
+    beforeCommit(db, nth, async () => { await change(); });
+    await remove();
+    const [entry, ...others] = await entryOf(store, id);
+    assert.deepEqual([entry.origin, others, await there()], ["1 board · 1,000 cards · 1 note", [], [0, 0, 0, 0, 0]], `before commit ${nth}`);
+    await store.restoreTrash(entry.id);
+    assert.deepEqual([await there(), await store.listTrash(), (await seen()).slice(0, holds.length)], [whole, [], holds], `before commit ${nth}`);
   }
 });
 

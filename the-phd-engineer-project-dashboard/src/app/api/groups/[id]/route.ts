@@ -1,8 +1,12 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 import { cleanText } from "@/lib/sanitize";
+import { isStaleDoc } from "@/lib/store/rows";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+/** The longest text. A longer one is refused: cut to this length, its end would be gone without a word. */
+const LONGEST = 40_000;
 
 /** One group + its member projects. */
 export async function GET(_req: Request, ctx: Ctx) {
@@ -11,16 +15,33 @@ export async function GET(_req: Request, ctx: Ctx) {
   return g ? json(g) : fail("group not found", 404);
 }
 
-/** Rename / re-describe a group. Body: subset of { name, description }. */
+/**
+ * Rename a group, or change what its projects share. Body: subset of { name, description, was }.
+ * `was.description` is the text the edit started from: 409, and nothing saved, when it is another one by now (#card1673).
+ */
 export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ name?: string; description?: string }>(req);
+  const b = await readJson<{ name?: unknown; description?: unknown; was?: { description?: unknown } | null }>(req);
+  const wrong = notText(b, "name", "description"); if (wrong) return wrong;
   const patch: { name?: string; description?: string | null } = {};
-  if (b.name !== undefined) patch.name = b.name.trim().slice(0, 200);
-  if (b.description !== undefined) patch.description = b.description ? cleanText(b.description).slice(0, 40000) : null;
-  const g = await (await getStore()).updateGroup(id, patch);
-  return g ? json(g) : fail("group not found", 404);
+  if (b.name !== undefined) {
+    if (typeof b.name !== "string" || !b.name.trim()) return fail("name cannot be empty");
+    patch.name = b.name.trim().slice(0, 200);
+  }
+  if (b.description !== undefined) {
+    const text = cleanText(b.description);
+    if (text.length > LONGEST) return fail("That text is too long.", 413);
+    patch.description = text.trim() ? text : null;
+  }
+  const was = b.was?.description;
+  try {
+    const g = await (await getStore()).updateGroup(id, patch, typeof was === "string" ? { description: was } : undefined);
+    return g ? json(g) : fail("group not found", 404);
+  } catch (e) {
+    if (isStaleDoc(e)) return fail("This text has changed. Keep your text and open the latest version.", 409);
+    throw e;
+  }
 }
 
 /** Delete a group — its member projects are detached (never deleted), not the projects. */

@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { Plus, RotateCcw, Trash2 } from "lucide-react";
 import type { MemoryEntry } from "@/lib/store/types";
+import { useLive } from "@/lib/useLive";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "../AppScope";
 import { MarkdownEditor } from "../MarkdownEditor";
@@ -35,6 +36,7 @@ export function MemoryTab({ projectId, defaultApp }: { projectId: string; defaul
   const [busy, setBusy] = useState(false);
 
   const reload = () => { kept.reload(); removed.reload(); };
+  useLive({ areas: ["memory"], projectId }, reload);   // what Claude learned meanwhile, as in Activity (#card1675)
 
   async function send(url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<boolean> {
     setBusy(true);

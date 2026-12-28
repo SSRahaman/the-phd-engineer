@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { getBoardView } from "@/lib/boardWork";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -32,6 +32,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ title?: string }>(req);
+  const wrong = notText(b, "title"); if (wrong) return wrong;
   const title = (b.title ?? "").trim();
   if (!title) return fail("title is required");
   const board = await (await getStore()).updateBoard(id, { title: title.slice(0, 200) });

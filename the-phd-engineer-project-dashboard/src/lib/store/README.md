@@ -67,6 +67,9 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
 - **RESTRICTION: no collection name as a string literal** outside `collections.ts` (DocStore) and
   `rows.ts` (tables). Indexes, TTL rules and the import all read those lists; a name used
   elsewhere is invisible to them.
+- **RULE: a row under a key that cannot be is not found, and never written.** An address can name anything, such as `a/b` or
+  `__x__`. Every driver answers a read with nothing, so the route says 404. The document store refuses such a key on every
+  database: a route that makes one from its address asks `isSafeDocKey` first (`test/strangeIds.test.ts` goes through all of them).
 - **RESTRICTION: no object key built by hand.** Prefixes come from `bucketLayout.ts`; every key
   goes through `safeKey` (`objectKey.ts`).
 - **RULE: a query that needs a composite index is declared in `firestore/indexes.ts`** in the same

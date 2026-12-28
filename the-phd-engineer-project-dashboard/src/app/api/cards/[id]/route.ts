@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, laneGone, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, laneGone, notText, readJson, actorOf } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
@@ -34,6 +34,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const b = await readJson<{ title?: string; titleWas?: string; body?: string; bodyWas?: string; tags?: string[]; tagsWas?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; fromColumnId?: string; note?: string; app?: string; brief?: boolean }>(req);
+  const wrong = notText(b, "title", "body", "app", "toColumnId", "note"); if (wrong) return wrong;
   if (b.toColumnId !== undefined) {
     const by = actorOf(req);
     const note = b.note ? cardText(b.note) : null;

@@ -4,7 +4,7 @@ import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { getBoardView, noAppLine, openWork, projectWork, type OpenWork } from "@/lib/boardWork";
 import { servedProject } from "./projectIndex";
-import { connectedRefs, groupPeers, type ConnectedRef } from "@/lib/connections";
+import { connectionsOf, groupPeers, type Connections } from "@/lib/connections";
 import { recommendSkills } from "@/lib/stackSkills";
 import { getTemplate, promptSkills, type PromptTemplate } from "@/lib/promptTemplate";
 import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
@@ -50,8 +50,9 @@ export async function projectContext(id:string, app:string|null = null, { list =
   const steps = place.then((p) => sopInForce(store, p)).then((s) => s.all);
   const remembered = place.then((p) => memoryInForce(store, p)).then((m) => [...m.own, ...m.shared]);
   // >>> Connected projects/apps — the same resolver the prompt and the briefing use, so all three agree.
-  const links = connectedRefs(project, app).catch((): ConnectedRef[] => []);
-  const [sop, workPrompt, recentLog, memory, connected, groupFull, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
+  // What they share stands once in the answer, in `group.description`.
+  const links = connectionsOf(project, app).catch((): Connections => ({ refs: [], shared: null }));
+  const [sop, workPrompt, recentLog, memory, { refs: connected }, groupFull, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     steps,
     getTemplate(id, app, { project, place, sop: steps, memory: remembered, connected: links }).then((t) => promptFor(t, project, app)).catch(() => null),
     store.listLog(id, 25),
@@ -167,8 +168,8 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
   // >>> WHY side by side: one after the other, five apps were most of the wait for a sync check (#card1369).
   const apps = await Promise.all(own.map(async ({name}) => {
     // Its prompt needs the first three as well, together with what holds for the whole bench.
-    const steps = store.listSop(id,name).then((s) => joinSop(ctx.sop,s)), remembered = store.listMemory(id,name), refs = connectedRefs(bench,name,peers);
-    const [sop, memory, links, prompt, notes, docs, assets] = await Promise.all([
+    const steps = store.listSop(id,name).then((s) => joinSop(ctx.sop,s)), remembered = store.listMemory(id,name), refs = connectionsOf(bench,name,peers);
+    const [sop, memory, { refs: links }, prompt, notes, docs, assets] = await Promise.all([
       steps, remembered, refs, getTemplate(id,name,{project,place:Promise.resolve({id,app:name,joined:false}),skills,sop:steps,memory:remembered.then((m) => [...m,...ctx.memory]),connected:refs}),
       store.listNotes(id,name),store.listDocs(id,undefined,name),store.listAssets(id,undefined,name),
     ]);

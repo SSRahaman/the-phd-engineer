@@ -1,19 +1,37 @@
 import { getStore } from "@/lib/store";
+import { isStaleDoc } from "@/lib/store/rows";
 import { cleanText } from "@/lib/sanitize";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** Edit what a connection IS (role) or what the two share (note). */
+/** The longest note. A longer one is refused: cut to this length, its end would be gone without a word. */
+const LONGEST = 4_000;
+
+/**
+ * Edit what a connection IS (role) or what the two share (note). Body: subset of { role, note, was }.
+ * `was` holds the words the edit started from: 409, and nothing saved, when one is another by now (#card1673).
+ */
 export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ role?: string; note?: string }>(req);
-  const c = await (await getStore()).updateAppConnection(id, {
-    ...(b.role !== undefined ? { role: b.role.trim().slice(0, 80) || null } : {}),
-    ...(b.note !== undefined ? { note: b.note ? cleanText(b.note).slice(0, 4000) : null } : {}),
-  });
-  return c ? json(c) : fail("connection not found", 404);
+  const b = await readJson<{ role?: unknown; note?: unknown; was?: { role?: unknown; note?: unknown } | null }>(req);
+  const wrong = notText(b, "role", "note"); if (wrong) return wrong;
+  const note = cleanText(b.note);
+  if (note.length > LONGEST) return fail("That note is too long.", 413);
+  try {
+    const c = await (await getStore()).updateAppConnection(id, {
+      ...(b.role !== undefined ? { role: cleanText(b.role).trim().slice(0, 80) || null } : {}),
+      ...(b.note !== undefined ? { note: note.trim() ? note : null } : {}),
+    }, {
+      ...(typeof b.was?.role === "string" ? { role: b.was.role } : {}),
+      ...(typeof b.was?.note === "string" ? { note: b.was.note } : {}),
+    });
+    return c ? json(c) : fail("connection not found", 404);
+  } catch (e) {
+    if (isStaleDoc(e)) return fail("This connection has changed. Keep your text and open the latest version.", 409);
+    throw e;
+  }
 }
 
 /** Disconnect — it goes to the BIN, restorable like everything else. */

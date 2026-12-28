@@ -51,11 +51,21 @@ const services = {
       marks: [{ target: "Choose account for My product desktop app", number: 3, side: "before" }, { target: "Use it", number: 5, side: "below" }],
       crop: { of: [{ text: "Connected projects" }, "Connect a project", { css: ".services tbody", nth: 2 }], by: 13 },
     },
-    // last, because it chooses the accounts that the picture above asks for
+    // after the picture above, because it chooses the accounts that are asked for there
     {
       name: "services-table", open: (w) => `/projects/${w.master.id}`, size: [1200, 1600],
       act: async (s, w) => { await w.chooseAll(); await s.open(`/projects/${w.master.id}`); },
       crop: { of: { css: "section[aria-labelledby=connections-title]" }, by: 8 },
+    },
+    // last: the browser keeps the words that are not saved, and would open the editor in the pictures above
+    {
+      name: "services-share", open: (w) => `/projects/${w.master.id}`, size: [640, 2600],
+      act: async (s) => {
+        await s.click("Write what they share");
+        await s.type({ css: "section[aria-labelledby=group-text] textarea" }, "The backend owns the sign-in. The website and the apps ask it, and keep no passwords.\n\n- **An order** has the fields `order_no`, `customer` and `total`. Only the backend changes them.\n- **The colours** come from the website.");
+      },
+      marks: [{ target: { css: "section[aria-labelledby=group-text] .editor-panes" }, number: 3, side: "right" }, { target: "Save text", number: 4, side: "below" }],
+      crop: { of: { css: "section[aria-labelledby=group-text]" }, by: 30 },
     },
   ],
 };

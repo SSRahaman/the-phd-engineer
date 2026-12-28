@@ -13,7 +13,7 @@ import { AGENT_STATE } from "./store/collections";
 import { appsForBrief, withNews } from "./appApi";
 import { ACCEPTED } from "./boardLanes";
 import { inHandFirst, noAppLine, projectWork } from "./boardWork";
-import { connectedRefs } from "./connections";
+import { connectionsOf, type Connections } from "./connections";
 import { memoryInForce, newestNotes } from "./projectMemory";
 import { sopInForce } from "./projectSop";
 import { isHtml, textWords } from "./sanitize";
@@ -155,6 +155,8 @@ interface AgentState {
   lookedAt?: string;
   expireAt?: string;
 }
+/** The most of the text about the group in a brief. */
+const SHARED_CHARS = 600;
 /** How many notes one digest and one brief show. The rest come with the next prompt. */
 const DIGEST_NOTES = 2, BRIEF_NOTES = 5;
 /**
@@ -346,7 +348,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
     place.then((p) => memoryInForce(store, p)).catch(() => ({ own: [], shared: [] })),
     reading,
     newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, readFeedback),
-    connectedRefs(project, app).catch(() => []).then((refs) => withNews(projectId, refs)),
+    connectionsOf(project, app).catch((): Connections => ({ refs: [], shared: null })).then(async ({ refs, shared }) => ({ ...(await withNews(projectId, refs)), shared })),
     listSessions({ projectId, limit: 6 }).catch(() => []),
     // Published skills only — what a read-only caller sees. A skill that still waits for the owner is never named to a model.
     listSkills({ state: "published" }, { canWrite: false, canPublish: false }).then((r) => r.skills).catch(() => []),
@@ -394,10 +396,11 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
 
   // >>> WHY before the memory, which takes all the room that is left: behind it, a project with many notes never told Claude
   // what it is connected to, nor that a function it calls is gone (#card1670).
-  const { refs } = connected;
+  const { refs, shared } = connected;
   if (refs.length) {
+    const text = oneLine(shared, SHARED_CHARS);
     const line = (r: (typeof refs)[number]) => `- ${r.name}${r.ref ? ` (${r.ref})` : ""}${r.role ? ` — ${oneLine(r.role, 60)}` : ""}${r.note ? `: ${oneLine(r.note, 120)}` : ""}`;
-    parts.push([`\n## Connected projects (say so when a change here needs one there)`, ...refs.slice(0, 8).map(line), ...appsForBrief(project, app, connected)].join("\n"));
+    parts.push([`\n## Connected projects (say so when a change here needs one there)`, ...refs.slice(0, 8).map(line), ...(text ? [`What this group shares: ${text}${text.endsWith("…") ? " (phd_project_context has more)" : ""}`] : []), ...appsForBrief(project, app, connected)].join("\n"));
   }
 
   const memoryBlock = (max: number): string => {

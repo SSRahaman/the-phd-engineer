@@ -1,0 +1,112 @@
+/** A button that waits for the server keeps the place of the keyboard (#card1677). A small made-up page stands in for the browser. */
+import test, { beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { CONTROL, EDGE, keepFocus, watchFocus } from "../src/components/ui/keepFocus";
+
+/** One element, with what `keepFocus.ts` asks of it. `kind` says whether it is a control, an edge or only a box. */
+class El {
+  parentElement: El | null = null;
+  children: El[] = [];
+  off = false;
+  tabIndex = 0;
+  name: string;
+  kind: "control" | "edge" | "box";
+  constructor(name: string, kind: El["kind"] = "box", ...children: El[]) { this.name = name; this.kind = kind; this.add(...children); }
+  add(...children: El[]) { for (const c of children) { c.parentElement = this; this.children.push(c); } return this; }
+  get isConnected(): boolean { return this === body || !!this.parentElement?.isConnected; }
+  matches(what: string): boolean { return what === ":disabled" ? this.off : what === CONTROL ? this.kind === "control" : what === EDGE && this.kind === "edge"; }
+  querySelector(what: string): El | null { for (const c of this.children) { const hit = c.matches(what) ? c : c.querySelector(what); if (hit) return hit; } return null; }
+  #next(step: number): El | null { return this.parentElement?.children[this.parentElement.children.indexOf(this) + step] ?? null; }
+  get nextElementSibling(): El | null { return this.#next(1); }
+  get previousElementSibling(): El | null { return this.#next(-1); }
+  getClientRects() { return [1]; }
+  focus() { if (!this.off && this.isConnected) goTo(this); }
+}
+const button = (name: string) => new El(name, "control"), row = (...names: string[]) => new El("row", "box", ...names.map(button));
+
+let body = new El("body", "edge"), active: El = body, stop = () => {};
+let listeners: Record<string, Set<(e: unknown) => void>> = {}, watching = new Set<Watch>();
+const goTo = (el: El) => { active = el; tell("focusin", el); };
+const tell = (event: string, target: unknown) => { for (const f of [...(listeners[event] ?? [])]) f({ target }); };
+class Watch {
+  what: { childList?: boolean; attributeFilter?: string[] } = {};
+  run: () => void;
+  constructor(run: () => void) { this.run = run; }
+  observe(_: unknown, what: Watch["what"]) { this.what = what; watching.add(this); }
+  disconnect() { watching.delete(this); }
+}
+Object.assign(globalThis, {
+  MutationObserver: Watch,
+  document: {
+    get body() { return body; }, get activeElement() { return active; },
+    addEventListener: (event: string, f: (e: unknown) => void) => { (listeners[event] ??= new Set()).add(f); },
+    removeEventListener: (event: string, f: (e: unknown) => void) => { listeners[event]?.delete(f); },
+  },
+});
+const seen = (which: (what: Watch["what"]) => boolean) => { for (const w of [...watching]) if (which(w.what)) w.run(); };
+/** As a browser does it: the observers hear of the change first, and the focus goes when the page is drawn. */
+function set(off: boolean, ...those: El[]) { for (const el of those) el.off = off; seen((w) => !!w.attributeFilter); if (active.off) active = body; }
+function takeAway(el: El) { const lost = !!active && [el].some(function has(x: El): boolean { return x === active || x.children.some(has); }); el.parentElement!.children = el.parentElement!.children.filter((c) => c !== el); el.parentElement = null; if (lost) active = body; seen((w) => !!w.childList); }
+const find = (name: string): El => { const hit = (function look(x: El): El | null { if (x.name === name) return x; for (const c of x.children) { const f = look(c); if (f) return f; } return null; })(body); assert.ok(hit, name); return hit; };
+
+beforeEach(() => {
+  stop();
+  listeners = {}; watching = new Set();
+  body = new El("body", "edge"); active = body;
+  body.add(new El("panel", "edge", button("Add"), new El("list", "box", row("Open 1", "Restore 1", "Delete 1"), row("Open 2", "Restore 2", "Delete 2"), row("Open 3", "Restore 3", "Delete 3"))), new El("other panel", "edge", button("Elsewhere")));
+  stop = watchFocus() as () => void;
+});
+
+test("a button that is switched on again has the focus again", () => {
+  const b = find("Restore 2"); b.focus();
+  set(true, b); assert.equal(active, body, "the browser takes it away meanwhile");
+  set(false, b); assert.equal(active, b);
+  set(true, b); set(false, b); assert.equal(active, b, "a second time");
+});
+
+test("nobody who has moved on is called back", () => {
+  const b = find("Restore 2"), other = find("Open 3");
+  b.focus(); set(true, b); other.focus(); set(false, b);
+  assert.equal(active, other);
+  b.focus(); set(true, b); tell("pointerdown", body); set(false, b);
+  assert.equal(active, body, "a press of the mouse on the empty page counts too");
+  b.focus(); active = body; set(true, b); set(false, b);
+  assert.equal(active, body, "it did not have the focus when it was switched off");
+});
+
+test("a button that is gone hands on: to its row, then to the next row, then to the one before, never to another panel", () => {
+  const goneAfter = (name: string, what: (b: El) => El) => { const b = find(name); b.focus(); set(true, b); takeAway(what(b)); return active.name; };
+  assert.equal(goneAfter("Restore 1", (b) => b), "Delete 1");
+  assert.equal(goneAfter("Delete 1", (b) => b), "Open 1", "nothing follows in the row");
+  assert.equal(goneAfter("Restore 2", (b) => b.parentElement!), "Open 3");
+  assert.equal(goneAfter("Restore 3", (b) => b.parentElement!), "Open 1", "the last row");
+  assert.equal(goneAfter("Open 1", (b) => b.parentElement!), "Add", "the list is empty now");
+  assert.equal(goneAfter("Add", (b) => b), "body");
+});
+
+test("a control that is off or not on the screen is passed over", () => {
+  const b = find("Restore 1"); find("Delete 1").off = true; find("Open 1").tabIndex = -1; find("Open 2").getClientRects = () => [];
+  b.focus(); set(true, b); takeAway(b);
+  assert.equal(active.name, "Open 3");
+});
+
+test("the row may go a moment after the button was switched on again", () => {
+  const b = find("Delete 2"); b.focus(); set(true, b); set(false, b); assert.equal(active, b);
+  takeAway(b.parentElement!);
+  assert.equal(active.name, "Open 3");
+});
+
+test("a button that is born switched off is given the focus when it is switched on (ConfirmButton)", () => {
+  const b = button("Remove"); b.off = true; find("Delete 2").parentElement!.add(b);
+  keepFocus(b as unknown as HTMLElement); assert.equal(active, body);
+  set(false, b); assert.equal(active, b);
+});
+
+test("while nothing waits, only the attribute `disabled` is watched", () => {
+  const all = () => [...watching].map((w) => w.what);
+  assert.deepEqual(all(), [{ subtree: true, attributes: true, attributeFilter: ["disabled"] }]);
+  const b = find("Restore 2"); b.focus(); set(true, b); assert.equal(all().length, 2);
+  set(false, b); find("Open 1").focus(); assert.equal(all().length, 1, "the person went on");
+  assert.deepEqual(Object.values(listeners).map((l) => l.size), [0, 0]);
+  stop(); assert.equal(all().length, 0);
+});

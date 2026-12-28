@@ -8,7 +8,7 @@ import { benchRoot } from "@/lib/projectPaths";
 import { withoutEndSlashes } from "@/lib/longText";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
-import { json, fail, guard, principalOf, readJson } from "@/lib/api";
+import { json, fail, guard, principalOf, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -21,6 +21,9 @@ export async function GET(req: Request, ctx: Ctx) {
   const p = await (await getStore()).getProject(id);
   return p ? json(servedProject(p, !(await guard(req, "admin")))) : fail("project not found", 404);
 }
+
+/** What of a project is a text. `framework` can be a list too, and `frameworkInput` reads it. */
+const TEXTS = ["name", "rootPath", "description", "repoUrl", "forgeCredentialId", "githubUrl", "gitlabUrl", "homepage", "setupGuide", "aiPhilosophy", "uiPhilosophy", "brandColor", "frappeApp", "benchPath", "groupId", "groupRole", "groupAppRef"];
 
 /** How often a save that lost against another write of the project looks at the words again. */
 const LOOKS = 5;
@@ -39,9 +42,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const b = await readJson<Record<string, string> & { was?: unknown }>(req);
   const was = (b.was && typeof b.was === "object" ? b.was : {}) as Record<string, unknown>;
   const patch: Record<string, string | null> = {};
-  for (const k of ["name", "rootPath", "description", "repoUrl", "forgeCredentialId", "githubUrl", "gitlabUrl", "homepage", "setupGuide", "aiPhilosophy", "uiPhilosophy", "brandColor", "framework", "frappeApp", "benchPath", "groupId", "groupRole", "groupAppRef"]) {
-    if (b[k] !== undefined) patch[k] = b[k] === "" ? null : String(b[k]).slice(0, 20000);
-  }
+  const wrong = notText(b, ...TEXTS); if (wrong) return wrong;
+  for (const k of TEXTS) if (b[k] !== undefined) patch[k] = b[k]?.slice(0, 20000) || null;
   if ("framework" in b || "frameworks" in b) {
     const picked = frameworkInput("frameworks" in b ? b.frameworks : b.framework);
     if (picked === undefined) return fail("Choose valid technologies under Built on.");
@@ -49,7 +51,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   // >>> RESTRICTION (security review, round three): a token pasted into a repository address is never stored (`withoutSecrets`).
   // Cleaned before it is cut to length, so a cut can never keep part of a secret.
-  for (const k of ["repoUrl", "githubUrl", "gitlabUrl"]) if (k in patch) patch[k] = withoutSecrets(String(b[k]))?.slice(0, 20000) ?? null;
+  for (const k of ["repoUrl", "githubUrl", "gitlabUrl"]) if (k in patch) patch[k] = withoutSecrets(b[k])?.slice(0, 20000) ?? null;
   const store = await getStore();
   const current = await store.getProjectInfo(id);
   if (!current) return fail("project not found", 404);

@@ -3,7 +3,7 @@ import { withStandingRules } from "./standingRules";
 import { textScope } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { getTemplate, PROMPT_UNREAD } from "@/lib/promptTemplate";
-import { connectedRefs, connectedBlock, type ConnectedRef } from "@/lib/connections";
+import { connectionsOf, connectedBlock, type ConnectedRef, type Connections } from "@/lib/connections";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { sopInForce } from "@/lib/projectSop";
 import { withoutEndSlashes } from "@/lib/longText";
@@ -48,16 +48,16 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
   if (!project) return null;
 
   const scoped = app?.trim() || null, place = textScope(project, scoped);
-  const [sopSteps, template, refs] = await Promise.all([
+  const [sopSteps, template, links] = await Promise.all([
     place.then((p) => sopInForce(store, p)).then((s) => s.all).catch(() => []),
     getTemplate(projectId, scoped, { project, place }).catch(() => null),
-    connectedRefs(project, scoped).catch(() => [] as ConnectedRef[]),
+    connectionsOf(project, scoped).catch((): Connections => ({ refs: [], shared: null })),
   ]);
 
   const sop = sopSteps.map((s, position) => ({ position, text: s.text, dirRef: s.dirRef, skillRef: s.skillRef }));
   const before = template?.before ?? "";
   const after = template?.after ?? "";
-  const connectedText = connectedBlock(refs, scoped);
+  const connectedText = connectedBlock(links, scoped);
 
   // The scoped app's own folder, when one is in scope — that is where the work happens.
   const bench = benchRoot(project);
@@ -81,7 +81,7 @@ export async function buildBriefing(projectId: string, app?: string | null): Pro
 
   return {
     project: { id: project.id, ref: project.ref, name: project.name, path, benchPath: bench, framework: project.framework },
-    app: scoped, sop, before, after, connected: refs, connectedText, markdown,
+    app: scoped, sop, before, after, connected: links.refs, connectedText, markdown,
   };
 }
 

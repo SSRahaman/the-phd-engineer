@@ -213,3 +213,10 @@ test("a screen asks the server through the helpers, which notice that the sign-i
   assert.match(said(0), /The server could not be reached/);
   assert.equal(said(500), failure("The project was not deleted.", { ok: false, status: 500, data: null, error: null }));
 });
+
+test("what Claude writes to a project comes into the open list by itself (#card1675)", () => {
+  for (const [tab, area] of [["ActivityTab", "log"], ["MemoryTab", "memory"]]) {
+    const code = readFileSync(new URL(`../src/components/project/${tab}.tsx`, import.meta.url), "utf8");
+    assert.ok(code.includes(`useLive({ areas: ["${area}"], projectId }, reload)`), tab);
+  }
+});

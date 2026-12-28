@@ -200,6 +200,19 @@ const others: [string, () => Promise<{ first: string; save: Save; there: () => P
     const there = async () => (await (await getStore()).getProject(id))!.description ?? "";
     return { first: "The first words", there, save: (description, was) => saver(project.PATCH, id)({ description, ...(was === undefined ? {} : { was: { description: was } }) }) };
   }],
+  ["text of a group (#card1673)", async () => {
+    const { GET, PATCH } = await import("../src/app/api/groups/[id]/route");
+    const { id } = await (await getStore()).createGroup({ name: "Shop", description: "The first words" }), ctx = { params: Promise.resolve({ id }) };
+    const there = async () => ((await (await GET(new Request("http://localhost/api/x"), ctx)).json()) as { description: string | null }).description ?? "";
+    return { first: "The first words", there, save: (description, was) => saver(PATCH, id)({ description, ...(was === undefined ? {} : { was: { description: was } }) }) };
+  }],
+  ["note of a connection (#card1673)", async () => {
+    const { PATCH } = await import("../src/app/api/connections/[id]/route"), store = await getStore();
+    const [from, to] = [await store.createProject({ name: "Bench", slug: "bench" }), await store.createProject({ name: "Phone", slug: "phone" })];
+    const { id } = await store.addAppConnection({ projectId: from.id, appRef: "shop", connectedId: to.id });
+    const there = async () => (await store.listAppConnections(from.id))[0].note ?? "";
+    return { first: "", there, save: (note, was) => saver(PATCH, id)({ role: "Phone app", note, ...(was === undefined ? {} : { was: { role: was ? "Phone app" : "", note: was } }) }) };
+  }],
 ];
 for (const [what, make] of others) {
   test(`the ${what}: not replaced by a save that began from an older text`, async () => {

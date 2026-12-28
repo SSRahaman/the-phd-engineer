@@ -28,6 +28,7 @@ What a person types stays in their browser from the first key until the server h
 | Parts 1 and 3 of the prompt | `project/ID/prompt/before`, `/after` |
 | The project form, field by field | `project/ID/form` |
 | Product notes, a cheatsheet, a markdown file in the Drive | `resource/CODE`, `project/ID/cheatsheet/NAME`, `drive/ID` |
+| What the projects of a group share, the role and note of a connected app | `group/ID/text`, `connection/ID` |
 | The request of the prompt | the address it is saved at |
 
 On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search boxes, one line in a small form (a new project, a folder, a pull request, an abbreviation, the note of a skill upload) and passwords.

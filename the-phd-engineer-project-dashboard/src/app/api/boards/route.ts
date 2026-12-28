@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { countLanes, isOpen } from "@/lib/boardLanes";
-import { json, fail, guard, projectGone, readJson } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson } from "@/lib/api";
 
 /**
  * List boards (optionally ?projectId=), each with its per-lane `counts` (total, tasks, bugs) and
@@ -22,6 +22,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const body = await readJson<{ title?: string; projectId?: string }>(req);
+  const wrong = notText(body, "title", "projectId"); if (wrong) return wrong;
   if (!body.title) return fail("title is required");
   const gone = body.projectId ? await projectGone(body.projectId) : null; if (gone) return gone;
   const board = await (await getStore()).createBoard({ title: body.title.slice(0, 200), projectId: body.projectId ?? null });

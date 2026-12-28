@@ -1,5 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
-import { json, fail, guard, intoFolder, readJson } from "@/lib/api";
+import { json, fail, guard, intoFolder, notText, readJson } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
 import { asSeen, short } from "@/lib/fileName";
 import { readDriveFile } from "@/lib/storeFile";
@@ -28,6 +28,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ name?: string; color?: string | null; parentId?: string | null }>(req);
+  const wrong = notText(b, "name", "parentId", "color"); if (wrong) return wrong;
   const patch: { name?: string; color?: string | null; parentId?: string | null } = {};
   // Every sign may stand in it, but in the form that an upload stores (#card1606). Under a name that only looks the same, the
   // next upload of that file would be a second one, and nobody is asked.

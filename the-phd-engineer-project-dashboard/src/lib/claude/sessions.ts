@@ -1,6 +1,7 @@
 import "server-only";
 import { getDocStore } from "../store";
 import { CLAUDE_SESSIONS } from "../store/collections";
+import { isSafeDocKey } from "../store/docs";
 
 /**
  * Claude Code sessions, as synced from the user's devices.
@@ -59,7 +60,7 @@ export async function listSessions(filter: SessionFilter = {}): Promise<ClaudeSe
 }
 
 export async function getSession(id: string): Promise<ClaudeSession | null> {
-  if (!/^[A-Za-z0-9._-]{1,200}$/.test(id)) return null;
+  if (!isSafeDocKey(id)) return null;
   const row = await (await getDocStore()).get<Omit<ClaudeSession, "id">>(CLAUDE_SESSIONS, id);
   return row ? withStatus(row as ClaudeSession) : null;
 }

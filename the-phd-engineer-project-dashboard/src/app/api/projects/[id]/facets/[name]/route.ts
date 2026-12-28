@@ -1,4 +1,5 @@
 import { getStore } from "@/lib/store";
+import { isSafeDocKey } from "@/lib/store/docs";
 import { FACETS, getFrappeFacet, getRustFacet, reportingDevice, saveFacet, type FacetName } from "@/lib/deviceData";
 import { publish } from "@/lib/live";
 import { json, fail, caller, readJson, withBody } from "@/lib/api";
@@ -15,6 +16,7 @@ const isFacet = (n: string): n is FacetName => (FACETS as readonly string[]).inc
 export async function GET(_req: Request, ctx: Ctx) {
   const { id, name } = await ctx.params;
   if (!isFacet(name)) return fail(`unknown facet — one of: ${FACETS.join(", ")}`, 404);
+  if (!isSafeDocKey(id)) return fail("project not found", 404);   // no project has such an id, and the store refuses it (#card1675)
   return json({ facet: name === "frappe" ? await getFrappeFacet(id) : await getRustFacet(id) });
 }
 

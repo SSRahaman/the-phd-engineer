@@ -213,6 +213,25 @@ A line below a service says what is missing there and what to do. In this pictur
 
 The master folder can stay without an address and without an account. With several computers, the table shows the one that reported last.
 
+## What the services share
+
+Does the website ask the backend who is signed in? Do the apps use the names that the backend gives to the fields of an order? Write it down once. Claude reads it in each of these projects, before it changes something that the others depend on.
+
+1. Open one of the projects and choose **Overview**. Go down to **Connected projects**.
+2. Below the table, under **What they share**, choose **Write what they share**.
+3. Write it in your own words. One line for each thing is enough.
+4. Choose **Save text**.
+
+![The text about My product with the number 3, and the button Save text with the number 4](screen%20shots/services-share.webp)
+
+**You should see** your text below the table, in every project of the group. It is one text for all of them. To change it, choose **Edit** below it.
+
+If somebody else changed the text while you wrote, the page keeps both. Look at **See the other text**, then choose **Keep my text** or **Use the other text**.
+
+With **Connect a project** you connect one more project by hand. What you write there under **What they share** becomes one more line of this text.
+
+**An app of a Frappe bench** can be connected alone. It then stands under **Single apps of a bench**, or under **Code → Frappe** in the project of the bench. It has a role and a text of its own. To change them, choose the pencil beside it, then **Save connection**.
+
 ## Where to start Claude Code
 
 | You want to | Start Claude Code in |
@@ -227,7 +246,7 @@ A conversation belongs to the project of the folder in which you started it. `ph
 ## Later
 
 - **A new service.** Put its folder into the master folder and run `phd link --all` there again.
-- **What must fit together.** Does the website call an address of the backend? Write that as a step under **SOP** in the project of the website. Claude reads it at the start of every conversation there.
+- **A rule for one service.** What only one of them must keep is a step under **SOP** in its own project. What several must keep belongs under [What the services share](#what-the-services-share).
 
 ### On another computer
 

@@ -104,6 +104,8 @@ import searchBox from "./search-box.webp";
 import searchBoxDark from "./search-box.dark.webp";
 import serviceAccount from "./service-account.webp";
 import serviceAccountDark from "./service-account.dark.webp";
+import servicesShare from "./services-share.webp";
+import servicesShareDark from "./services-share.dark.webp";
 import sessionRename from "./session-rename.webp";
 import sessionRenameDark from "./session-rename.dark.webp";
 import sessionsFind from "./sessions-find.webp";
@@ -176,6 +178,7 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/project-account.webp": { light: projectAccount, dark: projectAccountDark },
   "/guide/search-box.webp": { light: searchBox, dark: searchBoxDark },
   "/guide/service-account.webp": { light: serviceAccount, dark: serviceAccountDark },
+  "/guide/services-share.webp": { light: servicesShare, dark: servicesShareDark },
   "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
   "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
   "/guide/share-docs.webp": { light: shareDocs, dark: shareDocsDark },

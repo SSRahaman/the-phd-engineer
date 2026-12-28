@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, laneGone, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, laneGone, notText, readJson, actorOf } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -18,6 +18,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const b = await readJson<{ note?: string; rework?: boolean; toColumnId?: string }>(req);
+  const wrong = notText(b, "note", "toColumnId"); if (wrong) return wrong;
   const note = b.note ? cardText(b.note) : "";
   if (!note.trim()) return fail("note is required");
   const by = actorOf(req);

@@ -819,6 +819,19 @@ The dashboard uses it to show pull requests. A **pull request** is a proposed ch
 
 A line below a service says what is missing there and what to do, for example when a computer uses another account. After a change on the computer, run \`phd git\` in that folder, and the table shows it. The master folder can stay without an address and without an account.
 
+### What the services share
+
+Does the website ask the backend who is signed in? Do the apps use the names that the backend gives to the fields of an order? Write it down once. Claude reads it in each of these projects, before it changes something that the others depend on.
+
+1. Open one of the projects and choose **Overview**. Go down to **Connected projects**.
+2. Below the table, under **What they share**, choose **Write what they share**.
+3. Write it in your own words. One line for each thing is enough.
+4. Choose **Save text**.
+
+![The text about My product with the number 3, and the button Save text with the number 4](/guide/services-share.webp)
+
+**You should see** your text below the table, in every project of the group. It is one text for all of them. To change it, choose **Edit** below it. If somebody else changed it while you wrote, the page shows both texts and asks which one to keep.
+
 ### Where to start Claude Code
 
 | You want to | Start Claude Code in |

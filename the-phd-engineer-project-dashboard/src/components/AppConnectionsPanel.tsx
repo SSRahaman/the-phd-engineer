@@ -7,7 +7,7 @@ import { failure, refusal, send } from "./board/api";
 import { Dropdown } from "./Dropdown";
 import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
-import { ConnectionRow, useProjectApps } from "./project/Connect";
+import { ConnectionRow, useProjectApps, withWords, type ConnectionRowProps } from "./project/Connect";
 import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
@@ -73,6 +73,11 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
     conns.reload();
   }
 
+  const words = (c: Conn): Pick<ConnectionRowProps, "id" | "projectId" | "role" | "note" | "onSaved" | "onStale"> => ({
+    id: c.id, projectId, role: c.role, note: c.note, onStale: conns.reload,
+    onSaved: (saved) => conns.setData((now) => ({ ...now, connections: withWords(now?.connections ?? [], c.id, saved) })),
+  });
+
   const all = conns.data?.connections ?? [];
   const outgoing = all.filter((c) => !c.inbound);
   const incoming = all.filter((c) => c.inbound);
@@ -92,7 +97,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
         {outgoing.length > 0 && (
           <ul className="list">
             {outgoing.map((c) => (
-              <ConnectionRow key={c.id} name={c.otherName} refLabel={c.otherRef} app={c.connectedApp} role={c.role} note={c.note} path={c.otherRootPath}
+              <ConnectionRow key={c.id} {...words(c)} name={c.otherName} refLabel={c.otherRef} app={c.connectedApp} path={c.otherRootPath}
                 href={`/projects/${c.connectedId}`} onRemove={() => void remove(c)} />
             ))}
           </ul>
@@ -100,7 +105,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
         {incoming.length > 0 && (
           <ul className="list">
             {incoming.map((c) => (
-              <ConnectionRow key={c.id} name={c.otherName} refLabel={c.otherRef} role={c.role} note={c.note} path={c.otherRootPath} inbound viaApp={c.appRef}
+              <ConnectionRow key={c.id} {...words(c)} name={c.otherName} refLabel={c.otherRef} path={c.otherRootPath} inbound viaApp={c.appRef}
                 href={`/projects/${c.projectId}`} onRemove={() => void remove(c)} removeQuestion="Disconnect? That ends it for both projects. It moves to the bin." />
             ))}
           </ul>

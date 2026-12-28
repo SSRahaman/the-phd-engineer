@@ -56,6 +56,21 @@ Keep these rules when you change it:
 - **A renewed account must still reach every app that uses it.** Else the old one stays ([GitHub credential health](GitHub%20credential%20health.md)).
 - **Only the login name leaves the server.** Ids, the names in the vault and the last characters of a key go to an owner or an **Admin** key alone, from `/api/settings/forge`. The whole key goes to nobody. So no answer holds a project as it is stored: `servedProject` takes the accounts out, and a key that somebody once typed into the address of a repository. That counts for the short name of a project too (`/api/ref`, `phd_resolve_ref`).
 
+## What the projects share
+
+Below the table of a group stands one text for all its projects (`GroupText.tsx`, #card1673). Until release 5 a person was asked for it only in the form that connects two projects. The words went into the group, and no page showed them again.
+
+- **It is the `description` of the group.** `PATCH /api/groups/ID` takes `{ description, was: { description } }`. `was` is the text that the edit began from: when it is another one by now, the answer is 409 and nothing is saved ([Drafts](Drafts.md)). More than 40,000 characters are 413 and never cut. A caller without `was`, such as an older open tab, saves as before.
+- **The form that connects a project adds one line** (`addToText` in `ConnectionsPanel.tsx`). It reads the text first, and again when somebody saved it in that moment. It took the text that the page had loaded, so a tab from yesterday wrote over everything since.
+- **A single app of a bench has a role and a note of its own**, in its row (`ConnectionRow` in `project/Connect.tsx`), and either end can change them. `PATCH /api/connections/ID` takes `{ role, note, was: { role, note } }` in the same way. A note has at most 4,000 characters.
+- **Claude is told the text once** (`shared` in `src/lib/connections.ts`). It stood beside each project and was cut there, so with six services Claude read its first words six times and its end never.
+
+| Where Claude reads it | How much |
+| --- | --- |
+| The prompt and `phd_briefing` | 4,000 characters, as a quote: a heading in it must not end the list of the projects |
+| The brief at a session start | 600 characters, on one line |
+| `phd_project_context` | 6,000 characters, in `group.description`. A longer text would cost Claude the list of the projects |
+
 ## On a small screen
 
 The table turns into one block for each service when it has less than 860px. It goes by its own width and not by that of the window, because the sidebar takes 240px, 64px or nothing. It does not scroll inside itself, as other tables do: the list of accounts opens in it and would be cut off.
@@ -66,4 +81,5 @@ An address and a folder break behind a slash (`Place`). The columns may break an
 
 - `test/appAccounts.test.ts` tries the ways around the rules: a report with another address, another app's name, a computer without the app, a member, a key, a guest, an account of another server, a deleted account, a project from before.
 - `test/services.test.ts` holds what the rows say, `test/pageReads.test.ts` what they read.
+- `test/staleSaves.test.ts` saves the text and a note from an older page, `test/connections.test.ts` holds what Claude is told of them.
 - `test/storeSuite.ts` saves, changes and deletes accounts of apps on all databases, also while the release before saves the same project. `test/backupRestore.test.ts` takes them through a backup.

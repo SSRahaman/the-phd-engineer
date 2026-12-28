@@ -2,7 +2,7 @@ import { getStore, getObjectStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { assetFolder } from "@/lib/assetKey";
 import { fileHeaders } from "@/lib/contentType";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 /** The page shows this as it is. */
@@ -33,6 +33,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const asset = await store.getAsset(id);
   if (!asset) return fail(DELETED, 404);
   const b = await readJson<{ tags?: string[]; folder?: string }>(req);
+  const wrong = notText(b, "folder"); if (wrong) return wrong;
 
   if (b.folder !== undefined) {
     const folder = assetFolder(b.folder) || "assets";

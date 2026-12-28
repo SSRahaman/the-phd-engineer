@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, projectGone, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson, actorOf } from "@/lib/api";
 import { entriesOf, newestFirst, scopeOf } from "@/lib/appScope";
 import { memoryInForce } from "@/lib/projectMemory";
 
@@ -27,6 +27,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ content?: string; author?: string; app?: string }>(req);
+  const wrong = notText(b, "content", "author", "app"); if (wrong) return wrong;
   if (!b.content) return fail("content is required");
   const actor = (b.author || actorOf(req)).slice(0, 80);
   const m = await (await getStore()).addMemory({ projectId: id, content: b.content.slice(0, 20000), author: actor, appRef: b.app ?? null });

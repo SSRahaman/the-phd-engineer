@@ -631,7 +631,8 @@ export interface DataStore {
   listGroups(): Promise<ProjectGroupWithMembers[]>;
   getGroup(id: string): Promise<ProjectGroupWithMembers | null>;
   createGroup(input: { name: string; description?: string | null }): Promise<ProjectGroup>;
-  updateGroup(id: string, patch: Partial<Pick<ProjectGroup, "name" | "description">>): Promise<ProjectGroup | null>;
+  /** With `was`, the text the edit started from, it throws `StaleDoc` when the group has another one by now. */
+  updateGroup(id: string, patch: Partial<Pick<ProjectGroup, "name" | "description">>, was?: { description: string }): Promise<ProjectGroup | null>;
   deleteGroup(id: string): Promise<void>;
 
   // project cloud memory
@@ -689,7 +690,8 @@ export interface DataStore {
   /** Connections OWNED by this project's apps (optionally one app), plus the ones pointing AT it. */
   listAppConnections(projectId: string, app?: string | null): Promise<AppConnectionView[]>;
   addAppConnection(input: { projectId: string; appRef: string; connectedId: string; connectedApp?: string | null; role?: string | null; note?: string | null }): Promise<AppConnection>;
-  updateAppConnection(id: string, patch: { role?: string | null; note?: string | null }): Promise<AppConnection | null>;
+  /** With `was`, the words the edit started from, it throws `StaleDoc` when the connection holds others by now. */
+  updateAppConnection(id: string, patch: { role?: string | null; note?: string | null }, was?: { role?: string; note?: string }): Promise<AppConnection | null>;
   deleteAppConnection(id: string): Promise<void>;
 
   /** `id`: chosen by the caller. One that is taken is refused (`isTaken`). */

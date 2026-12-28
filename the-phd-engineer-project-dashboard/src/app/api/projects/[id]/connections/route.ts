@@ -2,7 +2,7 @@ import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { knownApps } from "@/lib/deviceData";
 import { cleanText } from "@/lib/sanitize";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -37,6 +37,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const b = await readJson<{ app?: string; connectedId?: string; connectedApp?: string; role?: string; note?: string }>(req);
+  const wrong = notText(b, "app", "connectedId", "connectedApp", "role", "note"); if (wrong) return wrong;
 
   const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);

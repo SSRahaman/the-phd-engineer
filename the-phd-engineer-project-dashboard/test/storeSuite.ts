@@ -517,6 +517,17 @@ export function storeSuite(h: StoreHarness): void {
     }
   });
 
+  t("a project that gets another name and account while somebody deletes it comes back with them (#card1675)", async (store, driver) => {
+    const { id } = await store.createProject({ name: "Atlas", slug: "atlas" });
+    await new RowStore(beforeWrite(driver, () => store.updateProject(id, { name: "Harbour", forgeCredentialId: "account-2" }))).deleteProject(id);
+    assert.equal(await store.getProject(id), null);
+    const [entry, ...others] = await store.listTrash();
+    assert.deepEqual([entry.label, others], ["Harbour", []]);
+    await store.restoreTrash(entry.id);
+    const back = (await store.getProject(id))!;
+    assert.deepEqual([back.name, back.forgeCredentialId, (await store.listBoards(id)).map((b) => b.title)], ["Harbour", "account-2", ["Harbour board"]]);
+  });
+
   t("a card that comes into the last lane of a board while it is deleted is in the Bin, and comes back after its lane", async (store, driver) => {
     const board = (await store.createBoard({ title: "Spike" })).id, [last, ...others] = await store.listColumns(board);
     for (const lane of others) await store.deleteColumn(lane.id);
@@ -725,6 +736,40 @@ export function storeSuite(h: StoreHarness): void {
     assert.equal((await store.listCheatsheets(project.id)).length, 1);
     assert.deepEqual((await store.listFolders(project.id)).map((f) => f.path).sort(), folders.map((f) => f.path).sort());
     assert.deepEqual(await store.listTrash(), [], "a restored entry leaves the bin");
+  });
+
+  t("the text of a group and the words of a connection are not replaced by someone who has not seen the latest ones (#card1673)", async (store) => {
+    const g = await store.createGroup({ name: "Shop" }), [bench, phone] = [await store.createProject({ name: "Bench", slug: "bench" }), await store.createProject({ name: "Phone", slug: "phone" })];
+    const link = await store.addAppConnection({ projectId: bench.id, appRef: "shop", connectedId: phone.id, role: "Client", note: "" });
+    for (const [save, held] of [
+      [(text: string | null, was?: string) => store.updateGroup(g.id, { description: text }, was === undefined ? undefined : { description: was }), async () => (await store.getGroup(g.id))!.description],
+      [(note: string | null, was?: string) => store.updateAppConnection(link.id, { note }, was === undefined ? undefined : { note: was }), async () => (await store.listAppConnections(bench.id))[0].note],
+    ] as const) {
+      await save("mine", "");
+      await save("mine", "");                                          // the answer to the first one was lost
+      await assert.rejects(save("of another tab", ""), StaleDoc);
+      const both = await Promise.allSettled([save("of Claude", "mine"), save("of a person", "mine")]);
+      assert.deepEqual(both.map((r) => r.status).sort(), ["fulfilled", "rejected"], "two edits that began with the same text: one is refused");
+      await save(null, (await held())!);
+      assert.equal(await held(), null);
+      await save("written on the empty page", "");
+      await save("from a tab that names no text");
+      assert.equal(await held(), "from a tab that names no text");
+    }
+    await assert.rejects(store.updateAppConnection(link.id, { role: "Backend", note: "both" }, { role: "Website", note: "from a tab that names no text" }), StaleDoc);
+    assert.equal((await store.updateAppConnection(link.id, { role: "Backend", note: "both" }, { role: "Client", note: "from a tab that names no text" }))!.role, "Backend");
+    assert.deepEqual([await store.updateGroup("gone", { description: "x" }, { description: "" }), await store.updateAppConnection("gone", { note: "x" }, { note: "" })], [null, null]);
+  });
+
+  t("under a key that cannot be, a read finds nothing and a write is refused (#card1675)", async (store, driver) => {
+    const { id } = await store.createProject({ name: "Atlas", slug: "atlas" }), strange = ["", "a/b", ".", "..", "__x__", "x".repeat(1_600)];
+    for (const key of strange) {
+      assert.deepEqual([await driver.get("projects", key), await store.getProject(key), await store.getProjectInfo(key)], [null, null, null], key.slice(0, 9));
+      if (driver.backend === "memory") continue;    // it is empty at every start, so nothing has to move from it to another database
+      await assert.rejects(driver.write([{ op: "insert", table: "projects", row: { id: key } }]), /cannot be used as a projects key|without a id/, key.slice(0, 9));
+    }
+    assert.deepEqual((await driver.find("projects", { id: [...strange, id] })).map((r) => r.id), [id], "the others of a list are found");
+    assert.deepEqual(await driver.find("projects", { id: strange }), []);
   });
 
   t("what was deleted before its project stays in the Bin, waits for the project and comes back after it", async (store, driver) => {

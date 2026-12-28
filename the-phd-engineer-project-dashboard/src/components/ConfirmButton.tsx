@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
+import { keepFocus } from "./ui/keepFocus";
 
 /*
   The house confirm for a destructive click — the replacement for `window.confirm`, which
@@ -13,8 +14,8 @@ import type { CSSProperties, ReactNode } from "react";
   >>> The confirm step is the ONE place solid danger appears (`.btn-danger-solid`), and focus
   lands on Cancel: a second Enter must never be what destroys something.
 
-  >>> Answered with Cancel or Escape, the button takes the focus back. It is a new button then, so it does that
-  itself (`autoFocus`). Without it the next Tab began at the top of the page.
+  >>> Answered, the button takes the focus back. It is a new button then, so it does that itself. After a yes it often
+  comes switched off, and its row goes away: `keepFocus` waits, or hands on to the row beside it (#card1677).
 */
 export function ConfirmButton({
   onConfirm, question, confirmLabel = "Yes", className = "btn btn-ghost", style, title, disabled, children, "aria-label": ariaLabel,
@@ -30,14 +31,15 @@ export function ConfirmButton({
   children: ReactNode;
 }) {
   const [armed, setArmed] = useState(false);
-  const [refused, setRefused] = useState(false);
-  const no = () => { setRefused(true); setArmed(false); };
-  if (!armed) return <button type="button" autoFocus={refused} className={className} style={style} title={title} disabled={disabled} aria-label={ariaLabel} onClick={() => setArmed(true)}>{children}</button>;
+  const answered = useRef(false);
+  const button = useCallback((el: HTMLButtonElement | null) => { if (el && answered.current) { answered.current = false; keepFocus(el); } }, []);
+  const answer = (yes: boolean) => { answered.current = true; setArmed(false); if (yes) onConfirm(); };
+  if (!armed) return <button ref={button} type="button" className={className} style={style} title={title} disabled={disabled} aria-label={ariaLabel} onClick={() => setArmed(true)}>{children}</button>;
   return (
-    <span className="cluster" role="group" aria-label={question} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); no(); } }}>
+    <span className="cluster" role="group" aria-label={question} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); answer(false); } }}>
       <span className="meta">{question}</span>
-      <button type="button" className="btn btn-sm btn-danger-solid" onClick={() => { setRefused(false); setArmed(false); onConfirm(); }}>{confirmLabel}</button>
-      <button type="button" className="btn btn-sm" autoFocus onClick={no}>Cancel</button>
+      <button type="button" className="btn btn-sm btn-danger-solid" onClick={() => answer(true)}>{confirmLabel}</button>
+      <button type="button" className="btn btn-sm" autoFocus onClick={() => answer(false)}>Cancel</button>
     </span>
   );
 }
