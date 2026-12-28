@@ -70,6 +70,9 @@ test("no button makes a tab, a page or a tag more than a note holds, and the pag
   await go(() => get(tag, "the field for a tag").props.onAdd("last"));
   assert.match(words(), /A note takes up to 20 tags\./);
   assert.equal(find(tag), undefined);
+  // The keyboard goes on to the sentence. It went to the last tag, and one more Enter took that tag away.
+  const full = get((el) => el.type === "span" && [el.props.children].flat().includes(" tags."), "the sentence").props;
+  assert.deepEqual([typeof full.ref, full.tabIndex], ["function", -1]);
   await go(() => get(saying("Tab"), "a new tab").props.onClick({ currentTarget: { focus() {} } }));
   assert.match(words(), /A note takes up to 20 tabs\./);
   assert.equal(find(saying("Tab")), undefined);

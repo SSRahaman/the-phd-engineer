@@ -16,11 +16,13 @@ export function TagField({ label, onAdd }: { label: string; onAdd: (tag: string)
     if (await onAdd(typed)) setTag("");
     setBusy(false);
   }
-  return <input className="tag-input" aria-label={label} placeholder="Add tag" value={tag} readOnly={busy} onChange={(e) => setTag(e.target.value)} onBlur={() => void add()}
+  return <input className="tag-input" aria-label={label} placeholder="Add tag" value={tag} readOnly={busy} onChange={(e) => setTag(e.target.value)}
+    // Another window in front is "blur" too. The field still has the keyboard of this page then, and half a word is no tag.
+    onBlur={(e) => { if (document.activeElement !== e.currentTarget) void add(); }}
     onKeyDown={(e) => {
       if (e.key !== "Enter") return;
       e.preventDefault();
-      keepFocus(e.currentTarget);     // with the last tag that fits, the field goes away
+      keepFocus(e.currentTarget);     // with the last tag that fits, the field goes away. What stands there then is `ref={takeFocus}`
       void add();
     }} />;
 }

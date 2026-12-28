@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { failure, refusal, type Reply } from "../src/components/board/api";
 import { PROJECT_GONE } from "../src/lib/projectGone";
 
@@ -27,4 +28,11 @@ test("a refused text is told with the server's reason and its numbers, and nothi
   assert.equal(why(413, null), "The title was not saved. It is too large to save. Shorten it or remove an image.");
   // The other one gives the server's words alone.
   assert.equal(refusal("The title was not saved.", reply(413, long)), long);
+});
+
+test("what a card says about one of its fields is a sentence: the name of the field is singular (#card1797)", () => {
+  const drawer = readFileSync(new URL("../src/components/board/CardDrawer.tsx", import.meta.url), "utf8");
+  const names = [...drawer.matchAll(/patch\(.*, "(The [^"]+)"\)/g)].map((m) => m[1]);
+  assert.ok(names.length >= 5, "each one is followed by \"was not saved.\"");
+  assert.deepEqual(names.filter((n) => /^The \w+s\b/.test(n)), []);
 });

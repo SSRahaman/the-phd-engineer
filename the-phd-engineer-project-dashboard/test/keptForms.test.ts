@@ -57,9 +57,15 @@ test("a tag: Enter and leaving the field both take it, and a refused one stays i
   await go(() => field().onKeyDown(key("Enter")));
   assert.deepEqual([asked, field().value], [["shop"], " shop "]);
   takes = true;
-  await go(() => field().onBlur());
+  // The browser says "blur" for the whole window too. The field is then still the one that has the keyboard on this page.
+  const input = {}, page = document as unknown as { activeElement: unknown }, blur = () => go(() => field().onBlur({ currentTarget: input }));
+  page.activeElement = input;
+  await blur();
+  assert.deepEqual([asked, field().value], [["shop"], " shop "], "another window is in front: half a word is no tag");
+  page.activeElement = null;
+  await blur();
   assert.deepEqual([asked, field().value], [["shop", "shop"], ""]);
-  await go(() => field().onBlur());
+  await blur();
   assert.equal(asked.length, 2, "an empty field is no tag");
   await leave();
 });
@@ -162,6 +168,26 @@ test("connecting projects: what they share was refused, and is sent again withou
   await go(() => get(FORM, "the form").props.onSubmit(submit));
   assert.deepEqual(server.sent, [{ method: "PATCH", url: "/api/groups/g1", body: { description: "Old words\n- **Phone app**: One sign-in for both.", was: { description: "Old words" } } }], "the line alone");
   assert.equal(find(FORM), undefined, "all of it is saved");
+  await leave();
+});
+
+test("connecting projects: what they share is written once, also when only the answer was lost", async () => {
+  const group = { id: "g1", ref: "group1", name: "Shop", description: "Old words", members: [] };
+  server.lists["/api/projects"] = [{ id: "p1", name: "Shop", framework: null }, { id: "p2", name: "Phone app", framework: null }];
+  server.lists["/api/projects/p1/connections"] = { connections: [] };
+  server.lists["/api/projects/p1/services?of=group"] = { rows: [] };
+  server.lists["/api/groups/g1"] = group;
+  const { find, get, go, leave } = await shown(ui.ConnectionsPanel, { project: { id: "p1", name: "Shop", groupId: "g1", groupRole: null }, onUpdate() {} });
+  await go(() => get(saying("Connect a project"), "Connect a project").props.onClick());
+  await go(() => get((el) => el.props.placeholder === "Choose a project", "the choice").props.onChange("p2"));
+  await go(() => get((el) => el.props.maxLength === 4000, "the note").props.onChange(typing("One sign-in for both.")));
+  let lost = true;
+  server.answer = (_, url, body) => { if (url === "/api/groups/g1") group.description = String(body.description); return url === "/api/groups/g1" && lost ? null : Response.json({ ok: true }); };
+  await go(() => get(FORM, "the form").props.onSubmit(submit));
+  assert.ok(find(FORM), "the page does not know that it is saved");
+  lost = false;
+  await go(() => get(FORM, "the form").props.onSubmit(submit));
+  assert.deepEqual([group.description, find(FORM)], ["Old words\n- **Phone app**: One sign-in for both.", undefined]);
   await leave();
 });
 

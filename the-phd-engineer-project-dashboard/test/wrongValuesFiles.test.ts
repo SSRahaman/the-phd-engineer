@@ -22,7 +22,7 @@ refuses([
   ["a project under another name", "PATCH", "attachments/[id]", "picture", { project: "BENCH" }, DONE],
 
   // The answer was "ok", and the file had left its folder for "assets".
-  ["a move into a folder without a usable sign", "PATCH", "assets/[id]", "logo", { folder: "***" }, /^A folder name is required \(letters, numbers, - _ \/\)\. Nothing was saved\.$/],
+  ["a move into a folder without a usable sign", "PATCH", "assets/[id]", "logo", { folder: "***" }, /^Give the folder a name with letters or digits\. Nothing was saved\.$/],
   ["a move into an empty folder", "PATCH", "assets/[id]", "logo", { folder: " " }, SAVED],
   ["an upload into a folder without a usable sign", "POST", "projects/[id]/assets", "bench", "x", SAVED, "?name=a.png&folder=***"],
   ["an upload into a folder with a long name", "POST", "projects/[id]/assets", "bench", "x", /^The folder name is too long: 121 characters, and 120 is the most\. Nothing was saved\.$/, `?name=a.png&folder=${"a".repeat(121)}`],
@@ -47,6 +47,7 @@ refuses([
   ["an earlier text that is no text", "POST", "drive/doc", "none", { name: "plan", content: "My words", was: ["Older words"] }, /^was must be a text\. Nothing was saved\.$/],
   ["an earlier text that is no text", "PUT", "resources/[code]", "product", { markdown: "My words", was: 5 }, /^was must be a text\. Nothing was saved\.$/],
   ["a name of spaces", "PATCH", "drive/[id]", "none", { name: "  " }, /^The name is empty\. Nothing was saved\.$/],
+  ["a folder's name of signs only, which leaves nothing", "POST", "projects/[id]/folders", "site", { path: "&&&" }, /^Give the folder a name with letters or digits\. Nothing was saved\.$/],
   ["a folder's name that is too long", "POST", "drive/folder", "none", { name: "n".repeat(161) }, /^The name is too long: 161 characters, and 160 is the most\. Nothing was saved\.$/],
   ["a file's name that is too long with its ending", "POST", "drive/doc", "none", { name: "n".repeat(159), content: "Words" }, /^The name is too long: 162 characters, and 160 is the most\. Nothing was saved\. Its ending \.md counts too\.$/],
 
