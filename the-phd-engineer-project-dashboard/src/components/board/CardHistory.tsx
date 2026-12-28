@@ -29,7 +29,7 @@ export function CardHistory({ moves, failed }: { moves: CardMove[] | undefined; 
                 : m.kind === "edit" ? m.note || "Edited"
                 : "Feedback"}
             </span>
-            <span className="meta">{actorName(m.by)} · <RelativeTime iso={m.createdAt} /></span>
+            <span className="meta">{actorName(m.by, m.person)} · <RelativeTime iso={m.createdAt} /></span>
           </div>
           {/* A move's remark and a piece of feedback are rich text; an edit's note IS its heading. */}
           {m.note && (m.kind === "move" || m.kind === "feedback") && (

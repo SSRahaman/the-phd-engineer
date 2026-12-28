@@ -97,6 +97,8 @@ To just leave a comment, use **Save feedback**. To bring back completed work, op
 
 **Can’t find the card?** Select **All**, clear **Search cards** and check the other lanes. The **History** inside a card shows recent moves.
 
+**Who did it?** Each line of **History** says so at its right end: **You**, **Claude**, or the name of a colleague. [See who did something](10-access.md#see-who-did-something) says where else you find this.
+
 ---
 
 [← Previous](01-start.md)  ·  [Contents](README.md)  ·  [Next · Use different GitHub accounts for different projects →](03-github.md)

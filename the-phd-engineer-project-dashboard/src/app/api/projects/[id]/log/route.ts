@@ -1,13 +1,15 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, projectGone, notText, readJson } from "@/lib/api";
+import { json, fail, guard, personOf, projectGone, readJson, notText } from "@/lib/api";
+import { readPrincipal } from "@/lib/auth/principal";
+import { withNames } from "@/lib/whoDidIt";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/** List a project's AI/human working log (newest first). */
-export async function GET(_req: Request, ctx: Ctx) {
+/** List a project's AI/human working log (newest first). `person` names who asked when that is not the reader. */
+export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
-  return json(await (await getStore()).listLog(id));
+  return json(await withNames(readPrincipal(req), await (await getStore()).listLog(id), (e) => [e.actor, e.createdAt]));
 }
 
 /*
@@ -36,7 +38,7 @@ export async function POST(req: Request, ctx: Ctx) {
   if (!b.action) return fail("action is required");
   const actor = canonicalActor(b.actor);
   const sessionId = b.sessionId ? String(b.sessionId).slice(0, 120) : null;
-  const entry = await (await getStore()).addLog({ projectId: id, actor, action: b.action, sessionId });
+  const entry = await (await getStore()).addLog({ projectId: id, actor, personId: personOf(req), action: b.action, sessionId });
   tell({ by: actor, text: b.action.slice(0, 200), area: "log", projectId: id });
   return json(entry, 201);
 }

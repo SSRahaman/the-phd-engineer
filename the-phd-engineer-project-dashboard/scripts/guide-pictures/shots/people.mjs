@@ -24,7 +24,15 @@ const people = {
     const { link } = await app.post("/api/access/invites", { email: "colleague@example.com", role: "member" });
     await app.post("/api/auth/join", { code: new URL(link).searchParams.get("invite"), name: "Sample colleague", password: PASSWORD });
     const phone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
-    await fetch(`${app.base}/api/auth/login`, { method: "POST", headers: { origin: app.base, "content-type": "application/json", "user-agent": phone }, body: JSON.stringify({ email: "owner@example.com", password: PASSWORD }) });
+    const json = { origin: app.base, "sec-fetch-site": "same-origin", "content-type": "application/json" };
+    const signIn = (email, headers) => fetch(`${app.base}/api/auth/login`, { method: "POST", headers: { ...json, ...headers }, body: JSON.stringify({ email, password: PASSWORD }) });
+    await signIn("owner@example.com", { "user-agent": phone });
+    // A card on which the colleague, Claude and the owner have each done something. It stays an open one, so the numbers in the last picture stay too.
+    const cookie = (await signIn("colleague@example.com")).headers.getSetCookie().map((c) => c.split(";")[0]).join("; "), card = `/api/cards/${w.cards.link.id}`;
+    const theirs = await fetch(`${app.base}${card}/feedback`, { method: "POST", headers: { ...json, cookie }, body: JSON.stringify({ note: "The link to the map opens an empty page." }) });
+    if (!theirs.ok) throw new Error(`The colleague could not write on the card: ${await theirs.text()}`);
+    await app.patch(card, { toColumnId: w.lanes.Testing, note: "Both links open the right page now." }, { token: w.computers.home.token });
+    await app.post(`${card}/feedback`, { note: "Please try the link at the end of the page too." });
 
     const folder = await app.post("/api/drive/folder", { name: "Website handover", parentId: null });
     for (const [type, targetId] of [["folder", folder.id], ["project", w.site.id]]) await app.post("/api/shares", { type, targetId, email: GUEST });
@@ -53,6 +61,12 @@ const people = {
       name: "access-people", open: "/access?tab=people", size: [560, 620], rewrite: SIGNED_IN,
       marks: [{ target: { control: "Sign-ins", nth: 1 } }, { target: "Turn off" }, { target: { control: "Remove", nth: 1 } }],
       crop: { of: [{ css: "main h1" }, { css: "main [role=tablist]" }, { css: "main ul.list" }], by: 16 },
+    },
+    {
+      name: "who-did-it", open: (w) => `/projects/${w.site.id}?tab=board&card=${w.cards.link.id}`, size: [1040, 720],
+      act: async (s) => { await s.scroll({ text: "History" }); },
+      marks: [{ target: { css: ".history > li:nth-child(1) .meta" } }, { target: { css: ".history > li:nth-child(2) .meta" } }, { target: { css: ".history > li:nth-child(3) .meta" } }],
+      crop: { of: [{ text: "History" }, { css: ".history" }], by: 16 },
     },
     {
       name: "guest-links", open: "/access?tab=guest", size: [640, 620], rewrite: SIGNED_IN, marks: [{ target: "Revoke", number: 2, side: "right" }],

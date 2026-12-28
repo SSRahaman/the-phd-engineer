@@ -189,8 +189,24 @@ export interface ProjectIndex {
  */
 export type CardKind = "task" | "bug";
 export const CARD_KINDS: readonly CardKind[] = ["task", "bug"];
+/**
+ * Whose an entry is, beside the word that says a person or Claude did it (`by`, `actor`, `author`, `addedBy`, `deletedBy`).
+ * >>> RULE: that word stays "you" for every person (#card1676). It decides what counts as a person's own word: what Claude is
+ * told of, what the digest repeats and what the pages count.
+ */
+export interface Signed {
+  /**
+   * The person's account, on the server only (`toCardMove` and its neighbours). It is made of the e-mail address, so it is not
+   * enumerable and no answer holds it. `withNames` (lib/whoDidIt.ts) puts `person` in its place.
+   */
+  readonly personId?: string;
+  /** In an answer: the name of a person who is not the reader, or null when nobody knows who it was. Left out for the reader's own. */
+  person?: string | null;
+}
+/** Who does something. `personId` counts beside "you" only: what Claude does is not the person's, though it uses their sign-in. */
+export interface DoneBy { by: string; personId?: string | null }
 /** A durable per-project memory note (the "project cloud memory"). */
-export interface MemoryEntry {
+export interface MemoryEntry extends Signed {
   /** For a Frappe bench, the app this belongs to. Null = the project/bench as a whole. */
   appRef?: string | null;
   id: string;
@@ -214,7 +230,7 @@ export interface RoadmapItem {
 }
 
 /** A timestamped AI/human working-log entry (project-wise). */
-export interface LogEntry {
+export interface LogEntry extends Signed {
   id: string;
   projectId: string;
   actor: string;   // "ai" | "you" | a name
@@ -224,7 +240,7 @@ export interface LogEntry {
   createdAt: string;
 }
 /** A card awaiting the AI's attention — a human's UAT feedback/rework, with the card's title. */
-export interface HumanFeedback {
+export interface HumanFeedback extends Signed {
   cardId: string;
   cardTitle: string;
   boardId: string;
@@ -308,7 +324,7 @@ export interface Replaced { replaced: boolean }
 export interface Restored { as?: string; atTop?: true }
 
 /** A node in the workspace Drive (a file manager over the ObjectStore). */
-export interface DriveNode {
+export interface DriveNode extends Signed {
   id: string;
   parentId: string | null;   // null = root
   kind: "folder" | "file";
@@ -415,7 +431,7 @@ export function cardEditNote(
  * a column shift (kind "move", carrying the purpose/remarks) or a UAT note (kind
  * "feedback"). `by` = "ai" | "you". Every entry carries `createdAt` — the timestamp.
  */
-export interface CardMove {
+export interface CardMove extends Signed {
   id: string;
   cardId: string;
   kind: "move" | "feedback" | "create" | "edit";
@@ -567,7 +583,7 @@ export interface Purged {
  * with their original ids — it returns to exactly the place it left (same lane + position, same
  * parent, same project), and every reference to it keeps working.
  */
-export interface TrashEntry {
+export interface TrashEntry extends Signed {
   id: string;
   /**
    * What was deleted.
@@ -624,7 +640,7 @@ export interface DataStore {
   setAppAccount(projectId: string, app: string, pair: AppAccount | null): Promise<Project | null>;
   /** Persist what the indexer computed (size, tech, dir tree, features, dep graph) — automation, not hand-edits. */
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
-  deleteProject(id: string): Promise<void>;
+  deleteProject(id: string, who?: DoneBy): Promise<void>;
 
   // project groups — a product/system of related projects that share services
   /** Every group, each with its member projects (id, name, role, framework) attached. */
@@ -638,7 +654,7 @@ export interface DataStore {
   // project cloud memory
   listMemory(projectId: string, app?: string | null): Promise<MemoryEntry[]>;  // live notes only; `app` scopes to one bench app
   listDeletedMemory(projectId: string): Promise<MemoryEntry[]>;    // removed, revivable
-  addMemory(input: { projectId: string; content: string; author: string; appRef?: string | null }): Promise<MemoryEntry>;
+  addMemory(input: { projectId: string; content: string; author: string; personId?: string | null; appRef?: string | null }): Promise<MemoryEntry>;
   deleteMemory(id: string): Promise<void>;                         // soft — sets deleted_at
   reviveMemory(id: string): Promise<MemoryEntry | null>;           // clears deleted_at
 
@@ -647,7 +663,7 @@ export interface DataStore {
   listRoadmap(projectId: string, app?: string | null): Promise<RoadmapItem[]>;
   addRoadmapItem(input: { projectId: string; title: string; detail?: string | null; status?: RoadmapItem["status"]; appRef?: string | null }): Promise<RoadmapItem>;
   setRoadmapStatus(id: string, status: RoadmapItem["status"]): Promise<RoadmapItem | null>;
-  deleteRoadmapItem(id: string): Promise<void>;
+  deleteRoadmapItem(id: string, who?: DoneBy): Promise<void>;
 
   /** Is this thing still there? One row. A memory note that was removed can come back, and counts as gone. */
   isThere(kind: AddedKind, id: string): Promise<boolean>;
@@ -660,7 +676,7 @@ export interface DataStore {
 
   // AI/human working log (project-wise, timestamped, session-stamped)
   listLog(projectId: string, limit?: number): Promise<LogEntry[]>;
-  addLog(input: { projectId: string; actor: string; action: string; sessionId?: string | null }): Promise<LogEntry>;
+  addLog(input: { projectId: string; actor: string; personId?: string | null; action: string; sessionId?: string | null }): Promise<LogEntry>;
   /** Recent human UAT feedback/rework across the project's boards — the human→AI channel. */
   /** `boards` = this project's boards when the caller has read them: finding the cards again costs one billed read each. */
   listHumanFeedback(projectId: string, limit?: number, boards?: BoardInfo[]): Promise<HumanFeedback[]>;
@@ -680,7 +696,7 @@ export interface DataStore {
    * With `textWas`, the text the edit started from, it throws `StaleDoc` when the step holds another one by now.
    */
   updateSopStep(id: string, patch: { text?: string; dirRef?: string | null; skillRef?: string | null }, textWas?: string): Promise<SopStep | null>;
-  deleteSopStep(id: string): Promise<void>;
+  deleteSopStep(id: string, who?: DoneBy): Promise<void>;
 
   // notes (the user's own writing surface, per project · app-scoped)
   listNotes(projectId: string, app?: string | null): Promise<Note[]>;
@@ -692,13 +708,13 @@ export interface DataStore {
   addAppConnection(input: { projectId: string; appRef: string; connectedId: string; connectedApp?: string | null; role?: string | null; note?: string | null }): Promise<AppConnection>;
   /** With `was`, the words the edit started from, it throws `StaleDoc` when the connection holds others by now. */
   updateAppConnection(id: string, patch: { role?: string | null; note?: string | null }, was?: { role?: string; note?: string }): Promise<AppConnection | null>;
-  deleteAppConnection(id: string): Promise<void>;
+  deleteAppConnection(id: string, who?: DoneBy): Promise<void>;
 
   /** `id`: chosen by the caller. One that is taken is refused (`isTaken`). */
   createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }): Promise<Note>;
   /** With `base`, the `updatedAt` the edit started from, it throws `StaleDoc` when the note is another one by now. */
   updateNote(id: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }, base?: string): Promise<Note | null>;
-  deleteNote(id: string): Promise<void>;
+  deleteNote(id: string, who?: DoneBy): Promise<void>;
 
   // the bin — deletes land here; restore puts them back exactly where they were
   /** Newest first. "oldest" turns the order round, for the nightly run that works from the old end. */
@@ -737,11 +753,11 @@ export interface DataStore {
    * Upsert on (projectId, folder, name): re-uploading a file KEEPS its id, bumps updatedAt. `key` names the bytes, which are
    * stored already (`storeFile`). What the file held before is in the Bin then, as a file of its own.
    */
-  upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null; by?: string }): Promise<Asset & Replaced>;
+  upsertAsset(input: { projectId: string; folder: string; name: string; key: string; contentType: string; size: number; appRef?: string | null } & Partial<DoneBy>): Promise<Asset & Replaced>;
   updateAsset(id: string, patch: { tags?: string[] }): Promise<Asset | null>;
   /** Puts an asset into another folder. Its bytes stay where they are. Throws `StaleDoc` when it has changed since `seen`. */
   moveAsset(id: string, toFolder: string, seen: Asset): Promise<Asset | null>;
-  deleteAsset(id: string): Promise<void>;
+  deleteAsset(id: string, who?: DoneBy): Promise<void>;
   setProjectLogo(projectId: string, assetId: string | null): Promise<Project | null>;
   setProjectPalette(projectId: string, palette: PaletteColor[]): Promise<Project | null>;
 
@@ -772,7 +788,7 @@ export interface DataStore {
   getDoc(id: string): Promise<Doc | null>;
   createDoc(input: DocSyncFields & { syncId?: string; projectId: string; kind: "dev" | "user"; title: string; content: string; appRef?: string | null }): Promise<Doc>;
   updateDoc(id: string, patch: DocSyncFields & { title?: string; content?: string }, expectedUpdatedAt?: string): Promise<Doc | null>;
-  deleteDoc(id: string, expectedUpdatedAt?: string): Promise<void>;
+  deleteDoc(id: string, expectedUpdatedAt?: string, who?: DoneBy): Promise<void>;
 
   // Drive — a workspace file manager (folders + files) over the ObjectStore
   listDrive(parentId: string | null): Promise<DriveNode[]>;
@@ -787,13 +803,13 @@ export interface DataStore {
   freeDriveName(parentId: string | null, name: string): Promise<string>;
   drivePath(id: string): Promise<DriveNode[]>;               // breadcrumb: root → node
   driveSubtree(id: string): Promise<DriveNode[]>;            // node + all descendants (recursive delete)
-  createDriveFolder(input: { parentId: string | null; name: string; color?: string | null; addedBy?: string }): Promise<DriveNode>;
+  createDriveFolder(input: { parentId: string | null; name: string; color?: string | null; addedBy?: string; personId?: string | null }): Promise<DriveNode>;
   /** As `upsertAsset`, on (parentId, name). Throws "FOREIGN KEY constraint failed" when the folder is gone (`intoFolder`, lib/api.ts). */
-  upsertDriveFile(input: { parentId: string | null; name: string; key: string; contentType: string; size: number; addedBy?: string }): Promise<DriveNode & Replaced>;
+  upsertDriveFile(input: { parentId: string | null; name: string; key: string; contentType: string; size: number; addedBy?: string; personId?: string | null }): Promise<DriveNode & Replaced>;
   /** New bytes for this one file, whatever its name and folder are now. The caller deletes the older ones. Throws `StaleDoc` when it has changed since `seen`. */
   editDriveFile(seen: DriveNode, next: { key: string; contentType: string; size: number }): Promise<DriveNode | null>;
   updateDriveNode(id: string, patch: { name?: string; color?: string | null; parentId?: string | null }): Promise<DriveNode | null>;
-  deleteDriveNode(id: string): Promise<void>;
+  deleteDriveNode(id: string, who?: DoneBy): Promise<void>;
 
   // boards + columns + cards (kanban)
   listBoards(projectId?: string): Promise<Board[]>;
@@ -809,13 +825,13 @@ export interface DataStore {
   createBoard(input: { projectId?: string | null; title: string }): Promise<Board>;
   /** Rename a board (its title). Returns null when the board does not exist. */
   updateBoard(id: string, patch: { title: string }): Promise<Board | null>;
-  deleteBoard(id: string): Promise<void>;
+  deleteBoard(id: string, who?: DoneBy): Promise<void>;
 
   createColumn(input: { boardId: string; title: string; color?: string | null; kind?: string | null }): Promise<BoardColumn>;
   renameColumn(id: string, title: string): Promise<BoardColumn | null>;
-  deleteColumn(id: string): Promise<void>;
+  deleteColumn(id: string, who?: DoneBy): Promise<void>;
 
-  createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[]; appRef?: string | null; kind?: CardKind | null; priority?: string | null; by?: string }): Promise<Card>;
+  createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[]; appRef?: string | null; kind?: CardKind | null; priority?: string | null } & Partial<DoneBy>): Promise<Card>;
   getCard(id: string): Promise<Card | null>;
   /**
    * >>> A card's `appRef` IS patchable, unlike every other app-scoped entity (an item's, a note's
@@ -827,7 +843,7 @@ export interface DataStore {
    * is written and StaleDoc is thrown. Not the card's `updatedAt`: that changes with every move.
    * What is there already is no conflict: a save whose answer was lost is sent again.
    */
-  updateCard(id: string, patch: CardPatch, by?: string, was?: CardWas): Promise<Card | null>;
+  updateCard(id: string, patch: CardPatch, by?: string | DoneBy, was?: CardWas): Promise<Card | null>;
   /**
    * Move a card to a column at a position — the drag-and-drop primitive.
    * A cross-column move records a 'move' history row (its purpose/remarks + who).
@@ -836,10 +852,10 @@ export interface DataStore {
    * With `from`, the lane the caller saw the card in, it throws `StaleDoc` when the card is in another one, or is
    * written by someone else at the same moment.
    */
-  moveCard(id: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; by?: string; from?: string }): Promise<Card | null>;
-  deleteCard(id: string): Promise<void>;
+  moveCard(id: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; from?: string } & Partial<DoneBy>): Promise<Card | null>;
+  deleteCard(id: string, who?: DoneBy): Promise<void>;
   /** Append a UAT note to a card's trail (kind 'feedback'). The human carve-out. */
-  addCardFeedback(input: { cardId: string; note: string; by?: string }): Promise<CardMove | null>;
+  addCardFeedback(input: { cardId: string; note: string } & Partial<DoneBy>): Promise<CardMove | null>;
   /** A card's full lifecycle trail (moves + feedback), newest first. */
   listCardMoves(cardId: string): Promise<CardMove[]>;
 

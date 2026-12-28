@@ -59,6 +59,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `storeFile.ts` · `fileName.ts` | how a file of the Drive or of a project gets its bytes and its name: each version under a storage name of its own, the next free name (ADR-023), and how a typed word is compared with a name |
 | `files.ts` · `attachments.ts` · `assetKey.ts` | the Files list, where each upload is used, deleting, retention and the nightly clean-up. Its rules: `Files.md` in `phd documentation/dev documentation` |
 | `fileList.ts` (shared) | a file as the list shows it, when it counts as unused, and the filters. The server's whole answer and the page are built from the same functions |
+| `whoDidIt.ts` | who did something, for whoever reads it: You, Claude, or the name of a colleague. Everything with an author answers through it. Its rules: `Who did it.md` in `phd documentation/dev documentation` |
 | `bin.ts` | deleting for good, by hand and at night. Lists every table, collection and folder with what happens to it when a project goes: a new one gets its line here |
 | `connections.ts` · `frappeApps.ts` · `projectPaths.ts` | links between projects; Frappe app facts; which folder a project's code is in |
 | `appApi.ts` · `appApiText.ts` (shared) | what the Frappe apps of a project offer, functions and DocTypes: cleaned, kept for each branch, compared with the last list, and told to the connected projects · the words for it, for the page and for Claude. Its rules: `What a Frappe app offers.md` in `phd documentation/dev documentation` |

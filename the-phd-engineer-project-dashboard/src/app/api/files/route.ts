@@ -1,4 +1,4 @@
-import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { caller, doneBy, fail, json, readJson, withBody } from "@/lib/api";
 import { publish } from "@/lib/live";
 import { deleteFiles, housekeepingIfDue, listFileInfo, listFiles, UsageUnknown } from "@/lib/files";
 import type { FileKind } from "@/lib/fileList";
@@ -25,12 +25,12 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   if (q.get("list") === "1") {
     if (q.get("unused") === "1") return fail("list=1 does not look up where files are used, so it cannot say which are unused.");
-    return json(await listFileInfo(q.get("project")));
+    return json(await listFileInfo(q.get("project"), p));
   }
   housekeepingIfDue();
   const kind = KINDS.find((k) => k === q.get("kind")) ?? null;
   try {
-    return json(await listFiles({ project: q.get("project"), kind, q: q.get("q"), unused: q.get("unused") === "1", limit: Number(q.get("limit")) || undefined }));
+    return json(await listFiles({ project: q.get("project"), kind, q: q.get("q"), unused: q.get("unused") === "1", limit: Number(q.get("limit")) || undefined }, p));
   } catch (e) {
     if (e instanceof UsageUnknown) return fail(e.message, 503);
     throw e;
@@ -43,7 +43,7 @@ export async function DELETE(req: Request) {
   return withBody(async () => {
     const body = await readJson<{ ids?: unknown; force?: unknown }>(req);
     let r;
-    try { r = await deleteFiles(body.ids, body.force === true); } catch (e) {
+    try { r = await deleteFiles(body.ids, body.force === true, doneBy(req)); } catch (e) {
       if (e instanceof UsageUnknown) return fail(e.message, 503);
       throw e;
     }

@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -17,6 +17,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  await (await getStore()).deleteColumn(id);
+  await (await getStore()).deleteColumn(id, doneBy(req));
   return json({ ok: true });
 }

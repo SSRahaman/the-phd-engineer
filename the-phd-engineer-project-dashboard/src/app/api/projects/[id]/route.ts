@@ -8,7 +8,7 @@ import { benchRoot } from "@/lib/projectPaths";
 import { withoutEndSlashes } from "@/lib/longText";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
-import { json, fail, guard, principalOf, notText, readJson } from "@/lib/api";
+import { doneBy, json, fail, guard, principalOf, readJson, notText } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -175,6 +175,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  await (await getStore()).deleteProject(id);
+  await (await getStore()).deleteProject(id, doneBy(req));
   return json({ ok: true });
 }

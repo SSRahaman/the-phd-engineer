@@ -217,10 +217,11 @@ test("folder links cannot reach parents, siblings, moved files or deleted folder
   const parent=await store.createDriveFolder({name:"Private",parentId:null});
   const root=await store.createDriveFolder({name:"Shared",parentId:parent.id});
   const child=await store.createDriveFolder({name:"Sub",parentId:root.id});
-  const node=await store.upsertDriveFile({key:"drive/doc-1",name:"doc.md",parentId:child.id,contentType:"text/markdown",size:4});
+  const node=await store.upsertDriveFile({key:"drive/doc-1",name:"doc.md",parentId:child.id,contentType:"text/markdown",size:4,addedBy:"you",personId:"member-1"});
   await getObjectStore().put(node.objectKey!,"TEST","text/markdown");
   const link=await grant("folder",root.id);
-  assert.doesNotMatch(await (await view(link+"&folder="+child.id)).text(),/Private|objectKey|addedBy/);
+  // Nor who added it: a guest is told nothing about the people of the workspace (#card1676).
+  assert.doesNotMatch(await (await view(link+"&folder="+child.id)).text(),/Private|objectKey|addedBy|"you"|person|member-1/);
   assert.equal(await (await view(link+"&file="+node.id)).text(),"TEST");
   assert.equal((await view(link+"&folder="+parent.id)).status,404);
   await store.updateDriveNode(node.id,{parentId:parent.id});

@@ -53,6 +53,24 @@ A parent folder also covers its subfolders. Existing workspace membership gives 
 
 Signing out browsers, disconnecting an app and revoking a device are separate actions. If you lose a computer, follow [Remove a lost computer](#remove-a-lost-computer). Review **Audit** for unfamiliar activity if that tab is available.
 
+## See who did something
+
+1. Open the card and scroll down to **History**.
+2. Look at the right end of a line. It says who did it, and when.
+
+![The History of a card, with You, Claude and the name of a colleague at the right](screen%20shots/who-did-it.webp)
+
+| You read | It was |
+| --- | --- |
+| **You** | You yourself |
+| A name | The colleague with this name |
+| **Claude** | Claude, also when it worked on your computer |
+| **A person** | Somebody of this workspace, but the dashboard does not know who. It keeps that since 28 December 2026 |
+
+You find the same in these places: **Home** under **Recent activity**, a project under **Activity** and under **Knowledge → Memory**, the [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin), the [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) and [Files](https://phd-engineer-322707862847.asia-south1.run.app/files). A guest does not see any of it.
+
+If nobody else ever used the workspace, every line says **You** or **Claude**. When the owner removes a person, the lines of that person stay and keep the name.
+
 ## Pause just one computer
 
 1. Open [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices) and choose **Mark offline** beside the computer. Check its name first.

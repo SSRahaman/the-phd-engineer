@@ -1,6 +1,7 @@
 "use client";
 import type { LogEntry } from "@/lib/store/types";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
+import { actorName } from "../board/model";
 import { useLive } from "@/lib/useLive";
 import { EmptyState } from "../ui/EmptyState";
 import { LoadFailed } from "../ui/LoadFailed";
@@ -35,7 +36,7 @@ export function ActivityTab({ projectId }: { projectId: string }) {
               <li key={e.id} className="row is-top">
                 <div className="row-main">
                   <span className="row-meta">
-                    <span className="log-who">{IS_CLAUDE.test(actor) ? "Claude" : actor === "you" ? "You" : actor}</span>
+                    <span className="log-who">{IS_CLAUDE.test(actor) ? "Claude" : actorName(actor, e.person)}</span>
                     <RelativeTime iso={e.createdAt} />
                   </span>
                   <MarkdownViewer value={e.action} rich className="scroll-box" />

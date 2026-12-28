@@ -208,6 +208,15 @@ Then open the card, choose **Add description**, write what should happen when it
 
 ![A card in UAT, with the box under Review, its buttons and the note from Claude under History](/guide/check-card.webp)
 
+### See who did something
+
+1. Open the card and scroll down to **History**.
+2. Look at the right end of a line. It says who did it, and when.
+
+![The History of a card, with You, Claude and the name of a colleague at the right](/guide/who-did-it.webp)
+
+**You** is what you did yourself, and a colleague is shown by name. **A person** means that the dashboard does not know who it was: it keeps that since 28 December 2026. **Home**, **Activity**, **Memory**, the **Bin**, the **Drive** and **Files** say it in the same way.
+
 ### Good to know
 
 - An open board does not change by itself when Claude works on it. Switch to another tab or app and come back, or choose **Refresh**. Your search and filters stay as they are.
@@ -1671,7 +1680,7 @@ Open **Access** and choose the tab. On a phone, swipe the tabs sideways to see t
 
 | Tab in Access | What you can stop there |
 |---|---|
-| **People** | A person. **Sign-ins** shows their browsers, computers and tokens. **Turn off** signs them out everywhere, and they cannot sign in until you choose **Turn on**. **Remove** deletes the account |
+| **People** | A person. **Sign-ins** shows their browsers, computers and tokens. **Turn off** signs them out everywhere, and they cannot sign in until you choose **Turn on**. **Remove** deletes the account. What the person did stays, with their name |
 | **Browser sessions** | A browser where you are signed in |
 | **Devices** | A computer that uses \`phd\` |
 | **Connected apps** | A program that signed in through the browser |
@@ -1748,7 +1757,7 @@ It creates the database (Firestore), the file storage (a Cloud Storage bucket), 
 
 Almost everything goes to the **Bin** first: projects, boards, cards, notes, documents, rules and Drive files, also a file that a newer one replaced. To bring something back:
 
-1. Open the [Bin](/bin) and find the name. The line below it says which project it belongs to, or which folder of the Drive.
+1. Open the [Bin](/bin) and find the name. The line below it says which project it belongs to, or which folder of the Drive, and who deleted it.
 2. Choose **Restore** beside it.
 
 ![The Bin with a deleted card and a deleted file, each with its button Restore](/guide/bin-restore.webp)

@@ -668,9 +668,9 @@ button.row-title { text-align: left; }
 .history { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
 .history > li { padding: var(--s-3) 0; }
 .history > li + li { border-top: 1px solid var(--line); }
-.history-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); font-size: var(--text-sm); }
+.history-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px var(--s-3); font-size: var(--text-sm); }
 .history-what { font-weight: 500; min-width: 0; }
-.history-head > .meta { flex: none; }
+.history-head > .meta { min-width: 0; overflow-wrap: anywhere; }
 .history-note { margin-top: var(--s-2); font-size: var(--text-sm); color: var(--ink-2); }
 
 /* Responsive helpers — the only way a component hides something by width. */

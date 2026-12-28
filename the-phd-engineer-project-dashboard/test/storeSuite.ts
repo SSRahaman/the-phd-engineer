@@ -912,6 +912,72 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual(await store.purgeTrash((await store.listTrash())[0].id), { keys: [file.objectKey], projects: [] });
   });
 
+  t("an entry of a person keeps whose it is, one of Claude's does not, and no answer holds it (#card1676)", async (store) => {
+    const p = await store.createProject({ name: "Atlas", slug: "atlas" }), [lane, next] = await store.listColumns((await store.listBoards(p.id))[0].id);
+    type Who = { by: string; personId?: string };
+    const mia: Who = { by: "you", personId: "u_mia" }, claude: Who = { by: "ai", personId: "u_mia" }, before: Who = { by: "you" };
+    /** The word of an entry, and whose it is. What is sent out must not say the second. */
+    const whose = (entries: object[], word: string) => entries.map((e) => {
+      assert.doesNotMatch(JSON.stringify([e, { ...e }]), /u_mia|personId|person_id/);
+      return [(e as Record<string, unknown>)[word], (e as { personId?: string }).personId];
+    });
+
+    const card = await store.createCard({ columnId: lane.id, title: "Checkout", ...mia });
+    await store.updateCard(card.id, { title: "Checkout page" }, mia);
+    await store.moveCard(card.id, next.id, "end", { note: "Go on", ...mia });
+    await store.moveCard(card.id, next.id, "end", { note: "In the same lane", ...mia });
+    await store.addCardFeedback({ cardId: card.id, note: "Good", ...mia });
+    for (const who of [claude, before]) await store.addCardFeedback({ cardId: card.id, note: "Looked at it", ...who });
+    await store.updateCard(card.id, { title: "Checkout" }, "you");
+    const history = [["you", undefined], ["you", undefined], ["ai", undefined], ...Array(5).fill(["you", "u_mia"])];
+    assert.deepEqual(whose(await store.listCardMoves(card.id), "by"), history);
+    assert.deepEqual(whose(await store.listHumanFeedback(p.id), "kind"), [["feedback", undefined], ["feedback", "u_mia"], ["feedback", "u_mia"], ["move", "u_mia"]]);
+
+    for (const [i, { by, personId }] of [mia, claude, before].entries()) {
+      await store.addLog({ projectId: p.id, actor: by, personId, action: "Asked for something" });
+      await store.addMemory({ projectId: p.id, author: by, personId, content: "Rounded up" });
+      await store.createDriveFolder({ parentId: null, name: "Designs " + i, addedBy: by, personId });
+    }
+    const three = [["you", "u_mia"], ["ai", undefined], ["you", undefined]], backwards = [...three].reverse();
+    assert.deepEqual(whose(await store.listLog(p.id), "actor"), backwards);
+    assert.deepEqual(whose(await store.listMemory(p.id), "author"), backwards);
+    assert.deepEqual(whose(await store.listDrive(null), "addedBy").sort(), [...three].sort());
+
+    // A file belongs to whoever added it, also after an edit and a new version by somebody else.
+    const put = (key: string, who: Who) => store.upsertDriveFile({ parentId: null, name: "plan.md", key, contentType: "text/markdown", size: 1, addedBy: who.by, personId: who.personId });
+    const plan = await put("drive/one", mia);
+    assert.deepEqual(whose([plan, (await store.editDriveFile(plan, { key: "drive/two", contentType: "text/markdown", size: 2 }))!, await put("drive/three", claude), (await store.updateDriveNode(plan.id, { name: "plan 2.md" }))!], "addedBy"), Array(4).fill(["you", "u_mia"]));
+
+    // Everything that goes into the Bin says who put it there. Until 28 Dec 2026 all of it was the person's, also what Claude deleted.
+    const app = await store.createProject({ name: "Shop", slug: "shop" }), link = await store.addAppConnection({ projectId: p.id, appRef: "sales", connectedId: app.id, connectedApp: null, role: null, note: null });
+    const things: Record<string, (who: Who) => Promise<unknown>> = {
+      connection: async (who) => store.deleteAppConnection(link.id, who),
+      note: async (who) => store.deleteNote((await store.createNote({ projectId: p.id, title: "Note", content: "" })).id, who),
+      doc: async (who) => store.deleteDoc((await store.createDoc({ projectId: p.id, kind: "dev", title: "Page", content: "" })).id, undefined, who),
+      sop: async (who) => store.deleteSopStep((await store.addSopStep({ projectId: p.id, text: "Read first" })).id, who),
+      roadmap: async (who) => store.deleteRoadmapItem((await store.addRoadmapItem({ projectId: p.id, title: "Later" })).id, who),
+      asset: async (who) => store.deleteAsset((await store.upsertAsset({ projectId: p.id, folder: "docs", name: "logo.png", key: "assets/logo", contentType: "image/png", size: 1 })).id, who),
+      drive: async (who) => store.deleteDriveNode(plan.id, who),
+      card: async (who) => store.deleteCard(card.id, who),
+      column: async (who) => store.deleteColumn(next.id, who),
+      board: async (who) => store.deleteBoard((await store.listBoards(p.id))[0].id, who),
+      project: async (who) => store.deleteProject(p.id, who),
+    };
+    const newest = async () => (await store.listTrash(1))[0];
+    for (const [kind, remove] of Object.entries(things)) {
+      await remove(kind === "note" ? claude : mia);
+      const entry = await newest();
+      assert.deepEqual([entry.kind, ...whose([entry], "deletedBy")[0]], [kind, ...(kind === "note" ? ["ai", undefined] : ["you", "u_mia"])]);
+      if (kind === "card" || kind === "drive") await store.restoreTrash(entry.id);
+    }
+    // What comes back is still theirs.
+    assert.deepEqual(whose(await store.listCardMoves(card.id), "by"), [], "it went with its project");
+    await store.restoreTrash((await newest()).id);
+    for (const kind of ["board", "column"]) await store.restoreTrash((await store.listTrash()).find((e) => e.kind === kind)!.id);
+    assert.deepEqual(whose(await store.listCardMoves(card.id), "by"), history);
+    assert.deepEqual(whose([(await store.getDriveNode(plan.id))!], "addedBy"), [["you", "u_mia"]]);
+  });
+
   t("a file that takes the place of another one keeps its id, and the older one is a file of its own in the Bin (#card1581)", async (store) => {
     const p = await store.createProject({ name: "Atlas", slug: "atlas" }), folder = await store.createDriveFolder({ parentId: null, name: "Designs" });
     for (const [kind, put, all] of [

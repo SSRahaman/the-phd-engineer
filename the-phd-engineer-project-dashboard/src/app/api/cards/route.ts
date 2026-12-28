@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson, actorOf, laneGone } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, doneBy, laneGone, notText } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { backlogLane } from "@/lib/boardLanes";
@@ -53,7 +53,7 @@ export async function POST(req: Request) {
   let card!: Card;
   const gone = await laneGone(async () => card = await store.createCard({
     columnId, title: title.slice(0, 300), body, tags, appRef: app, kind,
-    priority: b.priority && PRIORITIES.has(b.priority) ? b.priority : null, by: actor,
+    priority: b.priority && PRIORITIES.has(b.priority) ? b.priority : null, ...doneBy(req),
   }));
   if (gone) return gone;
   const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;

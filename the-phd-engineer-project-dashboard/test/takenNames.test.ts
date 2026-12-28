@@ -213,7 +213,7 @@ test("a file that cannot be read any more is mended by sending it again (#card16
 test("what a person deleted is still on the page of the Bin after Claude has saved a text 250 times", async () => {
   await store.deleteDriveNode((await saveDoc({ name: "mine.md", content: "a person's words" })).id);
   for (let i = 0; i <= 250; i++) await saveDoc({ name: "status.md", content: `status ${i}` });
-  assert.equal(((await (await bin.GET()).json()) as TrashEntry[]).filter((e) => e.label === "mine.md").length, 1);
+  assert.equal(((await (await bin.GET(new Request("http://localhost/api/trash"))).json()) as TrashEntry[]).filter((e) => e.label === "mine.md").length, 1);
   await clear();
 });
 

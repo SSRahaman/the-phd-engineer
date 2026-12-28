@@ -2,7 +2,7 @@ import { getStore, getObjectStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { assetFolder } from "@/lib/assetKey";
 import { fileHeaders } from "@/lib/contentType";
-import { json, fail, guard, notText, readJson } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 /** The page shows this as it is. */
@@ -59,6 +59,6 @@ export async function PATCH(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  await (await getStore()).deleteAsset(id);
+  await (await getStore()).deleteAsset(id, doneBy(req));
   return json({ ok: true, binned: true });
 }

@@ -39,7 +39,7 @@ test("a stale author cannot overwrite or delete a page and removal records its o
   assert.notEqual(b.version,a.version);
   const changed = await store.getDoc(row.id);
   assert.ok(changed);
-  await removePage(changed,changed.updatedAt);
+  await removePage(changed,changed.updatedAt,{by:"you"});
   assert.equal((await manifest(p.id)).files.length,0);
   assert.ok(await (await getDocStore()).get(deleted(p.id),fileId(p.id,path)));
 });
@@ -64,7 +64,7 @@ test("the page list and the sync status describe the same copies, so an open tab
   await new Promise(r=>setTimeout(r,5));
   await store.updateDoc(row.id,{content:"c"},row.updatedAt);
   seen.push(await stamps());
-  await removePage((await store.getDoc(row.id))!,(await store.getDoc(row.id))!.updatedAt);
+  await removePage((await store.getDoc(row.id))!,(await store.getDoc(row.id))!.updatedAt,{by:"you"});
   assert.equal(await stamps(),seen[0]);
   assert.equal(new Set(seen).size,3);
 });

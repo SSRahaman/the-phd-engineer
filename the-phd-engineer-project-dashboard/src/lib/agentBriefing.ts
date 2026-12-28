@@ -22,6 +22,7 @@ import { listSessions } from "./claude/sessions";
 import { frameworkLabel } from "./frameworks";
 import { hasScope, signInKey, type Principal } from "./auth/principal";
 import type { HumanFeedback, Project, SopStep } from "./store/types";
+import { withNames } from "./whoDidIt";
 
 /**
  * What Claude Code is told about a project — automatically, by the hooks the device agent
@@ -254,20 +255,24 @@ type Shown = HumanFeedback & { also?: number };
 /**
  * Cards accepted one after another without a word, as one note.
  * >>> WHY: an evening of review can accept 300 cards. One line for each of them would keep the one card
- * that was sent back waiting for 150 prompts.
+ * that was sent back waiting for 150 prompts. >>> RULE: whoever accepted them. Two people take turns, and
+ * then the line names nobody (#card1676).
  */
 function acceptedTogether(notes: HumanFeedback[]): Shown[] {
   const out: Shown[] = [];
   for (const f of notes) {
     const last = out.at(-1);
-    if (f.note === ACCEPTED && last?.note === ACCEPTED) out[out.length - 1] = { ...last, createdAt: f.createdAt, also: (last.also ?? 0) + 1 };
+    if (f.note === ACCEPTED && last?.note === ACCEPTED) out[out.length - 1] = { ...last, person: f.person === last.person ? f.person : null, createdAt: f.createdAt, also: (last.also ?? 0) + 1 };
     else out.push(f);
   }
   return out;
 }
 
-const feedbackLine = (f: Shown, max: number): string =>
-  `- on "${oneLine(f.cardTitle, 60)}"${f.also ? ` and ${f.also} more` : ""}: ${oneLine(f.note, max)}`;
+/** `person`: a colleague of the one this Claude works for (whoDidIt.ts). The title gives way to the name: the line may not get longer, or the digest is cut. */
+const feedbackLine = (f: Shown, max: number): string => {
+  const who = f.person ? `${oneLine(f.person, 24)} ` : "";
+  return `- ${who}on "${oneLine(f.cardTitle, 60 - who.length)}"${f.also ? ` and ${f.also} more` : ""}: ${oneLine(f.note, max)}`;
+};
 /** The notes one answer shows, under a heading for the new ones and one for those it repeats. */
 function newsBlocks(news: News, max: number, chars: number, heading: string): string[] {
   const { first, second, more } = shown(news, max);
@@ -315,14 +320,18 @@ export async function promptDigest(projectId: string, opts: Briefed & { app?: st
   const app = opts.app?.trim() || null;
   const [sop, news] = await Promise.all([
     textScope(project, app).then((place) => sopInForce(store, place)),
-    newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, ALL_NOTES)),
+    newsFor(projectId, opts.sessionId ?? null, opts.seenBy ?? null, () => store.listHumanFeedback(projectId, ALL_NOTES).then((notes) => signed(opts.reader, notes))),
   ]);
   await news.told(DIGEST_NOTES);
   return digestOf(project, opts.app === undefined ? undefined : app, sop.all, news);
 }
 
+const signed = (reader: Principal | null = null, notes: HumanFeedback[]) => withNames(reader, notes, (f) => ["you", f.createdAt]);
+
 /** Who is told, and in which session. */
 interface Briefed {
+  /** Whose Claude it is. A note of anybody else is told with their name; absent, nobody is named. */
+  reader?: Principal | null;
   sessionId?: string | null;
   /**
    * From `briefedAs(caller)`: given, the feedback shown now is recorded as seen by that caller in that
@@ -340,7 +349,7 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
 
   const reading = place.then((p) => projectWork(store, projectId, cardScope(p))).catch(() => null);
   let notes: Promise<HumanFeedback[]> | null = null;
-  const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, ALL_NOTES, w?.boards)));
+  const readFeedback = () => (notes ??= reading.then((w) => store.listHumanFeedback(projectId, ALL_NOTES, w?.boards)).then((all) => signed(opts.reader, all)));
   const [sop, memory, work, news, connected, sessions, skills, usedHere, git] = await Promise.all([
     // >>> RULE: no fallback here. An empty list says "this project has no SOP", and the agent would
     // write that over `.phd/SOP.md`. When this read fails the request fails, and the file stays.

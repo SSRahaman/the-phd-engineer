@@ -1,5 +1,6 @@
 import { projectContext } from "@/lib/projectContext";
 import { json, fail } from "@/lib/api";
+import { readPrincipal } from "@/lib/auth/principal";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -17,6 +18,6 @@ export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const asked = new URL(req.url).searchParams, app = asked.get("app");
   if (app && !/^[a-z][a-z0-9_]*$/i.test(app)) return fail("invalid app name", 400);
-  const data = await projectContext(id, app, { list: asked.get("list") === "1" });
+  const data = await projectContext(id, app, { list: asked.get("list") === "1", reader: readPrincipal(req) });
   return data ? json(data) : fail("project not found",404);
 }

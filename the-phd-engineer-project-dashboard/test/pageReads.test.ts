@@ -25,7 +25,7 @@ type Pages = Record<"home" | "boards" | "board" | "project", Page>;
 const STUBS: Record<string, string> = {
   store: "module.exports = globalThis.__pageStores;",
   "server-only": "",
-  "next/headers": "exports.headers = async () => new Headers();",
+  "next/headers": "exports.headers = async () => new Headers(globalThis.__pageHeaders);",
   components: "module.exports = new Proxy({}, { get: () => () => null });",
 };
 const pages = await (async () => {
@@ -44,7 +44,8 @@ const pages = await (async () => {
     plugins: [{ name: "stubs", setup(b) {
       const to = (name: string) => () => ({ path: name, namespace: "stub" });
       b.onResolve({ filter: /(^|\/)store$/ }, to("store"));
-      b.onResolve({ filter: /^@\/components\// }, to("components"));
+      // The model of the board holds no component, only words: with it, a page says who did something.
+      b.onResolve({ filter: /^@\/components\// }, (x) => (x.path === "@/components/board/model" ? undefined : to("components")()));
       b.onResolve({ filter: /^(server-only|next\/headers)$/ }, (a) => ({ path: a.path, namespace: "stub" }));
       b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({ contents: STUBS[a.path], loader: "js" }));
     } }],
@@ -126,6 +127,32 @@ test("Home shows when a finished card was edited or commented on, and still read
   await store.updateCard(id, { title: "Sign in" }, "you");
   assert.equal(await lastOnHome(project), before, "another place in the lane, or a save that changes nothing, is no news");
   assert.equal((await readsOf(() => pages.home.default({}))).by.cards, OPEN);
+});
+
+test("Home names the colleague who asked for something, and says You to the reader (#card1676)", async () => {
+  const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal"), { createUser } = await import("../src/lib/auth/users");
+  Object.assign(process.env, { PHD_AUTH: "required", PHD_SECRET: "test-secret-for-the-pages" });
+  const seen = globalThis as { __pageHeaders?: Record<string, string> };
+  try {
+    const [asha, ravi] = [(await createUser({ email: "asha@example.com", name: "Asha Rao", role: "owner" }))!, (await createUser({ email: "ravi@example.com", name: "Ravi Nair", role: "member" }))!];
+    const store = await stores.getStore();
+    await store.addLog({ projectId: project, actor: "you", personId: asha.id, action: "Asked Claude: Mend the total" });
+    await store.addLog({ projectId: project, actor: "ai", action: "Mended the total" });
+    const activity = async (reader: typeof asha) => {
+      seen.__pageHeaders = { [PRINCIPAL_HEADER]: signPrincipal({ kind: "user", userId: reader.id, name: reader.name, email: reader.email, role: reader.role, scopes: ["read"], tokenId: null, deviceId: null }) };
+      const words: string[] = [];
+      const walk = (node: unknown, inside: boolean): void => {
+        if (Array.isArray(node)) { for (const n of node) walk(n, inside); return; }
+        if (typeof node === "string" && inside) words.push(node);
+        const props = (node as { props?: Record<string, unknown> } | null)?.props;
+        if (props) walk(props.children, inside || props["aria-labelledby"] === "home-activity");
+      };
+      const cost = await readsOf(async () => walk(await pages.home.default({}), false));
+      return { who: words.filter((w) => ["Claude", "You", "Asha Rao"].includes(w)), people: cost.by["x:users"] };
+    };
+    assert.deepEqual(await activity(asha), { who: ["Claude", "You"], people: undefined });
+    assert.deepEqual(await activity(ravi), { who: ["Claude", "Asha Rao"], people: 1 });
+  } finally { delete process.env.PHD_AUTH; delete seen.__pageHeaders; }
 });
 
 /* ── the table of services (#card1611) ─────────────────────────────────────────────────────── */

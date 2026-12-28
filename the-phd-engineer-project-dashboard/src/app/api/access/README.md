@@ -51,6 +51,8 @@ Rules that bind every handler here:
   that one response; only a SHA-256 is stored.
 - **The last owner is permanent.** The final active owner cannot be demoted, disabled or removed —
   a workspace nobody can administer cannot be recovered from inside the app.
+- **Who is removed keeps their name in what they did.** `DELETE users/{id}` writes it into `settings/formerPeople` before the
+  account goes (`keepName` in lib/whoDidIt.ts, #card1676).
 - **The sign-in settings cannot lock the owner out.** `PUT sign-in` is refused (409 `lockout`)
   when no way in that is set up would stay on, or none the owner making the change can use
   (lib/auth/signInSettings.ts). Switching a way in off ends nobody's sign-in.
