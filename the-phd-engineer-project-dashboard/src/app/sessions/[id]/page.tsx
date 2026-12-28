@@ -23,12 +23,11 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const session = await getSession(id);
   if (!session) notFound();
   const store = await getStore();
-  const [marks, project, turns] = await Promise.all([
-    store.listClaudeSessionMarks(),
+  const [[mark], project, turns] = await Promise.all([
+    store.listClaudeSessionMarks([id]),
     session.projectId ? store.getProjectInfo(session.projectId) : null,
     lastTurns(id, FIRST_TURNS),
   ]);
-  const mark = marks.find((m) => m.sessionId === id);
   return (
     <div className="page">
       <SessionView

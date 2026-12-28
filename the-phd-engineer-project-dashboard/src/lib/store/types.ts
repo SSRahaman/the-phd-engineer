@@ -795,7 +795,8 @@ export interface DataStore {
   setIconConfig(input: { projectId: string; scope: IconConfig["scope"]; key: string; assetId: string }): Promise<IconConfig>;
 
   // the person's own marks on `.claude` session transcripts (the folder itself stays read-only)
-  listClaudeSessionMarks(): Promise<ClaudeSessionMark[]>;
+  /** Of every session, or of those in `ids`. */
+  listClaudeSessionMarks(ids?: string[]): Promise<ClaudeSessionMark[]>;
   /** Name a session, or clear the name with `null`/`""`. */
   setClaudeSessionName(sessionId: string, name: string | null): Promise<ClaudeSessionMark | null>;
   /** Star or un-star a session. Independent of its name — either mark keeps the row alive. */

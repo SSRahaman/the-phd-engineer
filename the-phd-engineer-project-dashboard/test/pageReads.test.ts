@@ -130,6 +130,25 @@ test("Home shows when a finished card was edited or commented on, and still read
   assert.equal((await readsOf(() => pages.home.default({}))).by.cards, OPEN);
 });
 
+test("Home calls a conversation as Sessions does, and reads the names of the ones it shows (#card1720)", async () => {
+  const { CLAUDE_SESSIONS } = await import("../src/lib/store/collections"), store = await stores.getStore(), docs = await stores.getDocStore();
+  for (let i = 0; i < 9; i++) {
+    await docs.set(CLAUDE_SESSIONS, `session-${i}`, { projectId: project, title: `Question ${i}`, status: "ended", lastActivityAt: new Date(Date.now() - i * 60_000).toISOString() });
+    await store.setClaudeSessionName(`session-${i}`, i === 1 ? null : `Name ${i}`);
+  }
+  const words: string[] = [];
+  const walk = (node: unknown, inside: boolean): void => {
+    if (Array.isArray(node)) { for (const n of node) walk(n, inside); return; }
+    const props = (node as { props?: Record<string, unknown> } | null)?.props;
+    if (props?.className === "row-title truncate" && inside && typeof props.children === "string") words.push(props.children);
+    if (props) walk(props.children, inside || props["aria-labelledby"] === "home-sessions");
+  };
+  const cost = await readsOf(async () => walk(await pages.home.default({}), false));
+  assert.deepEqual(words, ["Name 0", "Question 1", "Name 2", "Name 3", "Name 4", "Name 5"]);
+  assert.equal(cost.by.claude_session_names, 5, "8 have a name, and 6 conversations are shown");
+  for (let i = 0; i < 9; i++) { await docs.delete(CLAUDE_SESSIONS, `session-${i}`); await store.setClaudeSessionName(`session-${i}`, null); }
+});
+
 test("Home names the colleague who asked for something, and says You to the reader (#card1676)", async () => {
   const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal"), { createUser } = await import("../src/lib/auth/users");
   Object.assign(process.env, { PHD_AUTH: "required", PHD_SECRET: "test-secret-for-the-pages" });

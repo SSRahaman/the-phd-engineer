@@ -1289,7 +1289,7 @@ export class RowStore implements DataStore {
     star can be set in the same moment. The first two became two rows, of which one hid the other, two cleared at once
     left an empty row, and a star was lost with the name that was cleared (#card1566).
   */
-  async listClaudeSessionMarks() { return sortRows(await this.d.find("claude_session_names"), ["updated_at", "desc"]).map(toSessionMark); }
+  async listClaudeSessionMarks(ids?: string[]) { return sortRows(await this.d.find("claude_session_names", ids && { session_id: ids }), ["updated_at", "desc"]).map(toSessionMark); }
   private async mark(sid: string, patch: { name?: string | null; starred?: boolean }, tries = 5): Promise<ClaudeSessionMark | null> {
     const table = "claude_session_names", cur = (await this.d.find(table, { session_id: sid }, { limit: 1 }))[0];
     const name = patch.name !== undefined ? (patch.name?.trim() || "") : ((cur?.name as string) ?? "");

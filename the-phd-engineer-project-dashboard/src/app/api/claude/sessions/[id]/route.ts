@@ -14,7 +14,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const session = await getSession(id);
   if (!session) return fail("no such session", 404);
   const store = await getStore();
-  const mark = (await store.listClaudeSessionMarks()).find((m) => m.sessionId === id);
+  const [mark] = await store.listClaudeSessionMarks([id]);
   const project = session.projectId ? await store.getProjectInfo(session.projectId) : null;
   const n = Number(new URL(req.url).searchParams.get("turns")) || 30;
   return json({

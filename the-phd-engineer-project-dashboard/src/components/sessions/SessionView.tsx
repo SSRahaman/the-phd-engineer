@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 import { Download, Ellipsis, Pencil, Star, Trash2 } from "lucide-react";
 import type { StoredTurn } from "@/lib/claude/sync";
-import { NO_PROJECT, plural } from "@/lib/fmt";
+import { NO_PROJECT, plural, sessionTitle } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { usePageShown } from "@/lib/useRefresh";
 import { failure, send } from "@/components/board/api";
@@ -21,7 +21,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { StatusDot, type DotTone } from "@/components/ui/StatusDot";
 import { Swatch } from "@/components/ui/Swatch";
 import { getJson } from "@/components/ui/useFetched";
-import { sessionTitle, type SessionRow } from "./SessionList";
+import type { SessionRow } from "./SessionList";
 
 /*
   One session: its facts, the marks a person put on it (a name, a star), and the conversation.

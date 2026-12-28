@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getStore } from "@/lib/store";
 import { currentWork } from "@/lib/boardWork";
 import { recentSessions } from "@/lib/claude/sessions";
-import { NO_PROJECT, plural } from "@/lib/fmt";
+import { NO_PROJECT, plural, sessionTitle } from "@/lib/fmt";
 import type { CardInfo, LogEntry, Project } from "@/lib/store/types";
 import { currentPrincipal } from "@/lib/auth/current";
 import { withNames } from "@/lib/whoDidIt";
@@ -27,9 +27,10 @@ export const metadata: Metadata = { title: "Home" };
   and the projects themselves.
 
   >>> RULE: the reads are BOUNDED. Home looks at the PROJECT_LIMIT most recently touched projects
-  and nothing else — one read for the project list, one for the sessions, then a board and a few
-  log lines per project in that window. An account with 300 projects costs the same as one with
-  12. Never loop over every project here; the full list is the Projects page.
+  and nothing else — one read for the project list, one for the sessions, one for the names of those
+  that are shown, then a board and a few log lines per project in that window. An account with 300
+  projects costs the same as one with 12. Never loop over every project here; the full list is the
+  Projects page.
 
   >>> "Recently touched" is the later of the project's own last change and its last Claude session
   — both already in hand, so ranking costs no extra read.
@@ -72,10 +73,15 @@ export default async function Home() {
   const touched = (p: Project) => later(p.updatedAt, lastSession.get(p.id));
   const recent = [...projects].sort((a, b) => touched(b).localeCompare(touched(a))).slice(0, PROJECT_LIMIT);
 
-  const facts = await Promise.all(recent.map(async (project) => {
-    const [work, log] = await Promise.all([currentWork(store, project.id), store.listLog(project.id, LOG_PER_PROJECT)]);
-    return { project, work, log };
-  }));
+  const shown = (sessions ?? []).slice(0, SESSION_ROWS);
+  const [facts, marks] = await Promise.all([
+    Promise.all(recent.map(async (project) => {
+      const [work, log] = await Promise.all([currentWork(store, project.id), store.listLog(project.id, LOG_PER_PROJECT)]);
+      return { project, work, log };
+    })),
+    shown.length ? store.listClaudeSessionMarks(shown.map((s) => s.id)) : [],
+  ]);
+  const called = new Map(marks.map((m) => [m.sessionId, m.name]));
 
   // 1. Cards sitting in a review (UAT) lane — the longest wait first.
   const waiting: { card: CardInfo; project: Project; boardId: string; lane: string }[] = [];
@@ -138,12 +144,12 @@ export default async function Home() {
           {!sessions ? <PartFailed what="The sessions" />
             : sessions.length === 0 ? <p className="muted">No Claude Code sessions in the last 24 hours.</p> : (
             <ul className="list">
-              {sessions.slice(0, SESSION_ROWS).map((s) => {
+              {shown.map((s) => {
                 const state = SESSION_STATE[s.status] ?? SESSION_STATE.idle;
                 return (
                   <li key={s.id} className="row">
                     <span className="row-main">
-                      <span className="row-title truncate">{s.title || "Untitled session"}</span>
+                      <span className="row-title truncate">{sessionTitle({ name: called.get(s.id), title: s.title })}</span>
                       <span className="row-meta">
                         <span>{(s.projectId && nameOf.get(s.projectId)) || NO_PROJECT}</span>
                         {s.deviceName && <span>{s.deviceName}</span>}

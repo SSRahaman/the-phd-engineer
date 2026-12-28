@@ -389,6 +389,9 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual((await store.listClaudeSessionMarks()).map((m) => [m.name, m.starred]), [["Login on Safari", true]]);
     await Promise.all([store.setClaudeSessionStar("session-1", false), store.setClaudeSessionName("session-1", "Login again")]);
     assert.deepEqual((await store.listClaudeSessionMarks()).map((m) => [m.name, m.starred]), [["Login again", false]]);
+    await store.setClaudeSessionName("session-2", "Prices");
+    const of = async (...ids: string[]) => (await store.listClaudeSessionMarks(ids)).map((m) => m.name);
+    assert.deepEqual([await of("session-2", "session-9"), await of("session-9"), await of(), (await store.listClaudeSessionMarks()).length], [["Prices"], [], [], 2], "only of the sessions that were asked for");
   });
 
   t("a session's name and its star, set or cleared in the same moment, are both what was asked for, in every order", async (store, driver) => {

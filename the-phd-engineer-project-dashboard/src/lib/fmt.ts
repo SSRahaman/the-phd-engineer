@@ -74,3 +74,6 @@ export const listed = (words: string[]): string => new Intl.ListFormat("en-GB").
  * and the list, Home and the conversation itself say the same (#card1720).
  */
 export const NO_PROJECT = "Not in Projects";
+
+/** What a conversation is called: the name that somebody gave it, else the first thing they asked in it. */
+export const sessionTitle = (s: { name?: string | null; title: string | null }): string => s.name || s.title || "Untitled session";

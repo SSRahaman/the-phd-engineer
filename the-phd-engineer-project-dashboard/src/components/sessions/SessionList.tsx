@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Search, Star, X } from "lucide-react";
 import type { ClaudeSession } from "@/lib/claude/sessions";
-import { NO_PROJECT } from "@/lib/fmt";
+import { NO_PROJECT, sessionTitle } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { useRuntime } from "@/components/RuntimeProvider";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -17,7 +17,6 @@ import { getJson, useFetched } from "@/components/ui/useFetched";
   Claude Code sessions from every device, most recently active first. With `projectId` it is that
   project's sessions only (and the rows stop repeating the project's name).
 
-  >>> A session's title is the name the person gave it, else the first thing they asked.
   >>> The list is read again when the reader comes back to the page. With live updates on, a sync from
   any device re-reads it too. "Active" is derived on the server from the last upload, so there it is
   also re-read once a minute while a row says Active — otherwise a session whose machine went to
@@ -25,8 +24,6 @@ import { getJson, useFetched } from "@/components/ui/useFetched";
 */
 
 export type SessionRow = ClaudeSession & { name: string | null; starred: boolean };
-
-export const sessionTitle = (s: { name: string | null; title: string | null }): string => s.name || s.title || "Untitled session";
 
 export function SessionList({ projectId }: { projectId?: string }) {
   const { live } = useRuntime();
