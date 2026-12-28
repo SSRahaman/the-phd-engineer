@@ -129,6 +129,15 @@ test("what is not there is not deleted: an invitation and a Git account answer 4
   assert.deepEqual((await listInvites()).map((i) => i.email), ["eve@example.com"], "the other invitation still waits");
 });
 
+test("a person who was removed meanwhile: a change and a second removal say so, and nothing changes", async () => {
+  const was = await atRest(), gone = "This person has no account any more. Nothing was ";
+  for (const [method, body, end] of [["PATCH", { role: "member" }, "saved."], ["DELETE", undefined, "deleted."]] as const) {
+    const r = await ask(method, "access/users/[id]", "u_nobody", body);
+    assert.deepEqual([r.status, r.error], [404, gone + end]);
+  }
+  assert.equal(await atRest(), was);
+});
+
 test("a member who ends an app for everybody is refused, and it is not ended for the member alone", async () => {
   const { DELETE } = await import("../src/app/api/access/clients/[clientId]/route"), was = await atRest();
   const bob = signPrincipal({ kind: "user", userId: at.bob, name: "Bob", email: "bob@example.com", role: "member", scopes: scopesForRole("member"), tokenId: null, deviceId: null });

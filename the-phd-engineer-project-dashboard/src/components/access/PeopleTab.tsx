@@ -58,7 +58,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
     setBusy(u.id);
     const r = await request("PATCH", `/api/access/users/${encodeURIComponent(u.id)}`, { role });
     setBusy("");
-    if (!r.ok) { setFailure(explain(r, `${u.name} was not changed.`)); return; }
+    if (!r.ok) { setFailure(explain(r, `${u.name} was not changed.`)); if (r.status === 404) people.reload(); return; }
     setFailure("");
     toast(`${u.name} is now ${role === "owner" ? "an owner" : "a member"}.`, "success");
     // Changing your own role changes what this page may show: read it again from the server.
@@ -77,7 +77,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
     setBusy(u.id);
     const r = await request("PATCH", `/api/access/users/${encodeURIComponent(u.id)}`, { disabled });
     setBusy("");
-    if (!r.ok) { setFailure(explain(r, `${u.name} was not changed.`)); return; }
+    if (!r.ok) { setFailure(explain(r, `${u.name} was not changed.`)); if (r.status === 404) people.reload(); return; }
     setFailure("");
     toast(disabled ? `Turned off ${u.name}. Their sessions and tokens no longer work.` : `${u.name} can sign in again.`, "success");
     people.reload();
@@ -85,7 +85,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
 
   async function remove(u: Person) {
     const r = await request("DELETE", `/api/access/users/${encodeURIComponent(u.id)}`);
-    if (!r.ok) { setFailure(explain(r, `${u.name} was not removed.`)); return; }
+    if (!r.ok && r.status !== 404) { setFailure(explain(r, `${u.name} was not removed.`)); return; }      // 404: another owner was first
     if (u.id === meId) { window.location.assign("/login"); return; }
     setFailure("");
     toast(`Removed ${u.name}. Their sessions and tokens no longer work.`, "success");
