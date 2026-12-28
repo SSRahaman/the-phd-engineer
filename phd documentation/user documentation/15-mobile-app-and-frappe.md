@@ -224,7 +224,7 @@ Claude writes these addresses into the app.
 
 3. Write, with your number: "The bench answers at http://localhost:8000 in the iPhone simulator, at http://10.0.2.2:8000 in the Android emulator and at http://192.168.1.20:8000 on a real phone. Allow http only in the test version of the app, and only for these addresses."
 
-**You should see** that the app shows something from your site, for example the opening hours. The number of your computer can change when it joins the Wi-Fi again. Then ask for it once more and tell Claude the new one.
+**You should see** that the app shows something from your site, for example the opening hours. An iPhone asks once whether the app may reach devices in your network: choose **Allow**. The number of your computer can change when it joins the Wi-Fi again. Then ask for it once more and tell Claude the new one.
 
 **Why the last sentence for Claude?** With `http`, others in the same Wi-Fi can read along. So phones refuse such an address unless the app allows it. You do not have to know how: Claude does it. These are the sources.
 
@@ -233,6 +233,7 @@ Claude writes these addresses into the app.
 | Android | Since Android 9 it refuses `http`, unless the app allows it for one address | [Network security configuration](https://developer.android.com/privacy-and-security/security-config) |
 | Android emulator | It calls itself `localhost`. Your computer is `10.0.2.2` | [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) |
 | iPhone | It refuses `http`, unless the app allows it. Names in your own network have a setting of their own | [NSAllowsLocalNetworking](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking) |
+| iPhone | It asks once whether the app may reach devices in your network. Choose **Allow** | [Local network](https://support.apple.com/en-us/102229) |
 
 **Does your app also run in a browser?** Then the site must allow the address it has there. Type this line in the folder of the bench, with that address.
 
@@ -345,6 +346,7 @@ Claude follows this rule in the Frappe app, and tells you before something must 
 | --- | --- |
 | `192.168.1.20 does not exist` on the phone, on a page with **Not Found** | The bench does not know which site is meant. Type `bench use shop.localhost`. Then press Control and C in the window of the site, and type `bench start` again |
 | The phone waits, or cannot open the page | Is the phone in the same Wi-Fi? Does `bench start` still run? Has the number of the computer changed? If all three are right, the firewall of the computer stops the phone |
+| The address opens in the browser of an iPhone, but your app gets no answer | The app may not reach your network yet. On the iPhone, open **Settings**, then **Privacy & Security**, then **Local Network**, and turn your app on |
 | It works in the iPhone simulator, but not in the Android emulator | There the address is `http://10.0.2.2:8000`, not `localhost` |
 | `Invalid client_id parameter value` | The person does not have the role under **Allowed Roles** of the OAuth Client, or the Client ID in the app is another one |
 | `Mismatching redirect URI` | The address in the app and the one under **Redirect URIs** must be the same, letter for letter. The field is empty, or it has two addresses. Write one |

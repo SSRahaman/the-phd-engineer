@@ -1417,7 +1417,7 @@ Claude writes these addresses into the app.
 
 3. Write, with your number: "The bench answers at http://localhost:8000 in the iPhone simulator, at http://10.0.2.2:8000 in the Android emulator and at http://192.168.1.20:8000 on a real phone. Allow http only in the test version of the app, and only for these addresses."
 
-**You should see** that the app shows something from your site, for example the opening hours. Phones refuse an address that begins with \`http\` unless the app allows it, because others in the same Wi-Fi can read along. That is why only the test version may use it.
+**You should see** that the app shows something from your site, for example the opening hours. An iPhone asks once whether the app may reach devices in your network: choose **Allow**. Phones refuse an address that begins with \`http\` unless the app allows it, because others in the same Wi-Fi can read along. That is why only the test version may use it.
 
 **Does your app also run in a browser?** Then the site must allow the address it has there. Type this line in the folder of the bench, with that address.
 
