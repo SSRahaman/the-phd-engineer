@@ -22,7 +22,7 @@ Counted on a made-up project with 1,350 pages, 1,304 cards (1,200 of them in Don
 | A documentation sync check | 8,177 | 2,936 | 287 |
 | The table of services, a group of five projects | new | 165 | 67 |
 | The table of services, a bench with twelve apps | new | 118 | 18 |
-| What is in a project, asked before it is disconnected or deleted | new | 1,378 | 31 |
+| What is in a project, asked before it is disconnected or deleted | new | 1,385 | 38 |
 
 A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. Now it writes four: the card, its history, the time of the board and the lane it goes to. The lane gets nothing new. It is written so that nothing is stored when somebody deletes it in that moment ([Board](Board.md)). A comment from a person adds two for the counter described below. A call of Claude’s that adds something reads one row and writes two more, so that it counts once when it arrives again ([Claude’s calls](Claude%20calls.md)).
 
@@ -32,7 +32,7 @@ A page that shows what somebody else did reads the account of each of these peop
 
 Files is not in the table. It reads every row of the workspace to find where each file is used: 13,089 rows each time it is opened, in a workspace of about that size with 2,000 files. See [Files](Files.md).
 
-What is in a project (`GET /api/projects/ID/contents`) is counted by the database: one read for up to 1,000 cards, notes or conversations. A project that was linked by mistake costs 26: its board with five lanes, its seven standard steps, the three computers and about ten questions that find nothing. The pages are the exception, and nearly all of the 1,378. A picture is a row of the same table, and rows from before 21 Dec 2026 do not say which they are, so the list of pages is looked at. The server keeps that list. A project without pages does not ask for it.
+What is in a project (`GET /api/projects/ID/contents`) is counted by the database: one read for up to 1,000 cards, notes or conversations. A project that was linked by mistake costs 33: its board with five lanes, its three folders, its seven standard steps, the three computers and the questions that find nothing. The pages are the exception, and nearly all of the 1,385. A picture is a row of the same table, and rows from before 21 Dec 2026 do not say which they are, so the list of pages is looked at. The server keeps that list. A project without pages does not ask for it.
 
 The counts come from the Firestore driver over a stand-in for the database (`test/firestoreStandIn.ts`), by the rules Firestore bills by. They are not taken from an invoice.
 

@@ -1,5 +1,8 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 /*
   How much is in a project and which computers have it linked (#card1716): what the page and `phd unlink` ask before they
@@ -9,16 +12,18 @@ process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_SECRET = "test-secret-for-contents";
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
+const disk = process.env.PHD_DATA_DIR = mkdtempSync(path.join(tmpdir(), "phd-contents-"));
 
 const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
-const { CLAUDE_SESSIONS } = await import("../src/lib/store/collections");
+const { CLAUDE_SESSIONS, SHARES } = await import("../src/lib/store/collections");
+const { saveTemplate } = await import("../src/lib/promptTemplate");
 const { linkDevicePath, registerDevice } = await import("../src/lib/devices");
 const { localPrincipal } = await import("../src/lib/auth/principal");
 const { FRAMEWORKS } = await import("../src/lib/frameworks");
 const projectsRoute = await import("../src/app/api/projects/route");
 const projectRoute = await import("../src/app/api/projects/[id]/route");
 const { GET } = await import("../src/app/api/projects/[id]/contents/route");
-after(() => resetStores());
+after(() => { resetStores(); rmSync(disk, { recursive: true, force: true }); });
 
 const headers = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
 const at = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -39,19 +44,23 @@ test("a folder that was just linked has nothing in it that somebody wrote, whate
     await linkDevicePath("dev-laptop", id, "/work/shop");
     const res = await read(id);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0, conversations: 0, folders: [{ deviceId: "dev-laptop", computer: "Laptop", path: "/work/shop" }] });
+    assert.deepEqual(await res.json(), { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0, other: 0, conversations: 0, folders: [{ deviceId: "dev-laptop", computer: "Laptop", path: "/work/shop" }] });
   }
 });
 
-test("it names each computer with its folder, and counts the conversations and an edited standard step", async () => {
+test("it names each computer with its folder, and counts what does not lie in the project's own rows", async () => {
   const id = await linked("harbour"), store = await getStore(), docs = await getDocStore();
   await linkDevicePath("dev-laptop", id, "/work/harbour");
   await linkDevicePath("dev-studio", id, "/srv/harbour");
   for (const [n, projectId] of [id, id, "another", null].entries()) await docs.set(CLAUDE_SESSIONS, `session-${n}`, { projectId, title: "Made up" });
   const [first] = await store.listSop(id);
   await store.updateSopStep(first.id, { text: `${first.text} And ask me first.` });
+  await saveTemplate(id, { before: "Read the plan first." });
+  await saveTemplate(id, { before: "And the prices." }, "sales_app");
+  await docs.set(SHARES, "a".repeat(32), { type: "project", targetId: id, email: "guest@example.com" });
   const now = await (await read(id)).json();
-  assert.deepEqual([now.conversations, now.steps], [2, 1]);
+  assert.deepEqual({ conversations: now.conversations, "an edited standard step": now.steps, "work prompts": now.texts, "a link for a guest": now.other },
+    { conversations: 2, "an edited standard step": 1, "work prompts": 2, "a link for a guest": 1 });
   assert.deepEqual(now.folders.map((f: { computer: string; path: string }) => `${f.computer} ${f.path}`).sort(), ["Laptop /work/harbour", "Studio /srv/harbour"]);
   await linkDevicePath("dev-studio", id, null);
   assert.deepEqual((await (await read(id)).json()).folders.map((f: { deviceId: string }) => f.deviceId), ["dev-laptop"]);

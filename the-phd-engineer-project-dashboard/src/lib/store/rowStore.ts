@@ -453,9 +453,10 @@ export class RowStore implements DataStore {
    */
   async countContents(pid: string, standardSteps: ReadonlySet<string>): Promise<ContentCounts | null> {
     const of = { project_id: pid }, count = (table: string, more?: RowWhere) => this.d.count(table, { ...of, ...more });
-    const [project, boards, sop, docs, notes, memory, roadmap, files, cheatsheets] = await Promise.all([
-      this.getProjectInfo(pid), this.listBoards(pid), this.d.find("project_sop", of, { only: ["text"] }), count("project_docs"),
+    const [project, boards, sop, folders, docs, notes, memory, roadmap, files, cheatsheets, ...rest] = await Promise.all([
+      this.getProjectInfo(pid), this.listBoards(pid), this.d.find("project_sop", of, { only: ["text"] }), this.d.find("project_folders", of, { only: ["path"] }), count("project_docs"),
       count("project_notes"), count("project_memory", { deleted_at: null }), count("project_roadmap"), count("project_assets"), count("project_cheatsheets"),
+      count("project_icons"), count("app_connections"), this.d.count("app_connections", { connected_id: pid }),
     ]);
     if (!project) return null;
     const lanes = boards.length ? await this.d.find("board_columns", { board_id: boards.map((b) => b.id) }, { only: ["id"] }) : [];
@@ -465,6 +466,8 @@ export class RowStore implements DataStore {
       notes, memory, roadmap, files, steps: sop.filter((s) => !standardSteps.has(String(s.text))).length,
       pages: pages.length, ownPages: pages.filter((r) => !r.source_time).length,
       texts: cheatsheets + [project.description, project.setupGuide, project.aiPhilosophy, project.uiPhilosophy].filter((text) => text?.trim()).length,
+      other: rest.reduce((n, more) => n + more, Math.max(0, boards.length - 1) + folders.filter((f) => !isDefaultFolder(String(f.path))).length
+        + project.palette.length + [project.logoAssetId, project.brandColor].filter(Boolean).length),
     };
   }
   /*

@@ -1,8 +1,8 @@
 import "server-only";
 import { listDevices } from "./devices";
 import { STANDARD_STEPS } from "./sopSeed";
-import { getDocStore, getStore } from "./store";
-import { CLAUDE_SESSIONS } from "./store/collections";
+import { getDocStore, getObjectStore, getStore } from "./store";
+import { CLAUDE_SESSIONS, SHARES } from "./store/collections";
 import type { ContentCounts } from "./store/types";
 
 /**
@@ -22,6 +22,11 @@ export interface ProjectContents extends ContentCounts {
 export async function projectContents(id: string): Promise<ProjectContents | null> {
   const counts = await (await getStore()).countContents(id, STANDARD_STEPS);
   if (!counts) return null;
-  const [conversations, devices] = await Promise.all([(await getDocStore()).count(CLAUDE_SESSIONS, { projectId: id }), listDevices()]);
-  return { ...counts, conversations, folders: devices.flatMap((d) => (d.paths[id] ? [{ deviceId: d.id, computer: d.name, path: d.paths[id] }] : [])) };
+  const docs = await getDocStore(), files = await getObjectStore();
+  const [conversations, links, texts, devices] = await Promise.all([
+    docs.count(CLAUDE_SESSIONS, { projectId: id }), docs.count(SHARES, { targetId: id }),
+    // The work prompt and the words about features are files, one for the project and one for each app of it.
+    Promise.all(["prompt-templates/", "feature-docs/"].map((folder) => files.list(folder + id, 100))), listDevices(),
+  ]);
+  return { ...counts, texts: counts.texts + texts.flat().length, other: counts.other + links, conversations, folders: devices.flatMap((d) => (d.paths[id] ? [{ deviceId: d.id, computer: d.name, path: d.paths[id] }] : [])) };
 }

@@ -1132,7 +1132,7 @@ export function storeSuite(h: StoreHarness): void {
     const p = await store.createProject({ name: "Bench", slug: "bench" }), other = await store.createProject({ name: "Other", slug: "other" });
     const standard = new Set(["Read before you touch code."]), counts = () => store.countContents(p.id, standard);
     for (const projectId of [p.id, other.id]) await store.addSopStep({ projectId, text: "Read before you touch code." });
-    assert.deepEqual(await counts(), { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0 }, "a new project has a board, its lanes and the standard steps");
+    assert.deepEqual(await counts(), { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0, other: 0 }, "a new project has a board, its lanes, its folders and the standard steps");
 
     const boards = [(await store.listBoards(p.id))[0], await store.createBoard({ projectId: p.id, title: "Second" })];
     for (const [i, b] of boards.entries()) for (const lane of await store.listColumns(b.id)) await store.createCard({ columnId: lane.id, title: "A card", ...(i && { appRef: "sales_app" }) });
@@ -1151,7 +1151,12 @@ export function storeSuite(h: StoreHarness): void {
     await page("Written here", { appRef: "sales_app" });
     // As the releases of the first week stored a page: without the columns that came later.
     await driver.writeAll("project_docs", [{ id: "old", project_id: p.id, kind: "dev", title: "Old", content: "text", app_ref: null, updated_at: ISO }]);
-    assert.deepEqual(await counts(), { cards: 10, notes: 1, steps: 1, memory: 1, roadmap: 1, files: 2, pages: 3, ownPages: 2, texts: 2 });
+    assert.deepEqual(await counts(), { cards: 10, notes: 1, steps: 1, memory: 1, roadmap: 1, files: 2, pages: 3, ownPages: 2, texts: 2, other: 1 }, "other: the second board");
+    await store.createFolder({ projectId: p.id, path: "Offers" });
+    await store.setIconConfig({ projectId: p.id, scope: "module", key: "src", assetId: "a" });
+    await store.setProjectPalette(p.id, [{ name: "Sea", color: "#112233" }]);
+    await store.addAppConnection({ projectId: p.id, appRef: "sales_app", connectedId: other.id });
+    assert.deepEqual([(await counts())?.other, (await store.countContents(other.id, standard))?.other], [5, 1], "a connection counts at both of its ends");
     await store.reviveMemory(removed.id);
     assert.equal((await counts())?.memory, 2, "a note that came back counts again");
     assert.equal(await store.countContents("nope", standard), null, "no such project");

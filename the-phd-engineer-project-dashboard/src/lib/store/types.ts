@@ -622,6 +622,8 @@ export interface ContentCounts {
   ownPages: number;
   /** What was written about the project itself: description, setup guide, both philosophies, cheat sheets. */
   texts: number;
+  /** What somebody set up besides: a further board, a folder of their own, an icon, the logo, a colour, a connection of a single app. */
+  other: number;
 }
 
 /*
