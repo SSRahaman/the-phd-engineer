@@ -222,15 +222,16 @@ Claude writes these addresses into the app.
    claude
    ```
 
-3. Write, with your number: "The bench answers at http://localhost:8000 in the iPhone simulator, at http://10.0.2.2:8000 in the Android emulator and at http://192.168.1.20:8000 on a real phone. Allow http only in the test version of the app, and only for these addresses."
+3. Write, with your number: "The bench answers at http://localhost:8000 in the iPhone simulator, at http://10.0.2.2:8000 in the Android emulator and at http://192.168.1.20:8000 on a real phone. Allow http only in the test version of the app, and only for these addresses. Let this version ask the phone for access to the local network."
 
-**You should see** that the app shows something from your site, for example the opening hours. An iPhone asks once whether the app may reach devices in your network: choose **Allow**. The number of your computer can change when it joins the Wi-Fi again. Then ask for it once more and tell Claude the new one.
+**You should see** that the app shows something from your site, for example the opening hours. An iPhone asks once whether the app may reach devices in your network, and so does a phone with Android 17 or newer: choose **Allow**. The number of your computer can change when it joins the Wi-Fi again. Then ask for it once more and tell Claude the new one.
 
-**Why the last sentence for Claude?** With `http`, others in the same Wi-Fi can read along. So phones refuse such an address unless the app allows it. You do not have to know how: Claude does it. These are the sources.
+**Why the last two sentences for Claude?** With `http`, others in the same Wi-Fi can read along. So phones refuse such an address unless the app allows it. And an app must ask you before it may reach devices in your network. You do not have to know how: Claude does it. These are the sources.
 
 | Phone | What it does | Where that is written |
 | --- | --- | --- |
 | Android | Since Android 9 it refuses `http`, unless the app allows it for one address | [Network security configuration](https://developer.android.com/privacy-and-security/security-config) |
+| Android | Since Android 17 it blocks devices in your network until the app asks you. Choose **Allow** | [Local network permission](https://developer.android.com/privacy-and-security/local-network-permission) |
 | Android emulator | It calls itself `localhost`. Your computer is `10.0.2.2` | [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) |
 | iPhone | It refuses `http`, unless the app allows it. Names in your own network have a setting of their own | [NSAllowsLocalNetworking](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking) |
 | iPhone | It asks once whether the app may reach devices in your network. Choose **Allow** | [Local network](https://support.apple.com/en-us/102229) |
@@ -346,7 +347,7 @@ Claude follows this rule in the Frappe app, and tells you before something must 
 | --- | --- |
 | `192.168.1.20 does not exist` on the phone, on a page with **Not Found** | The bench does not know which site is meant. Type `bench use shop.localhost`. Then press Control and C in the window of the site, and type `bench start` again |
 | The phone waits, or cannot open the page | Is the phone in the same Wi-Fi? Does `bench start` still run? Has the number of the computer changed? If all three are right, the firewall of the computer stops the phone |
-| The address opens in the browser of an iPhone, but your app gets no answer | The app may not reach your network yet. On the iPhone, open **Settings**, then **Privacy & Security**, then **Local Network**, and turn your app on |
+| The address opens in the browser of the phone, but your app gets no answer | The app may not reach your network yet. On an iPhone, open **Settings**, then **Privacy & Security**, then **Local Network**, and turn your app on. With Android 17 or newer, open **Settings**, then **Apps**, then your app, then **Permissions**, then **Nearby devices**, and choose **Allow**. Is it not there? Tell Claude: "Let the app ask the phone for access to the local network" |
 | It works in the iPhone simulator, but not in the Android emulator | There the address is `http://10.0.2.2:8000`, not `localhost` |
 | `Invalid client_id parameter value` | The person does not have the role under **Allowed Roles** of the OAuth Client, or the Client ID in the app is another one |
 | `Mismatching redirect URI` | The address in the app and the one under **Redirect URIs** must be the same, letter for letter. The field is empty, or it has two addresses. Write one |
