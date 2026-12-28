@@ -1,13 +1,14 @@
 # A Frappe project that stays up to date, and a mobile app in front of it
 
-**State:** planned on 28 Dec 2026 (#card1668 to #card1671). It builds on `services.md`, which is built.
+**State:** built on 28 Dec 2026 (#card1668 to #card1671), on top of `services.md`. This is the plan as it was. What was built, with its reasons, is in the developer
+pages `Linking a folder.md` and `What a Frappe app offers.md`. Two wishes that came later belong to it: a service that is added later (#card1715) and `phd unlink` (#card1716).
 
 The owner asked for two things:
 
 1. "make sure the existing frappe project auto manage if any update coms from phd end": a Frappe project that is linked already adapts by itself.
 2. "suppose i have mobile app which back end is frappe custome app, so plan as per this": a phone app, and behind it one app of a bench.
 
-## What comes by itself today, and what does not
+## What came by itself before, and what did not
 
 | What | When it arrives |
 |---|---|
