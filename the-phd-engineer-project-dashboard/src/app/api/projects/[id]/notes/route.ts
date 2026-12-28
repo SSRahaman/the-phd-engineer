@@ -1,9 +1,9 @@
-import { entriesOf, scopeOf } from "@/lib/appScope";
+import { entriesOf, scopeOf, wrongApp } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { newPageId } from "@/lib/noteDoc";
 import { noteFields, noteTooLong, wrongDoc, type NoteBody } from "@/lib/noteFields";
 import { isStaleDoc, isTaken } from "@/lib/store/rows";
-import { chosenId, json, fail, guard, projectGone, notText, readJson, withBody, longApp } from "@/lib/api";
+import { chosenId, json, fail, guard, projectGone, notText, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -32,7 +32,7 @@ async function add(req: Request, ctx: Ctx) {
   // >>> `format` is fixed HERE, at creation, and can never be patched later (a doc and a markdown
   // note are different documents — silently converting one into the other would lose structure).
   const format = b.format === "doc" ? "doc" : "md";
-  const sent = noteFields(b, format), long = noteTooLong(sent) ?? longApp(b.app); if (long) return long;
+  const sent = noteFields(b, format), long = noteTooLong(sent) ?? await wrongApp(id, b.app); if (long) return long;
   const { title = "", content = "", doc, header, footer, pageNumbers, tags = [] } = sent;
   const store = await getStore(), chosen = chosenId(b.id), words = {
     title, content, tags, header, footer, pageNumbers,

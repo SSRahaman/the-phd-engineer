@@ -36,6 +36,12 @@ names the field. `test/listForText.test.ts` sends a list for every text, and a n
 Where a text has to be there, one of only spaces is none, and gets the same words as an empty one (#card1720).
 The actor of a log entry, the author of a memory entry and the texts that a project can be without count as left out when they are only spaces.
 
+**RULE: a text is stored whole, or refused with a sentence that says how long it can be** (`tooLong` in `src/lib/api.ts`, 413,
+#card1796). **RULE: a value that cannot be used is refused, never replaced or left out** (`notOneOf`, `notWhole`, `wrongApp`, 400,
+#card1797). Both say what became of it: "Nothing was saved." `test/tooLong.test.ts` and `test/wrongValues.test.ts` hold the
+routes to it, and `Long texts and wrong values.md` in `phd documentation/dev documentation` says the rest: also which things a
+computer sends by itself, and why those keep their cut.
+
 **RULE: never answer with the message of an error you did not write.** It can name files and tables of the server. Throw it
 on: Next puts it into the log and answers 500 without a body, and the page has its own words for that (#card1567).
 

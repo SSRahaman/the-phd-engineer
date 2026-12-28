@@ -1,4 +1,4 @@
-import { entriesOf, heldIn, newestFirst, scopeOf } from "@/lib/appScope";
+import { entriesOf, heldIn, newestFirst, scopeOf, wrongApp } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
 import { assetFolder } from "@/lib/assetKey";
 import { assetFileName } from "@/lib/fileName";
@@ -40,6 +40,8 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const url = new URL(req.url);
+  // App-scope: the same folder and name in another app of a bench is another file.
+  const app = url.searchParams.get("app")?.trim() || null, strange = await wrongApp(id, app); if (strange) return strange;
   const folder = assetFolder(url.searchParams.get("folder") || "") || "assets";
   const asked = assetFileName(url.searchParams.get("name") || ""), both = url.searchParams.get("taken") === "both";
 
@@ -51,8 +53,6 @@ export async function POST(req: Request, ctx: Ctx) {
   if (contentType === SVG && buf.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);
   const data: Buffer | string = contentType === SVG ? sanitizeSvg(buf.toString("utf8")) : buf;
 
-  // App-scope: the same folder and name in another app of a bench is another file. `app` is sanitised like the folder.
-  const app = (url.searchParams.get("app") || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 100) || null;
   const store = await getStore(), there = both ? null : await store.getAssetAt(id, folder, asked, app);
   if (there && await holds(there.key, data)) return json({ ...there, replaced: false }, 201);
   const name = both ? await store.freeAssetName(id, folder, asked, app) : asked, key = assetKey(id, name), who = doneBy(req);

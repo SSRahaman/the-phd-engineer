@@ -347,7 +347,7 @@ test("the tool Claude is told to look with shows what was added, however large t
   const ADD: Record<string, [Record<string, unknown>, Record<string, unknown>?]> = {
     phd_create_project: [{ name: "Zebra" }], phd_create_board: [{ title: "Zebra" }, {}], phd_add_card: [{ projectId, title: "Zebra" }], phd_card_feedback: [{ card, note: "Zebra" }, { card }],
     phd_log: [{ projectId, action: "Zebra" }], phd_add_sop: [{ projectId, text: "Zebra" }], phd_add_memory: [{ projectId, content: "Zebra" }], phd_add_roadmap: [{ projectId, title: "Zebra" }],
-    phd_add_doc: [{ projectId, kind: "dev", title: "Zebra", content: "c" }], phd_add_folder: [{ projectId, path: "Zebra" }], phd_drive_folder: [{ name: "Zebra" }], phd_connect_app: [{ projectId, app: "zebra", connectedId: other.id }],
+    phd_add_doc: [{ projectId, kind: "dev", title: "Zebra", content: "c" }], phd_add_folder: [{ projectId, path: "Zebra" }], phd_drive_folder: [{ name: "Zebra" }, {}], phd_connect_app: [{ projectId, app: "zebra", connectedId: other.id }],
   };
   const hidden: string[] = [], heard: string[] = [], stop = subscribe((ev) => heard.push(ev.area));
   for (const t of writers()) if (t.adds) {

@@ -1,4 +1,4 @@
-import { BodyError, fail, json, person, readJson } from "@/lib/api";
+import { BodyError, fail, json, person, readJson, notOneOf } from "@/lib/api";
 import { publicOrigin } from "@/lib/runtime";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
@@ -24,7 +24,8 @@ export async function POST(req: Request) {
     const email = normalizeEmail(body.email);
     if (!email) return fail("enter a valid email address");
     if (await findUserByEmail(email)) return fail("that person already has an account", 409);
-    const role = body.role === "owner" ? "owner" : "member";
+    const wrong = notOneOf("role", body.role, ["owner", "member"]); if (wrong) return wrong;
+    const role = (body.role ?? "member") as "owner" | "member";
     const { invite, code } = await createInvite(email, role, p.name);
     audit("invite.create", { actor: p.name, userId: p.userId, detail: `${email} as ${role}` });
     publish({ area: "access", action: "create", projectId: null, entityId: invite.id, by: p.name });

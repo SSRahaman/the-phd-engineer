@@ -223,9 +223,10 @@ export interface FileSettings {
 }
 export const DEFAULT_FILE_SETTINGS: FileSettings = { attachmentRetentionDays: 30, binRetentionDays: 30 };
 
+export const MAX_DAYS = 3650;
 const days = (v: unknown, fallback: number): number => {
   const n = Math.floor(Number(v));
-  return Number.isFinite(n) && n >= 0 && n <= 3650 ? n : fallback;
+  return Number.isFinite(n) && n >= 0 && n <= MAX_DAYS ? n : fallback;
 };
 
 const fileSettings = (d: Partial<FileSettings> | null): FileSettings => ({

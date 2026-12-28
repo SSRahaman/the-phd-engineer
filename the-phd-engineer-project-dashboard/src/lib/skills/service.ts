@@ -180,6 +180,19 @@ export interface FinalizeInput {
   skipped?: string[];
 }
 
+const lineOf = (note?: string) => (note ?? "").replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
+
+/**
+ * Refuses the note of a version that is no text or too long.
+ * >>> RULE: whatever takes a note asks this first, before a file is stored, and never at the end of an upload. The end of a long
+ * one was cut, and that is where Claude names its sources (#card1796).
+ */
+export function checkNote(note: unknown): void {
+  if (note != null && typeof note !== "string") throw skillError("bad_request", "note is a short line of text.");
+  const { length } = lineOf(note ?? undefined), most = SKILL_LIMITS.noteChars;
+  if (length > most) throw skillError("too_large", `The note is too long: ${length.toLocaleString("en")} characters, and ${most} is the most. Nothing was saved.`);
+}
+
 /**
  * The one way a version comes to exist (docs/designs/skills-library.md §4).
  * Refuses a SKILL.md that breaks the rules (422, every reason); otherwise stores the version and
@@ -189,7 +202,7 @@ export async function finalizeVersion(input: FinalizeInput): Promise<SkillCommit
   const name = requireName(input.name);
   const { files, who } = input;
   const docs = await getDocStore();
-  const note = (input.note ?? "").replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, SKILL_LIMITS.noteChars);
+  const note = lineOf(input.note);
   const bytes = files.reduce((n, f) => n + f.size, 0);
 
   const existing = await skillRow(name);

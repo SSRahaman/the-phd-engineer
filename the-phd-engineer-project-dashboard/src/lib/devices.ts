@@ -171,20 +171,27 @@ export function touchDevice(id: string | null | undefined): void {
   })();
 }
 
+/**
+ * What is wrong with the folders somebody sends for a computer, or null.
+ * >>> WHY: they take the place of all that are there. One that was left out, like "~/work/shop", unlinked its project without a word (#card1797).
+ */
+export function wrongPaths(paths: unknown): string | null {
+  if (paths === undefined) return null;
+  if (!paths || typeof paths !== "object" || Array.isArray(paths)) return "paths must be { projectId: folder }. Nothing was saved.";
+  const all = Object.entries(paths);
+  if (all.length > 500) return `These are ${all.length} folders, and 500 is the most. Nothing was saved.`;
+  const wrong = all.find(([pid, at]) => !cleanPath(at) || !/^[A-Za-z0-9._-]{1,200}$/.test(pid));
+  return wrong ? `The folder of the project ${wrong[0].slice(0, 60)} must be its whole path, like /Users/ada/work/shop. Nothing was saved.` : null;
+}
+
+/** `paths`: see `wrongPaths`. */
 export async function patchDevice(id: string, patch: { name?: unknown; paths?: unknown }): Promise<Device | null> {
   const d = await getDevice(id);
   if (!d) return null;
   const next: Partial<DeviceDoc> = {};
   const name = clean(patch.name, 80);
   if (name) next.name = name;
-  if (patch.paths && typeof patch.paths === "object" && !Array.isArray(patch.paths)) {
-    const paths: Record<string, string> = {};
-    for (const [pid, p] of Object.entries(patch.paths as Record<string, unknown>).slice(0, 500)) {
-      const path = cleanPath(p);
-      if (path && /^[A-Za-z0-9._-]{1,200}$/.test(pid)) paths[pid] = path;
-    }
-    next.paths = paths;
-  }
+  if (patch.paths !== undefined) next.paths = Object.fromEntries(Object.entries(patch.paths as Record<string, unknown>).map(([pid, at]) => [pid, cleanPath(at)!]));
   if (!Object.keys(next).length) return d;
   const saved = await changeDoc<DeviceDoc>(await getDocStore(), DEVICES, id, (now) => now && next);
   return saved && { ...d, ...saved };

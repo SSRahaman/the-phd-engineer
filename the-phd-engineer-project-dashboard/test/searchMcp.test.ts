@@ -206,11 +206,13 @@ test("what a model gets wrong is put right or said back plainly, and never echoe
   assert.equal(noQuery.isError, true);
   assert.match(noQuery.text, /"query" is required/);
 
-  // an unknown kind: the route refuses, in words that list the real kinds, without the bad value
-  const badKind = await tool("phd_search", { query: "pelican", kinds: ["zzcards"] });
-  assert.equal(badKind.isError, true);
-  assert.match(badKind.text, /kinds: a comma-separated list of kinds \(project, board, card/);
-  assert.doesNotMatch(badKind.text, /zzcards/);
+  // an unknown kind, in a list and in one text: refused in words that list the real kinds, without the bad value
+  for (const kinds of [["zzcards"], "zzcards"]) {
+    const badKind = await tool("phd_search", { query: "pelican", kinds });
+    assert.equal(badKind.isError, true);
+    assert.match(badKind.text, /^`?kinds.*project, board, card/);
+    assert.doesNotMatch(badKind.text, /zzcards/);
+  }
 
   const noProject = await tool("phd_search", { query: "pelican", projectId: "#proj99999" });
   assert.equal(noProject.isError, true);

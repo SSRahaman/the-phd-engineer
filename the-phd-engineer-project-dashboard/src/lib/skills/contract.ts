@@ -48,8 +48,8 @@ export const SKILL_LIMITS = {
   skillMdBytes: 128 * KB,
   /** front matter `description` — 422 skill_content (the Agent Skills format's own bound) */
   descriptionChars: 1_024,
-  /** a version note */
-  noteChars: 200,
+  /** a version note — 413 too_large. >>> RULE: not below 500: `phd_save_skill` (0.3.5 and later) writes the files first and then sends its note. */
+  noteChars: 500,
   /** tags on a skill — 400 bad_request */
   tagsMax: 12,
   tagChars: 32,

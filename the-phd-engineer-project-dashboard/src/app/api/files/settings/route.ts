@@ -1,7 +1,7 @@
-import { caller, json, readJson, withBody } from "@/lib/api";
+import { caller, json, readJson, withBody, notWhole } from "@/lib/api";
 import { getDocStore } from "@/lib/store";
 import { SETTINGS } from "@/lib/store/collections";
-import { getFileSettings, saveFileSettings } from "@/lib/attachments";
+import { getFileSettings, MAX_DAYS, saveFileSettings } from "@/lib/attachments";
 import { publish } from "@/lib/live";
 
 /**
@@ -19,7 +19,10 @@ export async function PUT(req: Request) {
   const p = await caller(req, "admin");
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const settings = await saveFileSettings(await readJson(req));
+    const body = await readJson<{ attachmentRetentionDays?: unknown; binRetentionDays?: unknown }>(req);
+    const wrong = notWhole("attachmentRetentionDays", body.attachmentRetentionDays, 0, MAX_DAYS) ?? notWhole("binRetentionDays", body.binRetentionDays, 0, MAX_DAYS);
+    if (wrong) return wrong;
+    const settings = await saveFileSettings(body);
     publish({ area: "settings", action: "update", projectId: null, entityId: "files", by: p.name });
     return json({ settings });
   });

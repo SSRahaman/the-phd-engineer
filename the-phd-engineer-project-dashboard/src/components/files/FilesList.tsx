@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Ellipsis, File as FileIcon, FileText, FolderInput, Search, Trash2, X } from "lucide-react";
 import type { DeleteResult } from "@/lib/files";
-import { filterFiles, isUnused, sumOf, type FileInfoList, type FileKind, type ShownFile, type UsedIn } from "@/lib/fileList";
+import { filterFiles, isUnused, MOST_FILES, sumOf, type FileInfoList, type FileKind, type ShownFile, type UsedIn } from "@/lib/fileList";
 import { humanBytes, plural } from "@/lib/fmt";
 import { refused } from "@/lib/liveConnection";
 import { useLive } from "@/lib/useLive";
@@ -171,13 +171,14 @@ export function FilesList({ projectId }: { projectId?: string }) {
     let deleted = 0;
     setBusy(true);
     // >>> RULE: `force` only for what the question named as used. The server looks at all others once more.
-    for (const [group, force] of [[others, false], [named, true]] as const) {
-      if (group.length === 0) continue;
+    const parts = ([[others, false], [named, true]] as const).flatMap(([files, force]) =>
+      Array.from({ length: Math.ceil(files.length / MOST_FILES) }, (_, i) => ({ group: files.slice(i * MOST_FILES, (i + 1) * MOST_FILES), force })));
+    for (const [i, { group, force }] of parts.entries()) {
       const reply = await send<DeleteResult>("DELETE", "/api/files", { ids: group.map((f) => ({ kind: f.kind, id: f.id })), force }, SEARCH_LIMIT_MS);
       if (!reply.ok || !reply.data) {
         setBusy(false);
         toast(failure(deleted > 0 ? "Some of the files were not deleted." : "The files were not deleted.", reply), "error");
-        if (deleted > 0) { setAsking({ ...ask, files: group }); void feed.read(); }
+        if (deleted > 0) { setAsking({ ...ask, files: parts.slice(i).flatMap((part) => part.group) }); void feed.read(); }
         return;
       }
       deleted += reply.data.deleted;

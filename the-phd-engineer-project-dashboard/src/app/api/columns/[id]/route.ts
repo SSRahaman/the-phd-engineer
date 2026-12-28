@@ -8,7 +8,8 @@ export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const body = await readJson<{ title?: string }>(req);
+  const body = await readJson<{ title?: string; color?: unknown }>(req);
+  if (body.color !== undefined) return fail("A lane keeps its colour: only its title can be changed. Nothing was saved.");
   const wrong = notText(body, "title"); if (wrong) return wrong;
   if (!body.title?.trim()) return fail("title is required");
   const long = tooLong("The title", body.title, 120); if (long) return long;

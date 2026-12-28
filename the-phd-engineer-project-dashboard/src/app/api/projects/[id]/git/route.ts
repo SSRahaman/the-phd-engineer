@@ -5,7 +5,7 @@ import { ENV_TOKEN_NEEDS_ADMIN, mayChangePrs, tokenForProject } from "@/lib/forg
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
 import { needsApp, repoOf } from "@/lib/services";
 import { tell } from "@/lib/live";
-import { json, fail, guard, readJson, actorOf, withBody } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, withBody, notOneOf, notText } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -57,10 +57,11 @@ async function act(req: Request, ctx: Ctx) {
   const actor = actorOf(req);
   const who = actor === "ai" ? "Claude" : "You";
 
+  const wrong = notText(body, "title", "prBody", "base", "head", "app") ?? notOneOf("method", body.method || undefined, ["squash", "merge", "rebase"]); if (wrong) return wrong;
   if (body.action !== "pr-create" && body.action !== "pr-merge") {
     return fail("unknown action — this endpoint opens and merges pull requests. fetch / pull / push / commit / checkout run in your terminal, on the machine that has the code.");
   }
-  const app = typeof body.app === "string" ? body.app : null;   // a JSON body may carry any type here
+  const app = body.app ?? null;
   // The account and its repository come together, for this app or else for the project (see `forgeRepo`).
   const { repo, branch } = await repoOf(p, app);
   if (repo.refused) return json({ ok: false, error: repo.refused }, 400);

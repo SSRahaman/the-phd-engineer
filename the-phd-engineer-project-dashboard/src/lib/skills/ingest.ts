@@ -8,7 +8,7 @@ import {
   checkSkillPath, ingestSkip, isTextPath, SKILL_LIMITS, skillBlobKey, skillError, skillPathKey, wrapperFolder,
   type SkillCommitResult, type SkillFile,
 } from "./contract";
-import { checkRoom, finalizeVersion, newestFiles, requireName, type Who } from "./service";
+import { checkNote, checkRoom, finalizeVersion, newestFiles, requireName, type Who } from "./service";
 import { requireFiles } from "./uploads";
 import { listZip, readZipEntry, ZipError, type ZipEntry } from "./zip";
 import { inflateRaw } from "./zipNode";
@@ -33,6 +33,7 @@ async function storeBlob(sha256: string, data: Uint8Array): Promise<void> {
  * A .zip that will be refused therefore leaves nothing behind in the bucket.
  */
 export async function importZip(input: { bytes: Buffer; name?: string | null; note?: string; who: Who }): Promise<SkillCommitResult> {
+  checkNote(input.note);
   const { bytes, who } = input;
   if (bytes.length === 0) throw skillError("bad_zip", "The request has no body. Send the .zip as the request body.");
   if (bytes.length > SKILL_LIMITS.zipBytes) throw skillError("too_large", "A .zip can be at most 32 MB here. Use the folder upload or `phd skills push` for a larger skill.");
@@ -95,7 +96,7 @@ export async function importZip(input: { bytes: Buffer; name?: string | null; no
     if (await hasBlob(f)) continue;
     await storeBlob(f.sha256, unpack(bySha.get(f.sha256)!));
   }
-  return finalizeVersion({ name: skill, files, note: input.note, who, skipped: skipped.slice(0, 50) });
+  return finalizeVersion({ name: skill, files, note: input.note, who, skipped });
 }
 
 /**
@@ -110,7 +111,7 @@ export async function putText(nameRaw: unknown, body: unknown, who: Who): Promis
   const writes = raw.files === undefined ? [] : raw.files;
   const removes = raw.remove === undefined ? [] : raw.remove;
   if (!Array.isArray(writes) || !Array.isArray(removes)) throw skillError("bad_request", "files is a list of { path, content }; remove is a list of paths.");
-  if (raw.note !== undefined && typeof raw.note !== "string") throw skillError("bad_request", "note is a short line of text.");
+  checkNote(raw.note);
   if (raw.mode !== undefined && raw.mode !== "replace" && raw.mode !== "merge") throw skillError("bad_request", 'mode is "replace" or "merge".');
   if (writes.length === 0 && removes.length === 0) throw skillError("bad_request", "Send at least one file to write, or one path to remove.");
 
@@ -126,7 +127,10 @@ export async function putText(nameRaw: unknown, body: unknown, who: Who): Promis
 
   const result = new Map<string, SkillFile>();
   if (mode === "merge") for (const f of base!) result.set(skillPathKey(f.path), f);
-  for (const r of removes as unknown[]) result.delete(cleanPath(r).key);
+  for (const r of removes as unknown[]) {
+    const { path, key } = cleanPath(r);
+    if (!result.delete(key)) throw skillError("bad_path", `${path} is not in this skill, so it cannot be taken out. Nothing was saved.`, { path });
+  }
 
   const blobs: { sha256: string; data: Buffer }[] = [];
   let total = 0;

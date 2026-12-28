@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, personOf, projectGone, readJson, actorOf, notText, withBody, tooLong, longApp } from "@/lib/api";
-import { entriesOf, newestFirst, scopeOf } from "@/lib/appScope";
+import { json, fail, guard, personOf, projectGone, readJson, actorOf, notText, withBody, tooLong } from "@/lib/api";
+import { entriesOf, newestFirst, scopeOf, wrongApp } from "@/lib/appScope";
 import { memoryInForce } from "@/lib/projectMemory";
 import type { MemoryEntry } from "@/lib/store/types";
 import { readPrincipal } from "@/lib/auth/principal";
@@ -36,7 +36,7 @@ async function add(req: Request, ctx: Ctx) {
   const wrong = notText(b, "content", "author", "app"); if (wrong) return wrong;
   if (!b.content?.trim()) return fail("content is required");
   const actor = b.author?.trim() || actorOf(req);
-  const long = tooLong("The entry", b.content, 20_000) ?? tooLong("The name of the author", actor, 80) ?? longApp(b.app); if (long) return long;
+  const long = tooLong("The entry", b.content, 20_000) ?? tooLong("The name of the author", actor, 80) ?? await wrongApp(id, b.app); if (long) return long;
   const m = await (await getStore()).addMemory({ projectId: id, content: b.content, author: actor, personId: personOf(req), appRef: b.app ?? null });
   tell({ by: actor, text: `${actor === "ai" ? "Claude" : "You"} updated project memory`, area: "memory", projectId: id });
   return json(m, 201);

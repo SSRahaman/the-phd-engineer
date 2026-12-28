@@ -20,6 +20,7 @@ export async function textRoutes(store: DataStore): Promise<{ project: string; r
   const card = await store.createCard({ columnId: lane, title: "A card" }), group = await store.createGroup({ name: "Shop" });
   const link = await store.addAppConnection({ projectId: p.id, appRef: "till", connectedId: phone.id, role: null, note: null });
   const step = await store.addSopStep({ projectId: p.id, text: "Read first" });
+  const page = await store.createDoc({ projectId: p.id, kind: "dev", title: "A page", content: "Words", appRef: null });
   const note = await store.createNote({ projectId: p.id, title: "A note", content: "Words", format: "md" });
   const folder = await store.createDriveFolder({ parentId: null, name: "Plans", color: null, addedBy: "you" });
   return { project: p.id, rows: [
@@ -37,6 +38,7 @@ export async function textRoutes(store: DataStore): Promise<{ project: string; r
     ["POST", "projects/[id]/folders", p.id, { path: "plans" }, ["path"]],
     ["POST", "projects/[id]/icons", p.id, { scope: "module", key: "shop", assetId: "a-picture" }, ["key", "assetId"]],
     ["POST", "projects/[id]/logo", p.id, { assetId: null }, ["assetId"]],
+    ["PATCH", "docs/[id]", page.id, { title: "A page" }, ["title", "content"]],
     ["PATCH", "sop/[id]", step.id, { text: "Read first" }, ["dirRef", "skillRef"]],
     ["PATCH", "connections/[id]", link.id, { role: "client" }, ["role", "note"]],
     ["POST", "groups", "", { name: "Product" }, ["name", "description"]],

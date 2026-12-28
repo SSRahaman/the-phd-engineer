@@ -260,7 +260,7 @@ test("every tool takes an object and refuses arguments it does not name; one wit
 test("the schemas name no dialect and use only keywords that every dialect reads the same way", () => {
   // the revision's default dialect is JSON Schema 2020-12; older clients assumed draft-07.
   // A schema built from these keywords means the same in both, so one table serves every client.
-  const PLAIN = new Set(["type", "description", "properties", "required", "additionalProperties", "items", "enum"]);
+  const PLAIN = new Set(["type", "description", "properties", "required", "additionalProperties", "items", "enum", "maxLength", "maxItems"]);
   const seen = new Set<string>();
   const walk = (node: unknown, where: string) => {
     if (!node || typeof node !== "object" || Array.isArray(node)) return;

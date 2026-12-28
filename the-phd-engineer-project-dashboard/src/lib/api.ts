@@ -254,6 +254,23 @@ export function notText<T extends object>(body: T, ...fields: (keyof T & string)
 }
 
 /**
+ * The answer to a word that is none of `allowed`, or null. Left out is no word, and with `clears` neither are null and "".
+ * >>> RULE: a value that cannot be used is refused, and never replaced or left out without a word (#card1797). A key with the
+ * permission "readonly" could write, and the priority "critical" took away the one that was there. `test/wrongValues.test.ts`.
+ */
+export function notOneOf(field: string, value: unknown, allowed: readonly string[], clears = false): Response | null {
+  if (value === undefined || allowed.includes(value as string) || (clears && (value === null || value === ""))) return null;
+  return fail(`${field} must be one of: ${allowed.join(", ")}${clears ? " (or empty for none)" : ""}. Nothing was saved.`);
+}
+
+/** The answer to anything but a whole number of `from` to `to`, or null. Digits in quotes are one. Left out is left out. */
+export function notWhole(field: string, value: unknown, from: number, to: number, end = "Nothing was saved."): Response | null {
+  const n = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  if (value === undefined || (Number.isInteger(n) && (n as number) >= from && (n as number) <= to)) return null;
+  return fail(`${field} must be a whole number from ${from} to ${to.toLocaleString("en")}. ${end}`);
+}
+
+/**
  * The answer to a text that is longer than its place, or null. `what` begins the sentence: "The title". `tip` says what helps.
  * >>> RULE: a text is stored whole or not at all (#card1796). The end of a long one was thrown away and the answer was "ok", so
  * Claude told the person that everything is saved. Whatever stores a text of the body asks this as well (`test/tooLong.test.ts`).

@@ -10,7 +10,7 @@ import {
   skillStagingPrefix, type SkillCommitResult, type SkillFile, type SkillUploadStart, type SkillUploadTarget,
 } from "./contract";
 import { eachLimit } from "./pool";
-import { checkRoom, finalizeVersion, requireName, unchangedSkill, type Who } from "./service";
+import { checkNote, checkRoom, finalizeVersion, requireName, unchangedSkill, type Who } from "./service";
 
 /**
  * The upload session: how a skill of any size gets in (design §3.1).
@@ -120,7 +120,7 @@ export async function startUpload(body: unknown, owner: string): Promise<SkillUp
   if (typeof body !== "object" || body === null || Array.isArray(body)) throw skillError("bad_request");
   const raw = body as Record<string, unknown>;
   const name = requireName(raw.name);
-  if (raw.note !== undefined && typeof raw.note !== "string") throw skillError("bad_request", "note is a short line of text.");
+  checkNote(raw.note);
   const { files, bytes } = requireFiles(raw.files);
 
   // One hash, one size. Two entries that claim the same hash with different sizes cannot both be true.

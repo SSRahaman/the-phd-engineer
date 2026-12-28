@@ -1,10 +1,11 @@
+import { wrongApp } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
-import { json, fail, guard, laneGone, readJson, actorOf, doneBy, notText, withBody, tooLong, wrongTags, longApp, longCardText } from "@/lib/api";
+import { json, fail, guard, laneGone, readJson, actorOf, doneBy, notText, withBody, tooLong, wrongTags, longCardText, notOneOf, notWhole } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
 import { isStaleDoc } from "@/lib/store/rows";
-import { CARD_KINDS, type CardKind, type CardPatch } from "@/lib/store/types";
+import { CARD_KINDS, CARD_PRIORITIES, type CardKind, type CardPatch, type DataStore } from "@/lib/store/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -25,9 +26,16 @@ type Ctx = { params: Promise<{ id: string }> };
  * it belongs to; MOVING one only scopes the briefing that comes back — and it now defaults to the
  * card's own app, so a caller that passes nothing gets the right mission anyway.
  */
-const PRIORITIES = new Set(["high", "medium", "low"]);
-/** An app name that will become a `<bench>/apps/<app>` path segment — same guard as every app route. */
-const APP_NAME = /^[a-z][a-z0-9_]*$/i;
+/** No lane holds more cards than this. */
+const MAX_PLACE = 100_000;
+
+/** The app a card already has stays right when the bench has lost it: an edit sends it again. */
+async function wrongAppOfCard(store: DataStore, id: string, app: string): Promise<Response | null> {
+  const card = await store.getCard(id);
+  if (!card || card.appRef === app) return null;
+  const where = card.ref ? await store.resolveRef(card.ref) : null;
+  return wrongApp(where?.type === "card" ? where.projectId : null, app);
+}
 
 export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
@@ -35,14 +43,18 @@ async function edit(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const b = await readJson<{ title?: string | null; titleWas?: string; body?: string; bodyWas?: string; tags?: string[]; tagsWas?: string[]; kind?: string | null; priority?: string; toColumnId?: string; toPosition?: number | "end"; fromColumnId?: string; note?: string; app?: string; brief?: boolean }>(req);
-  const wrong = notText(b, "title", "body", "app", "toColumnId", "note"); if (wrong) return wrong;
+  const wrong = notText(b, "title", "body", "app", "toColumnId", "fromColumnId", "note"); if (wrong) return wrong;
   if (b.toColumnId !== undefined) {
+    // One call does one of the two. Sent together, only the move was done, and the answer was "ok" (#card1797).
+    const both = (["title", "body", "tags", "kind", "priority"] as const).filter((key) => b[key] !== undefined);
+    if (both.length) return fail(`A move and an edit are two calls: send ${both.join(", ")} without toColumnId. Nothing was saved.`);
+    const place = b.toPosition === "end" ? null : notWhole("toPosition", b.toPosition ?? undefined, 0, MAX_PLACE, 'It is the place in the lane, 0 for the top, or "end". The card was not moved.'); if (place) return place;
     const by = actorOf(req);
     const note = b.note ? cardText(b.note) : null;
     const long = longCardText("The note", note, "The card was not moved."); if (long) return long;
     const card = await store.getCard(id);
     if (!card) return fail("card not found", 404);
-    const gone = await laneGone(() => store.moveCard(id, b.toColumnId!, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, ...doneBy(req), from: b.fromColumnId }));
+    const gone = await laneGone(() => store.moveCard(id, b.toColumnId!, b.toPosition === "end" ? "end" : Number(b.toPosition ?? 0), { note, ...doneBy(req), from: b.fromColumnId }));
     if (gone) return gone;
     const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
     const lane = where?.type === "card" ? where.lane : null;
@@ -66,19 +78,13 @@ async function edit(req: Request, ctx: Ctx) {
   }
   if (b.body !== undefined) patch.body = b.body ? cardText(b.body) : null;
   if (b.tags) patch.tags = b.tags;
-  const long = tooLong("The title", patch.title, 300) ?? longCardText("The description", patch.body) ?? wrongTags(b.tags, 20, 60) ?? longApp(b.app?.trim()); if (long) return long;
-  if (b.kind !== undefined) {
-    if (b.kind !== null && b.kind !== "" && !CARD_KINDS.includes(b.kind as CardKind)) return fail(`kind must be one of: ${CARD_KINDS.join(", ")} (or null)`);
-    patch.kind = (b.kind || null) as CardKind | null;
-  }
-  if (b.priority !== undefined) {
-    if (b.priority && !PRIORITIES.has(b.priority)) return fail("priority must be one of: high, medium, low (or empty for none). Nothing was saved.");
-    patch.priority = b.priority || null;
-  }
+  const long = tooLong("The title", patch.title, 300) ?? longCardText("The description", patch.body) ?? wrongTags(b.tags, 20, 60)
+    ?? notOneOf("kind", b.kind, CARD_KINDS, true) ?? notOneOf("priority", b.priority, CARD_PRIORITIES, true); if (long) return long;
+  if (b.kind !== undefined) patch.kind = (b.kind || null) as CardKind | null;
+  if (b.priority !== undefined) patch.priority = b.priority || null;
   if (b.app !== undefined) {
-    const app = b.app?.trim() || null;                                 // "" or null clears it — back to the bench itself
-    if (app && !APP_NAME.test(app)) return fail("invalid app name", 400);
-    patch.appRef = app;
+    patch.appRef = b.app?.trim() || null;                              // "" or null clears it — back to the bench itself
+    const strange = patch.appRef && await wrongAppOfCard(store, id, patch.appRef); if (strange) return strange;
   }
   try {
     const card = await store.updateCard(id, patch, doneBy(req), { title: b.titleWas, body: b.bodyWas, tags: b.tagsWas });

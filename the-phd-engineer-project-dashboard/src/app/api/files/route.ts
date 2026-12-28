@@ -1,7 +1,7 @@
 import { caller, doneBy, fail, json, readJson, withBody } from "@/lib/api";
 import { publish } from "@/lib/live";
 import { deleteFiles, housekeepingIfDue, listFileInfo, listFiles, UsageUnknown } from "@/lib/files";
-import type { FileKind } from "@/lib/fileList";
+import { MOST_FILES, type FileKind } from "@/lib/fileList";
 
 /**
  * FILES — every uploaded file in one list (see lib/files.ts).
@@ -41,7 +41,11 @@ export async function DELETE(req: Request) {
   const p = await caller(req);
   if (p instanceof Response) return p;
   return withBody(async () => {
-    const body = await readJson<{ ids?: unknown; force?: unknown }>(req);
+    const body = await readJson<{ ids?: { kind?: unknown; id?: unknown }[]; force?: unknown }>(req);
+    if (!Array.isArray(body.ids)) return fail("ids must be a list of { kind, id }. Nothing was deleted.");
+    if (body.ids.length > MOST_FILES) return fail(`These are ${body.ids.length.toLocaleString("en")} files, and ${MOST_FILES.toLocaleString("en")} is the most in one call. Nothing was deleted.`, 413);
+    const wrong = body.ids.findIndex((f) => typeof f?.id !== "string" || !f.id || !KINDS.includes(f.kind as FileKind));
+    if (wrong >= 0) return fail(`File ${wrong + 1} of the list needs an id and a kind: ${KINDS.join(", ")}. Nothing was deleted.`);
     let r;
     try { r = await deleteFiles(body.ids, body.force === true, doneBy(req)); } catch (e) {
       if (e instanceof UsageUnknown) return fail(e.message, 503);

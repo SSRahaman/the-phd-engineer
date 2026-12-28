@@ -6,6 +6,8 @@
 import { lookedFor } from "./fileName";
 
 export type FileKind = "attachment" | "asset" | "drive";
+/** `DELETE /api/files` takes so many at a time, and the page sends more in parts. */
+export const MOST_FILES = 1000;
 
 export interface UsedIn {
   /**

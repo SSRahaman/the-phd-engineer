@@ -1,0 +1,65 @@
+# Long texts and wrong values
+
+What somebody sends is stored whole and as it was meant, or it is refused with a sentence. Nothing is cut, replaced or left out without a word (since 28 Dec 2026, #card1796 and #card1797).
+
+| Before, with the answer “ok” | Now |
+| --- | --- |
+| A card with 50,000 characters lost its end | “The description is too long: 50,000 characters, and 40,000 is the most. Nothing was saved.” |
+| `olderThanDays: "a year"` deleted every unused picture at once, because it was read as 0 | “olderThanDays must be a whole number from 0 to 3,650. Nothing was deleted.” |
+| An access key with `scope: "readonly"` could write | “scope must be one of: read, write, admin. Nothing was saved.” |
+| Claude sent a card with `description`, and the card came without a text | “`phd_add_card` does not know `description`. It takes projectId, title, body, … Nothing was done.” |
+| A rule for the app `Shop`, in a bench that has `shop`, was stored where no page and no session shows it | “"Shop" is no app of this project. Nothing was saved. It has frappe, shop. …” |
+
+## The answer
+
+- **413** when something is too long or too many, **400** for a wrong value. Never 401 or 403: after a 401 `phd` throws away its copies, and after a 403 it stops the documentation sync.
+- The sentence names the field as a page calls it, how long it is and how long it may be, and what became of it: “Nothing was saved.”, “Nothing was deleted.”, “The card was not moved.”
+- It has less than 300 characters, because `phd` shows no more. It never repeats the wrong value, only a name that has the form of an app or a field.
+- It comes before anything is written. Half a change is worse than none.
+
+## What a route asks
+
+All of them answer `null` when everything is right, so they stand in one line: `const long = tooLong(…) ?? wrongTags(…); if (long) return long;`
+
+| Function | Refuses |
+| --- | --- |
+| `notText(body, …fields)` | A field that is there and no text |
+| `tooLong(what, text, most, tip)` | More characters than `most`. An emoji counts as one |
+| `longCardText(what, html)` | More than 40,000 characters of words in a card. Its formatting does not count, up to 400,000 with it |
+| `tooMany(of, count, most)`, `wrongTags(tags, most, each)` | Too many entries, or tags that are no list of texts |
+| `notOneOf(field, value, words, clears)` | A word that is none of the known ones |
+| `notWhole(field, value, from, to)` | Anything but a whole number in that range. Digits in quotes are one |
+| `wrongApp(projectId, app)` in `src/lib/appScope.ts` | An app that the project does not have. When no computer has reported the bench yet, every name of the right form is taken |
+| `wrongProjectText` in `projectTexts.ts`, `wrongDoc` and `noteTooLong` in `noteFields.ts`, `wrongPaths` in `devices.ts`, `checkNote` in `skills/service.ts` | The texts of a project, a note with its tabs and pages, the folders of a computer, the note of a skill |
+
+The first six are in `src/lib/api.ts`. The store cuts nothing, and it refuses nothing: the prompt hook and other parts of the server write through it too.
+
+## Claude’s tools
+
+`argumentsOf` in `src/lib/mcp/rpc.ts` holds every call against the schema of its tool, before the tool runs:
+
+- **A name that the tool does not know is refused**, and the answer lists the names that it takes. A field that is `null` counts as left out, and a tool that takes nothing is not asked, because some clients add a field of their own.
+- **A value of another kind is refused**, also inside a list or an object: “`files[2]` needs `kind`.” A whole number or a switch may stand in quotes, and a whole number is taken as a text.
+- **The schema names the limits** (`maxLength`, `maxItems`), so Claude knows them before it writes. The route refuses, not this check, because it has the better sentence. Take no name out of a schema: a session keeps the list of tools that it began with, and would be refused.
+
+`phd_log` takes `actor`: `you` for the person’s own words, `ai` for Claude’s. The rules of a project ask for it, and it was dropped before.
+
+## What keeps its cut, on purpose
+
+What a computer sends by itself is shortened as before: the code index, the state of Git, the report of a conversation, the apps of a bench, the name of a computer, the request in **Activity** (2,000 characters, then “…”) and the title of a page in the documentation sync. Nobody would read a refusal there, and one long name would stop everything else. `phd` says in the terminal what it left out.
+
+## A new route or tool
+
+1. Ask the functions above for every field of the body, after `guard` and before the first write.
+2. Give the tool the same number with `s.text("…", 300)` or `s.list("…", items, 40)`.
+3. Add the route to the list in `test/textRoutes.ts` and its limits to `test/tooLong.test.ts`. Add a line to `test/wrongValues.test.ts` for every value that it checks.
+4. Keep a field that a newer `phd` may send and this server does not know: `PATCH` of a project or a card leaves it alone and does not refuse it.
+
+## Tests
+
+| File | Holds |
+| --- | --- |
+| `test/tooLong.test.ts` | Every text of every route: one that fits is stored whole, one letter more is refused, and nothing of it is stored |
+| `test/listForText.test.ts` | A list instead of a text, for the same routes |
+| `test/wrongValues.test.ts` | Every wrong value is refused, and the whole database and all files are as before |
+| `test/mcpArguments.test.ts` | Every tool and each of its fields: unknown names, wrong kinds, and the limits of the schema against the limits of the route |

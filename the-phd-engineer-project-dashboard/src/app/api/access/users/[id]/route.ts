@@ -1,4 +1,4 @@
-import { BodyError, fail, json, person, readJson } from "@/lib/api";
+import { BodyError, fail, json, person, readJson, notOneOf, notText } from "@/lib/api";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
 import { evictAllCredentials } from "@/lib/auth/credentialCache";
@@ -31,9 +31,12 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     if (denied instanceof Response) return denied;
     const user = await getUser(id);
     if (!user) return fail("no such person", 404);
+    const wrong = notOneOf("role", body.role, ["owner", "member"]) ?? (body.disabled === undefined || typeof body.disabled === "boolean" ? null : fail("disabled must be true or false. Nothing was saved."))
+      ?? notText(body as { name?: unknown }, "name");
+    if (wrong) return wrong;
     const patch: Partial<UserDoc> = {};
-    if (body.role === "owner" || body.role === "member") patch.role = body.role;
-    if (typeof body.disabled === "boolean") patch.disabled = body.disabled;
+    if (body.role) patch.role = body.role as UserDoc["role"];
+    if (body.disabled !== undefined) patch.disabled = body.disabled as boolean;
     if (typeof body.name === "string") {
       patch.name = cleanName(body.name);
       if (!patch.name) return fail("Enter a name.");

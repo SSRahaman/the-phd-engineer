@@ -1,9 +1,9 @@
 import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
-import { knownApps } from "@/lib/deviceData";
+import { wrongApp } from "@/lib/appScope";
 import { cleanText } from "@/lib/sanitize";
 import { connectionsOf, groupApp, MAX_APP_NOTE, type AllConnections, type ConnectionsAnswer } from "@/lib/connections";
-import { json, fail, guard, notText, readJson, withBody, tooLong, longApp } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody, tooLong } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -47,7 +47,7 @@ async function add(req: Request, ctx: Ctx) {
 
   const note = cleanText(b.note);
   const role = b.role?.trim() || null, appRole = b.appRole?.trim() || null;
-  const long = tooLong("The note", note, MAX_APP_NOTE) ?? tooLong("The role", role, 80) ?? tooLong("The role of the app", appRole, 80) ?? longApp(b.app?.trim()) ?? longApp(b.connectedApp?.trim()); if (long) return long;
+  const long = tooLong("The note", note, MAX_APP_NOTE) ?? tooLong("The role", role, 80) ?? tooLong("The role of the app", appRole, 80); if (long) return long;
 
   const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);
@@ -60,26 +60,11 @@ async function add(req: Request, ctx: Ctx) {
   */
   if (b.connectedId === id && (b.connectedApp?.trim() || null) === b.app.trim()) return fail("an app cannot connect to itself");
 
-  // >>> The app must really exist in THIS bench. Otherwise a typo silently creates a connection
-  // for an app that isn't there, and it would sit in the AI's context as a fact.
-  /*
-    >>> App names are checked against what a device REPORTED for the bench, when one has. The
-    server cannot list `apps/` itself. Before any device has reported, the name is accepted on its
-    format alone — refusing would make connections unusable on a project created from a phone.
-  */
-  const APP = /^[a-z][a-z0-9_]*$/i;
-  if (!APP.test(b.app.trim())) return fail("invalid app name", 400);
-  const apps = await knownApps(id);
-  if (apps.length && !apps.includes(b.app.trim())) return fail(`"${b.app.trim()}" is not an app in this bench — known apps: ${apps.join(", ")}`);
-
+  const near = await wrongApp(id, b.app); if (near) return near;
   const other = await store.getProjectInfo(b.connectedId);
   if (!other) return fail("that connected project doesn't exist", 404);
   const farApp = b.connectedApp?.trim() || null;
-  if (farApp) {
-    if (!APP.test(farApp)) return fail("invalid connected app name", 400);
-    const farApps = other.id === p.id ? apps : await knownApps(other.id);
-    if (farApps.length && !farApps.includes(farApp)) return fail(`"${farApp}" is not an app in ${other.name}`);
-  }
+  const far = await wrongApp(other.id, farApp, other.id === id ? undefined : other.name); if (far) return far;
 
   try {
     const c = await store.addAppConnection({

@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { doneBy, json, fail, guard, readJson, withBody, tooLong } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, withBody, tooLong, notText } from "@/lib/api";
 import { isStaleDoc } from "@/lib/store/rows";
 import { removePage } from "@/lib/docs/projectSync";
 
@@ -20,7 +20,9 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
       return json({ok:true});
     }
     if (doc.imageHash) return fail("Replace the screenshot from your Git checkout.");
-    const b = await readJson<{base?: string; title?: string; content?: string}>(req);
+    const b = await readJson<{base?: string; title?: string; content?: string; kind?: unknown; app?: unknown}>(req);
+    const wrong = notText(b, "title", "content", "base"); if (wrong) return wrong;
+    if ((b.kind !== undefined && b.kind !== doc.kind) || (b.app !== undefined && (b.app || null) !== doc.appRef)) return fail("A page keeps its kind and its app. Add a new page there instead. Nothing was saved.");
     const patch: { title?: string; content?: string } = {};
     if (typeof b.title === "string") {
       if (!b.title.trim()) return fail("title cannot be empty");

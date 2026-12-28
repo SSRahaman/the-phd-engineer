@@ -283,7 +283,7 @@ export async function handleMessage(msg: unknown, deps: McpDeps): Promise<RpcRes
       if (tool.scope === "write" && !deps.canWrite) return fail(`${name} changes data, and this connection is read-only. Reconnect with a token that has the write permission.`);
       const given = (params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {}) as Record<string, unknown>;
       try {
-        const args = withTexts(tool.inputSchema, given);
+        const args = argumentsOf(tool, given);
         const answer: ToolAnswer = tool.adds && deps.once ? await deps.once(tool, args) : { text: toolText(await tool.run(args)) };
         const content = [{ type: "text", text: answer.text }];
         // Beside the result and not in it: what reads the result as JSON still can.
@@ -383,9 +383,11 @@ export async function handlePayload(payload: unknown, deps: McpDeps): Promise<{ 
 type Prop = Record<string, unknown>;
 export const s = {
   str: (description: string, extra: Prop = {}): Prop => ({ type: "string", description, ...extra }),
+  /** A text, and how many characters it can have. The route refuses a longer one; `test/mcpArguments.test.ts` holds both numbers together. */
+  text: (description: string, maxLength: number): Prop => ({ type: "string", description, maxLength }),
   num: (description: string): Prop => ({ type: "number", description }),
   bool: (description: string): Prop => ({ type: "boolean", description }),
-  list: (description: string, items: Prop = { type: "string" }): Prop => ({ type: "array", description, items }),
+  list: (description: string, items: Prop = { type: "string" }, maxItems?: number): Prop => ({ type: "array", description, items, ...(maxItems ? { maxItems } : {}) }),
   oneOf: (description: string, values: readonly string[]): Prop => ({ type: "string", description, enum: values }),
 };
 
@@ -397,22 +399,52 @@ export function schema(properties: Record<string, Prop> = {}, required: string[]
 const listOf = ({ properties }: { properties?: object }) => (properties ? ` of { ${Object.keys(properties).join(", ")} }` : ', like ["one", "two"]');
 
 /**
- * The arguments with a text wherever the schema says one. A model writes 19 for the version "19", and the tool dropped it without
- * a word (#card1720). A list is no text, and neither is a number with a point: 3.10 reaches us as 3.1. Both are said back.
- * So is anything that is no list where the schema says one: `tags: "logo"` was dropped, and took all tags off a picture.
- * >>> WHY not where the schema names the words (`kinds` of phd_search): one text with commas says the same there, and works.
+ * A value as the schema says it, or a sentence that says what is wrong with it. `at` names its place: "files[2].kind".
+ * A model writes 19 for the version "19" and "20" for a limit, and both can only mean one thing. A list is no text, and neither is a
+ * number with a point: 3.10 reaches us as 3.1.
+ *
+ * >>> WHY all of it is said back: each was dropped without a word, and the answer was "ok". `tags: "logo"` took all tags off a picture
+ * (#card1720), `priority: "critical"` cleared the one that was there, and a card with `description` came without its text (#card1797).
+ * >>> WHY one text with commas passes where the schema names the words (`kinds` of phd_search): it says the same there, and works.
  */
-function withTexts(inputSchema: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown> {
-  const out = { ...args };
-  for (const [key, prop] of Object.entries((inputSchema.properties ?? {}) as Record<string, Prop>)) {
-    const items = prop.type === "array" && (prop.items as Prop);
-    if (items && out[key] != null && !Array.isArray(out[key]) && !(items.enum && typeof out[key] === "string")) throw new ToolError(`\`${key}\` must be a list${listOf(items)}.`);
-    if (prop.type !== "string" || out[key] == null || typeof out[key] === "string") continue;
-    if (!Number.isSafeInteger(out[key])) throw new ToolError(`\`${key}\` must be a text, in quotes.`);
-    out[key] = String(out[key]);
+function fitted(prop: Prop, value: unknown, at: string): unknown {
+  if (value == null) return value;
+  const no = (must: string) => new ToolError(`\`${at}\` must be ${must}.`);
+  if (prop.type === "string") {
+    if (typeof value !== "string" && !Number.isSafeInteger(value)) throw no("a text, in quotes");
+    const text = String(value), known = prop.enum as string[] | undefined;
+    if (known && text && !known.includes(text)) throw no(`one of: ${known.join(", ")}`);
+    return text;
   }
-  return out;
+  if (prop.type === "number" || prop.type === "boolean") {
+    if (typeof value === "string" && !value.trim()) return undefined;
+    const said = typeof value === "string" ? { true: true, false: false }[value] ?? Number(value) : value;
+    if (typeof said !== prop.type || Number.isNaN(said)) throw no(prop.type === "number" ? "a whole number" : "true or false");
+    return said;
+  }
+  if (prop.type === "array") {
+    const items = prop.items as Prop;
+    if (items.enum && typeof value === "string") return value;
+    if (!Array.isArray(value) || value.some((v) => v == null)) throw no(`a list${listOf(items)}`);
+    return value.map((v, i) => fitted(items, v, `${at}[${i}]`));
+  }
+  if (typeof value !== "object" || Array.isArray(value)) throw no(`an object${prop.properties ? ` with ${Object.keys(prop.properties).join(", ")}` : ""}`);
+  const missing = ((prop.required ?? []) as string[]).filter((key) => (value as Record<string, unknown>)[key] == null);
+  if (missing.length) throw new ToolError(`\`${at}\` needs ${missing.map((key) => `\`${key}\``).join(" and ")}.`);
+  return fields(prop, value as Record<string, unknown>, `\`${at}\``, `${at}.`);
 }
+
+/** The fields of an object, each as the schema says it. `whose` takes them, and `before` stands before their names. */
+function fields({ properties, additionalProperties }: Prop, given: Record<string, unknown>, whose: string, before = ""): Record<string, unknown> {
+  const named = (properties ?? {}) as Record<string, Prop>, others = additionalProperties as Prop | undefined;
+  const strange = others ? [] : Object.keys(given).filter((key) => !Object.hasOwn(named, key) && given[key] != null);
+  if (strange.length) throw new ToolError(`${whose} does not know ${strange.map((key) => `\`${key}\``).join(", ")}. It takes ${Object.keys(named).join(", ")}. Nothing was done.`);
+  return Object.fromEntries(Object.entries(given).map(([key, value]) => [key, fitted(named[key] ?? others ?? {}, value, before + key)]));
+}
+
+/** What a tool is called with. One that takes nothing is not asked: some clients send it a field of their own. */
+const argumentsOf = ({ name, inputSchema }: McpTool, given: Record<string, unknown>): Record<string, unknown> =>
+  (Object.keys(inputSchema.properties ?? {}).length ? fields(inputSchema, given, name) : {});
 
 /** Read a required string argument, or fail in words the model can act on. */
 export function need(args: Record<string, unknown>, key: string): string {
@@ -423,4 +455,11 @@ export function need(args: Record<string, unknown>, key: string): string {
 export function opt(args: Record<string, unknown>, key: string): string | undefined {
   const v = args[key];
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
+/** A number that counts something, so it is whole and not below zero. */
+export function whole(args: Record<string, unknown>, key: string): number | undefined {
+  const v = args[key];
+  if (v == null) return undefined;
+  if (!Number.isSafeInteger(v) || (v as number) < 0) throw new ToolError(`\`${key}\` must be a whole number.`);
+  return v as number;
 }

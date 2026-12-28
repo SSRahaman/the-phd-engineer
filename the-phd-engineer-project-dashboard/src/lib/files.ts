@@ -556,7 +556,7 @@ export interface DeleteResult { deleted: number; skipped: { kind: FileKind; id: 
  * knowingly, not find out later.
  */
 export async function deleteFiles(ids: unknown, force: boolean, who?: DoneBy): Promise<DeleteResult> {
-  const list = (Array.isArray(ids) ? ids : []).slice(0, 1000) as { kind?: unknown; id?: unknown }[];
+  const list = (Array.isArray(ids) ? ids : []) as { kind?: unknown; id?: unknown }[];
   const store = await getStore();
   const out: DeleteResult = { deleted: 0, skipped: [] };
   // >>> Which named attachments exist is asked FIRST: the scan reads the whole workspace, and a

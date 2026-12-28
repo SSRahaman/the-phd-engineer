@@ -24,7 +24,7 @@ export async function GET(_req: Request, ctx: Ctx) {
 }
 
 /**
- * Update an asset: set `tags` (searchable), OR `folder` to move it. Its bytes stay where they are. Body: { tags?, folder? }.
+ * Update an asset: set `tags` (searchable), move it to `folder`, or both. Its bytes stay where they are. Body: { tags?, folder? }.
  */
 export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
@@ -36,20 +36,21 @@ async function edit(req: Request, ctx: Ctx) {
   const b = await readJson<{ tags?: string[]; folder?: string }>(req);
   const wrong = notText(b, "folder") ?? tooLong("The folder name", b.folder, 120) ?? wrongTags(b.tags, 30, 40); if (wrong) return wrong;
 
+  let now = asset;
   if (b.folder !== undefined) {
     const folder = assetFolder(b.folder) || "assets";
     if (folder !== asset.folder) {
       const there = await store.getAssetAt(asset.projectId, folder, asset.name, asset.appRef);
       if (there && there.id !== id) return fail(`The folder ${folder} already has a file named ${asset.name}. Delete that one first, or keep this one where it is.`, 409);
-      try { const moved = await store.moveAsset(id, folder, asset); return moved ? json(moved) : fail(DELETED, 404); }
+      try { const moved = await store.moveAsset(id, folder, asset); if (!moved) return fail(DELETED, 404); now = moved; }
       catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed this file. Load the page again.", 409); throw err; }
     }
   }
   if (b.tags) {
-    const saved = await store.updateAsset(id, { tags: b.tags });
-    return saved ? json(saved) : fail(DELETED, 404);
+    const saved = await store.updateAsset(id, { tags: b.tags }); if (!saved) return fail(DELETED, 404);
+    now = saved;
   }
-  return json(asset);
+  return json(now);
 }
 
 /**

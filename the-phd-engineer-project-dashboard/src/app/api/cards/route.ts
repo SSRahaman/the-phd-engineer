@@ -1,11 +1,10 @@
+import { wrongApp } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf, doneBy, laneGone, notText, withBody, tooLong, wrongTags, longApp, longCardText } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, doneBy, laneGone, notText, withBody, tooLong, wrongTags, longCardText, notOneOf } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { backlogLane } from "@/lib/boardLanes";
-import { CARD_KINDS, type Card, type CardKind } from "@/lib/store/types";
-
-const PRIORITIES = new Set(["high", "medium", "low"]);
+import { CARD_KINDS, CARD_PRIORITIES, type Card, type CardKind } from "@/lib/store/types";
 
 /**
  * Create a card — the ONE way work is filed (there is no separate task or bug list).
@@ -29,8 +28,8 @@ async function add(req: Request) {
   if (!title) return fail("title is required");
   // >>> RESTRICTION: card body is rich text from an untrusted caller — HTML is sanitized on store (keeps <img> refs).
   const body = b.body ? cardText(b.body) : null;
-  const long = tooLong("The title", title, 300) ?? longCardText("The description", body) ?? wrongTags(b.tags, 20, 60) ?? longApp(b.app?.trim()); if (long) return long;
-  if (b.priority && !PRIORITIES.has(b.priority)) return fail("priority must be one of: high, medium, low. Nothing was saved.");
+  const long = tooLong("The title", title, 300) ?? longCardText("The description", body) ?? wrongTags(b.tags, 20, 60)
+    ?? notOneOf("kind", b.kind, CARD_KINDS, true) ?? notOneOf("priority", b.priority, CARD_PRIORITIES, true); if (long) return long;
   const store = await getStore();
 
   let columnId = b.columnId?.trim() || "";
@@ -48,8 +47,7 @@ async function add(req: Request) {
   // >>> The app becomes a PATH segment (`<bench>/apps/<app>`) in the briefing a card hands back,
   // so it is format-checked here exactly like every other route that names an app.
   const app = (b.app ?? "").trim() || null;
-  if (app && !/^[a-z][a-z0-9_]*$/i.test(app)) return fail("invalid app name", 400);
-  if (b.kind != null && b.kind !== "" && !CARD_KINDS.includes(b.kind as CardKind)) return fail(`kind must be one of: ${CARD_KINDS.join(", ")}`);
+  const strange = await wrongApp(b.projectId?.trim() || null, app); if (strange) return strange;
   const kind = (b.kind || null) as CardKind | null;
   const actor = actorOf(req);
   let card!: Card;

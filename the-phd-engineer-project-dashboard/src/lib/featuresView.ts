@@ -45,9 +45,12 @@ const KEY = (projectId: string, app?: string | null) =>
 
 export const getFeatureDocs = (projectId: string, app?: string | null) => readJsonObject<Record<string, FeatureDoc>>(KEY(projectId, app), {});
 
-/** Answers the descriptions of all features, with the new ones. */
+/**
+ * Answers the descriptions of all features, with the new ones.
+ * >>> RULE: a field that was not sent stays. A new purpose took the use cases of that feature with it (#card1797).
+ */
 export const saveFeatureDocs = (projectId: string, docs: Record<string, FeatureDoc>, app?: string | null) =>
-  changeJsonObject<Record<string, FeatureDoc>>(KEY(projectId, app), {}, (now) => ({ ...now, ...docs }));
+  changeJsonObject<Record<string, FeatureDoc>>(KEY(projectId, app), {}, (now) => ({ ...now, ...Object.fromEntries(Object.entries(docs).map(([tag, doc]) => [tag, { ...now[tag], ...doc }])) }));
 
 /*
   The features of ANOTHER app in the bench: its top-level source folders (`api`, `doctype`,
@@ -60,6 +63,14 @@ async function appFeatures(project: Project, app: string): Promise<{ name: strin
   return [...modules].sort().slice(0, 60).map((name) => ({ name, tag: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), dirs: [`${app}/${name}`] }));
 }
 
+const featuresOf = async (project: Project, app: string | null) => (app ? appFeatures(project, app) : project.features ?? []);
+
+/** Which of these tags no feature has. Their descriptions are kept, and no page shows them. */
+export async function notShown(project: Project, tags: string[], app?: string | null): Promise<string[]> {
+  const known = new Set((await featuresOf(project, app?.trim() || null)).map((f) => f.tag));
+  return tags.filter((tag) => !known.has(tag));
+}
+
 export async function featuresView(project: Project, app?: string | null): Promise<FeatureView[]> {
   const store = await getStore();
   const scoped = app?.trim() || null;
@@ -67,7 +78,7 @@ export async function featuresView(project: Project, app?: string | null): Promi
     getFeatureDocs(project.id, scoped),
     currentWork(store, project.id, scoped).catch(() => null),
   ]);
-  const features = scoped ? await appFeatures(project, scoped) : (project.features ?? []);
+  const features = await featuresOf(project, scoped);
   const open = work?.open ?? [];
 
   return features.map((f) => {

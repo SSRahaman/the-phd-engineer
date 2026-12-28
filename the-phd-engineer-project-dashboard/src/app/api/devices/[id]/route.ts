@@ -1,9 +1,9 @@
-import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { caller, fail, json, readJson, withBody, notText, tooLong } from "@/lib/api";
 import { DEVICE_PAUSES } from "@/lib/store/collections";
 import { getDocStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { audit } from "@/lib/auth/audit";
-import { deviceRefusal, getDevice, keyThatStays, patchDevice, removeDevice, signedOutWith } from "@/lib/devices";
+import { deviceRefusal, getDevice, keyThatStays, patchDevice, removeDevice, signedOutWith, wrongPaths } from "@/lib/devices";
 import { listClaudeFiles } from "@/lib/claude/sync";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -28,7 +28,10 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const refused = deviceRefusal(p, existing);
   if (refused) return fail(refused, 403);
   return withBody(async () => {
-    const body = await readJson<{name?:unknown; paths?:unknown; offline?: boolean}>(req);
+    const body = await readJson<{ name?: string; paths?: unknown; offline?: unknown }>(req);
+    const odd = wrongPaths(body.paths), wrong = notText(body, "name") ?? tooLong("The name", body.name?.trim(), 80) ?? (odd ? fail(odd) : null)
+      ?? (body.offline === undefined || typeof body.offline === "boolean" ? null : fail("offline must be true or false. Nothing was saved."));
+    if (wrong) return wrong;
     if (typeof body.offline === "boolean") {
       if (p.kind === "token") return fail("Manage online status from the dashboard",403);
       const docs = await getDocStore();

@@ -189,6 +189,7 @@ export interface ProjectIndex {
  */
 export type CardKind = "task" | "bug";
 export const CARD_KINDS: readonly CardKind[] = ["task", "bug"];
+export const CARD_PRIORITIES = ["high", "medium", "low"] as const;
 /**
  * Whose an entry is, beside the word that says a person or Claude did it (`by`, `actor`, `author`, `addedBy`, `deletedBy`).
  * >>> RULE: that word stays "you" for every person (#card1676). It decides what counts as a person's own word: what Claude is

@@ -1,8 +1,8 @@
-import { BodyError, fail, json, person, readJson } from "@/lib/api";
+import { BodyError, fail, json, person, readJson, notOneOf, notWhole } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { audit, reserveAttempts, tooMany } from "@/lib/auth/audit";
-import { hasScope } from "@/lib/auth/principal";
+import { hasScope, type Scope } from "@/lib/auth/principal";
 import { capScopes, listLiveTokens, mintToken, publicToken, usableApiKeys, type PublicToken } from "@/lib/auth/tokens";
 import { listUsers } from "@/lib/auth/users";
 
@@ -26,6 +26,7 @@ import { listUsers } from "@/lib/auth/users";
 const WINDOW = 60 * 60;
 const NEW_PER_HOUR = 20;
 const MAX_KEYS = 100;
+const MAX_DAYS = 3650;
 export async function GET(req: Request) {
   const p = await person(req, "read");
   if (p instanceof Response) return p;
@@ -54,15 +55,18 @@ export async function POST(req: Request) {
     const body = await readJson<{ name?: unknown; scope?: unknown; expiresInDays?: unknown }>(req);
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name) { await hold.release(); return fail("give the token a name, so you can tell it apart later"); }
-    const scope = body.scope === "read" || body.scope === "admin" ? body.scope : "write";
+    // >>> RULE: a key that can do more, or works for longer, than somebody asked for is worse than none (#card1797).
+    const wrong = notOneOf("scope", body.scope, ["read", "write", "admin"]) ?? (body.expiresInDays === null ? null : notWhole("expiresInDays", body.expiresInDays, 0, MAX_DAYS));
+    if (wrong) { await hold.release(); return wrong; }
+    const scope = (body.scope ?? "write") as Scope;
     // A key can never do more than the person who made it.
     const scopes = capScopes([scope], p.scopes);
     if (!scopes.includes(scope)) { await hold.release(); return fail(`you cannot create a token with the "${scope}" permission`, 403); }
     if ((await usableApiKeys(p.userId)) >= MAX_KEYS) {
       return fail(`You already have ${MAX_KEYS} API tokens. Revoke the ones you no longer use, then create this one.`, 409);
     }
-    const days = Number(body.expiresInDays);
-    const ttlMs = Number.isFinite(days) && days > 0 ? Math.min(days, 3650) * 86_400_000 : null;
+    // Left out, null and 0: it has no end.
+    const days = Number(body.expiresInDays ?? 0), ttlMs = days ? days * 86_400_000 : null;
     const { raw, token } = await mintToken({ kind: "api", name, userId: p.userId, scopes, ttlMs });
     audit("token.create", { actor: p.name, userId: p.userId, detail: `${token.name} (${scopes.join(", ")})` });
     publish({ area: "access", action: "create", projectId: null, entityId: token.tid, by: p.name });

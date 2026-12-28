@@ -36,6 +36,7 @@ const MOST: Record<string, number> = {
   "projects/[id]/roadmap title": 300, "projects/[id]/roadmap detail": 20_000,
   "projects/[id]/sop dirRef": 1000, "projects/[id]/sop skillRef": 200, "sop/[id] dirRef": 1000, "sop/[id] skillRef": 200,
   "projects/[id]/docs title": 200, "projects/[id]/docs content": 100_000,
+  "docs/[id] title": 200, "docs/[id] content": 100_000,
   "projects/[id]/notes title": 200, "projects/[id]/notes content": 200_000, "projects/[id]/notes header": 2000, "projects/[id]/notes footer": 2000,
   "notes/[id] title": 200, "notes/[id] content": 200_000, "notes/[id] header": 2000, "notes/[id] footer": 2000,
   "projects/[id]/cheatsheets library": 120, "projects/[id]/cheatsheets content": 40_000, "projects/[id]/cheatsheets version": 120,
