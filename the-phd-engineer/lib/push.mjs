@@ -29,7 +29,7 @@ const stamp = (env, projectId, key) => updateState((s) => { projectState(s, proj
  * that time.
  * >>> RULE: it names the folder. A project can have two on one computer, and by turns each would send its own report.
  */
-function told(env, projectId, root, what) {
+export function told(env, projectId, root, what) {
   updateState((s) => {
     const known = projectState(s, projectId);
     known.told = { ...(known.told?.root === root && known.told), root, ...what };

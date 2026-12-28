@@ -157,6 +157,44 @@ test("of two folders of one project only the one the dashboard shows is sent", a
   assert.equal((await look(site, "p_site")).sent, "index");
 });
 
+/** Another computer sends the code index of a project, `minutes` from now. */
+const fromOffice = (id, minutes = 1) => fake.index.set(id, { deviceId: "dev_office0123456789abcdef", deviceName: "Office Mac", root: "/home/alex/code", at: new Date(Date.now() + minutes * 60_000).toISOString() });
+
+test("an update of phd never puts the copy of this computer in the place of what another computer sent later", async () => {
+  // An old clone at home: its update took the place of the newest code from the office, and no answer there brought it back.
+  const site = folder("website", "p_site");
+  for (const dir of [site, bench]) assert.equal((await runCli(["index"], { env: box.env, cwd: dir })).code, 0);
+  for (const marks of ["0.3.6", "told"]) for (const [dir, id] of [[site, "p_site"], [bench, "p_bench"]]) {
+    fromOffice(id);
+    change(id, (p) => { if (marks === "told") p.told.phd = OLD; else delete p.told; });
+    sent();
+    assert.deepEqual(await look(dir, id), { sent: null, shown: "Office Mac" }, `${id}, ${marks}`);
+    assert.deepEqual(sent(), [], `${id}, ${marks}`);
+    assert.equal((await look(dir, id)).sent, null);
+    assert.deepEqual(fake.requests, [], "it asks once, and not at every answer");
+  }
+  // What changes here is news, whoever sent last: somebody works on this computer now.
+  git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "-c", "version-16");
+  assert.equal((await look()).sent, "list");
+  app(bench, "stock_tools");
+  assert.equal((await look()).sent, "index");
+  // also when phd is updated between the change and the look
+  fromOffice("p_bench");
+  git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "main");
+  change("p_bench", (p) => { p.told.phd = OLD; });
+  assert.equal((await look()).sent, "list");
+  assert.equal((await look()).sent, null);
+  // This computer was the last one: its update sends what the new phd reads.
+  fromOffice("p_site", -60);
+  change("p_site", (p) => { p.told.phd = OLD; });
+  assert.equal((await look(site, "p_site")).sent, "index");
+  // and a person who asks for it is not asked back
+  fromOffice("p_site");
+  sent();
+  assert.equal((await runCli(["index"], { env: box.env, cwd: site })).code, 0);
+  assert.deepEqual(sent(), ["index"]);
+});
+
 test("a bench that is not there at the moment is never reported as empty", async () => {
   await look(); sent();
   const away = path.join(box.root, "disk");
@@ -369,6 +407,10 @@ test("phd setup --update brings every linked folder up to date, with one line fo
   assert.deepEqual(sent(), ["facets/frappe", "index", "index"]);
   out = await update();
   assert.match(out, /✓ shop-bench +Shop bench #proj2 · nothing has changed\n/);
+  assert.deepEqual(sent(), []);
+  fromOffice("p_site");
+  change("p_site", (p) => { p.told.phd = OLD; });
+  assert.match(await update(), /- website +Website #proj3 · the dashboard shows it as it is on Office Mac\. phd index in that folder sends this one\n/);
   assert.deepEqual(sent(), []);
 });
 
