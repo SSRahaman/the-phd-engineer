@@ -34,6 +34,14 @@ A person who stops a run gets `○`, not `✗`, and exit code 130, as after Ctrl
 
 Never write "failed" for a request whose answer is missing: the dashboard may have carried it out. `ApiError.neverLeft` says when it surely has not.
 
+## What a report leaves out
+
+The dashboard refuses a text that is too long. What a computer reports by itself is not refused, because the project would then have no report at all. So the other half of the rule holds here: **whoever asked for the report reads what is not in it, and why** (#card1797). The rest is sent, and the exit code stays 0. The hooks send the same reports and say nothing.
+
+| Command | Says | Made in |
+| --- | --- | --- |
+| `phd index`, and `leftOut` in the answer of Claude’s tool `phd_index_project` | The entries of `.phd-features.json` that have no name or no list `dirs`. The line of a mistake, because one comma too many hides all features of that file. An app that is a link | `declared` in `lib/index/features.mjs`, `pushIndex` in `lib/push.mjs` |
+
 ## Tests
 
-Run `node --test test/cli.test.mjs` from the agent directory. The test closes a real child process pipe and then checks full output with a second reader. The words of a run that breaks off are in `test/documentation-size.test.mjs` and `test/bad-line.test.mjs`, and the two keys at every question in `test/questions.test.mjs`.
+Run `node --test test/cli.test.mjs` from the agent directory. The test closes a real child process pipe and then checks full output with a second reader. The words of a run that breaks off are in `test/documentation-size.test.mjs` and `test/bad-line.test.mjs`, and the two keys at every question in `test/questions.test.mjs`. What `phd index` says of `.phd-features.json` is in `test/js-py-index.test.mjs`.

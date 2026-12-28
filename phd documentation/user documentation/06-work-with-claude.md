@@ -107,7 +107,8 @@ phd index
 phd git
 ```
 
-4. In the dashboard, open the project and choose **Code**. Check the computer and the time before relying on the display.
+4. Look for a yellow line in the answer. It names what is not in the map, and why. The rest was sent.
+5. In the dashboard, open the project and choose **Code**. Check the computer and the time before relying on the display.
 
 | View | What you find there |
 | --- | --- |

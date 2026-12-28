@@ -85,7 +85,7 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
 
 const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
 /** An app that `bench get-app --soft-link` put into `apps/`: the walk follows no link. */
-export const linkedApp = (name) => `${name}: a link to a folder somewhere else, so it is not in the index. Move the folder itself into apps, then run phd index again`;
+const linkedApp = (name) => `${name}: a link to a folder somewhere else, so it is not in the index. Move the folder itself into apps, then run phd index again`;
 
 /**
  * Why the app that a person or Claude named cannot be indexed, or null.
@@ -184,6 +184,8 @@ export async function pushAppApis({ api, cfg, env = process.env, root, projectId
  * Walk the project and `PUT /api/projects/{id}/index`, with the facets that apply
  * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests), and what its Frappe apps offer.
  * `changedOnly` is about that last part alone, as in `pushAppApis`: the worker after an answer has sent it a moment ago (#card1717).
+ * → `leftOut`: what is not in the index and why, a sentence each. A computer's own report is never refused, so whoever asked for it is told
+ * (#card1797). The hooks say nothing.
  */
 export async function pushIndex({ api, cfg, env = process.env, root, projectId, app = null, changedOnly = false, onPhase = () => {}, timeoutMs = 120_000 }) {
   // >>> RULE (#card1674): the code of a branch that nobody merged is not that of the project. `SKILL.md` tells Claude to run `phd index` after
@@ -229,5 +231,6 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, changedOnly, timeoutMs });
   if (apis.some((a) => !a.failed)) sent.push("app-api");
-  return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], apart: built.apart, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
+  const linked = t.linked ?? [], leftOut = [...built.leftOut, ...linked.map(linkedApp)];
+  return { target: t.target, app: t.app ?? null, linked, apart: built.apart, leftOut, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }

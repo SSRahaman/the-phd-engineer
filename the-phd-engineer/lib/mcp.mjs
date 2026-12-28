@@ -122,7 +122,7 @@ async function callLocal(name, args, { env, cwd }) {
     const live = loadConfig({ env, cwd });
     if (name === "phd_index_project") {
       const r = await pushIndex({ api, cfg: live, env, root: link.root, projectId: link.project, app: args.app || null });
-      return text({ ok: true, indexed: r.target, sent: r.sent, files: r.index.fileCount, features: r.index.features.length, libraries: r.index.libraries.length, crates: r.rust?.crates.length ?? 0, ...(r.apis.length ? { offers: r.apis } : {}) });
+      return text({ ok: true, indexed: r.target, sent: r.sent, files: r.index.fileCount, features: r.index.features.length, libraries: r.index.libraries.length, crates: r.rust?.crates.length ?? 0, ...(r.leftOut.length ? { leftOut: r.leftOut } : {}), ...(r.apis.length ? { offers: r.apis } : {}) });
     }
     if (name === "phd_git_sync") {
       const r = await pushGit({ api, cfg: live, env, root: link.root, projectId: link.project, fetch: args.fetch === true });

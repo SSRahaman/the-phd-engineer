@@ -116,6 +116,11 @@ test("the three local tools of a project run on this machine and push to the das
   assert.equal(fake.sessions.get(SESSION_A).raw, text);
   assert.equal(fake.calls("/api/mcp").length, 0, "none of these went through the server's tool endpoint");
 
+  assert.equal(idx.leftOut, undefined, "nothing to say, so no such line");
+  writeTree(repo, { ".phd-features.json": '[{ "name": "Shop", "dirs": ["src"] }, { "name": "Billing" }]' });
+  const some = await call("phd_index_project");
+  assert.deepEqual([some.ok, some.features, some.leftOut], [true, 1, ['.phd-features.json: entry 2 (Billing) has no list "dirs", so it is not in the index']]);
+
   const elsewhere = await handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "phd_git_sync", arguments: { path: box.root } } }, ctx);
   assert.equal(elsewhere.result.isError, true);
   assert.match(elsewhere.result.content[0].text, /not linked to a dashboard project.*phd link/);

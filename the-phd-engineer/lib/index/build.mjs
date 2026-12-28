@@ -28,7 +28,7 @@ export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], fr
   const stacks = await readStacks(rootAbs, manifests);
   const techStack = await detectTech(rootAbs, rust?.tech ?? [], manifests, stacks);
   const libraries = await detectLibraries(rootAbs, rust?.libraries ?? [], manifests, stacks);
-  const features = await deriveFeatures(rootAbs, fullTree, rust ? rustFeatures(rust.crates, sourceFiles) : []);
+  const { features, leftOut } = await deriveFeatures(rootAbs, fullTree, rust ? rustFeatures(rust.crates, sourceFiles) : []);
 
   onPhase("parsing dependencies");
   /*
@@ -43,7 +43,7 @@ export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], fr
   return {
     index: { sizeBytes, fileCount, techStack, dirTree, features, libraries, docs, depGraph: graph },
     rust: rust?.facet ?? null,
-    cache: { fingerprint, files }, apart,
+    cache: { fingerprint, files }, apart, leftOut,
     stats: { sourceFiles: sourceFiles.length, crates: rust?.crates.length ?? 0 },
   };
 }

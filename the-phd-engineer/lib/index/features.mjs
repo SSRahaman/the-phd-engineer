@@ -11,28 +11,68 @@
  * feature is dropped when a crate already accounts for that folder, so nothing is listed twice.
  */
 import path from "node:path";
-import { readOwnFile } from "../safeFiles.mjs";
+import { printable } from "../log.mjs";
+import { canRead, fileState, readOwnFile, whyNot } from "../safeFiles.mjs";
+import { listed } from "../services.mjs";
 
+const FILE = ".phd-features.json";
 const MAX_GENERIC = 24;
 const MAX_FEATURES = 200;   // the server keeps at most 300
 export const tagOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "feature";
 
 const within = (dir, parent) => dir === parent || dir.startsWith(parent + "/");
 
+/** Where the first comma stands that has nothing after it before its list or object ends, or -1. One inside a text does not count. */
+function commaTooMany(text) {
+  let comma = -1, quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quoted) { if (c === "\\") i++; else quoted = c !== '"'; }
+    else if (c === ",") comma = i;
+    else if (comma >= 0 && (c === "]" || c === "}")) return comma;
+    else if (c.trim()) { comma = -1; quoted = c === '"'; }
+  }
+  return -1;
+}
+
+/** Why a text is no JSON, with the line. >>> WHY not the error alone: it names no place for a comma before a `]`, the most common slip. */
+function slip(text, error) {
+  if (!text.trim()) return "it is empty";
+  const line = (i) => text.slice(0, i).split("\n").length, comma = commaTooMany(text);
+  const at = Number(/position (\d+)/.exec(error.message)?.[1] ?? Infinity);
+  if (comma >= 0 && (at === Infinity || (at > comma && !text.slice(comma + 1, at).trim()))) return `a comma too many in line ${line(comma)}`;
+  return at === Infinity ? "it is not JSON" : `a mistake near line ${line(at)}`;
+}
+
+/**
+ * The features that the project names itself, null without a file that can be used, and what of that file is not in the index.
+ * >>> RULE (#card1797): that is said, with the entry or the line. One comma too many hid all features of a file, and nobody was told.
+ */
+function declared(root) {
+  const file = path.join(root, FILE), text = readOwnFile(file, root), state = fileState(file, root);
+  const none = (why) => ({ features: null, leftOut: [`${FILE} is not used: ${why}. Until that is corrected, the features are guessed from the folders`] });
+  if (text === null) return state === "absent" ? { features: null, leftOut: [] } : none(canRead(state) ? "phd may not read it" : `it ${whyNot(file, root)}`);
+  let entries;
+  try { entries = JSON.parse(text); } catch (e) { return none(slip(text, e)); }
+  if (!Array.isArray(entries)) return none('it must be a list, like [{ "name": "Checkout", "dirs": ["src/cart"] }]');
+  const lacks = (f) => !f?.name ? "has no name" : !Array.isArray(f.dirs) ? 'has no list "dirs"' : null;
+  const asText = (v) => typeof v === "object" ? JSON.stringify(v) : String(v);      // String() throws for an object with a `toString` of its own
+  const wrong = entries.flatMap((f, i) => lacks(f) ? [`entry ${i + 1}${f?.name ? ` (${[...printable(asText(f.name))].slice(0, 60).join("")})` : ""} ${lacks(f)}`] : []);
+  return {
+    features: entries.filter((f) => !lacks(f)).map((f) => ({ name: asText(f.name), tag: asText(f.tag || f.name).toLowerCase(), dirs: f.dirs.map(asText) })),
+    leftOut: wrong.length ? [`${FILE}: ${listed(wrong, 5)}, so ${wrong.length > 1 ? "they are" : "it is"} not in the index`] : [],
+  };
+}
+
 /**
  * @param {string} root        absolute project root
  * @param {object} tree        the FULL directory tree from walkProject
  * @param {object[]} rustFeats features derived from the Cargo workspace ([] when there is none)
+ * @returns {{ features: object[], leftOut: string[] }}  `leftOut`: sentences for the person or Claude who asked for the index
  */
 export async function deriveFeatures(root, tree, rustFeats = []) {
-  try {
-    const declFile = path.join(root, ".phd-features.json");
-    const text = readOwnFile(declFile, root);   // null: absent, or a link out of the project / to a file git does not track
-    if (text === null) throw new Error("no declaration");
-    const decl = JSON.parse(text);
-    if (Array.isArray(decl)) return decl.filter((f) => f?.name && Array.isArray(f?.dirs))
-      .map((f) => ({ name: String(f.name), tag: String(f.tag || f.name).toLowerCase(), dirs: f.dirs.map(String) }));
-  } catch { /* derive heuristically */ }
+  const { features, leftOut } = declared(root);
+  if (features) return { features, leftOut };
 
   // a tree that begins at the `apps` of a bench: each of its folders is an app, whatever its name (#card1659)
   const srcName = tree.path ? null : ["src", "app", "lib", "packages"].find((s) => tree.children.some((c) => c.name === s));
@@ -50,5 +90,5 @@ export async function deriveFeatures(root, tree, rustFeats = []) {
     const names = new Set(rustFeats.map((f) => f.name));
     generic = generic.filter((g) => !names.has(g.name));
   }
-  return [...rustFeats, ...generic].slice(0, MAX_FEATURES);
+  return { features: [...rustFeats, ...generic].slice(0, MAX_FEATURES), leftOut };
 }

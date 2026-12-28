@@ -1,6 +1,8 @@
 /** `phd index` on a JS + Python project: tech, libraries, tree, features and import edges. */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { symlinkSync } from "node:fs";
+import path from "node:path";
 import { buildProjectIndex } from "../lib/index/build.mjs";
 import { isBench, scanBench, benchContext } from "../lib/index/frappe.mjs";
 import { cleanup, tempDir, writeTree } from "./helpers/fixtures.mjs";
@@ -80,6 +82,34 @@ test(".phd-features.json overrides the derived features", async () => {
   const { index } = await buildProjectIndex(root);
   assert.deepEqual(index.features, [{ name: "Checkout", tag: "checkout", dirs: ["src/cart", "src/pricing"] }]);
   assert.ok(index.depGraph.edges.find((e) => e.from === "Checkout" && e.to === "src"), "files outside every declared feature fall back to their top folder");
+});
+
+test("what is wrong in .phd-features.json is said with its line, and the index goes on without it (#card1797)", async () => {
+  const cart = '  { "name": "Checkout", "dirs": ["src/cart"] }', guessed = ["cart", "db", "jobs", "pricing", "ui"], until = "Until that is corrected, the features are guessed from the folders";
+  const list = 'it must be a list, like [{ "name": "Checkout", "dirs": ["src/cart"] }]';
+  for (const [text, names, said] of [
+    [`[\n${cart}\n]`, ["Checkout"], []],
+    [`[\n${cart},\n]`, guessed, [`.phd-features.json is not used: a comma too many in line 2. ${until}`]],
+    ['[\n  { "name": "a, b, ]",\n    "dirs": ["src/cart",]\n  }\n]', guessed, [`.phd-features.json is not used: a comma too many in line 3. ${until}`]],
+    [`[\n  { "name": "Checkout", "dirs": ["src/cart"], }\n]`, guessed, [`.phd-features.json is not used: a comma too many in line 2. ${until}`]],
+    [`[\n${cart}\n${cart}\n]`, guessed, [`.phd-features.json is not used: a mistake near line 3. ${until}`]],
+    ["features: Checkout", guessed, [`.phd-features.json is not used: it is not JSON. ${until}`]],
+    ["", guessed, [`.phd-features.json is not used: it is empty. ${until}`]],
+    [`{ "features": [${cart}] }`, guessed, [`.phd-features.json is not used: ${list}. ${until}`]],
+    [`[\n${cart},\n  { "name": "Billing", "folders": ["src/pricing"] },\n  { "dirs": ["src/db"] }, 7]`, ["Checkout"], ['.phd-features.json: entry 2 (Billing) has no list "dirs", entry 3 has no name and entry 4 has no name, so they are not in the index']],
+    [`[${cart}, { "name": "Billing", "dirs": "src/pricing" }]`, ["Checkout"], ['.phd-features.json: entry 2 (Billing) has no list "dirs", so it is not in the index']],
+    [JSON.stringify(Array.from({ length: 9 }, () => ({ dirs: [] }))), [], [".phd-features.json: entry 1 has no name, entry 2 has no name, entry 3 has no name, entry 4 has no name and 5 more, so they are not in the index"]],
+  ]) {
+    const { index, leftOut } = await buildProjectIndex(writeTree(tempDir("phd-feat-"), { ...PROJECT, ".phd-features.json": text }));
+    assert.deepEqual([index.features.map((f) => f.name).sort(), leftOut], [names, said], text);
+  }
+  const odd = '{ "toString": 1, "valueOf": 1 }';
+  await buildProjectIndex(writeTree(tempDir("phd-feat-"), { ...PROJECT, ".phd-features.json": `[{ "name": ${odd}, "tag": ${odd}, "dirs": [${odd}] }, { "name": ${odd} }]` }));      // throws nothing: a hook runs this too
+  // a link is never followed out of the project, and that is said too
+  const root = writeTree(tempDir("phd-feat-"), PROJECT);
+  symlinkSync(path.join(writeTree(tempDir("phd-else-"), { "f.json": `[${cart}]` }), "f.json"), path.join(root, ".phd-features.json"));
+  assert.deepEqual((await buildProjectIndex(root)).leftOut, [`.phd-features.json is not used: it is a symbolic link to a file outside the project. ${until}`]);
+  assert.deepEqual((await buildProjectIndex(writeTree(tempDir("phd-feat-"), PROJECT))).leftOut, [], "no such file is no fault");
 });
 
 test("a Frappe bench: apps, core flag from the remote, sanitised remotes, modules, sites", async () => {
