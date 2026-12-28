@@ -55,7 +55,7 @@ All of them answer `null` when everything is right, so they stand in one line: `
 | `wrongWas(was, …fields)` | A `was` that is no object of texts. It switched the guard off, and a newer text of somebody else was gone |
 | `wrongId(id)` | An `id` for a new page or note that has not the form of one |
 | `wrongApp(projectId, app)` in `src/lib/appScope.ts` | An app that the project does not have on any computer. When no computer has reported the bench yet, every name of the right form is taken |
-| `wrongProjectText` in `projectTexts.ts`, `wrongNote` and `noteTooLong` in `noteFields.ts`, `wrongPaths` in `devices.ts`, `checkNote` in `skills/service.ts` | The texts of a project, a note with its tabs and pages, the folders of a computer, the note of a skill |
+| `wrongProjectText` in `projectTexts.ts`, `wrongNote` and `noteTooLong` in `noteFields.ts`, `wrongPaths` in `devices.ts`, `checkNote` in `skills/service.ts` | The texts of a project and an app that cannot be a folder in `apps`, a note with its tabs and pages, the folders of a computer, the note of a skill |
 
 The first nine are in `src/lib/api.ts`. `wrongApp` and `wrongPaths` read the database, so they need `await`. `wrongPaths` gets the folders that the computer has: an id among them passes, because its project can be in the Bin.
 
