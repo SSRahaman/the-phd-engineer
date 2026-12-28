@@ -14,6 +14,7 @@ import { toast } from "./Toaster";
 import { EmptyState } from "./ui/EmptyState";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Field } from "./ui/Field";
+import { keepFocus } from "./ui/keepFocus";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
 import { StatusDot } from "./ui/StatusDot";
@@ -247,10 +248,10 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
                 </button>
               )}
               {pin && (
-                <span className="cluster" role="group" aria-label="Confirm the repository" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); setPin(null); } }}>
+                <span className="cluster" role="group" aria-label="Confirm the repository" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); keepFocus(e.target as HTMLElement); setPin(null); } }}>
                   <span className="meta">Use “{pin.label}” on {bare(pin.repo)} for this project? This saves the repository and account together.</span>
-                  <button type="button" className="btn btn-sm btn-primary" onClick={() => { const chosen = pin; setPin(null); void assign(chosen.id, chosen.repo); }}>Use it</button>
-                  <button type="button" className="btn btn-sm" autoFocus onClick={() => setPin(null)}>Cancel</button>
+                  <button type="button" className="btn btn-sm btn-primary" onClick={(e) => { const chosen = pin; keepFocus(e.currentTarget); setPin(null); void assign(chosen.id, chosen.repo); }}>Use it</button>
+                  <button type="button" className="btn btn-sm" autoFocus onClick={(e) => { keepFocus(e.currentTarget); setPin(null); }}>Cancel</button>
                 </span>
               )}
             </div>

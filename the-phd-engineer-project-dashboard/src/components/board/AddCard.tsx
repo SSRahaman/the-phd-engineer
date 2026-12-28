@@ -1,10 +1,11 @@
 "use client";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Plus } from "lucide-react";
 import type { CardKind } from "@/lib/store/types";
 import { appOptions } from "../AppScope";
 import { Dropdown } from "../Dropdown";
 import { toast } from "../Toaster";
+import { useFocusBack } from "../ui/useFocusBack";
 import { Unsaved } from "../Unsaved";
 import { addWords, useDraft } from "../useDraft";
 import { failure, send } from "./api";
@@ -42,14 +43,14 @@ export function AddCard({ laneId, laneTitle, defaultKind, app, apps, onAdded }: 
   // What the menu showed while somebody typed or chose. It holds until the board shows another app.
   const [picked, setPicked] = useState<{ app: string; shown: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
+  const [form, openButton, closing] = useFocusBack<HTMLFormElement>();
   const title = words.now?.text ?? "", kind = words.now?.kind ?? chosen;
   const forApp = words.now?.app ?? (picked?.shown === app ? picked.app : app);
 
   function type(text: string) { setOpen(true); setChosen(kind); setPicked({ app: forApp, shown: app }); words.set(text ? { text, kind, app: forApp } : null); }
   function choose(next: string) { setChosen(next); if (words.now) words.set({ ...words.now, kind: next }); }
   function chooseApp(next: string) { setPicked({ app: next, shown: app }); if (words.now) words.set({ ...words.now, app: next }); }
-  function cancel() { words.set(null); setOpen(false); }
+  function cancel() { closing(); words.set(null); setOpen(false); }
   async function add() {
     if (busy) return;
     setOpen(true);
@@ -64,14 +65,14 @@ export function AddCard({ laneId, laneTitle, defaultKind, app, apps, onAdded }: 
 
   if (!(open ?? !!words.now)) {
     return (
-      <button type="button" className="btn btn-ghost btn-block add-card-open" onClick={() => { setChosen(defaultKind ?? ""); setPicked(null); setOpen(true); }}>
+      <button ref={openButton} type="button" className="btn btn-ghost btn-block add-card-open" onClick={() => { setChosen(defaultKind ?? ""); setPicked(null); setOpen(true); }}>
         <Plus size={14} aria-hidden /> Add card
       </button>
     );
   }
   return (
     <form ref={form} className="add-card" aria-label={`Add a card to ${laneTitle}`} onSubmit={(e) => { e.preventDefault(); void add(); }}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); words.wait(); setOpen(false); } }}>
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); closing(); words.wait(); setOpen(false); } }}>
       <input className="input" autoFocus={!!open} placeholder="Card title" aria-label="Card title" value={title} maxLength={300}
         onChange={(e) => type(e.target.value)} />
       <Unsaved waiting={words.waiting} kept={words.kept} />

@@ -13,6 +13,7 @@ import { Badge } from "./ui/Badge";
 import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
 import { useFetched } from "./ui/useFetched";
+import { useFocusBack } from "./ui/useFocusBack";
 import { useEdit } from "./useDraft";
 
 /*
@@ -120,30 +121,31 @@ function Sheet({ projectId, lib, mine, known, onSaved, onStale }: {
   const [open, setOpen] = useState<{ text: string; of: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const text = edit.now?.value ?? (open?.of === stored ? open.text : start);
+  const [editor, editButton, closing] = useFocusBack<HTMLDivElement>();
 
   async function save() {
     const sent = edit.read();
-    if (!sent) { setOpen(null); return; }
+    if (!sent) { close(); return; }
     setBusy(true);
     const reply = await send<Cheatsheet>("POST", `/api/projects/${projectId}/cheatsheets`, { library: lib.name, content: sent.value, version: lib.version, was: sent.was });
     setBusy(false);
     if (reply.data) {
       onSaved(reply.data);
-      if (edit.saved(sent, reply.data.content)) setOpen(null); else edit.wait();
+      if (edit.saved(sent, reply.data.content)) { closing(); setOpen(null); } else edit.wait();
       return;
     }
     edit.wait();
     if (reply.status === 409) onStale();
     toast(failure("The cheatsheet was not saved.", reply), "error");
   }
-  function close() { edit.discard(); setOpen(null); }
+  function close() { closing(); edit.discard(); setOpen(null); }
 
   if (!open && !edit.now) {
     return (
       <div className="row-detail stack-sm">
         {stored || bundled ? <MarkdownViewer value={start} /> : <p className="muted">No cheatsheet for this dependency.</p>}
         <div className="cluster">
-          <button type="button" className="btn btn-sm" onClick={() => setOpen({ text: start, of: stored })}><Pencil size={13} aria-hidden /> {mine ? "Edit" : "Write your own"}</button>
+          <button ref={editButton} type="button" className="btn btn-sm" onClick={() => setOpen({ text: start, of: stored })}><Pencil size={13} aria-hidden /> {mine ? "Edit" : "Write your own"}</button>
           {mine && <span className="meta">Updated <RelativeTime iso={mine.updatedAt} />{mine.version ? `, written for ${mine.version}` : ""}</span>}
           {!mine && bundled && <span className="meta">Bundled cheatsheet</span>}
         </div>
@@ -151,7 +153,7 @@ function Sheet({ projectId, lib, mine, known, onSaved, onStale }: {
     );
   }
   return (
-    <div className="row-detail stack-sm">
+    <div ref={editor} className="row-detail stack-sm">
       {edit.changed && <OtherText what="the cheatsheet" onKeep={edit.keep} onUse={close}><MarkdownViewer value={start} /></OtherText>}
       <MarkdownEditor rows={12} placeholder={`Cheatsheet for ${lib.name}`} value={text} onChange={(typed) => { setOpen({ text: typed, of: stored }); edit.type(typed === start ? stored : typed); }} />
       <div className="cluster">

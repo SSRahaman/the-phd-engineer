@@ -229,7 +229,16 @@ test("a button that is gone after it was pressed leaves the keyboard on somethin
   for (const f of ["ConfirmButton.tsx", "PromptButton.tsx"]) assert.match(read(f), /<button ref=\{button\} type="button" className=\{className\}/, f);
   // The editor of a row, on every way out of it. Also when the row goes a moment later.
   assert.match(read("ui/useFocusBack.ts"), /el\.focus\(\);\n\s+keepFocus\(el\);/);
-  for (const f of ["project/SopTab.tsx", "project/Connect.tsx"]) assert.equal(read(f).match(/closing\(\);/g)?.length, 2, `${f}: after a save, and in close()`);
+  const editors = ["project/SopTab.tsx", "project/Connect.tsx", "PromptTab.tsx", "StackTab.tsx", "DriveManager.tsx", "board/AddCard.tsx"];
+  for (const f of editors) assert.equal(read(f).match(/closing\(\);/g)?.length, 2, `${f}: after a save, and in close(). AddCard: Cancel, and Escape`);
+  // Every other editor in a page too. The list of notes gives it to the row or the button by itself, and the form of a project is a drawer (useModal.ts).
+  for (const f of FILES.filter((x) => /waiting \? "Discard" : "Cancel"/.test(readFileSync(join(ROOT, x), "utf8"))))
+    if (!/(NotesTab|ProjectForm)\.tsx$/.test(f)) assert.match(readFileSync(join(ROOT, f), "utf8"), /ref=\{(editButton|openButton|writeButton)\}/, f);
+  for (const kind of ["doc", "md"]) assert.match(read("NotesTab.tsx"), new RegExp(`autoFocus=\\{left === "${kind}" && !new(Doc|Md)\\}`), kind);
+  // A form of its own at the top: from **Add account** or from **Update access** in a row.
+  assert.match(read("ForgeVault.tsx"), /if \(form\?\.current && updating\.current\) keepFocus\(updating\.current\); else closing\(\);/);
+  assert.equal(read("GitTab.tsx").match(/keepFocus\(e\.(currentTarget|target as HTMLElement)\); setPin\(null\)/g)?.length, 3, "Use it, Cancel and Escape");
+  assert.equal(read("auth/GithubPopup.tsx").match(/ref=\{startButton\}/g)?.length, 2);
   // A product stands in place of the list, and the list in place of the product.
   assert.match(read("ResourcesTab.tsx"), /ref=\{it\.code === last \? tile : undefined\}[^\n]*keepFocus\(e\.currentTarget\); setOpen\(it\);/);
   assert.match(read("ResourcesTab.tsx"), /<button ref=\{takeFocus\}[^\n]*> All products<\/button>/);

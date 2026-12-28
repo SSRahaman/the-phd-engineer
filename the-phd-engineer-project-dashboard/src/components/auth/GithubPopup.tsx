@@ -8,6 +8,7 @@ import {
   type Auth, type OAuthCredential,
 } from "firebase/auth";
 import { withEndedNotice } from "@/lib/auth/endedNotice";
+import { useFocusBack } from "../ui/useFocusBack";
 import { explain, request } from "./api";
 
 export type GithubClient = { projectId: string; authDomain: string; apiKey: string };
@@ -47,6 +48,8 @@ export function GithubPopup(props: Props) {
   const [privateRepos, setPrivateRepos] = useState(false);
   const [pending, setPending] = useState<{ credential: OAuthCredential; email: string } | null>(null);
   const [password, setPassword] = useState("");
+  // The first button of either kind. Cancel leads back to it.
+  const [, startButton, closing] = useFocusBack();
 
   async function run(link?: "google" | "password") {
     if (busy) return;
@@ -121,7 +124,7 @@ export function GithubPopup(props: Props) {
   }
 
   if ("repo" in props && !expanded) return (
-    <button type="button" className="btn btn-sm" onClick={() => setExpanded(true)}>Connect GitHub</button>
+    <button ref={startButton} type="button" className="btn btn-sm" onClick={() => setExpanded(true)}>Connect GitHub</button>
   );
   return (
     <div className="stack-sm" aria-busy={busy}>
@@ -137,7 +140,7 @@ export function GithubPopup(props: Props) {
             {" "}For access to just one repository, {"settings" in props ? "choose Fine-grained token above" : <a className="link" href="/settings?tab=git" target="_blank" rel="noreferrer">add a fine-grained token</a>}.</p>
           <div className="cluster">
             <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => run()}>{busy ? "Connecting…" : "settings" in props && props.settings.id ? "Reconnect with GitHub" : "Authorize on GitHub"}</button>
-            {"repo" in props && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setExpanded(false); setError(""); setPrivateRepos(false); }}>Cancel</button>}
+            {"repo" in props && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { closing(); setExpanded(false); setError(""); setPrivateRepos(false); }}>Cancel</button>}
           </div>
         </>
       ) : pending ? (
@@ -146,10 +149,10 @@ export function GithubPopup(props: Props) {
           <button type="button" className="btn btn-block" disabled={busy} onClick={() => run("google")}>Link using Google</button>
           <input className="input" type="password" aria-label="Existing password" autoComplete="current-password" placeholder="Existing password" value={password} disabled={busy} onChange={e => setPassword(e.target.value)} />
           <button type="button" className="btn btn-block" disabled={busy || !password} onClick={() => run("password")}>Link using password</button>
-          <button type="button" className="btn btn-block" disabled={busy} onClick={() => { setPending(null); setPassword(""); setError(""); }}>Cancel</button>
+          <button type="button" className="btn btn-block" disabled={busy} onClick={() => { closing(); setPending(null); setPassword(""); setError(""); }}>Cancel</button>
         </>
       ) : (
-        <button type="button" className="btn btn-block" disabled={busy} onClick={() => run()}>{busy ? "Waiting for GitHub…" : "Log in with GitHub"}</button>
+        <button ref={startButton} type="button" className="btn btn-block" disabled={busy} onClick={() => run()}>{busy ? "Waiting for GitHub…" : "Log in with GitHub"}</button>
       )}
       {error && <p className="error-text" role="alert">{error}</p>}
     </div>

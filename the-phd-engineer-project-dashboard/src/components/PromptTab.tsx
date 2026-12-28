@@ -20,6 +20,7 @@ import { OtherText, Unsaved } from "./Unsaved";
 import { useDraftOwner, useEdit } from "./useDraft";
 import { usePromptDraft } from "./usePromptDraft";
 import { useFetched } from "./ui/useFetched";
+import { useFocusBack } from "./ui/useFocusBack";
 
 /*
   The standing prompt, in the three parts a hand-off needs: what to know before starting, the
@@ -170,10 +171,12 @@ function PromptPart({ which, title, copyText, t, projectId, app, reload, onSaved
   const [open, setOpen] = useState<{ text: string; of: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const editing = !!open || !!edit.now;                    // unsaved words open the editor by themselves
+  const [part, editButton, closing] = useFocusBack();
 
+  function close() { closing(); edit.discard(); setOpen(null); }
   async function save() {
     const sent = edit.read();
-    if (!sent) { setOpen(null); return; }
+    if (!sent) { close(); return; }
     setBusy(true);
     const reply = await send<TemplateState>("PUT", `/api/projects/${projectId}/template`, { [which]: sent.value, [`${which}Was`]: sent.was, app: app || undefined });
     setBusy(false);
@@ -184,28 +187,28 @@ function PromptPart({ which, title, copyText, t, projectId, app, reload, onSaved
       return;
     }
     const answer = reply.data;
-    if (edit.saved(sent, answer[`${which}Saved`] ?? sent.value)) setOpen(null); else edit.wait();
+    if (edit.saved(sent, answer[`${which}Saved`] ?? sent.value)) { closing(); setOpen(null); } else edit.wait();
     onSaved(answer);
   }
 
   return (
-    <section className="panel" aria-label={title}>
+    <section ref={part} className="panel" aria-label={title}>
       <header className="panel-header">
         <h2 className="section-title">{title}</h2>
         {editing ? (
           <span className="cluster">
             {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} />}
             <button type="button" className="btn btn-sm btn-primary" disabled={busy || edit.changed} onClick={() => void save()}>Save</button>
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { edit.discard(); setOpen(null); }}>{edit.waiting ? "Discard" : "Cancel"}</button>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={close}>{edit.waiting ? "Discard" : "Cancel"}</button>
           </span>
         ) : (
           <span className="cluster">
-            <button type="button" className="btn btn-sm" onClick={() => setOpen({ text: shown, of: stored })}><Pencil size={13} aria-hidden /> Edit</button>
+            <button ref={editButton} type="button" className="btn btn-sm" onClick={() => setOpen({ text: shown, of: stored })}><Pencil size={13} aria-hidden /> Edit</button>
             <CopyButton text={copyText} label="Copy" />
           </span>
         )}
       </header>
-      {edit.changed && <OtherText what="this part" onKeep={edit.keep} onUse={() => { edit.discard(); setOpen(null); }}><MarkdownViewer value={shown} /></OtherText>}
+      {edit.changed && <OtherText what="this part" onKeep={edit.keep} onUse={close}><MarkdownViewer value={shown} /></OtherText>}
       {editing
         ? <MarkdownEditor value={edit.now?.value ?? (open?.of === stored ? open.text : shown)} onChange={(text) => { setOpen({ text, of: stored }); edit.type(text === shown ? stored : text); }} rows={16} placeholder="Markdown. Saving it empty returns to the generated text." projectId={projectId} skillPicker />
         : <MarkdownViewer value={shown} />}

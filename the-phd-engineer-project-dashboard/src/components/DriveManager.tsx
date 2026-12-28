@@ -22,6 +22,7 @@ import { PageHeader } from "./ui/PageHeader";
 import { RelativeTime } from "./ui/RelativeTime";
 import { useFileDrop } from "./ui/useFileDrop";
 import { getJson, useFetched } from "./ui/useFetched";
+import { useFocusBack } from "./ui/useFocusBack";
 import { useHydrated } from "./ui/useHydrated";
 import { useDraftOwner, useEdit } from "./useDraft";
 import { useUpload } from "./useUpload";
@@ -298,16 +299,18 @@ function FileDialog({ file: { node, content, cut }, onClose, onSaved, onStale }:
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const editing = isMd(node) && (opened || !!edit.now);        // unsaved words open the editor by themselves
+  const [, editButton, closing] = useFocusBack();
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
+  function closeEditor() { closing(); edit.discard(); setOpened(false); }
   async function save() {
     const sent = edit.read();
-    if (!sent) { setOpened(false); return; }
+    if (!sent) { closeEditor(); return; }
     setBusy(true);
     const reply = await request<Node>("POST", "/api/drive/doc", { id: node.id, parentId: node.parentId, name: node.name, content: sent.value, was: sent.was });
     setBusy(false);
-    if (reply.data) { onSaved(reply.data, sent.value); if (edit.saved(sent, sent.value)) setOpened(false); else edit.wait(); return; }
+    if (reply.data) { onSaved(reply.data, sent.value); if (edit.saved(sent, sent.value)) { closing(); setOpened(false); } else edit.wait(); return; }
     edit.wait();
     // Not when the file was closed meanwhile: that would open it again, in place of the one that is open now.
     if (reply.status === 409 && alive.current) onStale();
@@ -319,18 +322,18 @@ function FileDialog({ file: { node, content, cut }, onClose, onSaved, onStale }:
       footer={editing ? (
         <>
           {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} />}
-          <button type="button" className="btn" disabled={busy} onClick={() => { edit.discard(); setOpened(false); }}>{edit.waiting ? "Discard" : "Cancel"}</button>
+          <button type="button" className="btn" disabled={busy} onClick={closeEditor}>{edit.waiting ? "Discard" : "Cancel"}</button>
           <button type="button" className="btn btn-primary" disabled={busy || edit.changed} onClick={() => void save()}>Save</button>
         </>
       ) : (
         <>
           <a className="btn" href={`${address(node)}&download=1`}><Download size={14} aria-hidden /> Download</a>
-          {isMd(node) && !cut && <button type="button" className="btn btn-primary" onClick={() => setOpened(true)}><Pencil size={14} aria-hidden /> Edit</button>}
+          {isMd(node) && !cut && <button ref={editButton} type="button" className="btn btn-primary" onClick={() => setOpened(true)}><Pencil size={14} aria-hidden /> Edit</button>}
         </>
       )}>
       <div className="stack">
         {cut && <p className="notice">This file is too long to show or edit here. You see its beginning. Download it to read or change all of it.</p>}
-        {edit.changed && <OtherText what="the file" onKeep={edit.keep} onUse={() => { edit.discard(); setOpened(false); }}><MarkdownViewer value={content ?? ""} /></OtherText>}
+        {edit.changed && <OtherText what="the file" onKeep={edit.keep} onUse={closeEditor}><MarkdownViewer value={content ?? ""} /></OtherText>}
         {editing ? <MarkdownEditor value={edit.value} onChange={(text) => { setOpened(true); edit.type(text); }} rows={18} />
           : isImg(node) ? <img className="preview-img" src={address(node)} alt={node.name} />
           : isMd(node) ? <MarkdownViewer value={content ?? ""} />

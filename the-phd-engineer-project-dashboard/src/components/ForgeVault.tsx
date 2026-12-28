@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
 import { GithubPopup, type GithubClient } from "./auth/GithubPopup";
 import { fmtDateTime } from "@/lib/fmt";
@@ -10,10 +10,12 @@ import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { toast } from "./Toaster";
 import { Field } from "./ui/Field";
+import { keepFocus } from "./ui/keepFocus";
 import { LoadFailed } from "./ui/LoadFailed";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
 import { useFetched } from "./ui/useFetched";
+import { useFocusBack } from "./ui/useFocusBack";
 
 /*
   Git credentials — named GitHub and GitLab tokens. Each is checked with the provider when it is
@@ -50,10 +52,16 @@ export function ForgeVault({ owner }: { owner: boolean }) {
   const health = useGithubHealth();
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
+  // The button that opened the form has the keyboard afterwards. Add account is new on the page then, Update access was only switched off.
+  const [, addButton, closing] = useFocusBack(), updating = useRef<HTMLButtonElement>(null);
 
+  function close() {
+    if (form?.current && updating.current) keepFocus(updating.current); else closing();
+    setForm(null);
+  }
   function saved() {
     toast(form?.current ? "GitHub access updated. Project assignments kept." : "Account saved. Choose it on each project that should use it.", "success");
-    setForm(null);
+    close();
     reload();
     health.reload();
   }
@@ -91,7 +99,7 @@ export function ForgeVault({ owner }: { owner: boolean }) {
       <section className="panel" aria-labelledby="forge-title">
         <header className="panel-header">
           <h2 id="forge-title" className="section-title">GitHub and GitLab accounts</h2>
-          {!form && <button type="button" className="btn btn-sm btn-primary" onClick={() => setForm({ label: "", host: "github", tokenType: "fine-grained", token: "", serverUrl: "" })}><Plus size={14} aria-hidden /> Add account</button>}
+          {!form && <button ref={addButton} type="button" className="btn btn-sm btn-primary" onClick={() => setForm({ label: "", host: "github", tokenType: "fine-grained", token: "", serverUrl: "" })}><Plus size={14} aria-hidden /> Add account</button>}
         </header>
         <div className="stack">
           <p className="muted">Choose <strong>Update access</strong> to replace a key or reconnect with OAuth. Linked projects keep their account. Assign an account in <Link className="link" href="/projects">New project</Link> or Overview → Edit.</p>
@@ -132,7 +140,7 @@ export function ForgeVault({ owner }: { owner: boolean }) {
               <div className="cluster">
                 {!oauth && <><button type="submit" className="btn btn-primary" disabled={busy || !form.token.trim()}>{busy ? "Checking…" : current ? "Check and update" : "Check and save"}</button>
                 <button type="button" className="btn" disabled={busy || !form.token.trim()} onClick={() => void submit(true)}>Check only</button></>}
-                <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
+                <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
               </div>
             </form>
           )}
@@ -161,9 +169,12 @@ export function ForgeVault({ owner }: { owner: boolean }) {
                     {c.host === "github" && (
                       <button type="button" className="btn btn-sm" disabled={!!form}
                         aria-label={"Update access for " + c.label + (c.username ? " @" + c.username : "") + " " + c.tokenTail}
-                        onClick={() => setForm({ current: c, label: c.label, host: c.host,
-                          tokenType: c.tokenType === "classic" || (c.tokenType === "oauth" && data.githubClient) ? c.tokenType : "fine-grained",
-                          token: "", serverUrl: "" })}>Update access</button>
+                        onClick={(e) => {
+                          updating.current = e.currentTarget;
+                          setForm({ current: c, label: c.label, host: c.host,
+                            tokenType: c.tokenType === "classic" || (c.tokenType === "oauth" && data.githubClient) ? c.tokenType : "fine-grained",
+                            token: "", serverUrl: "" });
+                        }}>Update access</button>
                     )}
                     {!form && <ConfirmButton className="icon-btn" aria-label={`Remove ${c.label}`} question={`Remove ${c.label}? Projects using it lose access.`} confirmLabel="Remove" onConfirm={() => void remove(c.id)}><Trash2 size={14} /></ConfirmButton>}
                   </span>

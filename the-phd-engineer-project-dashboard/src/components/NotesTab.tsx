@@ -18,6 +18,7 @@ import { failure, send } from "./board/api";
 import { Badge } from "./ui/Badge";
 import { EmptyState } from "./ui/EmptyState";
 import { LoadFailed } from "./ui/LoadFailed";
+import { keepFocus } from "./ui/keepFocus";
 import { MenuButton } from "./ui/Menu";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
@@ -76,7 +77,7 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
   const { data: notes, failed, reload, setData } = useFetched<Note[]>(url);
   /** The note in the editor. `note` is null for one that does not exist yet. */
   const [open, setOpen] = useState<{ format: Format; note: Note | null } | null>(null);
-  /** The note whose editor was closed last. Its button takes the focus back, or the next Tab begins at the top of the page. */
+  /** The note whose editor was closed last, or the format of a new one. Its button takes the focus back, or the next Tab begins at the top of the page. */
   const [left, setLeft] = useState("");
   const [q, setQ] = useState("");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -125,8 +126,8 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
     <div className="stack">
       <div className="toolbar">
         <AppScopePicker apps={apps} value={app} onChange={setApp} noun="notes" />
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => setOpen({ format: "doc", note: null })}><Plus size={14} aria-hidden /> New document</button>
-        <button type="button" className="btn btn-sm" onClick={() => setOpen({ format: "md", note: null })}><Plus size={14} aria-hidden /> New markdown note</button>
+        <button type="button" className="btn btn-sm btn-primary" autoFocus={left === "doc" && !newDoc} onClick={() => setOpen({ format: "doc", note: null })}><Plus size={14} aria-hidden /> New document</button>
+        <button type="button" className="btn btn-sm" autoFocus={left === "md" && !newMd} onClick={() => setOpen({ format: "md", note: null })}><Plus size={14} aria-hidden /> New markdown note</button>
         <input className="input input-sm w-search push-end" type="search" aria-label="Search notes" placeholder="Search notes" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
@@ -415,7 +416,7 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
           <>
             <button type="button" className="btn btn-primary" disabled={busy || edit.changed} onClick={() => void done()}>Done</button>
             <button type="button" className="btn" disabled={busy || edit.changed} onClick={() => void save(true)}>Save now</button>
-            {edit.waiting && !edit.changed && <button type="button" className="btn" disabled={busy} onClick={discard}>Discard</button>}
+            {edit.waiting && !edit.changed && <button type="button" className="btn" disabled={busy} onClick={(e) => { keepFocus(e.currentTarget); discard(); }}>Discard</button>}
           </>
         ) : (
           <>
