@@ -74,7 +74,8 @@ phd link --all              # shows the plan, asks, and does it
   because the folder `sites` holds the passwords of the databases. A bench that you linked before gets the lines for that too.
 - **A bench beside a phone app or a website** is a service like the others, and gets the same. With one app of your own,
   that one becomes the project app. With several, you are asked for one. Claude in the phone app then hears which app it calls.
-- In the plan you can type the number of a folder to give it another name, to choose a project, or to leave it out.
+- In the plan you can type the number of a folder to give it another name, to choose a project, or to leave it out. A name
+  has at most 200 characters. What `phd` makes of longer folder names is cut, and the plan says so.
 - Nothing is changed before you answer. The same command later links what is new, tells the dashboard when a service got
   its address on GitHub, or goes on after a run that was cut off. `--yes` does it without the question, for scripts.
 

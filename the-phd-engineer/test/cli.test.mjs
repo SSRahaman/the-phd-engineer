@@ -10,7 +10,7 @@ import { parseArgs } from "../lib/args.mjs";
 import { normalizeUrl, readConfigFile, saveConfig } from "../lib/config.mjs";
 import { deviceLogin } from "../lib/login.mjs";
 import { detectFramework } from "../lib/project.mjs";
-import { CLI, cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { CLI, cleanup, git, makeRepo, runCli, sandbox, talkToCli, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
 
@@ -315,6 +315,27 @@ test("an option that needs a value does not take the next option for it (#card17
   assert.deepEqual([note("--note=--odd"), note("--note=--check"), note("--note=")], ["--odd", "--check", ""]);
   assert.equal((await phd("link", "--create=--odd")).code, 0);
   assert.equal(fake.projects.at(-1).name, "--odd");
+});
+
+test("a folder's name can be longer than a project's: phd link offers a shorter one and says so, and what a person typed is not cut (#card1797)", async () => {
+  const long = `${"Orders and deliveries ".repeat(9)}a\u{1F6D2} and the rest of a long name`, short = `${"Orders and deliveries ".repeat(9)}a`;      // the 200th character is the first half of the emoji
+  const box = sandbox({ PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }), here = makeRepo(path.join(box.root, long), box.env), before = fake.projects.length;
+  const said = "200 characters is the most for a name, so the end of this folder's name is left out";
+  const o = { env: box.env, cwd: here };
+
+  let r = await runCli(["link"], o);
+  assert.equal(r.code, 1);
+  assert.ok(r.stderr.includes(`phd link --create "${short}"     ${said}\n`), r.stderr);
+  const typed = "Shop number ".repeat(18).trim();
+  r = await runCli(["link", "--create", typed], o);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /The name is too long: 215 characters, and 200 is the most\. Nothing was saved\./);
+  assert.deepEqual([fake.projects.length, existsSync(path.join(here, ".phd.json"))], [before, false]);
+
+  r = await talkToCli(["link"], { ...o, answers: ["n", ""] });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.ok(r.stdout.includes(`  ${said}\n  Name [${short}]: `), r.stdout);
+  assert.equal(fake.projects.at(-1).name, short);
 });
 
 test("the package and the Claude Code plugin name the same version", () => {

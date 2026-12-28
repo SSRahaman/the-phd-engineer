@@ -79,6 +79,8 @@ To look first and change nothing, run `phd link --all --check`.
 
 After a number, type the new name, or `-` to leave that folder out. Nothing in a folder changes when it is left out.
 
+A name can have 200 characters. When the names of your folders are longer, a line below the list says which names are cut. Type the number of one to give it a better name.
+
 When all services share one repository, the list looks like this. The product then gets one project. That is right if one account is enough.
 
 ![Terminal says that My product is one Git repository for everything](screen%20shots/link-all-one.webp)

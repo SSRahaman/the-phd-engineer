@@ -21,7 +21,7 @@ import { activeLink, detectFramework, detectRoot, findLink, LINK_FILE, rememberL
 import { applySop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
 import { noteTakenOut, projectState, readState, updateState } from "../state.mjs";
-import { holds, holdsServices, linkedBench, listed, ownLink, whereToLink } from "../services.mjs";
+import { holds, holdsServices, linkedBench, listed, madeName, NAME_CUT, ownLink, plainName, whereToLink } from "../services.mjs";
 import { clearFolder, heirOf, leaveDevices, whyLocked, written } from "../unlink.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
@@ -183,9 +183,9 @@ export async function link(argv, ctx) {
       const projects = (await api.get("/api/projects")).filter((p) => p.id !== above?.project);
       // a bench that is not linked yet, inside a linked folder, or an app of it: the bench gets the project, and not the app
       const apart = above && bench && bench.bench !== above.root && holds(above.root, bench.bench) ? bench.bench : null, itself = !bench?.app, there = apart && await whereToLink(above.root, apart, env);
-      const suggestion = path.basename(root), wider = apart ? `phd link --all in ${printable(there)}     this folder is ${itself ? "a Frappe bench. It makes one project for it" : `an app of the bench ${printable(path.basename(apart))}. It makes one project for the bench`} with all its apps` : await allThere(env, above);
+      const own = ownName(root), wider = apart ? `phd link --all in ${printable(there)}     this folder is ${itself ? "a Frappe bench. It makes one project for it" : `an app of the bench ${printable(path.basename(apart))}. It makes one project for the bench`} with all its apps` : await allThere(env, above);
       if (!interactive()) {
-        throw new Fail("the dashboard does not know this folder yet", { fix: `${wider ? `${wider}\n       ` : ""}phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "${suggestion}"` });
+        throw new Fail("the dashboard does not know this folder yet", { fix: `${wider ? `${wider}\n       ` : ""}phd link --project <ref>     one of: ${printable(projects.map((p) => `#${p.ref} ${p.name}`).join(", ")) || "(none yet)"}\n       phd link --create "${own.name}"${own.cut ? `     ${own.cut}` : ""}` });
       }
       say(`\n  Which project is ${b(root)}?`);
       if (apart) say(`  It is ${itself ? "a Frappe bench. To make one project for it" : `an app of the bench ${b(printable(path.basename(apart)))}. To make one project for the bench`} with all its apps, press Ctrl+C and run phd link --all in ${printable(there)}`);
@@ -195,7 +195,8 @@ export async function link(argv, ctx) {
       say(`     n. create a new project\n`);
       const answer = await ask("  Number, #ref, or n: ");
       if (/^n$/i.test(answer)) {
-        project = await create(api, await ask(`  Name [${suggestion}]: `) || suggestion, { root, bench, remoteUrl, framework: args.framework });
+        if (own.cut) say(`  ${own.cut}`);
+        project = await create(api, await ask(`  Name [${own.name}]: `) || own.name, { root, bench, remoteUrl, framework: args.framework });
         via = "created";
       } else {
         project = /^\d+$/.test(answer) ? projects[Number(answer) - 1] : pick(projects, answer);
@@ -271,8 +272,15 @@ export async function tieFolder({ api, cfg, env, root, project, remoteUrl, git =
   } catch (error) { tell("failed", { what: "rules", error }); }
 }
 
+/** The name of this folder as the name of a project. `cut`: what to say when its end had to go. */
+function ownName(root) {
+  const whole = plainName(path.basename(root)), name = madeName(whole);
+  return { name, cut: name === whole ? null : `${NAME_CUT} the end of this folder's name is left out` };
+}
+
 async function create(api, nameArg, { root, bench, remoteUrl, framework }) {
-  const name = String(nameArg || "").trim() || path.basename(root);
+  const own = ownName(root), typed = String(nameArg || "").trim(), name = typed || own.name;
+  if (!typed && own.cut) say(`  ${own.cut}`);
   try { return await createProject(api, { name, root, bench, remoteUrl, framework }); }
   catch (e) {
     if (e instanceof ApiError && e.status === 409) throw new Fail(`a project named "${name}" already exists`, { fix: `phd link --project "${name}"` });

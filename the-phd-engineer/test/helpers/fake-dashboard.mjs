@@ -30,6 +30,19 @@ const NOTHING = { cards: 0, notes: 0, steps: 0, memory: 0, log: 0, roadmap: 0, f
 /** Two names with one short form are one name to the server (`slugify` in its src/app/api/projects/route.ts). */
 const shortForm = (name) => name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || name.toLowerCase();
 
+/** The texts of a project that have a longest length (`MOST` in the dashboard's src/lib/projectTexts.ts), and its answer to a longer one (`tooLong` in src/lib/api.ts). */
+const MOST = {
+  name: ["The name", 200], rootPath: ["The folder", 4_096], benchPath: ["The folder of the bench", 4_096], repoUrl: ["The repository", 2_000], frappeApp: ["The name of the app", 120],
+  groupId: ["The id of the group", 200], groupRole: ["The role", 200], groupAppRef: ["The name of the app in the group", 120],
+};
+function tooLong(body) {
+  for (const [field, [what, most]] of Object.entries(MOST)) {
+    const length = [...String(body?.[field] ?? "").trim()].length;
+    if (length > most) return `${what} is too long: ${length.toLocaleString("en")} characters, and ${most.toLocaleString("en")} is the most. Nothing was saved.`;
+  }
+  return null;
+}
+
 /**
  * @param {object} [opts]
  * @param {object[]} [opts.projects]   seed projects `{ id, ref, name, framework?, frappeApp?, repoUrl? }`
@@ -279,6 +292,7 @@ export async function startFakeDashboard(opts = {}) {
     }
 
     if (fake.readOnly && req.method !== "GET" && path !== "/api/agent/resolve") return fail(res, 403, READ_ONLY, { code: "forbidden" });
+    if (["POST", "PATCH"].includes(req.method) && /^\/api\/(projects(\/[^/]+)?|groups)$/.test(path) && tooLong(body)) return fail(res, 413, tooLong(body));
     if (path === "/api/projects" && req.method === "GET") return send(res, 200, fake.projects);
     if (path === "/api/projects" && req.method === "POST") {
       const name = String(body?.name ?? "").trim();

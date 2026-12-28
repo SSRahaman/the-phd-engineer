@@ -860,6 +860,31 @@ test("names with spaces, quotes, Bengali letters, a leading dash and signs of .g
   assert.match((await run(["--all", "--yes"], top)).stdout, /Everything (else )?is linked already/);
 });
 
+test("a folder's name can be longer than a project's: the names that phd makes are cut between two letters, stay different, and the plan says so (#card1797)", async () => {
+  const pc = await computer(), { service, at, run, env, fake } = pc, long = "b".repeat(220);
+  const own = `${"Orders and deliveries ".repeat(9)}a\u{1F6D2} and the rest of a long name`, top = at(own);      // the 200th character is the first half of the emoji
+  for (const rel of ["backend", `${long} one`, `${long} two`, `mobile/${"c".repeat(240)}`, `web/${"c".repeat(240)}`]) service(`${own}/${rel}`);
+  const r = await run(["--all", "--yes"], top);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const names = fake.projects.map((p) => p.name), roles = fake.projects.map((p) => p.groupRole);
+  assert.equal(names.length, 6);
+  for (const text of [...names, ...roles, fake.groups[0].name]) assert.ok(text.length <= 200 && !/\p{Cs}/u.test(text), text);
+  assert.ok(names.includes(`${"Orders and deliveries ".repeat(9)}a`), "the emoji did not fit any more");
+  assert.ok(names.some((name) => /^Orders and deliveries .* backend$/.test(name)), "the end tells two services apart, so the front gives way");
+  assert.match(r.stdout, /\n  200 characters is the most for a name, so the new names in lines 0, 1, 2, 3, 4 and 5 are cut\. To give one of them another name, type its number in phd link --all\.\n/);
+  assert.match((await run(["--all", "--yes"], top)).stdout, /Everything is linked already/);
+
+  // What a person types is not cut: the dashboard says why it does not take it. The names that phd makes from it are.
+  const typed = await computer(), folder = typed.at("Shop"), name = "Shop number ".repeat(18).trim();
+  typed.service("Shop/api"); typed.service("Shop/web");
+  const t = await talkToCli(["link", "--all"], { env: typed.env, cwd: folder, answers: ["0", name, "y"] });
+  assert.equal(t.code, 1, t.stdout + t.stderr);
+  assert.match(t.stdout, /\n  200 characters is the most for a name, so the new names in lines 1 and 2 are cut\. To give one of them another name, type its\s+number\.\n/);
+  assert.match(t.stdout, /This folder: [^\n]*The name is too long: 215 characters, and 200 is the most\. Nothing was saved\./);
+  assert.deepEqual(typed.fake.projects.map((p) => p.name.slice(-4)).sort(), [" api", " web"]);
+  assert.equal(typed.fake.groups.length, 1);
+});
+
 test("what lies more than three folders below is named, and stays out of the new repository", async () => {
   const pc = await computer(), { service, at, run, env, fake } = pc, top = at("Shop"), backup = "sites/shop.test/private/backups/1-shop_test-database.sql.gz";
   service("Shop/web"); service("Shop/one/two/three/api");
