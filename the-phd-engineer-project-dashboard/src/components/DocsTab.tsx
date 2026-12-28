@@ -235,7 +235,7 @@ function PageEditor({ projectId, app, id, there, version, preview, busy, setBusy
     if (made) { edit.saved(null, there, `doc/${made.id}`); onSaved(made, from, true); } else edit.wait();
     if (reply.status === 409) onStale();
     toast(id && reply.status === 404 ? "The page was deleted, so it was not saved. Your text is still here. Copy it into a new page."
-      : reply.status === 413 && reply.error ? `The page was not saved. ${reply.error}` : failure("The page was not saved.", reply), "error");
+      : failure("The page was not saved.", reply), "error");
   }
 
   return (
