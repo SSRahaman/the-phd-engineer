@@ -17,10 +17,10 @@ const fakes = [];
 after(async () => { await Promise.all(fakes.map((f) => f.close())); cleanup(); });
 
 /** A computer on which "My product" with a backend and a website is linked, and what a person or Claude Code does there. */
-async function product() {
+async function product(folder = "My product") {
   const fake = await startFakeDashboard({ projects: [] });
   fakes.push(fake);
-  const box = sandbox({ PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }), { env } = box, at = (...rel) => path.join(box.root, "My product", ...rel);
+  const box = sandbox({ PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }), { env } = box, at = (...rel) => path.join(box.root, folder, ...rel);
   const service = (rel, address = `https://github.com/demo-work/${path.basename(rel).replaceAll(" ", "-")}.git`) => {
     const dir = makeRepo(at(rel), env, { "package.json": "{}" });
     if (address) git(dir, env, "remote", "add", "origin", address);
@@ -29,7 +29,7 @@ async function product() {
   const phd = async (cwd, ...args) => { const r = await runCli(args, { env, cwd }); return `${r.stdout}${r.stderr}`; };
   const talk = (...answers) => talkToCli(["link", "--all"], { env, cwd: at(), answers });
   service("backend"); service("website");
-  assert.match(await phd(at(), "link", "--all", "--yes"), /✓ Connected as My product/);
+  assert.match(await phd(at(), "link", "--all", "--yes"), /✓ Connected as /);
   /** The start of a session. → `{ line, text }`: what the person reads, and what Claude reads */
   const start = async (cwd, more = {}) => {
     const { file } = writeTranscript(box.claudeDir, { cwd, count: 4 });
@@ -37,7 +37,7 @@ async function product() {
     const said = r.stdout ? JSON.parse(r.stdout) : {};
     return { line: said.systemMessage ?? "", text: said.hookSpecificOutput?.additionalContext ?? "", ms: r.ms };
   };
-  const main = fake.projects.find((p) => p.name === "My product");
+  const main = fake.projects.find((p) => p.name === folder.normalize("NFC"));
   return { fake, box, env, at, service, phd, talk, start, main, tomorrow: () => updateState((s) => { delete s.projects[main.id].newAt; }, env), leftOut: () => readState(env).links[at()].leftOut };
 }
 const NEW = "admin panel is new in My product and has no project yet", HERE = "this folder has no project of its own yet. What is written here goes to My product";
@@ -193,6 +193,20 @@ test("where phd cannot write, as on a full disk, a new service costs the line an
     assert.match((await start(panel)).text, /no project of its own yet/, "and Claude hears all the same where its cards go");
   } finally { chmodSync(configDir, 0o700); }
   assert.match((await start(at())).line, /admin panel is new/);
+});
+
+test("a name that the Finder stored as two signs: what a person left out stays left out, and the folder has one entry here", { skip: process.platform !== "darwin" && "only the disk of a Mac opens one folder under both spellings" }, async () => {
+  const [cafe, forest] = ["Café", "forêt"].map((name) => name.normalize("NFD"));
+  const pc = await product(cafe), { at, start, env } = pc, given = (...rel) => at(...rel).normalize("NFC");      // as Claude Code names it
+  const line = async (cwd) => (await start(cwd)).line.normalize("NFC");
+  assert.notEqual(given(), at());
+  pc.service(forest, "https://github.com/demo-work/foret.git");
+  assert.match(await line(given()), /forêt is new in Café/);
+  assert.match((await start(given(forest))).text, /no project of its own/);
+  assert.match((await pc.talk("n")).stdout, /Nothing was changed/);
+  assert.equal(await line(given()), "");
+  assert.doesNotMatch((await start(given(forest))).text, /no project of its own/);
+  assert.deepEqual(Object.keys(readState(env).links).filter((root) => root.normalize("NFC") === given()), [at()]);
 });
 
 test("phd setup --update names a new service once, whichever folders of the product it goes through", async () => {

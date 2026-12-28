@@ -58,7 +58,7 @@
  * UserPromptSubmit, which runs at every prompt, never loads it.
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ApiError, explain, GONE, hopeless, isGone, isPaused } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
@@ -169,6 +169,15 @@ async function worktreeNote(cwd, placed) {
   } catch (e) { debug("worktree:", e?.message); return ""; }
 }
 
+/**
+ * A folder as the disk of a Mac spells it. The Finder stores "é" as two signs, and so does every command in a terminal read it. Claude Code
+ * hands a hook the same name with one sign. Taken as it came, the folder had a second entry in state.json, and nothing that a person had
+ * answered in the terminal was known here (#card1715). A symbolic link stays what it is.
+ */
+const asOnDisk = (dir) => {
+  try { const real = realpathSync.native(dir); return real.normalize("NFC") === dir.normalize("NFC") ? real : dir; } catch { return dir; }
+};
+
 /** The transcript of this session: the path Claude Code gave, else where it would be. */
 function transcriptOf(input, env) {
   const given = typeof input.transcript_path === "string" ? input.transcript_path : "";
@@ -194,13 +203,13 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   const fetchReminder = event === "PostToolUse" && (/fetch|^WebSearch$/i.test(input?.tool_name || "") || /\bgit\s+fetch\b/.test(input?.tool_input?.command || "") || (input?.tool_name?.endsWith("phd_git_sync") && input?.tool_input?.fetch));
   const live = event === "PostToolUse" && liveClaim(env,input?.session_id);
   if (event === "PostToolUse" && !live && !fetchReminder) return "";
-  const cwd = typeof input?.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  const given = typeof input?.cwd === "string" && input.cwd ? input.cwd : process.cwd(), cwd = asOnDisk(given);
   const cfg = loadConfig({ env, cwd });
   if (!cfg.url || !cfg.token) { debug("not signed in — nothing to do"); return ""; }
 
   // The project folder Claude Code was started in wins over wherever the shell has since cd'ed to.
   let found = { link: null, reason: "not-linked" };
-  for (const dir of [...new Set([env.CLAUDE_PROJECT_DIR, cwd].filter(Boolean))]) {
+  for (const dir of [...new Set([env.CLAUDE_PROJECT_DIR, cwd].filter(Boolean).map(asOnDisk))]) {
     found = activeLink(dir, cfg);
     if (found.link) break;
   }
@@ -212,7 +221,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   const sessionId = typeof input?.session_id === "string" && SESSION_ID.test(input.session_id) ? input.session_id : null;
   const deadline = started + budgetMs(env) - 400;      // leave time to print and exit
   const api = clientFor(cfg, env, { deadline });
-  const job = { root, projectId, sessionId, cwd, transcript: sessionId ? transcriptOf(input, env) : null };
+  const job = { root, projectId, sessionId, cwd: given, transcript: sessionId ? transcriptOf(input, env) : null };
 
   if (fetchReminder && (!live || !sessionId)) return context(event,REMINDER);
   if (event === "SessionStart") {
@@ -291,7 +300,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // Get the transcript up BEFORE it is compacted — inline while there is time, the worker for the rest.
     let done = false;
     try {
-      const r = await syncSession({ api, env, deviceId: cfg.deviceId, sessionId, file: job.transcript, cwd, projectId });
+      const r = await syncSession({ api, env, deviceId: cfg.deviceId, sessionId, file: job.transcript, cwd: given, projectId });
       done = r.status === "ok";
     } catch (e) { debug("inline sync:", e?.message); }
     if (!done) detach({ ...job, kind: "compact" }, env);
