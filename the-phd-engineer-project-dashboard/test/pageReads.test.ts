@@ -21,7 +21,7 @@ const { readsOf } = await import("./readMeter");
 const stores = await import("../src/lib/store");
 
 type Page = { default(props: object): Promise<unknown>; generateMetadata?(props: object): Promise<{ title?: unknown }> };
-type Pages = Record<"home" | "boards" | "board" | "project", Page>;
+type Pages = Record<"home" | "bin" | "boards" | "board" | "project", Page>;
 const STUBS: Record<string, string> = {
   store: "module.exports = globalThis.__pageStores;",
   "server-only": "",
@@ -35,6 +35,7 @@ const pages = await (async () => {
     stdin: {
       contents: `
         export * as home from "@/app/page";
+        export * as bin from "@/app/bin/page";
         export * as boards from "@/app/boards/page";
         export * as board from "@/app/boards/[id]/page";
         export * as project from "@/app/projects/[id]/page";`,
@@ -152,6 +153,10 @@ test("Home names the colleague who asked for something, and says You to the read
     };
     assert.deepEqual(await activity(asha), { who: ["Claude", "You"], people: undefined });
     assert.deepEqual(await activity(ravi), { who: ["Claude", "Asha Rao"], people: 1 });
+    // The Bin comes with its entries, so the first look at it says it too.
+    for (const { id } of [asha, ravi]) await store.deleteSopStep((await store.addSopStep({ projectId: project, text: "Of " + id })).id, { by: "you", personId: id });
+    const { props } = await pages.bin.default({}) as { props: { initial: { label: string; person?: string | null }[] } };
+    assert.deepEqual(props.initial.map((e) => [e.label, e.person]).sort(), [["SOP step: Of " + asha.id, "Asha Rao"], ["SOP step: Of " + ravi.id, undefined]].sort());
   } finally { delete process.env.PHD_AUTH; delete seen.__pageHeaders; }
 });
 

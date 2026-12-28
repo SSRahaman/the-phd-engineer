@@ -172,6 +172,7 @@ export const isBlank = (html: string): boolean => !textWords(html).trim() && !/<
 /**
  * Who did something, as the UI names them. `person`: the name of somebody else than the reader, or null when nobody knows
  * who it was (lib/whoDidIt.ts). `unknown`: what a page says then, "a person" within a sentence.
+ * >>> RULE: `person` is not optional. A page that forgets it would say You for everybody, and now the type check stops it.
  */
-export const actorName = (by: string, person?: string | null, unknown = "A person"): string =>
+export const actorName = (by: string, person: string | null | undefined, unknown = "A person"): string =>
   by === "you" ? (person === undefined ? "You" : person ?? unknown) : /^(ai|claude)$/i.test(by) ? "Claude" : by;
