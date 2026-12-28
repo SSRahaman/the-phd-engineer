@@ -35,7 +35,7 @@ import { ApiError, isPaused } from "./api.mjs";
 import { sameDashboard } from "./config.mjs";
 import { waitLock } from "./lock.mjs";
 import { printable } from "./log.mjs";
-import { claudeProjectsDir, lockDir } from "./paths.mjs";
+import { asOnDisk, claudeProjectsDir, lockDir } from "./paths.mjs";
 import { activeLink, findLink } from "./project.mjs";
 import { readState, updateState } from "./state.mjs";
 
@@ -66,8 +66,9 @@ export const MAX_BODY_BYTES = 32_000_000;
 export const SESSION_ID = /^[A-Za-z0-9._-]{8,120}$/;
 const MAX_CONFLICTS = 3;
 
-/** How Claude Code names a project folder: every character that is not a letter or digit becomes `-`. */
-export const encodeCwd = (cwd) => String(cwd).replace(/[^A-Za-z0-9]/g, "-");
+const dashes = (dir) => dir.replace(/[^A-Za-z0-9]/g, "-");
+/** How Claude Code names a project folder: every character that is not a letter or digit becomes `-`. An "é" is one sign for it, also where the Finder stored two (#card1717). */
+export const encodeCwd = (cwd) => dashes(String(cwd).normalize("NFC"));
 
 const jsonString = (raw) => { try { return JSON.parse(`"${raw}"`); } catch { return null; } };
 
@@ -126,12 +127,13 @@ const within = (inner, outer) => inner === outer || inner.startsWith(outer.endsW
  * or an app with a project of its own, keeps its sessions. One that belongs to another dashboard is never sent to this one.
  */
 export function transcriptsForRoot(env, root) {
-  const enc = encodeCwd(root);
+  // the second name: `phd pull` up to 0.3.7 took the spelling of the disk. A folder without such a letter has one name
+  const names = [...new Set([encodeCwd(root), dashes(asOnDisk(root))])], one = (dir) => dir.normalize("NFC");
   let dirs;
-  try { dirs = readdirSync(claudeProjectsDir(env), { withFileTypes: true }).filter((d) => d.isDirectory() && (d.name === enc || d.name.startsWith(enc + "-"))).map((d) => d.name); } catch { return []; }
+  try { dirs = readdirSync(claudeProjectsDir(env), { withFileTypes: true }).filter((d) => d.isDirectory() && names.some((n) => d.name === n || d.name.startsWith(n + "-"))).map((d) => d.name); } catch { return []; }
   const known = readState(env).sessions, mine = findLink(root);
   const sameLink = (l) => l?.project === mine?.project && (!l?.url || !mine.url || sameDashboard(l.url, mine.url));
-  return listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(t.cwd, root) && sameLink(findLink(t.cwd)) : t.dir === enc)).map((t) => ({ ...t, cwd: t.cwd ?? root }));
+  return listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(one(t.cwd), one(root)) && sameLink(findLink(t.cwd)) : names.includes(t.dir))).map((t) => ({ ...t, cwd: t.cwd ?? root }));
 }
 
 const pulledCwd = (sessions, t) => (sessions[t.sessionId]?.pulledCwd && sessions[t.sessionId].file === t.file ? sessions[t.sessionId].pulledCwd : null);

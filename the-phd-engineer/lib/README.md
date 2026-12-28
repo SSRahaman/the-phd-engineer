@@ -4,7 +4,7 @@ One module, one job. `bin/cli.mjs` only dispatches into here.
 
 | module | job |
 |---|---|
-| `paths.mjs` | where the agent's and Claude Code's files live (`~/.config/phd`, `~/.claude`) |
+| `paths.mjs` | where the agent's and Claude Code's files live (`~/.config/phd`, `~/.claude`), and how the disk of a Mac spells the name of a folder (`asOnDisk`) |
 | `log.mjs` | terminal output, `redact()` (a token can never be printed), `printable()` (strips terminal control, bidi, line-separator and invisible characters — zero-width space and non-joiner, soft hyphen, word joiner, BOM, tag characters — from anything a server or a file sent; keeps the joiner and variation selectors emoji need), `Fail` (error + exact fix) `terminalJson(value)` is `JSON.stringify` for a terminal: every character `printable()` would strip is written as a JSON escape, so `--json` output hides nothing and parses to the same value. |
 | `args.mjs` | argv parser — an unknown flag is an error |
 | `config.mjs` | `config.json` (0600): url, token, deviceId, deviceName; `PHD_URL` / `PHD_TOKEN`; legacy sources in the home folder (never a file in the working tree). A stored token goes only to the dashboard it was issued for: `PHD_URL` naming another one gets no token unless `PHD_TOKEN` is set too |

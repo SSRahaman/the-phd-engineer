@@ -1,13 +1,14 @@
 /** Transcript sync: whole-line chunks, resume after 409, a file that grew, two runs at once. */
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import fs, { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createApi } from "../lib/api.mjs";
 import { collectClaudeFiles, reportClaudeFiles, skillDescriptor } from "../lib/claudeFiles.mjs";
 import { chunkMeta, encodeCwd, findTranscript, MAX_BODY_BYTES, MAX_CHUNK_BYTES, MAX_LINE_BYTES, syncSession, transcriptHead, transcriptsForRoot } from "../lib/sessions.mjs";
+import { localTranscriptPath } from "../lib/pull.mjs";
 import { readState, updateState } from "../lib/state.mjs";
-import { cleanup, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { cleanup, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { appendLines, line, SESSION_A, SESSION_B, transcriptPath, writeTranscript } from "./helpers/transcripts.mjs";
 
@@ -321,6 +322,34 @@ test("a folder inside with a link of its own keeps its sessions: nothing of it i
   const of = (dir) => transcriptsForRoot(box.env, dir).map((t) => t.sessionId).sort();
   assert.deepEqual(of(root), [1, 2, 6, 8].map(id), "its own, and those of another copy of the same project. A folder that is gone counts for the one around it");
   assert.deepEqual(of(path.join(root, "backend")), [3, 4].map(id));
+});
+
+test("a folder whose name the Finder stored as two signs has the sessions and the memory that Claude Code keeps under one", { skip: process.platform !== "darwin" && "only the disk of a Mac opens one folder under both spellings" }, async () => {
+  const root = path.join(box.root, "Café".normalize("NFD")), given = root.normalize("NFC");      // as the disk has it, and as Claude Code names it
+  makeRepo(root, box.env, { ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
+  const id = (n) => `99999999-0000-4000-8000-00000000000${n}`, wrote = (cwd, n) => writeTranscript(box.claudeDir, { cwd, sessionId: id(n), count: 2 }).file;
+  wrote(given, 1); wrote(path.join(given, "src"), 2);
+  wrote(`${path.dirname(given)}/Caf-`, 3);                                                       // another folder, for which Claude Code has the same name
+  const older = path.join(box.claudeDir, "projects", root.replace(/[^A-Za-z0-9]/g, "-"));        // where `phd pull` up to 0.3.7 put a session
+  mkdirSync(older); fs.renameSync(wrote(root, 4), path.join(older, `${id(4)}.jsonl`));
+
+  const of = (dir) => transcriptsForRoot(box.env, dir).map((t) => t.sessionId).sort(), all = [1, 2, 4].map(id);
+  assert.deepEqual([of(root), of(given)], [all, all], "from a terminal, and from Claude Code");
+  assert.equal(transcriptsForRoot(box.env, root).find((t) => t.sessionId === id(1)).cwd, given, "the dashboard gets the name that Claude Code gave");
+  assert.equal(path.dirname(localTranscriptPath(box.env, root, id(1))), path.join(box.claudeDir, "projects", encodeCwd(given)), "phd pull puts a session where claude --resume looks");
+  writeTree(box.claudeDir, { [`projects/${encodeCwd(given)}/memory/MEMORY.md`]: "- remembers things\n" });
+  assert.deepEqual(collectClaudeFiles(box.env, [{ root, projectId: "p_shop" }]).filter((f) => f.project).map((f) => f.rel), ["memory/MEMORY.md"]);
+
+  // a hook up to 0.3.7 noted the folder a second time, under the name that Claude Code gave it
+  updateState((s) => { s.links = { [root]: { projectId: "p_shop", url: fake.url }, [given]: { projectId: "p_shop", url: fake.url } }; }, box.env);
+  const phd = (...args) => runCli(args, { env: { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }, cwd: root }).then((r) => r.stdout);
+  assert.match(await phd("sync", "--all"), /3 sessions checked/);
+  assert.match(await phd("status"), /sessions    3 on this machine, 3 fully uploaded/);
+
+  // a folder without such a letter: the disk is not asked how it spells the name
+  const native = fs.realpathSync.native; let asked = 0;
+  fs.realpathSync.native = (...a) => { asked++; return native(...a); };
+  try { transcriptsForRoot(box.env, path.join(box.root, "Shop")); assert.equal(asked, 0); } finally { fs.realpathSync.native = native; }
 });
 
 test(".claude files report: memory with content, skills by name and description only, every linked checkout, nothing else", async () => {

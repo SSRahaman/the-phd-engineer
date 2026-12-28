@@ -84,7 +84,8 @@ export async function sync(argv, ctx) {
     const waiting = waitingSessions(readState(env), cfg);
     if (!links.length && !waiting.length) linked(ctx, cfg);       // `phd status` names this command in every folder
     for (const l of links) await requireGit(l.root);
-    for (const l of links) for (const t of transcriptsForRoot(env, l.root)) jobs.push({ ...t, projectId: l.projectId });
+    // each file once: a hook up to 0.3.7 noted a folder a second time, with the "é" of Claude Code (`asOnDisk`)
+    for (const l of links) for (const t of transcriptsForRoot(env, l.root)) if (!jobs.some((j) => j.file === t.file)) jobs.push({ ...t, projectId: l.projectId });
     jobs.sort((a, b2) => a.mtimeMs - b2.mtimeMs);
     // last: when one of them does not get through, this folder's own have gone already
     for (const w of waiting) if (!jobs.some((t) => t.sessionId === w.sessionId)) jobs.push({ ...w, elsewhere: w.cwd });
