@@ -72,5 +72,6 @@ Each server keeps what it looked up for a minute (`KEPT_MS`). There is no list o
 
 ## Not covered
 
+- What a person removes with `phd docs sync --delete` is Claude’s in the Bin. Both send the token of the computer, and a request with a token counts as Claude (`actorOf`). Up to release 4 the Bin said **You** for everything.
 - A pasted picture under Files has the name of its uploader from the day of the upload, also for the uploader.
 - A card, a page and a note do not say who saved them last. The history of a card does.

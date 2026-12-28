@@ -69,6 +69,8 @@ Signing out browsers, disconnecting an app and revoking a device are separate ac
 
 You find the same in these places: **Home** under **Recent activity**, a project under **Activity** and under **Knowledge → Memory**, the [Bin](https://phd-engineer-322707862847.asia-south1.run.app/bin), the [Drive](https://phd-engineer-322707862847.asia-south1.run.app/drive) and [Files](https://phd-engineer-322707862847.asia-south1.run.app/files). A guest does not see any of it.
 
+What you delete with a command of `phd`, such as `phd docs sync --delete`, says **Claude** in the Bin. The command and Claude use the same sign-in of your computer, so the dashboard cannot tell them apart.
+
 If nobody else ever used the workspace, every line says **You** or **Claude**. When the owner removes a person, the lines of that person stay and keep the name.
 
 ## Pause just one computer
