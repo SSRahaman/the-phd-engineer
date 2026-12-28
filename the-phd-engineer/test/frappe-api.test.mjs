@@ -112,6 +112,87 @@ class Order:
   ]);
 });
 
+test("a function with type parameters is told as every other one (#card1717)", async () => {
+  const { functions } = await read({ "api/typed.py": `import frappe
+
+@frappe.whitelist()
+def first[T](rows: list[T], word: T | None = None) -> T:
+    """The first one."""
+
+@frappe.whitelist()
+async def pick[K: (int, str), *Rest, **Named](
+    key: K,
+): pass
+` });
+  assert.deepEqual(functions.map((f) => [f.name, f.args, f.about, f.line]), [
+    ["shop_api.api.typed.first", [{ name: "rows", type: "list[T]" }, { name: "word", type: "T | None", default: "None" }], "The first one.", 4],
+    ["shop_api.api.typed.pick", [{ name: "key", type: "K" }], null, 8],
+  ]);
+});
+
+test("a function in an if, a try or a with at the top level of a module can be called, a method and a function in a function cannot (#card1717)", async () => {
+  const { functions } = await read({ "api/where.py": `import frappe
+
+if (frappe.conf.developer_mode
+or frappe.flags.in_test):
+    QUERY = """
+select 1
+"""
+
+    @frappe.whitelist()
+    def in_if(): pass
+elif 1:
+    try:
+        import qrcode
+    except ImportError:
+        pass
+    else:
+        with frappe.nothing():
+
+            @frappe.whitelist(allow_guest=True)
+            # a word between them
+            @other
+            def deep(word): pass
+
+class Order:
+    if True:
+        @frappe.whitelist()
+        def of_a_form(self): pass
+
+    @frappe.whitelist()
+    def of_a_form_too(self): pass
+
+def outer():
+    if True:
+        @frappe.whitelist()
+        def inside(): pass
+
+class Late: pass
+if True:
+\t@frappe.whitelist()
+\tdef with_a_tab(): pass
+
+ROWS = {
+row: 1
+for row in ()}
+@frappe.whitelist()
+def last(): pass
+` });
+  assert.deepEqual(functions.map((f) => [f.name.split(".").at(-1), f.guest, f.args.length, f.line]), [["deep", true, 1, 22], ["in_if", false, 0, 10], ["last", false, 0, 46], ["with_a_tab", false, 0, 40]]);
+});
+
+test("a default that is a lambda with several parameters is one default (#card1717)", async () => {
+  const { functions: [{ args }] } = await read({ "api/sort.py": `import frappe
+
+@frappe.whitelist()
+def sort(rows: list, by=lambda a, b: a - b, *, then: Callable = lambda a, b=lambda c, d: c: (a, b), last=lambda: "key", many={"x": lambda a, b: 1}, page=1): pass
+` });
+  assert.deepEqual(args, [
+    { name: "rows", type: "list" }, { name: "by", default: "lambda a, b: a - b" }, { name: "then", type: "Callable", default: "lambda a, b=lambda c, d: c: (a, b)" },
+    { name: "last", default: 'lambda: "…"' }, { name: "many", default: '{"…": lambda a, b: 1}' }, { name: "page", default: "1" },
+  ]);
+});
+
 test("a DocType is told with its fields: type, what it points to, the choices, and never a default or a description", async () => {
   const { docTypes } = await read({
     ...doctype("Shop Order", { description: "hunter1", fields: [

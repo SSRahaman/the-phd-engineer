@@ -16,13 +16,13 @@ A phone app or a web page calls the functions of a Frappe app and reads its DocT
 
 ## What is in a list
 
-- **Functions:** each one with `@frappe.whitelist()` at the top level of a module. Its address, its arguments with types and defaults, who may call it (`allow_guest`), the HTTP methods, the first line of its description (without one, of the comment above it), file and line.
+- **Functions:** each one with `@frappe.whitelist()` at the top level of a module, also in an `if`, a `try` or a `with` there. Its address, its arguments with types and defaults, who may call it (`allow_guest`), the HTTP methods, the first line of its description (without one, of the comment above it), file and line.
 - **DocTypes:** the name, the module, whether it is a single record or a table inside another DocType, and the fields that hold a value: name, type, what a link points to, the choices, required.
 - **Not in it:** Frappe's own apps, methods of a class, and what somebody made on a site alone, such as a custom field or a server script.
 
 A list has room for 300 functions, 200 DocTypes with 80 fields each, and 40 choices for a field. The whole list has room for 450,000 bytes, because the store takes no larger document: a longer one loses the last fields of its DocTypes first. What has no room is counted, and the page and Claude say so.
 
-The reader was compared with Python's own parser on Frappe 16 on 28 Dec 2026. All 653 functions agreed, with their names, arguments, types, defaults and lines. So did the 334 DocTypes that lie in the folder of a DocType.
+The reader was compared with Python's own parser on Frappe 16 on 28 Dec 2026. All 653 functions agreed, with their names, arguments, types, defaults and lines. So did the forms that Frappe itself does not use, in a made-up file (#card1717): `def first[T](rows)`, a function in an `if`, a default that is a `lambda` with several parameters. So did the 334 DocTypes that lie in the folder of a DocType.
 
 ## When a list is sent
 

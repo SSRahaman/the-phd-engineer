@@ -1,6 +1,6 @@
 /**
  * What a Frappe app offers to everybody who builds on it (#card1670): each function with `@frappe.whitelist()` at the top level of
- * a module, and its DocTypes with their fields. A phone app in front of the bench calls exactly these, and its Claude reads them
+ * a module, also in an `if` or a `try` there, and its DocTypes with their fields. A phone app in front of the bench calls exactly these, and its Claude reads them
  * in the dashboard (`phd_app_api`) without the bench on that computer.
  *
  * >>> WHY the code map's pieces (`lib/codemap/extract`): strings and comments are masked there, and a decorator or a signature may
@@ -24,7 +24,7 @@ import { runGit } from "../codemap/git.mjs";
 export const API_LIMITS = Object.freeze({ functions: 300, docTypes: 200, fields: 80, args: 40, commits: 50 });
 const MAX_TYPE = 120, MAX_DEFAULT = 60;
 /** Another number when this file reads more or in another way: then every app is sent once more. */
-const VERSION = 1;
+const VERSION = 2;
 /** Fields that hold no value. The answer of a site has none of them. */
 const LAYOUT = new Set(["Section Break", "Column Break", "Tab Break", "HTML", "Button", "Image", "Fold", "Heading"]);
 const VERBS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "QUERY"]);      // Frappe 16 knows QUERY: a GET with a body
@@ -35,13 +35,15 @@ const shortHash = (s, length) => createHash("sha256").update(s).digest("hex").sl
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 const oneLine = (s) => s.replace(/\s+/g, " ").trim();
 
-/** The parts between two brackets, by the commas that stand in no bracket of their own: `[from, to]` in the text. */
+/** The parts between two brackets, by the commas that stand in no bracket of their own: `[from, to]` in the text. Those before the `:` of a `lambda` belong to it. */
 function parts(code, open, close) {
   const out = [];
-  let depth = 0, from = open + 1;
+  let depth = 0, from = open + 1, lambdas = 0;
   for (let i = open + 1; i <= close; i++) {
     const c = code[i];
-    if (i === close || (c === "," && !depth)) { if (code.slice(from, i).trim()) out.push([from, i]); from = i + 1; }
+    if (!depth && c === "l" && /^lambda\b/.test(code.slice(i, i + 7)) && !/[\p{L}\p{N}_]/u.test(code[i - 1])) lambdas++;
+    else if (!depth && c === ":" && lambdas) lambdas--;
+    if (i === close || (c === "," && !depth && !lambdas)) { if (code.slice(from, i).trim()) out.push([from, i]); from = i + 1; }
     else if ("([{".includes(c)) depth++;
     else if (")]}".includes(c)) depth--;
   }
@@ -92,22 +94,40 @@ function rulesOf({ code, nocom }, open, close) {
 }
 
 /** The `def` that the decorator ending on this line belongs to. Other decorators and comments may stand between them. */
-function nextDef({ codeLines, lineStarts, st }, from) {
+function nextDef({ code, codeLines, lineStarts, st }, from) {
   for (let i = from; i < codeLines.length; i++) {
     const line = codeLines[i];
-    if (!line.trim() || st.parenAtLine[i] > 0 || line[0] === "@") continue;
-    const m = /^(?:async[ \t]+)?def[ \t]+([\p{L}_][\p{L}\p{N}_]*)[ \t]*\(/u.exec(line);
-    return m && { name: m[1], line: i + 1, open: lineStarts[i] + m[0].length - 1 };
+    if (!line.trim() || st.parenAtLine[i] > 0 || line.trimStart()[0] === "@") continue;
+    const m = /^[ \t]*(?:async[ \t]+)?def[ \t]+([\p{L}_][\p{L}\p{N}_]*)[ \t]*[[(]/u.exec(line), at = m && lineStarts[i] + m[0].length - 1;
+    // `def first[T](rows: list[T])`: type parameters have brackets of their own
+    return m && { name: m[1], line: i + 1, open: code[at] === "[" ? code.indexOf("(", st.parenClose.get(at) ?? code.length) : at };
   }
   return null;
+}
+
+const BLOCK = /^[ \t]*(?:(class|(?:async[ \t]+)?def)|if|elif|else|try|except|finally|(?:async[ \t]+)?(?:with|for)|while|match|case)\b/;
+/**
+ * Does Python run this line when it loads the module? An `if` at the top level holds such lines too. In a class it is a method, which is
+ * called by its form and not by an address, and in a function nobody can call it.
+ */
+function runsAtTop({ codeLines, st, indentOf }, line) {
+  let indent = indentOf(line);
+  for (let i = line - 1; indent && i >= 0; i--) {
+    // only the first line of a statement says something: not one in brackets, and not one after a line that ends with a backslash
+    if (!codeLines[i].trim() || st.parenAtLine[i] || st.depthAtLine[i] || indentOf(i) >= indent || /\\$/.test(codeLines[i - 1] ?? "")) continue;
+    const m = BLOCK.exec(codeLines[i]);
+    if (m?.[1]) return false;
+    if (m) indent = indentOf(i);
+  }
+  return !indent;
 }
 
 function functionsOf(text, file) {
   const module = file.replace(/\.py$/, "").replace(/\/__init__$/, "").split("/");
   if (!module.every((s) => /^[\p{L}_][\p{L}\p{N}_]*$/u.test(s))) return [];      // Python cannot import it, so nobody can call it
   const ctx = codeContext(text, { lang: "python", rel: file }), found = new Map();
-  // Without a space before the `@`: a method of a class has one, and is called by its form and not by an address.
-  for (const m of ctx.code.matchAll(/^@(?:frappe\.)?whitelist[ \t]*\(/gm)) {
+  for (const m of ctx.code.matchAll(/^[ \t]*@(?:frappe\.)?whitelist[ \t]*\(/gm)) {
+    if (!runsAtTop(ctx, ctx.lineOf(m.index))) continue;
     const open = m.index + m[0].length - 1, close = ctx.st.parenClose.get(open);
     const def = close === undefined ? null : nextDef(ctx, ctx.lineOf(close) + 1), end = def && ctx.st.parenClose.get(def.open);
     if (!end) continue;
