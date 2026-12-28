@@ -5,7 +5,7 @@ import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
 import { readState } from "../state.mjs";
-import { knownLinks, placeOf } from "../project.mjs";
+import { forgetLink, knownLinks, placeOf } from "../project.mjs";
 import { tryLock } from "../lock.mjs";
 import { isPaused } from "../api.mjs";
 import { cachedAt, cachedContext, syncDocs } from "../documentation.mjs";
@@ -22,6 +22,8 @@ export async function receiveAll(ctx) {
   for (const {root,projectId} of knownLinks(state,cfg)) {
     const remembered = state.links[root];
     if (remembered.projectId !== projectId || remembered.url !== cfg.url || !remembered.posted) continue;
+    // Up to 0.3.7 a session in a worktree made it one of these folders. Each minute asked for it, and pages came into it that nobody wrote there (#card1717)
+    if (await placeOf({cfg,env,root,projectId}) !== root) { forgetLink(env,root); continue; }
     checked++;
     try {
       await syncDocs({api,cfg,env,root,projectId,mode:"receive",auto:true});

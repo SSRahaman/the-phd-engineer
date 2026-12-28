@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { receiveAll } from "../lib/commands/docs.mjs";
 import { isWorktreeOf, ownFolder } from "../lib/git.mjs";
 import { scanBench } from "../lib/index/frappe.mjs";
 import { rememberLink } from "../lib/project.mjs";
@@ -204,6 +205,32 @@ test("what phd up to 0.3.7 did with a worktree is put right: the place goes back
   assert.deepEqual(Object.keys(readState(pc.env).links), [own]);
   await pc.claude("SessionStart", own, { source: "startup" });
   assert.equal(pc.device().paths[id], own);
+});
+
+test("background sync brings no page into a worktree that phd up to 0.3.7 noted as a folder of the project, and does not ask for it (#card1717)", async () => {
+  for (const noted of ["own tree", "tree own", "tree"]) {
+    const pc = await computer(), own = await pc.linked("shop"), other = await pc.linked("other"), tree = pc.worktree(own, "fix"), { id } = pc.project("shop");
+    page(other, "News.md", "# News\n");      // the made-up dashboard has one list of pages for all projects
+    await pc.phd(other, "docs", "sync");
+    pc.device().paths[id] = tree;
+    updateState((s) => { s.links = Object.fromEntries(noted.split(" ").map((k) => [{ own, tree }[k], { projectId: id, url: pc.fake.url, posted: true }])); }, pc.env);
+    const minute = async () => { pc.fake.reset(); await receiveAll({ env: pc.env, cwd: own }); return pc.fake.requests.length; };
+    await minute();
+    assert.equal(git(tree, pc.env, "status", "--porcelain"), "", noted);
+    assert.deepEqual(Object.keys(readState(pc.env).links), noted === "tree" ? [] : [own], noted);
+    // where only the worktree was noted, the next session names the repository's own folder
+    if (noted === "tree") { assert.equal(await minute(), 0); await pc.claude("SessionStart", tree, { source: "startup" }); await minute(); }
+    assert.equal(await minute(), 2, `${noted}: what changed is asked, and the report is sent, for one folder`);
+    assert.equal(pc.device().paths[id], own, noted);
+    assert.ok(existsSync(path.join(own, "phd documentation/dev documentation/News.md")), noted);
+  }
+  // a person who ran phd link in the worktree gets the pages there
+  const pc = await computer(), own = await pc.linked("shop"), other = await pc.linked("other"), tree = pc.worktree(own, "next", path.join(pc.box.root, "next"));
+  await pc.phd(tree, "link");
+  page(other, "News.md", "# News\n");
+  await pc.phd(other, "docs", "sync");
+  await receiveAll({ env: pc.env, cwd: tree });
+  assert.ok(existsSync(path.join(tree, "phd documentation/dev documentation/News.md")));
 });
 
 test("the code index that phd up to 0.3.7 sent from a worktree is replaced, although no session runs in that worktree again", async () => {
