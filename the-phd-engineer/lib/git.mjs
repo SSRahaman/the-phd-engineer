@@ -240,8 +240,27 @@ export async function commonGitDir(root) {
 
 /** Is `dir` a second working copy (`git worktree`) of the repository whose own folder is `own`? */
 export async function isWorktreeOf(dir, own) {
-  const shared = await commonGitDir(own);
-  try { return !!shared && shared === realpathSync(path.join(own, ".git")) && shared === await commonGitDir(dir) && realpathSync(dir) !== realpathSync(own); } catch { return false; }
+  const shared = await commonGitDir(own), at = path.join(own, ".git");
+  try {
+    // a submodule has a file here, and its Git folder is in the repository around it
+    const mine = realpathSync(statSync(at).isDirectory() ? at : await git(own, ["rev-parse", "--absolute-git-dir"]));
+    return shared === mine && shared === await commonGitDir(dir) && realpathSync(dir) !== realpathSync(own);
+  } catch { return false; }
+}
+
+/**
+ * The repository's own folder, when `dir` lies in a second working copy (`git worktree`) of it. Null in that folder itself, and where a
+ * repository has none, as a bare one. In every folder but a worktree or a submodule it asks Git nothing: a hook waits for the answer.
+ */
+export async function ownFolder(dir) {
+  let top = path.resolve(dir);
+  while (!existsSync(path.join(top, ".git"))) { if (path.dirname(top) === top) return null; top = path.dirname(top); }
+  if (statSync(path.join(top, ".git")).isDirectory()) return null;
+  const shared = await commonGitDir(top);
+  if (!shared) return null;
+  const way = path.basename(shared) === ".git" ? ".." : await git(shared, ["config", "--file", "config", "--get", "core.worktree"]);      // the second is a submodule's
+  const own = way && path.resolve(shared, way);
+  return own && await isWorktreeOf(top, own) ? own : null;
 }
 
 /**

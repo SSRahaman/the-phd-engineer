@@ -82,7 +82,7 @@ test("the folder of the project takes its place back from a worktree, and from a
   assert.deepEqual(t.linked,[t.root,t.root]);
 });
 
-test("a worktree that a person linked keeps the place, and one that only a session opened gives it back (#card1665)",async()=>{
+test("a worktree that a person linked keeps the place, and one that only a session opened never has it (#card1665, #card1674)",async()=>{
   const fake=await startFakeDashboard({projects:[]});
   try {
     const box=sandbox({PHD_URL:fake.url,PHD_TOKEN:TEST_TOKEN}), own=makeRepo(path.join(box.root,"work"),box.env), tree=path.join(box.root,"next");
@@ -92,8 +92,6 @@ test("a worktree that a person linked keeps the place, and one that only a sessi
     const projectId=fake.projects[0].id, place=()=>[...fake.devices.values()][0].paths[projectId];
     const session=root=>runWorker({...box.env,PHD_HOOK_PAYLOAD:JSON.stringify({kind:"start",root,projectId,cwd:root})});
     await session(tree);
-    assert.equal(place(),tree);
-    await session(own);
     assert.equal(place(),own);
     await phd(tree,"link");
     await session(own);

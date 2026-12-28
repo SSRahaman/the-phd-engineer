@@ -216,8 +216,8 @@ function compare({local, large, remote, known, remove, accept}) {
 }
 
 /**
- * The dashboard keeps one folder of each computer for a project. The first session in a second working copy (`git worktree`, which Claude
- * Code makes by itself) takes that place, and from then on the pages of the project stayed behind until somebody ran `phd link` (#card1665).
+ * The dashboard keeps one folder of each computer for a project. Up to agent 0.3.7 the first session in a second working copy (`git worktree`)
+ * took that place (now `placeOf` in lib/project.mjs prevents it), and the pages of the project stayed behind until somebody ran `phd link` (#card1665).
  * So the folder of the repository itself takes it back, and any folder does once the other one is gone. Between two clones a person decides.
  * >>> RULE: a folder in which a person ran `phd link` (`byHand`) keeps the place, also when it is a worktree: some work in one for good.
  */

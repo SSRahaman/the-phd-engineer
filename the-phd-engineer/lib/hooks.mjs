@@ -47,6 +47,9 @@
  * Each SessionStart has one worker, and it sends what the dashboard does not know yet about this folder or bench, as the one after
  * an answer does (lib/upkeep.mjs). What only the person can put right about a bench is said to that person here, once a day.
  *
+ * In a second working copy (`git worktree`) a session has all of this for itself: its brief, its rules, its skills, and its conversation is
+ * stored. What it changes in the files waits for the merge (`placeOf` in lib/project.mjs, #card1674).
+ *
  * Library skills (`phd skills …`) are kept current from here too: SessionStart tells the dashboard
  * what this machine has installed — alongside the brief, never ahead of it — and has the worker look
  * at them only when something is behind. The worker does the downloading; see `autoUpdate` in
@@ -67,7 +70,7 @@ import { debug, debugOn, logTo, printable } from "./log.mjs";
 import { waitLock } from "./lock.mjs";
 import { memoryNote, missingMemory } from "./benchMemory.mjs";
 import { claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
-import { activeLink, benchScope, knownLinks, rememberLink } from "./project.mjs";
+import { activeLink, benchScope, forgetLink, knownLinks, placeOf, rememberLink } from "./project.mjs";
 import { pushAppApis, pushGit } from "./push.mjs";
 import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ONCE, waitingSessions } from "./sessions.mjs";
 import { liveClaim, liveForget } from "./liveTick.mjs";
@@ -97,6 +100,8 @@ export function budgetMs(env = process.env) {
 }
 
 const clamp = (s, max) => (s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s);
+/** The brief with the notes about this disk behind it. The brief gives way to them, never the other way round. */
+const withNotes = (text, notes) => (notes ? `${clamp(text, CONTEXT_CAP - notes.length - 2)}\n\n${notes}` : clamp(text, CONTEXT_CAP));
 /** What a hook prints: `text` for Claude, `line` for the person. */
 const context = (event, text, line = "") => (text || line) && JSON.stringify({
   ...(line && { systemMessage: line }), ...(text && { hookSpecificOutput: { hookEventName: event, additionalContext: text } }),
@@ -153,6 +158,17 @@ function typed(prompt) {
   return words.trimStart().startsWith("/") ? prompt : words;
 }
 
+/**
+ * For Claude, at the start in a second working copy of the folder that stands for the project (`placeOf`). "" in one of an app: the pages
+ * of a bench are in the bench. NEVER rejects: it runs beside the brief, un-awaited.
+ */
+async function worktreeNote(cwd, place) {
+  try {
+    const own = await ownFolder(cwd);
+    return own && sameFolder(own, place) ? `This folder is a second working copy (git worktree) of ${printable(place)}: pages written here reach the dashboard after the merge.` : "";
+  } catch (e) { debug("worktree:", e?.message); return ""; }
+}
+
 /** The transcript of this session: the path Claude Code gave, else where it would be. */
 function transcriptOf(input, env) {
   const given = typeof input.transcript_path === "string" ? input.transcript_path : "";
@@ -170,7 +186,8 @@ function transcriptOf(input, env) {
 import { LOST_AFTER, passing, REMINDER, syncDocs } from "./documentation.mjs";
 import { offlineBrief } from "./offlineBrief.mjs";
 import { backgroundSync, endUnaskedSync, startReceiver, SWITCHED_OFF } from "./receiver.mjs";
-import { repoRoot, remoteOf } from "./git.mjs";
+import { ownFolder, repoRoot, remoteOf } from "./git.mjs";
+import { sameFolder } from "./masterRepo.mjs";
 export async function handleHook(eventArg, input, { env = process.env, started = Date.now() } = {}) {
   const event = typeof input?.hook_event_name === "string" ? input.hook_event_name : eventArg;
   // After a tool call: nothing at all unless this session's slot is free — and it is taken first.
@@ -202,9 +219,9 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     const line = endUnaskedSync(env, cfg) ? SWITCHED_OFF.join(" ") : "";
     startReceiver(env, cfg);                              // only where a person switched background sync on
     const { app, bench } = await benchScope(root, cwd);
-    const state = readState(env);
+    const state = readState(env), place = await placeOf({ cfg, env, root, projectId });
     // housekeeping that must not cost the hook anything: make sure the dashboard knows this device and this checkout
-    const unknown = !isRegistered(state, cfg, env) || state.links?.[root]?.projectId !== projectId || !state.links[root].posted;
+    const unknown = !isRegistered(state, cfg, env) || state.links?.[place]?.projectId !== projectId || !state.links[place].posted;
     if (unknown) detach({ ...job, kind: "start" }, env);      // that worker looks at the skills as well, once the device exists
     try { goesOn(env, state, sessionId); } catch (e) { debug("goes on:", e?.message); }      // a full disk must not cost the brief
     // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
@@ -213,33 +230,35 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
     const skills = !unknown && cfg.skillsAuto ? skillsBehind(api, cfg, env, root, state) : null;
+    const inTime = (promise) => within(Promise.resolve(promise).catch((e) => debug("note:", e?.message)), deadline - Date.now());
+    const inWorktree = worktreeNote(cwd, place);
     let brief;
     try { brief = await api.get("/api/agent/briefing", { query: { project: projectId, app, session: sessionId, event: START_EVENT[input?.source] ?? "start" } }); }
     catch (e) {
       debug("brief:", e?.message);
       if (look && passing(e) && !e.neverLeft) detach({ ...job, kind: "docs" }, env);      // it may only be waking up, and a worker can wait
-      const copy = passing(e) ? offlineBrief({ cfg, projectId, root, env, app }) : null;
+      const copy = passing(e) ? offlineBrief({ cfg, projectId, root: place, env, app }) : null;
       const why = isPaused(e) ? `PhD Engineer: ${explain(e)}` : copy?.line;
-      return context(event, clamp(copy?.text ?? "", CONTEXT_CAP), [line, why].filter(Boolean).join(" "));
+      return context(event, copy?.text ? withNotes(copy.text, await inTime(inWorktree)) : "", [line, why].filter(Boolean).join(" "));
     }
     applySop(root, projectId, brief, env);
     // before a push nobody is asked (lib/gitAccount.mjs), so a worker brings the chosen accounts now
     const accounts = unknown ? [] : accountsDue(state, { root, projectId, links: knownLinks(state, cfg), project: brief?.project, app });
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills", accounts }, env);
     else if (!unknown) detach({ ...job, kind: look ? "docs" : "accounts", accounts }, env);
-    const inTime = (promise) => within(Promise.resolve(promise).catch((e) => debug("note:", e?.message)), deadline - Date.now());
     const open = (async () => claimSlot(projectId, "openAt", OPEN_GAP_MS, env) && openPoints(root, projectId, cfg))();      // beside the notes, not after them
     const forPerson = async () => { const o = await inTime(open); return [line, o && `PhD Engineer: ${o.what}. Run phd link --all in ${printable(o.bench)}. It says what to do.`].filter(Boolean).join(" "); };
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return context(event, "", await forPerson());
-    // >>> The notes are about THIS disk, so the dashboard cannot send them. The brief gives way to them, never the other way round.
+    // >>> The notes are about THIS disk, so the dashboard cannot send them.
     // The one about memory points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
     // >>> RULE: they get the time that is left. Git can be slow, and waiting for it once cost the whole brief (#card1612).
     const notes = (await Promise.all([
+      inWorktree,
       accountNote({ api, env, root: app ? bench : root, app, projectId, project: brief.project }),
       text.includes("Memory on this bench") && missingMemory(root, app ?? brief.project?.frappeApp ?? null).then(memoryNote),
     ].map(inTime))).filter(Boolean).join("\n\n");
-    return context(event, notes ? `${clamp(text, CONTEXT_CAP - notes.length - 2)}\n\n${notes}` : clamp(text, CONTEXT_CAP), await forPerson());
+    return context(event, withNotes(text, notes), await forPerson());
   }
 
   if (event === "UserPromptSubmit") {
@@ -304,14 +323,18 @@ export async function runWorker(env = process.env) {
     const register = async () => { await registerDevice(api, env); note(); done.did.push("device"); };
     if (!isRegistered(readState(env), cfg, env)) await register();
 
-    const link = readState(env).links?.[job.root];
+    // >>> RULE (#card1674): from a second working copy the conversation goes up, and nothing of its files: no folder for Devices, no page, no
+    // state of Git, no list of what an app offers. The first answer in the repository's own folder sends them after the merge.
+    const place = await placeOf({ cfg, env, root: job.root, projectId: job.projectId }), speaks = place === job.root;
+    const link = readState(env).links?.[place];
     if (link?.projectId !== job.projectId || !link.posted) {
       // a clone on a second machine: `.phd.json` came with the repo, the dashboard has not heard of this path yet
-      await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: job.projectId, path: job.root, remoteUrl: await remoteOf(job.root) });
-      rememberLink(env, { root: job.root, projectId: job.projectId, url: cfg.url });
-      updateState((s) => { if (s.links?.[job.root]) s.links[job.root].posted = true; }, env);
+      await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: job.projectId, path: place, remoteUrl: await remoteOf(place) });
+      rememberLink(env, { root: place, projectId: job.projectId, url: cfg.url });
+      updateState((s) => { if (s.links?.[place]) s.links[place].posted = true; }, env);
       done.did.push("link");
     }
+    if (!speaks && readState(env).links?.[job.root]) forgetLink(env, job.root);      // up to 0.3.7 a session made it one of the folders of the project
 
     const accounts = job.kind === "start" ? accountsDue(readState(env), { root: job.root, projectId: job.projectId, links: knownLinks(readState(env), cfg) }) : job.accounts ?? [];
     try { await fewAtATime(accounts, (projectId) => askAccounts({ api, env, projectId })); if (accounts.length) done.did.push(`accounts:${accounts.length}`); }
@@ -342,7 +365,7 @@ export async function runWorker(env = process.env) {
       log("sync", job.sessionId, r.status, r.sent, r.reason ?? "");
     }
 
-    const withGit = (job.kind === "stop" || job.kind === "end") && claimSlot(job.projectId, "gitAt", GIT_GAP_MS, env);
+    const withGit = speaks && (job.kind === "stop" || job.kind === "end") && claimSlot(job.projectId, "gitAt", GIT_GAP_MS, env);
     if (withGit) {
       const g = await pushGit({ api, cfg, env, root: job.root, projectId: job.projectId });
       done.did.push(`git:${g.repos.length}`);
@@ -355,7 +378,8 @@ export async function runWorker(env = process.env) {
     }
     if (atStart || job.kind === "stop" || job.kind === "end") {
       try {
-        await syncDocs({api,cfg,env,root:job.root,projectId:job.projectId,mode:job.kind==="stop"?"sync":"receive",auto:true});
+        // Nor does a page come down there: it would be a change that nobody made, and Git brings it with the branch
+        if (speaks) await syncDocs({api,cfg,env,root:job.root,projectId:job.projectId,mode:job.kind==="stop"?"sync":"receive",auto:true});
         if (job.kind === "start") startReceiver(env,cfg);      // the first link here: one started before it had nothing to look at
       } catch (e) { log("docs",e.message); }
     }

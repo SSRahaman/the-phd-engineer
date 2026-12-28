@@ -5,7 +5,7 @@ import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { registerDevice } from "../device.mjs";
 import { readState } from "../state.mjs";
-import { knownLinks } from "../project.mjs";
+import { knownLinks, placeOf } from "../project.mjs";
 import { tryLock } from "../lock.mjs";
 import { isPaused } from "../api.mjs";
 import { cachedAt, cachedContext, syncDocs } from "../documentation.mjs";
@@ -136,12 +136,14 @@ export async function docs(argv,ctx) {
   if (mode === "show") {
     const l = linked(ctx,initial);
     await requireGit(l.root);
-    const saved = cachedContext(initial,l.project,l.root,ctx.env);
-    if (!saved) throw new Fail("Run phd context sync in this checkout first.");
-    const asOf = cachedAt(initial,l.project,l.root,ctx.env);
+    // a second working copy (git worktree) is never synced, so it shows the copy of the repository's own folder
+    const at = await placeOf({cfg:initial,env:ctx.env,root:l.root,projectId:l.project}), there = at === l.root ? "" : ` in ${printable(at)}`;
+    const saved = cachedContext(initial,l.project,at,ctx.env);
+    if (!saved) throw new Fail(`Run phd context sync${there || " in this checkout"} first.`);
+    const asOf = cachedAt(initial,l.project,at,ctx.env);
     // a script and Claude get the data, a person at a terminal gets a text they can read
     say(process.stdout.isTTY && !flags.includes("--json") ? readableCopy(saved) : JSON.stringify({asOf,...saved},null,2));
-    return err(`  ${warn("○")} This is the copy on this computer, from ${ago(asOf)}. To bring it up to date: phd context sync`);
+    return err(`  ${warn("○")} This is the copy on this computer, from ${ago(asOf)}. To bring it up to date: phd context sync${there}`);
   }
   if (mode === "start") {
     if (!initial.skillsAuto && !knownLinks(readState(ctx.env),initial).length) throw new Fail("Link a Git project with phd link first.");

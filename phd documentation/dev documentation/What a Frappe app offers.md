@@ -28,6 +28,7 @@ The reader was compared with Python's own parser on Frappe 16 on 28 Dec 2026. Al
 
 - **Always** with `phd index`, `phd link --all` and the local tool `phd_index_project`.
 - **After an answer of Claude,** at most once a minute, when a file of the app changed or there is a new commit. `mark` in the agent's `state.json` stands for the names, sizes and times of the files and for the last commit. Where nobody touched the app, no file is opened and nothing is sent. For an app with 2,000 files this look takes about 40 milliseconds.
+- **Not after an answer in a second working copy** (`git worktree`), but after the merge, from the app's own folder (#card1674). Who asks for an app without naming a branch gets the newest list, so everybody would read functions that nobody merged. And each worktree has a branch of its own, while the lists of ten branches are kept.
 
 A dashboard from before that knows no such address answers 404. `phd` then goes on without a word.
 

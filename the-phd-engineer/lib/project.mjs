@@ -18,12 +18,13 @@
 import { lstatSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sameDashboard } from "./config.mjs";
-import { repoRoot } from "./git.mjs";
+import { ownFolder, repoRoot } from "./git.mjs";
 import { benchContext, isBenchOrApp } from "./index/frappe.mjs";
 import { detectStacks, frameworkOf } from "./stacks.mjs";
 import { Fail } from "./log.mjs";
+import { sameFolder } from "./masterRepo.mjs";
 import { fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
-import { updateState } from "./state.mjs";
+import { readState, updateState } from "./state.mjs";
 
 export const LINK_FILE = ".phd.json";
 const PROJECT_ID = /^[A-Za-z0-9._-]{1,200}$/;
@@ -133,9 +134,29 @@ export async function benchScope(linkRoot, cwd) {
 }
 
 /**
+ * Which folder of this computer stands for the project of `root`: in Devices, for its pages, for the state of Git? `root` itself, but in a
+ * second working copy (`git worktree`) the repository's own folder. What is made in a worktree belongs to the project after the merge, and
+ * Claude Code makes one by itself (#card1674).
+ * >>> RULE: a person who ran `phd link` in the worktree has decided (`byHand`): it stands for itself. So does one whose repository has no
+ * folder of its own, or one that is not linked to this project.
+ */
+export async function placeOf({ cfg, env, root, projectId }) {
+  const links = readState(env).links ?? {};
+  if (links[root]?.byHand) return root;
+  const own = await ownFolder(root);
+  if (!own) return root;
+  const { link } = activeLink(own, cfg), linked = link?.project === projectId;
+  const { bench, app } = linked ? await benchScope(link.root, own) : {};
+  if (app) return bench;      // an app with the `.phd.json` of its bench: the bench has the place
+  // As this computer calls that folder already: another way to it is another folder for the dashboard. And the branch there can be older than its `.phd.json`
+  const known = Object.keys(links).find((at) => links[at].projectId === projectId && sameFolder(at, own));
+  return known ?? (linked ? link.root : root);
+}
+
+/**
  * Remember (machine-locally) that `root` is a linked checkout. `phd sync --all` and the `.claude`
  * files report walk this list — it is how they know every project on this machine without
- * scanning the disk. A cache like everything else in state.json: hooks re-add a root they see.
+ * scanning the disk. A cache like everything else in state.json: hooks re-add the folder that stands for the project (`placeOf`).
  */
 export function rememberLink(env, { root, projectId, url }) {
   updateState((s) => {
