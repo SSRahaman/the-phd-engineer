@@ -28,6 +28,7 @@ export function linked({ env, cwd }, cfg) {
   const away = onlyOnBranch(found);      // `phd link` changes nothing on this branch then
   // >>> the other URL came from a file in the repository: name it, never hand it over as the command to run
   if (reason === "other-dashboard") throw new Fail(`this folder's .phd.json ${away ? `on ${branchOf(found)} ` : ""}names another dashboard (${shownUrl(found.url)}) — this machine is signed in to ${cfg.url}`, { fix: `phd link     (link this folder to a project on ${cfg.url}${away ? ". Run it on that branch" : ""})\n       To use the other dashboard instead, sign in to it only if you know it is your team's: phd login --url <that dashboard>` });
+  if (found) throw new Fail("Git did not say in time what the link of this folder names, so nothing was done", { fix: "run the command again" });
   throw new Fail("this folder is not linked to a dashboard project", { fix: "phd link" });
 }
 

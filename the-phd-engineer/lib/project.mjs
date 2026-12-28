@@ -65,9 +65,9 @@ function nearest(dir, notes) {
 /**
  * The link of this very folder. Undefined: it has none. Null: it has one that says nothing.
  * >>> RULE (#card1715): Git is asked only about a folder that had a link, as the notes of this computer say. An app of a bench and a service
- * without a project of its own have none either, and there no hook waits for Git before its request. `ask` false: the note counts, as when Git is silent.
+ * without a project of its own have none either, and there no hook waits for Git before its request.
  */
-function linkIn(dir, notes, ask = true) {
+function linkIn(dir, notes) {
   const file = path.join(dir, LINK_FILE);
   if (there(file)) {
     const claim = claimIn(readOwnFile(file, dir));    // null for a link out of this folder: "not linked", like an unreadable file
@@ -75,7 +75,7 @@ function linkIn(dir, notes, ask = true) {
   }
   const noted = notes && there(path.join(dir, ".git")) ? noteOf(notes(), dir) ?? noteOf(notes(), homeOf(dir)) : null;
   if (!noted) return undefined;
-  const found = ask ? onBranches(dir, LINK_FILE) : null;
+  const found = onBranches(dir, LINK_FILE);
   if (!found) return { root: dir, file, ...noted, branch: null };
   if (!found.length) return undefined;
   const claims = found.map((b) => ({ ...b, ...claimIn(b.text) })).filter((c) => c.project), link = claims.find((c) => sameLink(c, noted)) ?? claims[0];
@@ -255,12 +255,13 @@ export function forgetLink(env, root) {
 
 /**
  * Roots in state that are STILL linked to this dashboard: on the disk, and with `env` also on another branch (`branch`, as in `findLink`). → [{ root, projectId }]
- * `near(root)` false: this folder is only one of the others on this computer, so its note counts and Git is not asked.
+ * `near(root)` false: this is one of the other folders on this computer, and only the file on the disk counts for it, as without `env`. Git is not asked.
+ * >>> RULE: never its note instead. That one outlives a link that somebody took out by hand, and nothing may go out from such a folder.
  */
 export function knownLinks(state, cfg, env, near = () => true) {
   const out = [];
   for (const root of Object.keys(state.links ?? {})) {
-    const link = linkIn(root, env && (() => state), near(root));
+    const link = linkIn(root, env && near(root) && (() => state));
     if (!link?.project || (link.url && cfg.url && !sameDashboard(link.url, cfg.url))) continue;
     out.push({ root, projectId: link.project, ...(onlyOnBranch(link) && { branch: link.branch }) });
   }
