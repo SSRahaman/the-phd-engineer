@@ -179,8 +179,8 @@ The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every co
 
 - At a session start, after the pages. After an answer, with the state of Git, so once a minute at most. Both in the worker that the hooks start anyway.
 - At the end of `phd setup --update`, which the command on **Connect** runs. There each linked folder gets one line, and a person sees what was sent. After three folders in a row without an answer it says so and leaves the others, as each would wait for its whole time.
-- A session in the folder of a product also looks after the benches in it (`lookedAfter`). Nobody opens a session in the bench then.
-- **Which app is the project app,** a computer hears in the answer to the state of Git of the bench, so with the next answer of Claude in the bench. From the folder of a product that state does not go up. There the question about the Git accounts names it (`askAccounts`), which goes out for each service once a day anyway. So a choice in the dashboard counts from the first session of the next day on, or at once after `phd index` in the bench.
+- A session in the folder of a product also looks after the benches in it (`lookedAfter`). Nobody opens a session in the bench then. After an answer it sends the state of Git of its apps too, for the table, once a minute at most and only when something changed (`changedOnly` in `pushGit`, #card1715). Without a change the look takes 0.2 s for four apps with 13,000 files on a very busy computer, in the worker, and sends nothing.
+- **Which app is the project app,** a computer hears in the answer to the state of Git of the bench, so with the next answer of Claude in the bench. From the folder of a product that state goes up only when something changed. Without a change the question about the Git accounts names it (`askAccounts`), which goes out for each service once a day anyway. So a choice in the dashboard counts there from the next change in the bench on, at the latest from the first session of the next day, or at once after `phd index` in the bench.
 
 **What must stay so:**
 

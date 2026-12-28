@@ -348,6 +348,18 @@ test("a session in the folder of a product looks after the bench in it, and afte
   fake.reset();
   await worker("Stop", shop);
   assert.deepEqual(fake.requests.filter((q) => q.path.endsWith("/app-api")).map((q) => q.path), ["/api/projects/p_bench/app-api"]);
+  // and the state of Git of its apps, for the table: a report when something changed, and no request without
+  const reports = async () => {
+    fake.reset();
+    await worker("Stop", shop);
+    return fake.requests.filter((q) => q.path.endsWith("/git/snapshot")).map((q) => q.path.split("/")[3]);
+  };
+  await reports();
+  assert.deepEqual(await reports(), ["p_shop"], "nothing changed in the bench");
+  writeTree(bench, { "apps/sales_app/notes.txt": "today\n" });
+  assert.deepEqual(await reports(), ["p_shop", "p_bench"]);
+  assert.ok(fake.git.get("p_bench").at(-1).repos.find((r) => r.app === "sales_app").changed.some((c) => c.path === "notes.txt"));
+  assert.deepEqual(await reports(), ["p_shop"]);
   sent();
   // one of them cannot be sent: the others are looked at all the same
   change("p_shop", (p) => { p.told = { root: shop, phd: OLD }; });
