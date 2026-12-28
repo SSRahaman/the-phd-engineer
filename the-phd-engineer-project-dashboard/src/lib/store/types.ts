@@ -618,6 +618,8 @@ export interface ContentCounts {
   steps: number;
   /** Notes of the memory. A removed one does not count. */
   memory: number;
+  /** Activity: what was asked, and what was done. Every request to Claude in a linked folder is in it. */
+  log: number;
   roadmap: number;
   files: number;
   /** Pages of the documentation, without the pictures. */

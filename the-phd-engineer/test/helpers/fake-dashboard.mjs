@@ -25,7 +25,7 @@ const SESSION_ID = /^[A-Za-z0-9._-]{8,120}$/;
 
 /** What the server says to a token that may only read, and what it counts in a project that nobody has touched. */
 const READ_ONLY = 'forbidden — this needs the "write" permission';
-const NOTHING = { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, ownPages: 0, texts: 0, other: 0 };
+const NOTHING = { cards: 0, notes: 0, steps: 0, memory: 0, log: 0, roadmap: 0, files: 0, ownPages: 0, texts: 0, other: 0 };
 
 /** Two names with one short form are one name to the server (`slugify` in its src/app/api/projects/route.ts). */
 const shortForm = (name) => name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || name.toLowerCase();

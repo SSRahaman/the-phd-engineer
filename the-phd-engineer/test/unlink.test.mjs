@@ -224,7 +224,7 @@ test("no project with work in it goes to the Bin, and none that phd is not sure 
     [{ sheets: 1 }, /holds 1 thing that phd does not know\./], [{ sheets: ["one"] }, /holds things that phd does not know\./],      // a dashboard that comes later counts more
     [{ pages: 2 }, /holds 2 pages or pictures that this folder does not have\./],
     [{ folders: [place] }, /My product old website #proj2 is linked on alex@home-mac too\. It stays\./], [{ folders: [{ path: here }] }, /is linked on another computer too\./],
-    [{ conversations: undefined }, /cannot say what is in/], [{ cards: undefined }, /This dashboard cannot say what is in My product old website #proj2\. It stays\./], [{ folders: undefined }, /cannot say what is in/], [{ cards: "3" }, /cannot say what is in/],
+    [{ conversations: undefined }, /cannot say what is in/], [{ log: undefined }, /cannot say what is in/], [{ cards: undefined }, /This dashboard cannot say what is in My product old website #proj2\. It stays\./], [{ folders: undefined }, /cannot say what is in/], [{ cards: "3" }, /cannot say what is in/],
     [null, /cannot say what is in/],                                   // a dashboard from before the question
   ];
   for (const [counts, why] of cases) {
@@ -288,11 +288,11 @@ test("pages that the folder has too do not keep the project, and they stay here"
   const left = await talk(folder("website"), ["1", ""]);
   assert.match(flat(left), /My product website #proj\d+ holds 1 page or picture that this folder does not have\. It stays\./, "a page that the list leaves out");
   assert.doesNotMatch(left.stdout, /delete the project too/);
-  fake.holds.delete(web.id);
+  fake.holds.set(web.id, { log: 3 });        // what somebody asked Claude in the folder, and what Claude did: no work that is lost, but it goes along
   fake.sessions.set("s_12345678", { projectId: web.id }); fake.sessions.set("s_22345678", { projectId: web.id });
   const r = await talk(folder("website"), ["1", "y"]);
   assert.equal(r.code, 0, r.stdout + r.stderr);
-  assert.match(flat(r), /moves to the Bin, for everybody, with 1 page that this folder has too\. Its 2 conversations with Claude stay in the dashboard /);
+  assert.match(flat(r), /moves to the Bin, for everybody, with 1 page that this folder has too and 3 entries in Activity\. Its 2 conversations with Claude stay in the dashboard /);
   assert.deepEqual([fake.bin.map((p) => p.id), readFileSync(path.join(top, file), "utf8")], [[web.id], "# Plan\n"]);
 });
 

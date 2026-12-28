@@ -44,7 +44,7 @@ test("a folder that was just linked has nothing in it that somebody wrote, whate
     await linkDevicePath("dev-laptop", id, "/work/shop");
     const res = await read(id);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0, other: 0, conversations: 0, folders: [{ deviceId: "dev-laptop", computer: "Laptop", path: "/work/shop" }] });
+    assert.deepEqual(await res.json(), { cards: 0, notes: 0, steps: 0, memory: 0, log: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0, other: 0, conversations: 0, folders: [{ deviceId: "dev-laptop", computer: "Laptop", path: "/work/shop" }] });
   }
 });
 

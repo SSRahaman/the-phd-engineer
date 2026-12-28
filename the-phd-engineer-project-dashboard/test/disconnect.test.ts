@@ -86,8 +86,9 @@ test("the words say how many there are, and what is in one", () => {
   assert.equal(result(all, "bin"), "Backend, Website and Phone moved to the Bin.");
   // The owner types the days under Settings. 0 keeps everything, and without an answer the number is not known.
   assert.deepEqual([30, 1, 0, undefined].map(toBin), ["to the Bin for 30 days", "to the Bin for 1 day", "to the Bin", "to the Bin"]);
-  const nothing = { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0, other: 0, conversations: 0, folders: [] };
+  const nothing = { cards: 0, notes: 0, steps: 0, memory: 0, log: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0, other: 0, conversations: 0, folders: [] };
   assert.equal(thingsIn(nothing), "Nobody has written anything in it yet");
+  assert.equal(thingsIn({ ...nothing, log: 1 }), "Holds 1 entry in Activity", "what somebody asked Claude in the folder");
   assert.equal(thingsIn({ ...nothing, cards: 1200, notes: 1, pages: 2, ownPages: 1, conversations: 4 }), "Holds 1,200 cards, 1 note, 2 pages and 4 conversations with Claude");
 });
 

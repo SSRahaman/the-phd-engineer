@@ -198,7 +198,7 @@ const ELSE = ["thing that phd does not know", "things that phd does not know"];
 const PAGES = ["pages", "ownPages"];
 
 /**
- * May this project go to the Bin? → `{ stays, pages, conversations }`: why it stays (null: it may go), and how much there is that is no work.
+ * May this project go to the Bin? → `{ stays, pages, log, conversations }`: why it stays (null: it may go), and how much there is that is no work.
  * >>> RULE: every doubt keeps the project. A number that phd does not know is work, a computer that it does not know is another one, and an
  * answer without the numbers says nothing.
  */
@@ -210,8 +210,8 @@ async function staysFor({ api, cfg, env }, f, leaving) {
     if (isGone(e)) return stays(null);      // somebody deleted it since the list
     if (e.status !== 404) throw e;
   }
-  if (!Array.isArray(holds?.folders) || ![...Object.keys(WORK), "pages", "conversations"].every((k) => Number.isInteger(holds[k]))) return stays(`This dashboard cannot say what is in ${name}.`);
-  const { folders, conversations, ...counts } = holds;
+  if (!Array.isArray(holds?.folders) || ![...Object.keys(WORK), "pages", "log", "conversations"].every((k) => Number.isInteger(holds[k]))) return stays(`This dashboard cannot say what is in ${name}.`);
+  const { folders, log, conversations, ...counts } = holds;
   const work = Object.entries(counts).filter(([k, n]) => !PAGES.includes(k) && n).map(([k, n]) => (WORK[k] ? plural(n, ...WORK[k]) : Number.isInteger(n) ? plural(n, ...ELSE) : ELSE[1]));
   if (work.length) return stays(`${name} holds ${listed(work)}.`);
   const others = folders.filter((at) => !cfg.deviceId || at?.deviceId !== cfg.deviceId);
@@ -220,10 +220,16 @@ async function staysFor({ api, cfg, env }, f, leaving) {
   if (heir) return stays(`${name} is linked to ${printable(heir)} on this computer too.`);
   const only = await pagesOnlyThere(where, holds.pages);      // pictures too, which the dashboard does not count
   if (only) return stays(`${name} holds ${plural(only, "page or picture", "pages or pictures")} that this folder does not have.`);
-  return { stays: null, pages: holds.pages, conversations };
+  return { stays: null, pages: holds.pages, log, conversations };
 }
-/** What happens with that. Nothing deletes a conversation, so it is still in the dashboard when its project is in the Bin. */
-const andWith = ({ pages, conversations }) => (pages ? `, with ${plural(pages, "page")} that this folder has too` : "") + (conversations ? `. Its ${plural(conversations, "conversation with Claude stays", "conversations with Claude stay")} in the dashboard` : "");
+/**
+ * What happens with that. Activity holds every request to Claude in the folder, so it is no reason to keep the project, but it goes along and is named.
+ * Nothing deletes a conversation: it is still in the dashboard when its project is in the Bin.
+ */
+function andWith({ pages, log, conversations }) {
+  const along = [pages && `${plural(pages, "page")} that this folder has too`, log && plural(log, "entry in Activity", "entries in Activity")].filter(Boolean);
+  return (along.length ? `, with ${listed(along)}` : "") + (conversations ? `. Its ${plural(conversations, "conversation with Claude stays", "conversations with Claude stay")} in the dashboard` : "");
+}
 
 /** Which of the three answers there are for these folders, and why the Bin is not one of them. The numbers are asked only where the Bin can be the answer. */
 async function answersFor(seen, chosen, given) {

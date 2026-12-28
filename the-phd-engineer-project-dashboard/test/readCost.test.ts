@@ -265,7 +265,8 @@ test("the numbers before a project is deleted are counted: no card, note or conv
   assert.ok(full.holds.cards > FINISHED && full.holds.memory === NOTES && full.holds.pages === PAGES, JSON.stringify(full.holds));
   // A page and its picture are rows of one table, so the list that the server keeps is looked at when there are any.
   assert.deepEqual([full.by.cards, full.by.project_memory, full.by.project_docs], [1, 1, PAGES + 1], JSON.stringify(full.by));
-  assert.ok(full.total - PAGES <= 25 && empty.total <= 25, `${full.total} for a full project with ${PAGES} pages, ${empty.total} for an empty one: ${JSON.stringify(empty.by)}`);
+  // One count for each kind of thing, and one more when a kind is added.
+  assert.ok(full.total - PAGES <= 26 && empty.total <= 26, `${full.total} for a full project with ${PAGES} pages, ${empty.total} for an empty one: ${JSON.stringify(empty.by)}`);
 });
 
 test("a session start and a sync check read each card and each page once", async () => {

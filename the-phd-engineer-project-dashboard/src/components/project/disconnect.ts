@@ -21,7 +21,7 @@ export function deed(n: number, fate: Fate): string {
 export function thingsIn(c: ProjectContents): string {
   const all: [n: number, one: string, many?: string][] = [
     [c.cards, "card"], [c.notes, "note"], [c.pages, "page"], [c.files, "file"],
-    [c.memory, "entry in Memory", "entries in Memory"], [c.roadmap, "entry in the Roadmap", "entries in the Roadmap"],
+    [c.memory, "entry in Memory", "entries in Memory"], [c.log, "entry in Activity", "entries in Activity"], [c.roadmap, "entry in the Roadmap", "entries in the Roadmap"],
     [c.steps, "step of the SOP that is not a standard one", "steps of the SOP that are not standard ones"],
     [c.texts, "text such as its description", "texts such as its description"],
     [c.other, "thing that somebody set up, such as a board or an icon", "things that somebody set up, such as a board or an icon"],
