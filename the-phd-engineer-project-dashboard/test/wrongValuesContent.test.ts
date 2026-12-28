@@ -287,3 +287,13 @@ test('a board for the project "" has no project: it was stored with "" in place 
   assert.deepEqual([r.status, r.body.projectId], [201, null], r.error);
   assert.equal((await store.getBoard(String(r.body.id)))?.projectId, null);
 });
+
+test("a lane, a library and an icon are found by their names with blanks around them, and get no second one", async () => {
+  const lane = await store.createColumn({ boardId: at.board, title: " Review " });
+  const card = await ask("POST", "cards", "", { projectId: at.bench, lane: "review", title: "Look" });
+  assert.deepEqual([card.status, card.body.columnId], [201, lane.id], card.error);
+  for (const library of ["frappe", " frappe "]) assert.equal((await ask("POST", "projects/[id]/cheatsheets", at.bench, { library, content: `Words of "${library}"` })).status, 201);
+  assert.deepEqual((await store.listCheatsheets(at.bench)).filter((c) => c.library.trim() === "frappe").map((c) => [c.library, c.content]), [["frappe", 'Words of " frappe "']]);
+  for (const key of ["stock", " stock "]) assert.equal((await ask("POST", "projects/[id]/icons", at.bench, { scope: "module", key, assetId: at.logo })).status, 201);
+  assert.deepEqual((await store.listIconConfig(at.bench)).filter((i) => i.key.trim() === "stock").map((i) => i.key), ["stock"]);
+});

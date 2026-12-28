@@ -23,7 +23,7 @@ async function save(req: Request, ctx: Ctx) {
   if (!b.library?.trim() || !b.content?.trim()) return fail("library and content are required");
   // 214 is the longest name of a package on npm.
   const long = tooLong("The name", b.library, 214) ?? tooLong("The cheatsheet", b.content, 40_000) ?? tooLong("The version", b.version, 120); if (long) return long;
-  const store = await getStore(), { library, content } = b;
+  const store = await getStore(), { content } = b, library = b.library.trim();      // with a blank it was another library
   // A version that is not sent stays: a script that changed the words took it away (#card1797). "" takes it away.
   const now = b.was === undefined && b.version != null ? null : await store.getCheatsheet(id, library);
   if (b.was !== undefined && savedSince(b.was, now?.content ?? "", content)) return fail("This cheatsheet has changed. Keep your text and open the latest version.", 409);
