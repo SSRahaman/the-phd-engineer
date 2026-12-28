@@ -40,12 +40,12 @@ async function computer(projects = []) {
     },
     /** A second working copy where Claude Code makes them, or at `at`. */
     worktree(own, branch, at = path.join(own, ".claude/worktrees", branch)) { git(own, env, "worktree", "add", "-q", "-b", branch, at); return at; },
-    /** One event of a session of Claude in `cwd`, with the end of the work it leaves behind. → what Claude reads, and what that work was */
-    async claude(event, cwd, more = {}) {
+    /** One event of a session of Claude in `cwd` that was started in `from`, with the end of the work it leaves behind. → what Claude reads, and what that work was */
+    async claude(event, cwd, more = {}, from = cwd) {
       // a minute passes between two states of Git
       updateState((s) => { delete s.lastWorker; for (const p of Object.values(s.projects)) delete p.gitAt; }, env);
       const sessionId = ids[cwd] ??= randomUUID(), { file } = writeTranscript(box.claudeDir, { cwd, sessionId, count: 4 });
-      const r = await runCli(["hook", event], { env: { ...env, CLAUDE_PROJECT_DIR: cwd }, cwd, input: JSON.stringify({ session_id: sessionId, transcript_path: file, cwd, hook_event_name: event, ...more }) });
+      const r = await runCli(["hook", event], { env: { ...env, CLAUDE_PROJECT_DIR: from }, cwd, input: JSON.stringify({ session_id: sessionId, transcript_path: file, cwd, hook_event_name: event, ...more }) });
       assert.deepEqual([r.code, r.stderr], [0, ""]);
       const did = event === "UserPromptSubmit" ? null : (await until(() => readState(env).lastWorker))?.did;
       return { says: r.stdout ? JSON.parse(r.stdout).hookSpecificOutput?.additionalContext ?? "" : "", did };
@@ -93,6 +93,15 @@ test("a page written in a worktree reaches the dashboard with the first answer i
   assert.deepEqual(pc.reported(id), [own]);
   assert.ok(answer.did.includes("git:1"), String(answer.did));
   assert.doesNotMatch((await pc.claude("SessionStart", own, { source: "resume" })).says, NOTE);
+});
+
+test("a session that goes into a worktree later still speaks for the folder it was started in, and hears where its pages go", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix"), { id } = pc.project("shop");
+  pc.fake.git.clear();
+  page(tree, "Checkout.md", "# Checkout\n");
+  assert.match((await pc.claude("SessionStart", tree, { source: "compact" }, own)).says, NOTE);
+  await pc.claude("Stop", tree, {}, own);
+  assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [own, [], [own]]);
 });
 
 test("a page that is new in the dashboard comes to the repository's own folder, and into no worktree", async () => {
