@@ -11,7 +11,8 @@ type Ctx = { params: Promise<{ id: string }> };
  * A device reports the git state of its checkout. Body:
  * `{ deviceId, at?, repos: [{ app?, root, branch, upstream, remoteUrl, ahead, behind,
  *    fetchedAt?, changed: [{ code, path }], lastCommit, log: [commit] }] }`.
- * One repo for an ordinary project; one per app for a Frappe bench (`app` names it).
+ * One repo for an ordinary project; one per app for a Frappe bench (`app` names it). An app that is linked to another dashboard comes
+ * with `elsewhere: true` and without its commits and changed files (#card1715).
  *
  * Replaces that device's previous report. `remoteUrl` is reduced to a browsable URL before it is
  * stored, so a token embedded in a remote never lands in the database (`lib/deviceData`).

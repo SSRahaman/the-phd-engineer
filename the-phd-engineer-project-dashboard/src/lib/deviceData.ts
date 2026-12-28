@@ -35,6 +35,8 @@ export interface GitRepoState {
   /** Where it is ON THAT DEVICE — informational; another device has another path. */
   root: string | null;
   isRepo: boolean;
+  /** An app of a bench that is linked to another dashboard. Its commits and changed files are not sent here (#card1715). */
+  elsewhere?: true;
   branch: string | null;
   detached: boolean;
   upstream: string | null;
@@ -146,7 +148,7 @@ function cleanRepo(v: unknown): GitRepoState {
     upstreamHash, comparisonKnown: !!upstreamHash && r.comparisonKnown === true,
     committedDiff: r.committedDiff ? { count: Math.max(num(diff.count), diffFiles.length), files: diffFiles } : null,
     root: clip(r.root, 1000),
-    isRepo: r.isRepo !== false,
+    isRepo: r.isRepo !== false, ...(r.elsewhere === true && { elsewhere: true as const }),
     branch: clip(r.branch, 250),
     detached: r.detached === true,
     upstream: clip(r.upstream, 250),

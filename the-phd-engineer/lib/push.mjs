@@ -63,8 +63,8 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   const ctx = await benchContext(root);
   const bench = ctx && ctx.app === null ? ctx.bench : null;
   const frappeApp = projectApp(env, projectId);
-  const repos = await projectRepos({ root, bench, frappeApp, fetch });
-  await fewAtATime(repos.filter((r) => r.isRepo), async (r) => { r.account = await reportedLogin(r); });
+  const repos = await projectRepos({ root, bench, frappeApp, fetch, elsewhere: (dir) => onOtherDashboard(dir, cfg.url) });
+  await fewAtATime(repos.filter((r) => r.isRepo && !r.elsewhere), async (r) => { r.account = await reportedLogin(r); });
   const at = new Date().toISOString();
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
   const report = repos.map(({ fetchError: _e, ...r }) => r), mark = markOf([cfg.deviceId, report]);
@@ -118,7 +118,12 @@ export const importCache = (env, projectId, target) => path.join(cacheDir(env), 
  */
 function hasOwnProject(dir, projectId, url) {
   const link = findLink(dir);
-  return link?.root === path.resolve(dir) && (link.project !== projectId || (!!link.url && !sameDashboard(link.url, url)));
+  return link?.root === path.resolve(dir) && (link.project !== projectId || onOtherDashboard(dir, url));
+}
+/** Does the folder `dir` itself name another dashboard than `url`? */
+function onOtherDashboard(dir, url) {
+  const link = findLink(dir);
+  return link?.root === path.resolve(dir) && !!link.url && !sameDashboard(link.url, url);
 }
 
 /**

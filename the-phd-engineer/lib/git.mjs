@@ -294,11 +294,13 @@ const notARepo = (dir, app) => ({
 
 /**
  * @param {string} dir
- * @param {{ app?: string | null, fetch?: boolean }} [opts]
+ * @param {{ app?: string | null, fetch?: boolean, elsewhere?: boolean }} [opts] `elsewhere`: an app that is linked to another dashboard.
+ *   >>> RULE (#card1715): its commits and its changed files are for that one, and are not even read here. Its name, branch and address
+ *   are in the list of the bench anyway.
  * @returns {Promise<object>} a GitRepoState (+ `remoteUrl`, which the server reduces to host + webUrl;
  *          + `fetchError` when `fetch` was asked for and failed)
  */
-export async function repoState(dir, { app = null, fetch = false } = {}) {
+export async function repoState(dir, { app = null, fetch = false, elsewhere = false } = {}) {
   const root = await repoRoot(dir);
   if (!root) return notARepo(dir, app);
   const guard = await repoGuard(root);
@@ -306,6 +308,7 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
   // `symbolic-ref` names the branch even before its first commit; it fails only on a detached HEAD.
   const branch = (await git(root, ["symbolic-ref", "--short", "-q", "HEAD"])) || null;
   const remote = await rawRemote(root, branch);
+  if (elsewhere) return { ...notARepo(dir, app), root, isRepo: true, elsewhere, branch, detached: !branch, remoteUrl: sanitizeRemote(remote.url) };
 
   let fetchError = null, fetchedNow = false;
   if (fetch) {
@@ -373,11 +376,11 @@ export async function repoState(dir, { app = null, fetch = false } = {}) {
 
 /**
  * Every repository of a project.
- * @param {{ root: string, bench?: string | null, frappeApp?: string | null, fetch?: boolean }} where
+ * @param {{ root: string, bench?: string | null, frappeApp?: string | null, fetch?: boolean, elsewhere?: (dir: string) => boolean }} where
  *   `bench` set → one entry per app under `<bench>/apps` that is a git repo (the project's own app first);
  *   otherwise the single repository at `root`.
  */
-export async function projectRepos({ root, bench = null, frappeApp = null, fetch = false }) {
+export async function projectRepos({ root, bench = null, frappeApp = null, fetch = false, elsewhere = () => false }) {
   if (!bench) return [await repoState(root, { fetch })];
   let names = [];
   try {
@@ -391,7 +394,7 @@ export async function projectRepos({ root, bench = null, frappeApp = null, fetch
   let next = 0;
   // a few at a time: a bench has a dozen apps and each state is ~8 short git calls
   await Promise.all(Array.from({ length: Math.min(4, names.length) }, async () => {
-    for (let i = next++; i < names.length; i = next++) out[i] = await repoState(path.join(bench, "apps", names[i]), { app: names[i], fetch });
+    for (let i = next++; i < names.length; i = next++) { const dir = path.join(bench, "apps", names[i]); out[i] = await repoState(dir, { app: names[i], fetch, elsewhere: elsewhere(dir) }); }
   }));
   return out;
 }

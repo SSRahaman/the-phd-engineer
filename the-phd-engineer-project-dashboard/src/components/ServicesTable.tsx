@@ -46,6 +46,7 @@ const Command = ({ children }: { children: string }) => <code className="code">{
 /** What is missing in a row, or does not fit, each with what to do about it. */
 function notesOf(r: ServiceRow, canChoose: boolean): ReactNode[] {
   if (r.stock) return [];
+  if (r.elsewhere) return [<>This app is linked to another dashboard. Its commits and changed files stay there.</>];
   const notes: ReactNode[] = [];
   if (r.needsApp) notes.push(<>This bench has no project app yet. Open its <Link className="link" href={`/projects/${r.projectId}?tab=code&sub=frappe`}>Code → Frappe</Link> and choose <strong>Set as project app</strong>.</>);
   else if (!r.reported) notes.push(<>No computer has sent this folder yet. Run <Command>phd git</Command> there.</>);

@@ -183,3 +183,16 @@ test("phd index --app says that it was asked for in the bench", async () => {
   await run("index", "--app", "hr_tools");
   assert.deepEqual([index().root, index().bench], [path.join(bench, "apps", "hr_tools"), bench]);
 });
+
+test("an app that is linked to another dashboard keeps its commits and its changed files for that one (#card1715)", async () => {
+  const { bench, run, project } = await linkedBench("Bench with a client's app"), app = path.join(bench, "apps", "sales_app"), last = () => fake.git.get(project.id).at(-1).repos;
+  writeTree(app, { "sales_app/hooks.py": "app_name = 'sales_app'\nsecret_plan = 1\n", ".phd.json": JSON.stringify({ project: "p_other", url: fake.url }) });
+  await run("git");
+  assert.equal(last().find((r) => r.app === "sales_app").lastCommit.subject, "first commit", "one with a project of its own on this dashboard stays as it was");
+  writeTree(app, { ".phd.json": JSON.stringify({ project: "p_client", url: "https://client.example.com" }) });
+  const said = await run("git"), row = last().find((r) => r.app === "sales_app");
+  assert.deepEqual([row.isRepo, row.elsewhere, row.lastCommit, row.log, row.changed, row.changedCount, row.upstream], [true, true, null, [], [], 0, null]);
+  assert.doesNotMatch(JSON.stringify(last()), /sales_app\/hooks\.py/);
+  assert.match(said, /sales_app: is linked to another dashboard\. Its commits and changed files stay there/);
+  assert.equal(last().find((r) => r.app === "hr_tools").elsewhere, undefined);
+});
