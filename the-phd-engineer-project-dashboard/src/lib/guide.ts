@@ -668,6 +668,8 @@ The helper is updated by you.
 
 **You should see** a line such as \`skill: 0.3.8 → 0.3.9\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
 
+**Do you want another name for a computer?** In [Devices](/devices), choose **Rename** beside it. Type a name, then choose **Save**. The name stays, also after an update.
+
 **Did Terminal say "Background sync is off from now on"?** Older versions looked for changes every minute, also where nobody had asked for it. That has ended. New rules and pages still arrive while you work in Claude Code. If you want the regular check, [switch it on](/guide?section=sync).
 
 ### A new computer and the PhD Engineer skill

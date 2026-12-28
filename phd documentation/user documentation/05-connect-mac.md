@@ -90,6 +90,8 @@ An open dashboard checks for a new release when you come back to its tab. An unt
 
 An update keeps your sign-in and your linked projects, and background sync if you switched it on yourself. Skip `phd login`, `phd setup` and `phd link`.
 
+**Do you want another name for a computer?** In [Devices](https://phd-engineer-322707862847.asia-south1.run.app/devices), choose **Rename** beside it. Type a name, then choose **Save**. The name stays, also after an update.
+
 **Did Terminal say “Background sync is off from now on”?** Older versions looked for changes every minute, also where nobody had asked for it. That has ended. New rules and pages still arrive while you work in Claude Code. If you want the regular check, [switch it on](#control-background-sync).
 
 **Not sure the skill is up to date?** Run `phd doctor` from any folder. If it says the skill is older than `phd`, run `phd setup --update`. That command does not update `phd` itself. If Terminal answers **unknown option --update**, `phd` is still the older one: start again at step 1 above, and the copied command does both.
