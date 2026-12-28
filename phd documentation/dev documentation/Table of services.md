@@ -82,7 +82,7 @@ Two ways connect projects: the group, which `phd link --all` makes for a whole p
 | **Overview → Connected projects** | `GET /api/projects/ID/connections` without `all`: only the links. The group is in the table beside them, and would be read a second time for nothing |
 
 - The answer keeps `frappe` and `connections`, which an older session and an older open tab read.
-- **Code → Frappe** is about one app. It lists the projects of the group when the group names this app (`groupAppRef`), or when the bench has no other app of its own. Else it says that they are on **Overview**. There is no **Disconnect** beside them: that takes a whole project out of the product, and has one place, on **Overview**.
+- **Code → Frappe** is about the project app, and lists the projects of the group. When the group names another app of the bench, it says that they are on **Overview**. **A group that names no app means the project app** (`groupApp` in `connections.ts`, and `group.app` in the answer), as it does for who hears of a changed function (`buildsOn` in `appApi.ts`). There is no **Disconnect** beside them: that takes a whole project out of the product, and has one place, on **Overview**.
 
 ### Whose role it is
 

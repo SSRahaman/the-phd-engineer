@@ -2,7 +2,7 @@ import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { knownApps } from "@/lib/deviceData";
 import { cleanText } from "@/lib/sanitize";
-import { connectionsOf, MAX_APP_NOTE, type AllConnections, type ConnectionsAnswer } from "@/lib/connections";
+import { connectionsOf, groupApp, MAX_APP_NOTE, type AllConnections, type ConnectionsAnswer } from "@/lib/connections";
 import { json, fail, guard, notText, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -33,7 +33,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const answer: ConnectionsAnswer = { frappe: hasFramework(p.framework, "frappe"), connections: await store.listAppConnections(id, app) };
   if (!query.has("all")) return json(answer);
   const { refs, shared, group } = await connectionsOf(p, app, undefined, answer.connections);
-  return json({ ...answer, connected: refs, shared, group: group === null ? null : { name: group, app: p.groupAppRef } } satisfies AllConnections);
+  return json({ ...answer, connected: refs, shared, group: group === null ? null : { name: group, app: groupApp(p) } } satisfies AllConnections);
 }
 
 export const POST = (req: Request, ctx: Ctx) => withBody(() => add(req, ctx));
