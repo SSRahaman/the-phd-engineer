@@ -40,7 +40,7 @@ function partsOf(prompt) {
 function requestIn(text) {
   const first = WHOLE_PROMPT.exec(text), head = first && PART_2.exec(text);
   if (!head || head.index < first.index) return null;
-  const rest = text.slice(head.index + head[0].length);
+  const rest = `\n${text.slice(head.index + head[0].length)}`;      // so that the border counts when nothing is left between the two
   // A request can hold such a border itself: the one in front of part 3 is the end, if part 3 still has its heading.
   const end = [rest.indexOf("\n_____\n## 3 "), rest.indexOf("\n_____\n")].find((i) => i >= 0) ?? rest.length;
   const request = rest.slice(0, end).trim();
@@ -52,7 +52,8 @@ function requestIn(text) {
  * a request. The result can be longer than `room`: the caller shortens it, and what comes first is what the person wrote themselves.
  */
 export function askedIn(prompt, room) {
-  const parts = partsOf(prompt).map((part) => {
+  // A text that was copied on Windows has two signs at each end of a line.
+  const parts = partsOf(prompt.replaceAll("\r\n", "\n")).map((part) => {
     const found = requestIn(part.text);
     if (!found) return part;
     const words = [found.before, found.request].filter(Boolean).join("\n\n");
