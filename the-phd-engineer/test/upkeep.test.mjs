@@ -304,7 +304,8 @@ test("a session in the folder of a product looks after the bench in it, and afte
   fake.projects.push(...[["p_shop", "proj4", "Shop"], ["p_other_bench", "proj5", "Other bench"]].map(([id, ref, name]) => ({ id, ref, name, framework: "other", frappeApp: null, repoUrl: null })));
   linked(shop, "p_shop");
   bench = makeBench("Shop/shop-bench");
-  folder("Shop/mobile", "p_site");
+  const mobile = folder("Shop/mobile", "p_site");
+  change("p_site", (p) => { p.told = { root: mobile, phd: OLD }; });
   const outside = makeBench("other-bench", "p_other_bench");
   await look(); sent();
   git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "-c", "version-16");
