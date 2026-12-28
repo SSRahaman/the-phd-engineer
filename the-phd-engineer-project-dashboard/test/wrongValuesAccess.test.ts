@@ -9,7 +9,8 @@ const { ask, at, documents, DONE, everything, refuses, SAVED, store } = await im
 const { createInvite, listInvites } = await import("../src/lib/auth/invites");
 const { startSession } = await import("../src/lib/auth/sessions");
 const { findTokenByRaw, mintToken } = await import("../src/lib/auth/tokens");
-const { getUser } = await import("../src/lib/auth/users");
+const { PRINCIPAL_HEADER, signPrincipal } = await import("../src/lib/auth/principal");
+const { getUser, scopesForRole } = await import("../src/lib/auth/users");
 const { pkceChallenge } = await import("../src/lib/auth/crypto");
 const { sealForgeToken } = await import("../src/lib/forgeAuth");
 const oauth = await import("../src/lib/auth/oauthServer");
@@ -115,6 +116,14 @@ test("what is not there is not deleted: an invitation and a Git account answer 4
     assert.equal(await everything(), without);
   }
   assert.deepEqual((await listInvites()).map((i) => i.email), ["eve@example.com"], "the other invitation still waits");
+});
+
+test("a member who ends an app for everybody is refused, and it is not ended for the member alone", async () => {
+  const { DELETE } = await import("../src/app/api/access/clients/[clientId]/route"), was = await everything();
+  const bob = signPrincipal({ kind: "user", userId: at.bob, name: "Bob", email: "bob@example.com", role: "member", scopes: scopesForRole("member"), tokenId: null, deviceId: null });
+  const r = await DELETE(new Request(`https://phd.example.com/api/access/clients/${at.client}?all=1`, { method: "DELETE", headers: { [PRINCIPAL_HEADER]: bob } }), { params: Promise.resolve({ clientId: at.client }) });
+  assert.equal(r.status, 403);
+  assert.equal(await everything(), was);
 });
 
 test("a name of 80 characters is kept whole everywhere, also one of pictures, and a refused one before it is no try", async () => {
