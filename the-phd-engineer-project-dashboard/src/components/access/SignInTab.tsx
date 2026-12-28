@@ -4,6 +4,7 @@ import { toast } from "../Toaster";
 import { Badge } from "../ui/Badge";
 import { CopyButton } from "../ui/CopyButton";
 import { Field } from "../ui/Field";
+import { keepFocus } from "../ui/keepFocus";
 import { explain, request } from "../auth/api";
 import { Section } from "./Section";
 import type { SignInAnswer, SignInMethodRow } from "./types";
@@ -146,7 +147,7 @@ function SessionRules({ data, busy, onSave }: { data: SignInAnswer; busy: boolea
         <p className="hint">Devices signed in with <code className="code">phd login</code> and API tokens have their own lifetimes and are never signed out by these limits.</p>
         <div className="cluster">
           <button type="submit" className="btn btn-primary" disabled={busy || limitBad || daysBad} aria-disabled={draft === null || undefined}>Save</button>
-          {draft !== null && <button type="button" className="btn" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>}
+          {draft !== null && <button type="button" className="btn" disabled={busy} onClick={(e) => { keepFocus(e.currentTarget); setDraft(null); }}>Cancel</button>}
         </div>
       </form>
     </section>

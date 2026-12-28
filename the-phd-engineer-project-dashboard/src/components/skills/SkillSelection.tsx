@@ -3,6 +3,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { useRefresh } from "@/lib/useRefresh";
 import { failure, send } from "../board/api";
 import { toast } from "../Toaster";
+import { keepFocus } from "../ui/keepFocus";
 
 const Selection = createContext<{ selected: Set<string>; busy: boolean; toggle: (name: string) => void } | null>(null);
 
@@ -57,7 +58,7 @@ export function SkillSelection({ names, children }: { names: string[]; children:
         <span className="meta" role="status">{busy ? "Saving…" : `${chosen.length} selected`}</span>
         <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-disabled={!chosen.length || undefined} onClick={() => change(true)}>Enable auto-sync</button>
         <button type="button" className="btn btn-sm" disabled={busy} aria-disabled={!chosen.length || undefined} onClick={() => change(false)}>Disable auto-sync</button>
-        {!!chosen.length && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setSelected(new Set())}>Clear</button>}
+        {!!chosen.length && <button type="button" className="btn btn-sm" disabled={busy} onClick={(e) => { keepFocus(e.currentTarget); setSelected(new Set()); }}>Clear</button>}
       </div>
       {children}
     </Selection.Provider>

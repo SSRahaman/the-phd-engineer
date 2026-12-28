@@ -221,6 +221,20 @@ test("what goes away as it is pressed hands the keyboard on: a form in the page,
   assert.equal(read("src/components/Unsaved.tsx").match(/onClick=\{goes\(on(Keep|Use)\)\}/g)?.length, 2);
 });
 
+test("a button that is gone after it was pressed leaves the keyboard on something (#card1721)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, "src/components", f), "utf8");
+  // Nothing takes their place: the button beside them has it.
+  for (const [f, name] of [["access/SignInTab.tsx", "Cancel"], ["skills/SkillSelection.tsx", "Clear"]]) assert.match(read(f), new RegExp(`onClick=\\{\\(e\\) => \\{ keepFocus\\(e\\.currentTarget\\); [^\\n]*>${name}</button>`), `${f}: ${name}`);
+  // The question or the field that stood in its place: the button is there again, and has it.
+  for (const f of ["ConfirmButton.tsx", "PromptButton.tsx"]) assert.match(read(f), /<button ref=\{button\} type="button" className=\{className\}/, f);
+  // The editor of a row, on every way out of it. Also when the row goes a moment later.
+  assert.match(read("ui/useFocusBack.ts"), /el\.focus\(\);\n\s+keepFocus\(el\);/);
+  for (const f of ["project/SopTab.tsx", "project/Connect.tsx"]) assert.equal(read(f).match(/closing\(\);/g)?.length, 2, `${f}: after a save, and in close()`);
+  // A product stands in place of the list, and the list in place of the product.
+  assert.match(read("ResourcesTab.tsx"), /ref=\{it\.code === last \? tile : undefined\}[^\n]*keepFocus\(e\.currentTarget\); setOpen\(it\);/);
+  assert.match(read("ResourcesTab.tsx"), /<button ref=\{takeFocus\}[^\n]*> All products<\/button>/);
+});
+
 test("a button with nothing left to save is dimmed and not switched off, so it keeps the keyboard (#card1721)", () => {
   const read = (f: string) => readFileSync(join(ROOT, f), "utf8"), help = "use aria-disabled, and let the save itself do nothing then";
   for (const f of FILES) assert.doesNotMatch(read(f), /\sdisabled=\{[^}]*(draft === null|!edit\.now|!key\.trim|!passphrase|!email\.trim|!newPr)/, `${f}: ${help}`);

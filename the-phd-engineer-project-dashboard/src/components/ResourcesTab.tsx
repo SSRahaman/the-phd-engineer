@@ -15,8 +15,10 @@ import { useDraftOwner, useEdit } from "./useDraft";
 import { Badge } from "./ui/Badge";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
+import { keepFocus, takeFocus } from "./ui/keepFocus";
 import { useFileDrop } from "./ui/useFileDrop";
 import { useFetched } from "./ui/useFetched";
+import { useFocusBack } from "./ui/useFocusBack";
 
 /*
   Resources — the cloud products this team uses, each with notes on what it is, when to use it
@@ -36,6 +38,8 @@ export function ResourcesTab() {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | "documented">("all");
   const [open, setOpen] = useState<Entry | null>(null);
+  // A product takes the place of the list. The keyboard goes along, and is on the same product again afterwards (#card1721).
+  const [last, setLast] = useState(""), [, tile, closing] = useFocusBack();
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -54,7 +58,7 @@ export function ResourcesTab() {
     setOpen({ code: reply.data.code, name: reply.data.name, origin: "custom", hasDoc: false });
   }
 
-  if (open) return <ResourceDoc entry={open} onBack={() => { setOpen(null); reload(); }} />;
+  if (open) return <ResourceDoc entry={open} onBack={() => { closing(); setLast(open.code); setOpen(null); reload(); }} />;
 
   return (
     <div className="stack">
@@ -73,7 +77,7 @@ export function ResourcesTab() {
         <ul className="tile-grid">
           {shown.map((it) => (
             <li key={it.code}>
-              <button type="button" className="thumb tile btn-block" onClick={() => setOpen(it)} aria-label={`${it.name}${it.hasDoc ? ", has notes" : ""}`}>
+              <button ref={it.code === last ? tile : undefined} type="button" className="thumb tile btn-block" onClick={(e) => { keepFocus(e.currentTarget); setOpen(it); }} aria-label={`${it.name}${it.hasDoc ? ", has notes" : ""}`}>
                 {it.origin === "gcp" ? <GcpGlyph code={it.code} size={34} title={it.name} /> : <BookOpen size={28} aria-hidden />}
                 <span className="thumb-name">{it.name}</span>
                 {it.hasDoc && <Badge tone="ok">Notes</Badge>}
@@ -170,7 +174,7 @@ function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
   return (
     <div className="stack">
       <div className="toolbar">
-        <button type="button" className="btn btn-sm" onClick={onBack}><ArrowLeft size={14} aria-hidden /> All products</button>
+        <button ref={takeFocus} type="button" className="btn btn-sm" onClick={onBack}><ArrowLeft size={14} aria-hidden /> All products</button>
         {entry.origin === "gcp" && <GcpGlyph code={entry.code} size={28} title={entry.name} />}
         <span className="stack-0">
           <strong>{entry.name}</strong>
