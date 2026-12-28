@@ -382,10 +382,10 @@ async function carryOut(seen, plan, ctx, cfg0, api) {
   say("");
   try {
     for (const f of order) {
-      const before = troubles.length, notes = [];
+      const before = troubles.length, notes = [], left = [];
       const trouble = (what, e) => { troubles.push({ name: nameOf(f), text: what ? `${what}: ${said(e)}` : said(e) }); if (hopeless(e)) ended ??= e; };
       const now = (text) => line.show(`  ${nameOf(f)}: ${text}…`);
-      try { await oneFolder(f, { now, trouble, notes }); silent = 0; }
+      try { await oneFolder(f, { now, trouble, notes, left }); silent = 0; }
       catch (e) {
         trouble("", e);
         if (passing(e) && ++silent >= LOST_AFTER) ended ??= e;
@@ -395,13 +395,15 @@ async function carryOut(seen, plan, ctx, cfg0, api) {
       if (whole) done.push(f);
       if (f.linked) say(`  ${whole ? ok("✓") : warn("○")} ${column(f)}   ${shown(f.project)}${notes.length ? dim(` · ${notes.join(" · ")}`) : ""}`);
       else say(`  ${bad("✗")} ${column(f)}   ${troubles.at(-1).text}`);
+      // one line, or thirty services fill the window. The apps of a bench come first, so the rest is always of the index
+      if (left.length) say(warn(`    ${left[0]}${left.length > 1 ? ` · ${left.length - 1} more: phd index in this folder names ${left.length > 2 ? "them" : "it"}` : ""}`));
       if (ended) break;
     }
     if (!ended) await connect();
   } finally { line.clear(); process.off("SIGINT", stop); }
 
-  /** From the project to the code index. Throws when the folder could not be linked; what fails after that goes to `trouble`. */
-  async function oneFolder(f, { now, trouble, notes }) {
+  /** From the project to the code index. Throws when the folder could not be linked; what fails after that goes to `trouble`, and what a report leaves out to `left`. */
+  async function oneFolder(f, { now, trouble, notes, left }) {
     const todo = plan.todo.get(f), choosing = !!f.app;      // the state of Git names the project app first, so it waits for the choice
     // >>> RULE: first of all what its repository leaves out. For a bench that is what keeps its passwords here (lib/masterRepo.mjs).
     if (f.repository || f.shut || f.lines.length || f.search.length) {
@@ -422,7 +424,8 @@ async function carryOut(seen, plan, ctx, cfg0, api) {
           f.linked = true;
           if (x.before && sameFolder(x.before.root, f.dir) && x.before.project !== f.project.id) notes.push("it had another project before");
           now("sending the state of Git, getting the rules and pages");
-        } else if (step === "docs") { if (x.status === "Review needed") notes.push(DECIDE); }
+        } else if (step === "git") left.push(...x.leftOut);
+        else if (step === "docs") { if (x.status === "Review needed") notes.push(DECIDE); }
         else if (step === "rules") { if (x.importSkipped) notes.push(notImported(f.dir, x.importSkipped)); }
         else if (x.what === "git") trouble("the state of Git was not sent", x.error);
         else if (x.what === "docs" && x.error?.code === "branch") notes.push(f.loose ? "its pages wait for a branch" : DECIDE);
@@ -434,10 +437,13 @@ async function carryOut(seen, plan, ctx, cfg0, api) {
     if (ended) return;
     if (choosing || todo.includes("git")) {
       now("sending the state of Git");
-      try { await pushGit(where); }
+      try { left.push(...(await pushGit(where)).leftOut); }
       catch (e) { trouble("the state of Git was not sent", e); if (todo.includes("git")) return; }      // on a bench the index leaves the sign for both
     }
-    if (todo.includes("index")) { now("sending the code index"); await pushIndex(where).catch((e) => trouble("the code index was not sent", e)); }
+    if (todo.includes("index")) {
+      now("sending the code index");
+      try { left.push(...(await pushIndex(where)).leftOut); } catch (e) { trouble("the code index was not sent", e); }
+    }
   }
 
   async function newProject(f) {

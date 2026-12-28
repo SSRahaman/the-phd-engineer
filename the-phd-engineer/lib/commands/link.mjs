@@ -217,7 +217,8 @@ export async function link(argv, ctx) {
       if (x.before && x.before.root === root && x.before.project !== project.id) say(warn(`    (it was linked to project ${x.before.project} before)`));
       if (x.written) say(`  ${ok("✓")} wrote ${path.relative(cwd, x.file) || LINK_FILE}  ${dim("— no secrets in it; commit it so every clone knows its project")}`);
       else say(`  ${ok("✓")} ${path.relative(cwd, x.file) || LINK_FILE} already names this project  ${dim("(it is a link inside this checkout; phd never writes through a link)")}`);
-    } else if (step === "docs") {
+    } else if (step === "git") for (const line of x.leftOut) say(warn(`    ${line}`));
+    else if (step === "docs") {
       say("  Project context and documentation · " + x.status + " · phd docs sync to publish local changes");
       if (startReceiver(env,cfg)) say("  Background sync is on, so this computer looks for changes here every minute too · phd context stop switches it off");
     } else if (step === "rules") {
@@ -244,7 +245,7 @@ export function notImported(root, { reason, file, readable, importLine }) {
  * answer. A run that is cut off anywhere is finished by the same command: it finds the project by the file, and sees that
  * nobody was told yet.
  *
- * `tell(step, what)` hears each step when it is done: "linked", "docs", "rules", or "failed" with `{ what, error }`. What comes
+ * `tell(step, what)` hears each step when it is done: "linked", "git", "docs", "rules", or "failed" with `{ what, error }`. What comes
  * after the link can fail and is tried again by the hooks, so only the link itself throws.
  * `git`: send the state of Git. `phd link` does that only for a repository with an address.
  */
@@ -263,7 +264,7 @@ export async function tieFolder({ api, cfg, env, root, project, remoteUrl, git =
   tell("linked", { before, file, written, repository: binding?.repository });
 
   setupDocs(root);
-  if (git) await pushGit({api,cfg,env,root,projectId:project.id}).catch(error=>tell("failed",{what:"git",error}));
+  if (git) await pushGit({api,cfg,env,root,projectId:project.id}).then(r=>tell("git",r),error=>tell("failed",{what:"git",error}));
   try { tell("docs", await receive({api,cfg,env,root,projectId:project.id,mode:"receive"})); }
   catch (error) { tell("failed", { what: "docs", error }); }
   try {

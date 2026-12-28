@@ -62,7 +62,7 @@ You do not need to know which one you have. The next command shows it, and asks 
 
 ![Terminal lists the services of My product and asks whether to go on](screen%20shots/link-all-plan.webp)
 
-**You should see** a check mark beside each service, and the address of a page with all of them.
+**You should see** a check mark beside each service, and the address of a page with all of them. A yellow line below a service says what its code index leaves out, and why. Everything else of that service was sent.
 
 To look first and change nothing, run `phd link --all --check`.
 

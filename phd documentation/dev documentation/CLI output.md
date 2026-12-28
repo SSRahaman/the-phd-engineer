@@ -46,6 +46,7 @@ The dashboard refuses a text that is too long. What a computer reports by itself
 | | “The index names 500 of 812 documents and 200 of 345 folders without a README” | `walkProject` counts them, `lib/index/build.mjs` says it |
 | | An index over 7 MB keeps two levels of folders, because the dashboard reads 8 MB at once. An app that is a link is not walked | `fitting` and `linkedApp` in `lib/push.mjs` |
 | `phd git`, and `leftOut` in the answer of `phd_git_sync` | “40 of 45 apps were sent”, with the names of the others. The project app is always among the 40 | `projectRepos` in `lib/git.mjs`, `pushGit` in `lib/push.mjs` |
+| `phd link --all`, and `phd link` for the apps | The same sentences, below the folder they are about. With `--all` one line for each folder: the first sentence, and “2 more: phd index in this folder names them” | `carryOut` in `lib/commands/linkAll.mjs`, `tieFolder` in `lib/commands/link.mjs` |
 
 ## Tests
 
