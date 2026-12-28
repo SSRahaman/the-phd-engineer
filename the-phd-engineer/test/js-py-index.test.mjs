@@ -89,6 +89,9 @@ test("what is wrong in .phd-features.json is said with its line, and the index g
   const list = 'it must be a list, like [{ "name": "Checkout", "dirs": ["src/cart"] }]';
   for (const [text, names, said] of [
     [`[\n${cart}\n]`, ["Checkout"], []],
+    // an editor on Windows can put a byte order mark in front: nobody sees it, and it is no mistake
+    [`\uFEFF[\n${cart}\n]`, ["Checkout"], []],
+    [`\uFEFF[\n${cart},\n]`, guessed, [`.phd-features.json is not used: a comma too many in line 2. ${until}`]],
     [`[\n${cart},\n]`, guessed, [`.phd-features.json is not used: a comma too many in line 2. ${until}`]],
     ['[\n  { "name": "a, b, ]",\n    "dirs": ["src/cart",]\n  }\n]', guessed, [`.phd-features.json is not used: a comma too many in line 3. ${until}`]],
     [`[\n  { "name": "Checkout", "dirs": ["src/cart"], }\n]`, guessed, [`.phd-features.json is not used: a comma too many in line 2. ${until}`]],

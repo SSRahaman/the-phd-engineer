@@ -49,7 +49,7 @@ function slip(text, error) {
  * >>> RULE (#card1797): that is said, with the entry or the line. One comma too many hid all features of a file, and nobody was told.
  */
 function declared(root) {
-  const file = path.join(root, FILE), text = readOwnFile(file, root), state = fileState(file, root);
+  const file = path.join(root, FILE), text = readOwnFile(file, root)?.replace(/^\uFEFF/, "") ?? null, state = fileState(file, root);
   const none = (why) => ({ features: null, leftOut: [`${FILE} is not used: ${why}. Until that is corrected, the features are guessed from the folders`] });
   if (text === null) return state === "absent" ? { features: null, leftOut: [] } : none(canRead(state) ? "phd may not read it" : `it ${whyNot(file, root)}`);
   let entries;
