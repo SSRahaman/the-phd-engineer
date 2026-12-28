@@ -21,6 +21,13 @@ refuses([
   ["an empty project", "PATCH", "attachments/[id]", "picture", { projectId: " " }, SAVED],
   ["a project under another name", "PATCH", "attachments/[id]", "picture", { project: "BENCH" }, DONE],
 
+  // The answer was "ok", and the file had left its folder for "assets".
+  ["a move into a folder without a usable sign", "PATCH", "assets/[id]", "logo", { folder: "***" }, /^A folder name is required \(letters, numbers, - _ \/\)\. Nothing was saved\.$/],
+  ["a move into an empty folder", "PATCH", "assets/[id]", "logo", { folder: " " }, SAVED],
+  ["an upload into a folder without a usable sign", "POST", "projects/[id]/assets", "bench", "x", SAVED, "?name=a.png&folder=***"],
+  ["an upload into a folder with a long name", "POST", "projects/[id]/assets", "bench", "x", /^The folder name is too long: 121 characters, and 120 is the most\. Nothing was saved\.$/, `?name=a.png&folder=${"a".repeat(121)}`],
+  ["a new folder without a usable sign", "POST", "projects/[id]/folders", "bench", { path: "***" }, SAVED],
+
   // Computers. All folders are replaced by the ones that are sent, so one that cannot be used takes a real one away.
   ["a folder that is too long", "PATCH", "devices/[id]", "mac", { paths: { BENCH: folder(4097) } }, /^The folder of the project .+ is too long: 4,097 characters, and 4,096 is the most\. Nothing was saved\.$/],
   ["a folder with a line break in it", "PATCH", "devices/[id]", "mac", { paths: { BENCH: "/Users/ada/shop\nbench" } }, /line break.*Nothing was saved\.$/],
@@ -201,4 +208,9 @@ test("what `phd` sends is saved in every database when an emoji stands where it 
   const of = { deviceId: at.mac, deviceName: end(120) }, commit = { hash: "a".repeat(40), subject: end(300), author: end(120), date: "2026-12-28T10:00:00Z" };
   assert.equal((await saveGitSnapshot(at.site, { ...of, repos: [{ root: "/s", branch: end(250), log: [commit] }] })).repos[0].branch, "x".repeat(249));
   assert.equal((await saveFacet(at.site, "rust", { ...of, data: { workspaceRoot: "/s", toolchain: end(60), crates: [] } }) as { toolchain: string }).toolchain, "x".repeat(59));
+});
+
+test("PATCH assets/[id]: a folder of null says nothing, and the tags beside it are saved", async () => {
+  const was = (await store.getAsset(at.logo))!, r = await ask("PATCH", "assets/[id]", at.logo, { folder: null, tags: ["mark"] });
+  assert.deepEqual([r.status, r.body.folder, r.body.tags], [200, was.folder, ["mark"]], r.error);
 });

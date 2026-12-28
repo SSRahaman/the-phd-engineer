@@ -8,3 +8,5 @@ import { assetFolderPart } from "./fileName";
 export function assetFolder(asked: string): string {
   return asked.split("/").map(assetFolderPart).filter((part) => part && part !== ".").join("/");
 }
+/** What a route answers when nothing of the name is left. A file that was sent there went into "assets", and the answer was "ok" (#card1797). */
+export const NO_FOLDER = "A folder name is required (letters, numbers, - _ /). Nothing was saved.";
