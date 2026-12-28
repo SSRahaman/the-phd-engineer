@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { deploy, EXISTING } from "./secDeploy2Harness.ts";
+import { deploy, EXISTING } from "./secDeploy2Harness";
 
 /*
   The last step of deploy/deploy.sh asks the running service how it is (`self_check`). When it stops, the sentence has to be true:
