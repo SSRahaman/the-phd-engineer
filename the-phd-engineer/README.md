@@ -308,7 +308,7 @@ phd git account --all                                 # each service of a master
 | **PostToolUse** (after every tool call, no matcher) | detached, **at most once every 20 s per session**: upload the transcript so far — whole lines only, so a session is on the dashboard *while* a long turn runs, not only when it ends. No end mark, no git snapshot. If another upload of the session is running it leaves at once. | nothing |
 | **PreCompact** | uploads the transcript before it is compacted | nothing (stdout would become compaction instructions) |
 | **Stop** | detached: upload the transcript; git snapshot (at most once a minute per project), and with it what a Frappe app offers when a file of it changed or there is a new commit; documentation sync, both ways; `.claude` files report (at most every 10 min) | nothing |
-| **SessionEnd** | detached: final upload with `event: "end"`; git snapshot, changed documentation pages and the `.claude` files report, as after Stop; what a Frappe app offers, also within the minute | nothing |
+| **SessionEnd** | detached: final upload with `event: "end"`; git snapshot, changed documentation pages and the `.claude` files report, as after Stop | nothing |
 
 **A hook never blocks or breaks Claude Code:** ~4 s budget, every request has a timeout, every
 failure is swallowed (exit 0, silent unless `PHD_DEBUG=1`), slow work runs in a detached process,
