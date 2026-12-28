@@ -287,6 +287,12 @@ for (const backend of BACKENDS) {
     }
   });
 
+  test(`${backend}: the line with the version says that it is no part of the notes below it, which come as they are stored (#card1797)`, async () => {
+    const { claude } = await dashboard(backend), code = "gcp:pubsub", markdown = "    count(till)\n\n## When to use it\n\nAt night.\n";
+    const { data } = await claude("phd_set_resource_doc", { code, markdown });
+    assert.equal((await claude("phd_resource_doc", { code })).text, `textVersion "${data.textVersion}" names these notes, and phd_set_resource_doc asks for it. This line is not part of them.\n\n${markdown}`);
+  });
+
   test(`${backend}: a cheatsheet keeps the version of its library when Claude names none (#card1797)`, async () => {
     const { store, project, claude } = await dashboard(backend), sheet = { projectId: project.id, library: "react" }, version = async () => (await store.getCheatsheet(project.id, "react"))!.version;
     const made = (await claude("phd_set_cheatsheet", { ...sheet, content: "Hooks.", version: "19" })).data;

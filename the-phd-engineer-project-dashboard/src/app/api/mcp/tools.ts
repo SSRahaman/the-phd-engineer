@@ -220,8 +220,8 @@ type WorkPrompt = Record<"before" | "after" | "beforeSaved" | "afterSaved", stri
 const promptText = (t: WorkPrompt): string => PROMPT_PARTS.map((k) => `## ${k}\n\n${t[`${k}Saved`] ? t[k] : "(the standard text, as phd_work_prompt shows it)"}`).join("\n\n");
 /** The notes on a cloud product. Without `hasDoc` nobody has written any, and `markdown` is a form to fill in. */
 interface ProductNotes { markdown: string; hasDoc: boolean }
-/** Stands above a text that is no JSON, when somebody has written it. */
-const versionLine = (text: string, what: string, tool: string): string => `textVersion "${textVersion(text)}" names ${what}: ${tool} asks for it.\n\n`;
+/** Stands above a text that is no JSON, when somebody has written it. Claude may send that text back, so the line says that it is no part of it. */
+const versionLine = (text: string, what: string, tool: string): string => `textVersion "${textVersion(text)}" names ${what}, and ${tool} asks for it. This line is not part of them.\n\n`;
 
 const list = (args: Args, key: string): string[] | undefined => {
   const v = args[key];
