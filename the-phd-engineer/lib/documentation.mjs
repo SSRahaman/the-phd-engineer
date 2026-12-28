@@ -5,6 +5,7 @@ import { readConfigFile, readJsonFile, writeJsonFile } from "./config.mjs";
 import { documentationGit, isWorktreeOf, remoteOf } from "./git.mjs";
 import { lockDir, configDir } from "./paths.mjs";
 import { applySop } from "./sop.mjs";
+import { findLink } from "./project.mjs";
 import { readState } from "./state.mjs";
 import { waitLock } from "./lock.mjs";
 import { ApiError } from "./api.mjs";
@@ -310,6 +311,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
   const save = () => { writeJsonFile(journal,state,0o600); savedAt = Date.now(); };
   const saveSoon = () => { if (Date.now() - savedAt >= SAVE_GAP_MS) save(); };
   try {
+    if (auto && findLink(root)?.project !== projectId) return;      // `phd unlink` had the lock (`betweenSyncs`), and what it took out stays out (#card1716)
     const git = await documentationGit(root,state);
     if (!git) throw new Error("Git required. Open the linked Git checkout.");
     Object.assign(report,{git:true,branch:git.branch,commit:git.head});
