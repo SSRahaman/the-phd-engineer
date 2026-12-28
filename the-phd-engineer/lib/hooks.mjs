@@ -266,13 +266,14 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (!text) return context(event, "", await forPerson());
     // >>> The notes are about THIS disk, so the dashboard cannot send them.
     // The one about memory points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
-    const notes = (await Promise.all([
+    // >>> The first one waits for nothing, so it is not among those that get the time that is left: a slow Git has used that up.
+    const older = otherSop(root, brief) && `The steps above count: ${SOP_REL} in this folder is not up to date. phd_list_sop has them in full.`;
+    const notes = [older, ...await Promise.all([
       inWorktree,
-      otherSop(root, brief) && `The steps above count: ${SOP_REL} in this folder is not up to date. phd_list_sop has them in full.`,
       accountNote({ api, env, root: app ? bench : root, app, projectId, project: brief.project }),
       text.includes("Memory on this bench") && missingMemory(root, app ?? brief.project?.frappeApp ?? null).then(memoryNote),
       later.then((l) => l?.note),
-    ].map(inTime))).filter(Boolean).join("\n\n");
+    ].map(inTime))].filter(Boolean).join("\n\n");
     return context(event, withNotes(text, notes), await forPerson());
   }
 

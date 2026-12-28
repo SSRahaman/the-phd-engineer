@@ -119,6 +119,7 @@ test("a slow Git costs a session in a worktree that sentence, and never the brie
   const { says } = await pc.claude("SessionStart", tree, { source: "startup" });
   assert.match(says, /standing brief \(start\)/);
   assert.doesNotMatch(says, NOTE);
+  assert.match(says, OLDER, "to compare the two texts, nobody waits for Git (#card1717)");
   assert.doesNotMatch(rulesIn(tree), /picture/, "nobody knows whether this is a worktree, so phd writes nothing in it (#card1717)");
   assert.deepEqual([pc.device().paths[id], Object.keys(readState(pc.env).links)], [own, [own]], "nobody took the worktree for a folder of the project");
 });
