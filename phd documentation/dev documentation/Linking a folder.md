@@ -144,6 +144,7 @@ What a person set stays. The group, the role and the project app are sent with `
 | **Code → Frappe** | The apps, the sites, the connections of the project app, and [what each own app offers](What%20a%20Frappe%20app%20offers.md) | What the app offers. Before its first `phd index` it says how to send that, and where the connections are |
 | **Code → Git** | The repository of the project app | Its one repository |
 
+- A folder is known as one Frappe app by the `app_name` in the `hooks.py` of its package, whatever the folder is called (`isFrappeAppDir`). Until agent 0.3.6 the package had to have the name of the folder. A clone in `shop-backend` with the package `shop_api` was linked as **Python** or **Other**, so its project had no page **Code → Frappe**, and Claude in a connected phone app was not told where the functions are. A project that was linked like that before gets **Frappe** by hand: **Overview → Edit → Built on**.
 - `OverviewTab.tsx` decides by the list of apps the computers reported. An empty list means one app alone.
 - `repoIn` in `src/lib/deviceData.ts` finds the project's own repository by the app's name, then the one without a name. It never takes the first one: on a bench whose project app nobody had chosen, that was Frappe's own repository with its pull requests. Such a bench now shows none and says where to choose the app (`needsApp` in the answer of `GET /api/projects/ID/git`).
 
