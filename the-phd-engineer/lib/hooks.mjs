@@ -19,7 +19,7 @@
  *   stdout SessionStart / UserPromptSubmit: one JSON object
  *            { "hookSpecificOutput": { "hookEventName": "<Event>", "additionalContext": "<text>" } }
  *          (capped by Claude Code at 10,000 characters — clamped here to stay under it).
- *          SessionStart may add "systemMessage": "<one line>", which is shown to the person.
+ *          Both may add "systemMessage": "<one line>", which is shown to the person.
  *          PreCompact / Stop / SessionEnd / PostToolUse: NOTHING. PreCompact's stdout would be
  *          read as extra compaction instructions; PostToolUse's JSON could block the tool result or
  *          add context; the other two ignore it.
@@ -76,6 +76,7 @@ import { pushAppApis, pushGit } from "./push.mjs";
 import { encodeCwd, expectUpload, goesOn, hadOwnProject, SESSION_ID, syncSession, WAITING_AT_ONCE, waitingSessions } from "./sessions.mjs";
 import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop, otherSop, SOP_REL } from "./sop.mjs";
+import { holds, wholeHome } from "./services.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
 import { laterServices, linkNew, lookedAfter, openPoints, upkeep } from "./upkeep.mjs";
 
@@ -170,6 +171,20 @@ async function worktreeNote(cwd, placed) {
   } catch (e) { debug("worktree:", e?.message); return ""; }
 }
 
+/**
+ * For the person: this conversation is not saved, because Claude was started in `began`, and a hook runs with the shell in the linked `root`.
+ *
+ * >>> WHY (#card1797): up to 0.3.8 it was saved in the project of `root`. Without a word it would be missing in Sessions. It is said in that
+ * linked folder only, so Claude Code stays quiet where nothing has to do with a project.
+ */
+function notSaved(began, reason, root, env) {
+  const said = "PhD Engineer: this conversation is not saved in the dashboard, because Claude was started in", wide = wholeHome(began, env);
+  if (wide) return `${said} ${wide}. Start it in the folder of a project, and it is saved.`;
+  if (!existsSync(began)) return `${said} ${printable(began)}, which is not there any more.`;
+  if (reason === "other-dashboard") return `${said} ${printable(began)}, which belongs to another dashboard.`;
+  return `${said} ${printable(began)}, which has no project. To give that folder one, run phd link${holds(began, root) ? " --all in it. It shows what it would do first" : " in it"}.`;
+}
+
 /** The transcript of this session: the path Claude Code gave, else where it would be. */
 function transcriptOf(input, env) {
   const given = typeof input.transcript_path === "string" ? input.transcript_path : "";
@@ -215,6 +230,11 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   // dashboard, it stays on this computer. The shell can stand in a linked folder later, and all of it went up there, with what was said before.
   // The rules of that folder still reach Claude, and what a person types there is a request to that project.
   const job = { root, projectId, sessionId, cwd: given, transcript: sessionId && first.link ? transcriptOf(input, env) : null };
+  /** The line about it, once a day. The day is taken when it is said, and a full disk costs this line, never the brief. */
+  const unsaved = () => {
+    try { return sessionId && !first.link && claimSlot(projectId, "unsavedAt", OPEN_GAP_MS, env) ? notSaved(began, first.reason, root, env) : ""; }
+    catch (e) { debug("note:", e?.message); return ""; }
+  };
 
   if (fetchReminder && (!live || !sessionId)) return context(event,REMINDER);
   if (event === "SessionStart") {
@@ -247,7 +267,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
       if (look && passing(e) && !e.neverLeft) detach({ ...job, kind: "docs" }, env);      // it may only be waking up, and a worker can wait
       const copy = passing(e) ? offlineBrief({ cfg, projectId, root: place, here: root, env, app }) : null;
       const why = isPaused(e) ? `PhD Engineer: ${explain(e)}` : copy?.line;
-      return context(event, copy?.text ? withNotes(copy.text, await inTime(inWorktree)) : "", [line, why].filter(Boolean).join(" "));
+      return context(event, copy?.text ? withNotes(copy.text, await inTime(inWorktree)) : "", [line, unsaved(), why].filter(Boolean).join(" "));
     }
     // >>> RULE: never in a second working copy, and not while nobody knows whether this is one. A branch that brings a `.phd/SOP.md` of its own
     // stops the merge at the one that phd wrote in the repository's own folder (#card1717).
@@ -266,7 +286,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
       // the day is taken when it is said: a folder that comes at noon is named at the next start
       // >>> RULE: where the day cannot be written down, as on a full disk, this line is lost and never the brief.
       const says = l && await (async () => claimSlot(l.projectId, "newAt", OPEN_GAP_MS, env))().catch((e) => debug("note:", e?.message));
-      return [line, ...(o || []).filter(Boolean).map((p) => `PhD Engineer: ${p.what}. Run phd link --all in ${printable(p.bench)}. It says what to do.`), says && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
+      return [line, unsaved(), ...(o || []).filter(Boolean).map((p) => `PhD Engineer: ${p.what}. Run phd link --all in ${printable(p.bench)}. It says what to do.`), says && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
     };
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return context(event, "", await forPerson());
@@ -291,7 +311,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     const inApp = bench ? app ?? (folder === own ? null : folder) : undefined;
     const r = await api.post("/api/agent/prompt", { projectId, sessionId: sessionId ?? undefined, prompt, deviceId: cfg.deviceId || undefined, app: inApp });
     const digest = typeof r?.digest === "string" ? r.digest.trim() : "";
-    return digest ? context("UserPromptSubmit", clamp(digest, DIGEST_CAP)) : "";
+    return context("UserPromptSubmit", clamp(digest, DIGEST_CAP), unsaved());
   }
 
   if (!sessionId) return "";

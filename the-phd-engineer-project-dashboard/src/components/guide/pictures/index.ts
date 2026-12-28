@@ -122,6 +122,8 @@ import serviceLaterTable from "./service-later-table.webp";
 import serviceLaterTableDark from "./service-later-table.dark.webp";
 import servicesShare from "./services-share.webp";
 import servicesShareDark from "./services-share.dark.webp";
+import sessionNotSaved from "./session-not-saved.webp";
+import sessionNotSavedDark from "./session-not-saved.dark.webp";
 import sessionRename from "./session-rename.webp";
 import sessionRenameDark from "./session-rename.dark.webp";
 import sessionsFind from "./sessions-find.webp";
@@ -209,6 +211,7 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/service-later-plan.webp": { light: serviceLaterPlan, dark: serviceLaterPlanDark },
   "/guide/service-later-table.webp": { light: serviceLaterTable, dark: serviceLaterTableDark },
   "/guide/services-share.webp": { light: servicesShare, dark: servicesShareDark },
+  "/guide/session-not-saved.webp": { light: sessionNotSaved, dark: sessionNotSavedDark },
   "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
   "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
   "/guide/share-docs.webp": { light: shareDocs, dark: shareDocsDark },

@@ -1,0 +1,8 @@
+$ claude
+
+❯ Which orders are still open?
+
+  ⎿ UserPromptSubmit says: PhD Engineer: this conversation is not
+     saved in the dashboard, because Claude was started in
+     /Users/alex/My product, which has no project. To give that folder
+     one, run phd link --all in it. It shows what it would do first.
