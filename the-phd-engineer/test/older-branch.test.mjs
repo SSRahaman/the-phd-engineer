@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { handleMessage } from "../lib/mcp.mjs";
-import { activeLink } from "../lib/project.mjs";
+import { activeLink, knownLinks } from "../lib/project.mjs";
 import { expectUpload } from "../lib/sessions.mjs";
 import { readState, updateState } from "../lib/state.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
@@ -194,6 +194,9 @@ test("nothing asks Git about a folder that never had a link, and only one that h
     assert.match((await pc.claude("SessionStart", cwd, { source: "startup", slow: noting })).text, /standing brief/);
     assert.equal(existsSync(log) && /for-each-ref/.test(readFileSync(log, "utf8")), asks, cwd);
   }
+  // nor does the note of such a folder count instead: somebody can have taken the link out by hand
+  rmSync(path.join(backend, LINK));
+  assert.deepEqual(knownLinks(readState(pc.env), { url: pc.fake.url }, pc.env, () => false).map((l) => l.root).sort(), [at(), bench].sort());
 });
 
 test("Git that does not answer costs a second at most: the note of this computer counts, and never the folder around", async () => {
@@ -211,6 +214,8 @@ test("Git that does not answer costs a second at most: the note of this computer
   await sleep(300);
   assert.deepEqual([fake.requests.length, fake.prompts.length], [0, 0]);
   const env = { ...pc.env, ...slow }, sessionId = pc.talked(client);
+  assert.match((await runCli(["status"], { env, cwd: client })).stdout, /this folder linked by another branch, and Git did not say in time to which project\n    link +from another branch\./);
+  assert.match((await runCli(["index"], { env, cwd: client })).stderr, /Git did not say in time what the link of this folder names, so nothing was done\n +fix: run the command again/);
   await runCli(["sync"], { env, cwd: at() });
   assert.equal(fake.sessions.get(sessionId), undefined);
   await runCli(["index"], { env, cwd: at() });
