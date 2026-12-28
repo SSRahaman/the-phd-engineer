@@ -128,7 +128,7 @@ To see it in the dashboard, open the project of the master folder and choose **O
 
 **If you forget it**, Claude Code says so when it starts, once a day.
 
-![A line below the word claude says that booking is new in My product and has no project yet](screen%20shots/service-later-line.webp)
+![A line below the word claude says that booking is new in My product and is not linked on this computer yet](screen%20shots/service-later-line.webp)
 
 Until you run the command, Claude works in the new folder with the rules of the master folder. Its cards and notes go to the project of the master folder and stay there. You do not want a project for this folder? Run the command and answer `n`. Then the line does not come back. When you run the command again later, the list shows this folder as **a new project** once more. Before you answer `y`, type its number and then `-` to leave it out.
 

@@ -4,9 +4,9 @@ One module, one job. `bin/cli.mjs` only dispatches into here.
 
 | module | job |
 |---|---|
-| `paths.mjs` | where the agent's and Claude Code's files live (`~/.config/phd`, `~/.claude`) |
+| `paths.mjs` | where the agent's and Claude Code's files live (`~/.config/phd`, `~/.claude`), and how the disk of a Mac spells the name of a folder (`asOnDisk`) |
 | `log.mjs` | terminal output, `redact()` (a token can never be printed), `printable()` (strips terminal control, bidi, line-separator and invisible characters — zero-width space and non-joiner, soft hyphen, word joiner, BOM, tag characters — from anything a server or a file sent; keeps the joiner and variation selectors emoji need), `Fail` (error + exact fix) `terminalJson(value)` is `JSON.stringify` for a terminal: every character `printable()` would strip is written as a JSON escape, so `--json` output hides nothing and parses to the same value. |
-| `args.mjs` | argv parser — an unknown flag is an error |
+| `args.mjs` | argv parser — an unknown flag is an error, and an option is never the value of the one before it |
 | `config.mjs` | `config.json` (0600): url, token, deviceId, deviceName; `PHD_URL` / `PHD_TOKEN`; legacy sources in the home folder (never a file in the working tree). A stored token goes only to the dashboard it was issued for: `PHD_URL` naming another one gets no token unless `PHD_TOKEN` is set too |
 | `state.mjs`, `lock.mjs` | `state.json` (sync offsets, stamps, which sessions still wait to be sent — a cache, never the truth) and lock files with a stale timeout |
 | `api.mjs` | the HTTPS client: bearer header, a timeout on every request, deadline-aware for hooks; the server's error sentences are shown only through `printable()`; `explain` puts any failure into words, also a folder that may not be written or a full disk (`fromDisk`); `bytes` sends a Buffer as it is (`application/octet-stream`). **RULE:** an answer that breaks off is a failed request, never an empty answer, and never a refusal without words; a read is asked for once more by itself, and so is what a caller marks `repeat` because the dashboard compares it. `ApiError.neverLeft` says that the dashboard has surely not seen the request |

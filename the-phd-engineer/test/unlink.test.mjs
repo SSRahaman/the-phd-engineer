@@ -538,7 +538,7 @@ test("a folder that was taken out stays out, until its number is typed in phd li
   assert.match(look.stdout, out);
   assert.match(look.stdout, /\n {2}website: to link it again, type its number in phd link --all\.\n[\s\S]*Everything else is linked already\. Nothing was changed\./);
   for (let i = 0; i < 2; i++) assert.match((await phd(top, "link", "--all", "--yes")).stdout, out, `run ${i + 1}: it is not forgotten`);
-  for (const [cwd, ...words] of [[top, "status"], [top, "doctor"], [folder("website"), "status"]]) assert.doesNotMatch((await phd(cwd, ...words)).stdout, /website is new|has no project/, words.join());
+  for (const [cwd, ...words] of [[top, "status"], [top, "doctor"], [folder("website"), "status"]]) assert.doesNotMatch((await phd(cwd, ...words)).stdout, /website is new|is not linked on this computer yet/, words.join());
   const start = await runCli(["hook", "SessionStart"], { env, cwd: top, input: JSON.stringify({ hook_event_name: "SessionStart", session_id: "s_unlink_0001", cwd: top, source: "startup" }) });
   assert.doesNotMatch(start.stdout, /website is new/);
   assert.deepEqual([web.groupId, existsSync(path.join(folder("website"), ".phd.json"))], [null, false]);

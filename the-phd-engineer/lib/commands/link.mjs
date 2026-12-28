@@ -253,7 +253,9 @@ export async function tieFolder({ api, cfg, env, root, project, remoteUrl, git =
   const binding = await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId: project.id, path: root, remoteUrl });
   rememberLink(env, { root, projectId: project.id, url: cfg.url });
   updateState((s) => {
-    if (s.links?.[root]) Object.assign(s.links[root], { posted: true, byHand: true });      // `byHand`: no session takes the place of this folder (`placeOf` in lib/project.mjs)
+    // `byHand`: a worktree in which a person ran this has the place (`placeOf` in lib/project.mjs), and the repository's own folder does not take it
+    // back. It holds nothing against another clone. The first session there takes the place, until a person runs this in the right one again.
+    if (s.links?.[root]) Object.assign(s.links[root], { posted: true, byHand: true });
     for (const [at, l] of Object.entries(s.links ?? {})) if (at !== root && l.projectId === project.id) delete l.byHand;      // the last word of the person counts
     Object.assign(projectState(s, project.id), { name: project.name, ref: project.ref, frappeApp: project.frappeApp ?? null });
   }, env);

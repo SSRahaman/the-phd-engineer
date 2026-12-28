@@ -59,7 +59,7 @@
  * UserPromptSubmit, which runs at every prompt, never loads it.
  */
 import { spawn } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { ApiError, explain, GONE, hopeless, isGone, isPaused } from "./api.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
@@ -70,7 +70,7 @@ import { accountNote, accountsDue, askAccounts, fewAtATime } from "./gitAccount.
 import { debug, debugOn, logTo, printable } from "./log.mjs";
 import { waitLock } from "./lock.mjs";
 import { memoryNote, missingMemory } from "./benchMemory.mjs";
-import { claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
+import { asOnDisk, claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
 import { activeLink, benchScope, forgetLink, knownLinks, placeOf, rememberLink } from "./project.mjs";
 import { pushAppApis, pushGit } from "./push.mjs";
 import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ONCE, waitingSessions } from "./sessions.mjs";
@@ -169,15 +169,6 @@ async function worktreeNote(cwd, placed) {
     return own && sameFolder(own, place) ? `This folder is a second working copy (git worktree) of ${printable(place)}: pages written here reach the dashboard after the merge.` : "";
   } catch (e) { debug("worktree:", e?.message); return ""; }
 }
-
-/**
- * A folder as the disk of a Mac spells it. The Finder stores "é" as two signs, and so does every command in a terminal read it. Claude Code
- * hands a hook the same name with one sign. Taken as it came, the folder had a second entry in state.json, and nothing that a person had
- * answered in the terminal was known here (#card1715). A symbolic link stays what it is.
- */
-const asOnDisk = (dir) => {
-  try { const real = realpathSync.native(dir); return real.normalize("NFC") === dir.normalize("NFC") ? real : dir; } catch { return dir; }
-};
 
 /** The transcript of this session: the path Claude Code gave, else where it would be. */
 function transcriptOf(input, env) {

@@ -12,7 +12,7 @@ import { createApi } from "../lib/api.mjs";
 import { FILE_LIMIT, setupDocs, syncDocs } from "../lib/documentation.mjs";
 import { liveLine, syncProgress, timeLeft } from "../lib/progress.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
-import { CLI, cleanup, makeRepo, runCli, sandbox, until } from "./helpers/fixtures.mjs";
+import { CLI, cleanup, makeRepo, runCli, sandbox, sleep, until } from "./helpers/fixtures.mjs";
 
 const servers = [];
 after(async () => { await Promise.all(servers.map((s) => s.close())); cleanup(); });
@@ -32,7 +32,7 @@ async function project(pages) {
   const api = createApi({ url: fake.url, token: TEST_TOKEN });
   const sync = (o = {}) => syncDocs({ api, cfg: { deviceId: "mac-user", url: fake.url }, env: box.env, root, projectId: "p_shop", retryMs: 1, onProgress: (e) => steps.push(e), ...o });
   const puts = () => fake.requests.filter((r) => r.method === "PUT").map((r) => r.body.path);
-  return { fake, box, root, base, write, steps, sync, puts };
+  return { fake, api, box, root, base, write, steps, sync, puts };
 }
 const last = (steps, name) => steps.filter((s) => s.step === name).at(-1);
 
@@ -109,37 +109,55 @@ test("when the dashboard is gone the run stops soon, and the next one sends only
   assert.ok(t.puts().every((p) => !there.has(p)), "a finished file was sent twice");
 });
 
-/** The end of a run that got no more answers: what it says, and how long that took. */
-async function lost(run) {
-  const from = Date.now();
-  const e = await run.then(() => assert.fail("it must not succeed"), (x) => x);
-  return { e, ms: Date.now() - from, open: (e.issues ?? []).map((i) => i.path).sort() };
+/**
+ * The end of a run that got no more answers: what it says, and how often its limit had to pass. The limit is an hour. It passes at once when
+ * every request under way is one that the dashboard leaves without an answer, so a busy computer never ends a run that still gets answers.
+ */
+async function lost(t) {
+  const HOUR = 3_600_000, { now } = Date, { timeout } = AbortSignal, waiting = new Set();
+  let asking = 0, passed = 0, limits = 0, e = null;
+  const counted = (method) => async (...a) => { asking++; try { return await t.api[method](...a); } finally { asking--; } };
+  Date.now = () => now() + passed;
+  AbortSignal.timeout = () => { const c = new AbortController(); waiting.add(c); return c.signal; };
+  try {
+    t.sync({ api: { ...t.api, get: counted("get"), put: counted("put"), post: counted("post") }, silenceMs: HOUR }).then(() => { e = new Error("it must not succeed"); }, (x) => { e = x; });
+    while (!e) {
+      if (asking && asking === t.fake.hanging) {
+        limits++; passed += HOUR;
+        for (const c of waiting) c.abort(new DOMException("The time is over", "TimeoutError"));
+        waiting.clear();
+      }
+      await sleep(1);
+    }
+  } finally { Date.now = now; AbortSignal.timeout = timeout; }
+  await until(() => !t.fake.hanging);      // the lines are closed, and none of them counts for the next run
+  return { e, limits, open: (e.issues ?? []).map((i) => i.path).sort() };
 }
 
 test("a dashboard that hangs ends the whole run after one limit: what was done, and by name what was not", async () => {
   const t = await project(12);
   t.fake.down = true;
-  const start = await lost(t.sync({ silenceMs: 400 }));
+  const start = await lost(t);
   assert.match(start.e.message, /^The dashboard did not answer \(.*no answer in time\)\. Nothing was changed, here or there$/);
   assert.match(start.e.fix, /run the same command again/);
-  assert.ok(start.ms < 5000, `${start.ms} ms: all tries and the last report share one limit`);
+  assert.equal(start.limits, 1, "all tries and the last report share one limit");
 
   // in the middle of the files
   t.fake.down = false;
   t.fake.hangUp = () => { t.fake.down = t.fake.docs.size >= 5; return false; };
-  const middle = await lost(t.sync({ silenceMs: 400 }));
+  const middle = await lost(t);
   const there = [...t.fake.docs.keys()];
   assert.ok(there.length >= 5 && there.length < 12, `${there.length} arrived`);
   assert.equal(middle.e.message, `The dashboard stopped answering after ${there.length} of 12 files. Done: ${there.length} uploaded`);
   assert.deepEqual(middle.open, Array.from({ length: 12 }, (_, i) => pageName(i)).filter((p) => !there.includes(p)).sort());
-  assert.ok(middle.ms < 5000, `${middle.ms} ms`);
+  assert.equal(middle.limits, 1);
 
   // after the last file
   t.fake.down = false;
   t.fake.hangUp = (r, when) => { t.fake.down = when === "after" && t.fake.docs.size === 12; return false; };
-  const end = await lost(t.sync({ silenceMs: 400 }));
+  const end = await lost(t);
   assert.equal(end.e.message, `The dashboard stopped answering before the last check. Done: ${12 - there.length} uploaded`);
-  assert.deepEqual(end.open, []);
+  assert.deepEqual([end.open, end.limits], [[], 1]);
 
   t.fake.down = false;
   t.fake.hangUp = () => false;
