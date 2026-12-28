@@ -81,7 +81,7 @@ Claude Code makes a second working copy (`git worktree`) by itself, for one bran
 - **Any folder takes it once the other one is gone** from the disk.
 - **`phd docs sync` in a worktree** says that the pages come from the repository's own folder, and to merge the branch first. `phd link` in a worktree inside that folder, where Claude Code makes them, says that there is nothing to do. It used to name `phd link --create`, and the next merge would have moved the whole repository to that new project.
 - **`phd index` in a worktree** says the same about the code index, and so does Claude's tool `phd_index_project` (`pushIndex` in `lib/push.mjs`).
-- **`phd git` and `phd sync` typed in a worktree** send what they find there: the branch for a pull request, and the conversations. The next answer in the repository's own folder sends its state of Git again.
+- **`phd git` and `phd sync` typed in a worktree** send what they find there: the branch for a pull request, and the conversations. The next answer in the repository's own folder sends its state of Git again. A pull request without `head` takes the branch of the newest report, so the description of `phd_git_create_pr` tells Claude to give it in a worktree.
 
 A second computer that downloads a page before its `git pull` can still meet “… would be overwritten by merge”. `git add -A`, `git stash`, the pull and `git stash pop` go past it. Up to agent 0.3.7 the repository's own folder met it after each page that was written in a worktree.
 
