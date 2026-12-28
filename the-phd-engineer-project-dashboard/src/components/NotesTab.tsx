@@ -5,7 +5,7 @@ import { clearDrafts } from "@/lib/drafts";
 import { plural } from "@/lib/fmt";
 import { stripTags } from "@/lib/longText";
 import {
-  type NoteDoc, type NotePage, newPageId, headingOf, isIndexPage, flatPages, resolveIndex, flattenDoc,
+  type NoteDoc, type NotePage, newPageId, headingOf, isIndexPage, flatPages, noteTitle, resolveIndex, flattenDoc,
 } from "@/lib/noteDoc";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
@@ -144,24 +144,27 @@ export function NotesTab({ projectId, defaultApp }: { projectId: string; default
           {begun.map(({ format, words }) => (
             <li key={format} className="row">
               <span className="row-main">
-                <button type="button" className="row-title row-link" autoFocus={left === format} onClick={() => setOpen({ format, note: null })}>{words?.value.title.trim() || "Untitled"}</button>
+                <button type="button" className="row-title row-link" autoFocus={left === format} onClick={() => setOpen({ format, note: null })}>{noteTitle(words?.value.title)}</button>
                 <span className="row-meta"><span>{FORMATS[format]}</span><span>Not saved yet</span></span>
               </span>
             </li>
           ))}
-          {shown.map((n) => (
-            <li key={n.id} className="row">
-              <span className="row-main">
-                <button type="button" className="row-title row-link" autoFocus={left === n.id} onClick={() => setOpen({ format: n.format, note: n })}>{n.title}</button>
-                <NoteMeta note={n} />
-              </span>
-              <span className="row-end is-inline">
-                <a className="icon-btn" href={`/api/notes/${n.id}/docx`} aria-label={`Download ${n.title} as a Word file`}><FileDown size={14} /></a>
-                <button type="button" className="icon-btn" aria-pressed={n.pinned} aria-label={n.pinned ? `Unpin ${n.title}` : `Pin ${n.title}`} onClick={() => void pin(n)}><Pin size={14} /></button>
-                <ConfirmButton className="icon-btn" aria-label={`Delete ${n.title}`} question="Delete this note? It moves to the bin." confirmLabel="Delete" onConfirm={() => void remove(n)}><Trash2 size={14} /></ConfirmButton>
-              </span>
-            </li>
-          ))}
+          {shown.map((n) => {
+            const title = noteTitle(n.title);
+            return (
+              <li key={n.id} className="row">
+                <span className="row-main">
+                  <button type="button" className="row-title row-link" autoFocus={left === n.id} onClick={() => setOpen({ format: n.format, note: n })}>{title}</button>
+                  <NoteMeta note={n} />
+                </span>
+                <span className="row-end is-inline">
+                  <a className="icon-btn" href={`/api/notes/${n.id}/docx`} aria-label={`Download ${title} as a Word file`}><FileDown size={14} /></a>
+                  <button type="button" className="icon-btn" aria-pressed={n.pinned} aria-label={n.pinned ? `Unpin ${title}` : `Pin ${title}`} onClick={() => void pin(n)}><Pin size={14} /></button>
+                  <ConfirmButton className="icon-btn" aria-label={`Delete ${title}`} question="Delete this note? It moves to the bin." confirmLabel="Delete" onConfirm={() => void remove(n)}><Trash2 size={14} /></ConfirmButton>
+                </span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 /*
   What is stored of a note that is created (app/api/projects/[id]/notes). A save over a newer one is in
@@ -9,6 +10,7 @@ process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_MODE = "local";
 delete process.env.PHD_AUTH;
 const { getStore, resetStores } = await import("../src/lib/store");
+const { noteTitle } = await import("../src/lib/noteDoc");
 const { POST } = await import("../src/app/api/projects/[id]/notes/route");
 const { PATCH } = await import("../src/app/api/notes/[id]/route");
 after(() => resetStores());
@@ -50,4 +52,13 @@ test("a note sent without a text is stored with an empty one, as by the release 
     const kept = await send(PATCH, "PATCH", body.id, { content: null, title: null, tags: ["x"] });
     assert.deepEqual([kept.status, kept.body.title, kept.body.content, kept.body.tags], [200, "Only a title", "", ["x"]], format);
   }
+});
+
+test("a note whose title was emptied is called Untitled in the list, on its buttons too (#card1720)", async () => {
+  for (const [title, shown] of [["", "Untitled"], [" \n ", "Untitled"], [undefined, "Untitled"], ["Plan", "Plan"]]) assert.equal(noteTitle(title), shown);
+  const { body } = await send(POST, "POST", project.id, { title: "Plan", content: "Words", format: "md" });
+  assert.equal(noteTitle((await send(PATCH, "PATCH", body.id, { title: "" })).body.title), "Untitled", "an editor saves an emptied title");
+  const rows = readFileSync(new URL("../src/components/NotesTab.tsx", import.meta.url), "utf8").split('<ul className="list card">')[1].split("</ul>")[0];
+  assert.match(rows, /const title = noteTitle\(n\.title\);/);
+  assert.doesNotMatch(rows.replace("noteTitle(n.title)", ""), /n\.title/, "the row, Download, Pin and Delete say the same");
 });
