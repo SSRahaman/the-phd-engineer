@@ -62,6 +62,9 @@ switched off, so the shell watches for it (`watchFocus` in `keepFocus.ts`, #card
 | It is gone, as after **Restore** in the Bin | The next control of its row, else of the row below or above. Never of another panel |
 | The person went on meanwhile, with Tab or the mouse | Whatever they chose |
 
+A list that is closed gets the focus on its heading (`summary`): Chrome refuses it to what is inside. Before that was known, the
+keyboard was on nothing after the last entry of Memory was removed.
+
 `keepFocus(el)` does the same for a button that is new on the page: `ConfirmButton` after its question, and whatever opened a dialog.
 While nothing waits, only the attribute `disabled` is watched. On a board with 300 cards that is nine short calls for a search, three
 refreshes and an opened card (measured on 28 December 2026).

@@ -3,18 +3,18 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { CONTROL, EDGE, keepFocus, watchFocus } from "../src/components/ui/keepFocus";
 
-/** One element, with what `keepFocus.ts` asks of it. `kind` says whether it is a control, an edge or only a box. */
+/** One element, with what `keepFocus.ts` asks of it. `kind` says whether it is a control, the heading of a list that opens, an edge or only a box. */
 class El {
   parentElement: El | null = null;
   children: El[] = [];
   off = false;
   tabIndex = 0;
   name: string;
-  kind: "control" | "edge" | "box";
+  kind: "control" | "summary" | "edge" | "box";
   constructor(name: string, kind: El["kind"] = "box", ...children: El[]) { this.name = name; this.kind = kind; this.add(...children); }
   add(...children: El[]) { for (const c of children) { c.parentElement = this; this.children.push(c); } return this; }
   get isConnected(): boolean { return this === body || !!this.parentElement?.isConnected; }
-  matches(what: string): boolean { return what === ":disabled" ? this.off : what === CONTROL ? this.kind === "control" : what === EDGE && this.kind === "edge"; }
+  matches(what: string): boolean { return what === ":disabled" ? this.off : what === CONTROL ? this.kind === "control" || (this.kind === "summary" && CONTROL.includes("summary")) : what === EDGE && this.kind === "edge"; }
   querySelector(what: string): El | null { for (const c of this.children) { const hit = c.matches(what) ? c : c.querySelector(what); if (hit) return hit; } return null; }
   #next(step: number): El | null { return this.parentElement?.children[this.parentElement.children.indexOf(this) + step] ?? null; }
   get nextElementSibling(): El | null { return this.#next(1); }
@@ -88,6 +88,14 @@ test("a control that is off or not on the screen is passed over", () => {
   const b = find("Restore 1"); find("Delete 1").off = true; find("Open 1").tabIndex = -1; find("Open 2").getClientRects = () => [];
   b.focus(); set(true, b); takeAway(b);
   assert.equal(active.name, "Open 3");
+});
+
+test("a closed list beside it gets the focus on its heading: Chrome gives what is inside a place, and refuses it the focus", () => {
+  const inside = button("Restore old"); inside.focus = () => {};
+  const list = find("Open 1").parentElement!.parentElement!, b = find("Delete 1");
+  list.parentElement!.add(new El("details", "box", new El("Removed (1)", "summary"), inside));
+  b.focus(); set(true, b); takeAway(list);
+  assert.equal(active.name, "Removed (1)");
 });
 
 test("the row may go a moment after the button was switched on again", () => {
