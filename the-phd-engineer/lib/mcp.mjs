@@ -126,7 +126,7 @@ async function callLocal(name, args, { env, cwd }) {
     }
     if (name === "phd_git_sync") {
       const r = await pushGit({ api, cfg: live, env, root: link.root, projectId: link.project, fetch: args.fetch === true });
-      return text({ ok: true, ...(args.fetch ? {documentation:REMINDER}:{}), at: r.at, ...(r.kept ? { kept: r.kept } : {}), repos: r.repos.map((g) => g.elsewhere ? { app: g.app, elsewhere: true } : ({ app: g.app, branch: g.branch, detached: g.detached, ahead: g.ahead, behind: g.behind, changed: g.changedCount, fetchedAt: g.fetchedAt, ...(g.fetchError ? { fetchError: g.fetchError } : {}) })) });
+      return text({ ok: true, ...(args.fetch ? {documentation:REMINDER}:{}), at: r.at, ...(r.kept ? { kept: r.kept } : {}), ...(r.leftOut.length ? { leftOut: r.leftOut } : {}), repos: r.repos.map((g) => g.elsewhere ? { app: g.app, elsewhere: true } : ({ app: g.app, branch: g.branch, detached: g.detached, ahead: g.ahead, behind: g.behind, changed: g.changedCount, fetchedAt: g.fetchedAt, ...(g.fetchError ? { fetchError: g.fetchError } : {}) })) });
     }
     const one = args.session ? findTranscript(env, args.session) : null;
     if (args.session && !one) return text(`Session ${shown(args.session)} is not on this computer, so nothing was sent. Leave session out to send every session of this project. A session of another computer is sent from there.`, true);

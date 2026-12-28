@@ -213,6 +213,16 @@ test("an app that is only remembered and is gone is no fault: the index falls ba
   assert.equal(index().root, bench);
 });
 
+test("of a bench with more than 40 apps phd git and Claude's tool say how many are in the report, and which are not (#card1797)", async () => {
+  const { bench, env, run, project } = await linkedBench("Very many apps");
+  for (let i = 1; i <= 42; i++) writeTree(path.join(bench, "apps", `z${String(i).padStart(2, "0")}`), { ".git/HEAD": "" });
+  const said = "40 of 45 apps were sent, the most that the dashboard takes of one bench. Not sent: z38, z39, z40, z41 and z42";
+  assert.ok((await run("git")).includes(`\n    ${said}\n`));
+  assert.equal(fake.git.get(project.id).at(-1).repos.length, 40);
+  const { result } = await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_git_sync" } }, { env: { ...env, CLAUDE_PROJECT_DIR: bench }, cwd: bench });
+  assert.deepEqual(JSON.parse(result.content[0].text).leftOut, [said]);
+});
+
 test("an app that is linked to another dashboard keeps its commits and its changed files for that one (#card1715)", async () => {
   const { bench, run, project } = await linkedBench("Bench with a client's app"), app = path.join(bench, "apps", "sales_app"), last = () => fake.git.get(project.id).at(-1).repos;
   writeTree(app, { "sales_app/hooks.py": "app_name = 'sales_app'\nsecret_plan = 1\n", ".phd.json": JSON.stringify({ project: "p_other", url: fake.url }) });

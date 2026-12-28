@@ -112,6 +112,17 @@ test("what is wrong in .phd-features.json is said with its line, and the index g
   assert.deepEqual((await buildProjectIndex(writeTree(tempDir("phd-feat-"), PROJECT))).leftOut, [], "no such file is no fault");
 });
 
+test("documents and folders that a large project has too many of are counted, and that is said (#card1797)", async () => {
+  const files = {};
+  for (let i = 0; i < 503; i++) files[`notes/n${i}.md`] = "x";
+  for (let i = 0; i < 202; i++) files[`src/part${i}/a.js`] = "x\n";
+  const root = writeTree(tempDir("phd-large-"), files), { index, leftOut } = await buildProjectIndex(root);
+  assert.deepEqual([index.docs.files.length, index.docs.undocumentedDirs.length], [500, 200]);
+  assert.deepEqual(leftOut, ["The index names 500 of 503 documents and 200 of 202 folders without a README"]);
+  writeTree(root, { "src/part0/README.md": "x", "src/part1/README.md": "x" });
+  assert.deepEqual((await buildProjectIndex(root)).leftOut, ["The index names 500 of 505 documents"]);
+});
+
 test("a Frappe bench: apps, core flag from the remote, sanitised remotes, modules, sites", async () => {
   const bench = writeTree(tempDir("phd-bench-"), {
     "Procfile": "web: bench serve\n",

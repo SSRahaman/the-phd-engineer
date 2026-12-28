@@ -20,7 +20,7 @@ import { rustContext, rustFeatures, scanRust } from "./rust.mjs";
  */
 export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], from = "", isApart = null, onPhase = () => {} } = {}) {
   onPhase("walking files");
-  const { dirTree, fullTree, sourceFiles, docs, cargoManifests, manifests, apart, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs, from, isApart, wantManifest: manifestWanted() });
+  const { dirTree, fullTree, sourceFiles, docs, found, cargoManifests, manifests, apart, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs, from, isApart, wantManifest: manifestWanted() });
 
   onPhase("reading manifests");
   const rust = scanRust(rootAbs, cargoManifests);
@@ -40,6 +40,9 @@ export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], fr
   const usable = cache?.fingerprint === fingerprint && cache.files ? cache.files : {};
   const { graph, cache: files } = await buildDepGraph(sourceFiles, features, usable, { rust: rustContext(rust?.crates) });
 
+  const part = (some, all, what) => some.length < all ? [`${some.length} of ${all} ${what}`] : [];
+  const lists = [...part(docs.files, found.documents, "documents"), ...part(docs.undocumentedDirs, found.undocumented, "folders without a README")];
+  if (lists.length) leftOut.push(`The index names ${lists.join(" and ")}`);
   return {
     index: { sizeBytes, fileCount, techStack, dirTree, features, libraries, docs, depGraph: graph },
     rust: rust?.facet ?? null,

@@ -67,15 +67,16 @@ export const LANG_EXT = {
  *   `wantManifest` says which entries stack detection wants to hear about; the index hands in the
  *   registry's rule (`manifestWanted()` in lib/stacks.mjs), so a marker a new row asks for is kept
  *   with no change here.
- * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, cargoManifests: string[], manifests: string[], apart: string[], sizeBytes: number, fileCount: number }>}
+ * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, found: { documents: number, undocumented: number }, cargoManifests: string[], manifests: string[], apart: string[], sizeBytes: number, fileCount: number }>}
  *   `dirTree` is pruned for storage; `fullTree` is the complete one (feature derivation needs
  *   the real children, not the 60 biggest). Paths are repo-relative with forward slashes.
  *   `manifests` holds at most MAX_STACK_MANIFESTS paths, the shallowest first.
+ *   `found` counts what `docs` has no room for too, so a person hears that it is not all (#card1797).
  */
 export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart = null, wantManifest = anyManifest } = {}) {
   const ctx = {
     languages: new Map(), incomplete: false,
-    files: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs), from, isApart, apart: [],
+    files: 0, documents: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs), from, isApart, apart: [],
     want: typeof wantManifest === "function" ? wantManifest : anyManifest,
     top: real(rootAbs), git: real((await gitDirs(rootAbs)).shared),
     /*
@@ -87,13 +88,14 @@ export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart =
     stack: Array.from({ length: MANIFEST_DEPTH + 1 }, () => []),
   };
   const root = await walk(path.join(rootAbs, from), path.basename(rootAbs) || rootAbs, from, 0, ctx);
+  const found = { documents: ctx.documents, undocumented: ctx.docs.undocumentedDirs.length };
   ctx.docs.files = ctx.docs.files.slice(0, MAX_DOC_FILES).sort();
   ctx.docs.undocumentedDirs = ctx.docs.undocumentedDirs.slice(0, MAX_UNDOCUMENTED);
   const manifests = ctx.stack.flat().slice(0, MAX_STACK_MANIFESTS);
   const dirTree = prune(root, 0);
   dirTree.languages = [...ctx.languages.values()].sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name));
   if (ctx.incomplete) dirTree.languagesPartial = true;
-  return { dirTree, fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, cargoManifests: ctx.cargo, manifests, apart: ctx.apart, sizeBytes: root.size, fileCount: root.files };
+  return { dirTree, fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, found, cargoManifests: ctx.cargo, manifests, apart: ctx.apart, sizeBytes: root.size, fileCount: root.files };
 }
 
 const real = (dir) => { try { return realpathSync.native(dir); } catch { return dir; } };
@@ -144,7 +146,7 @@ async function walk(abs, name, rel, depth, ctx) {
       const lower = e.name.toLowerCase();
       const fileRel = rel ? `${rel}/${e.name}` : e.name;
       if (lower === "readme.md") hasReadme = true;
-      if (lower.endsWith(".md") && ctx.docs.files.length < MAX_DOC_FILES) ctx.docs.files.push(fileRel);
+      if (lower.endsWith(".md") && ++ctx.documents <= MAX_DOC_FILES) ctx.docs.files.push(fileRel);
       if (e.name === "Cargo.toml" && ctx.cargo.length < MAX_MANIFESTS) ctx.cargo.push(fileRel);
       noteManifest(ctx, e.name, fileRel, false, depth);
       const fileAbs = path.join(abs, e.name);

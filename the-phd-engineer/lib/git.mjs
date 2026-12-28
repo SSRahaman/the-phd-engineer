@@ -399,9 +399,10 @@ export async function repoState(dir, { app = null, fetch = false, elsewhere = fa
  * @param {{ root: string, bench?: string | null, frappeApp?: string | null, fetch?: boolean, elsewhere?: (dir: string) => boolean }} where
  *   `bench` set → one entry per app under `<bench>/apps` that is a git repo (the project's own app first), without its worktrees;
  *   otherwise the single repository at `root`.
+ * @returns {Promise<{ repos: object[], left: string[] }>}  `left`: the apps that the report has no room for
  */
 export async function projectRepos({ root, bench = null, frappeApp = null, fetch = false, elsewhere = () => false }) {
-  if (!bench) return [await repoState(root, { fetch })];
+  if (!bench) return { repos: [await repoState(root, { fetch })], left: [] };
   let names = [];
   try {
     names = readdirSync(path.join(bench, "apps"), { withFileTypes: true })
@@ -410,14 +411,13 @@ export async function projectRepos({ root, bench = null, frappeApp = null, fetch
   } catch { /* no apps/ */ }
   names = await appsAmong(bench, names);
   if (frappeApp && names.includes(frappeApp)) names = [frappeApp, ...names.filter((n) => n !== frappeApp)];
-  names = names.slice(0, MAX_REPOS);
-  const out = new Array(names.length);
+  const left = names.splice(MAX_REPOS), out = new Array(names.length);
   let next = 0;
   // a few at a time: a bench has a dozen apps and each state is ~8 short git calls
   await Promise.all(Array.from({ length: Math.min(4, names.length) }, async () => {
     for (let i = next++; i < names.length; i = next++) { const dir = path.join(bench, "apps", names[i]); out[i] = await repoState(dir, { app: names[i], fetch, elsewhere: elsewhere(dir) }); }
   }));
-  return out;
+  return { repos: out, left };
 }
 
 /** Refuse to publish a different branch, detached checkout or a rolled-back history. */

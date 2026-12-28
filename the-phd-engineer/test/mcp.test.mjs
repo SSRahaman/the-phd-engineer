@@ -2,7 +2,7 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { saveConfig } from "../lib/config.mjs";
@@ -150,6 +150,16 @@ test("a local tool says back an argument that it does not know or cannot use, an
   const [failed, all] = await call("phd_sync_session", { path: null, session: null });
   assert.deepEqual([failed, JSON.parse(all).sessions.map((s) => s.session)], [false, [SESSION_A]]);
   assert.ok(LOCAL_TOOLS.every((t) => t.inputSchema.additionalProperties === false), "and a client that checks for itself knows it before the call");
+});
+
+test("an index over 7 MB goes up with two levels of folders, and Claude hears that it is not all (#card1797)", async () => {
+  // 7,200 folders with long names: what is over 7 MB of an index is its tree
+  const long = (s) => s.padEnd(240, "x");
+  for (let a = 0; a < 2; a++) for (let b = 0; b < 60; b++) for (let c = 0; c < 60; c++) mkdirSync(path.join(repo, long(`a${a}`), long(`b${b}`), long(`c${c}`)), { recursive: true });
+  const { result } = await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_index_project" } }, { env: { ...box.env, CLAUDE_PROJECT_DIR: repo }, cwd: repo });
+  assert.deepEqual(JSON.parse(result.content[0].text).leftOut, ["The index is larger than 7 MB, so it shows the first two levels of folders. Their sizes count everything inside"]);
+  const { dirTree } = fake.index.get("p_shop").index, deep = (n) => n.children.length ? 1 + Math.max(...n.children.map(deep)) : 0;
+  assert.equal(deep(dirTree), 2);
 });
 
 test("dashboard unreachable, token refused, not signed in: the proxy still starts and says what to do", async () => {

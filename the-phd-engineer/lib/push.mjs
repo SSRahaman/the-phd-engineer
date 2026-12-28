@@ -58,6 +58,7 @@ function heardApp(env, projectId, answer) {
 /**
  * `PUT /api/projects/{id}/git/snapshot` — one repo, or one per app when `root` is a bench.
  * `kept`: why nothing changed there, for the person. `root` is one app of the bench that this project is (#card1657).
+ * `leftOut`: the apps that the report had no room for, in a sentence, as in `pushIndex`.
  * `changedOnly` is for a bench that a session in the folder around it looks after: `same`, and no request, when the last report from here
  * said all of this. A report is one row on the server, and that folder has one of its own to send after every answer.
  */
@@ -65,7 +66,7 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   const ctx = await benchContext(root);
   const bench = ctx && ctx.app === null ? ctx.bench : null;
   const frappeApp = projectApp(env, projectId);
-  const repos = await projectRepos({ root, bench, frappeApp, fetch, elsewhere: (dir) => onOtherDashboard(dir, cfg.url) });
+  const { repos, left } = await projectRepos({ root, bench, frappeApp, fetch, elsewhere: (dir) => onOtherDashboard(dir, cfg.url) });
   await fewAtATime(repos.filter((r) => r.isRepo && !r.elsewhere), async (r) => { r.account = await reportedLogin(r); });
   const at = new Date().toISOString();
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
@@ -80,7 +81,8 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   const own = projectApp(env, projectId);
   if (bench && own) repos.sort((a, b) => Number(b.app === own) - Number(a.app === own));
   stamp(env, projectId, "gitPushedAt");
-  return { at, repos, kept: answer?.kept ? `The dashboard keeps its report of the whole bench. Run phd git in ${ctx?.bench ?? "the folder of the bench"}` : null };
+  const leftOut = left.length ? [`${repos.length} of ${repos.length + left.length} apps were sent, the most that the dashboard takes of one bench. Not sent: ${listed(left, 5)}`] : [];
+  return { at, repos, leftOut, kept: answer?.kept ? `The dashboard keeps its report of the whole bench. Run phd git in ${ctx?.bench ?? "the folder of the bench"}` : null };
 }
 
 const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
@@ -181,6 +183,16 @@ export async function pushAppApis({ api, cfg, env = process.env, root, projectId
 }
 
 /**
+ * The index as the dashboard can take it, and what that cost, in a sentence. Its JSON bodies may have 8 MB, and an index that big is all
+ * tree: the sizes of the folders below the second level are in those above.
+ */
+function fitting(index) {
+  if (Buffer.byteLength(JSON.stringify(index)) <= 7_000_000) return { index, tooLarge: [] };
+  const shallow = (n, d) => ({ ...n, children: d >= 2 ? [] : n.children.map((c) => shallow(c, d + 1)) });
+  return { index: { ...index, dirTree: shallow(index.dirTree, 0) }, tooLarge: ["The index is larger than 7 MB, so it shows the first two levels of folders. Their sizes count everything inside"] };
+}
+
+/**
  * Walk the project and `PUT /api/projects/{id}/index`, with the facets that apply
  * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests), and what its Frappe apps offer.
  * `changedOnly` is about that last part alone, as in `pushAppApis`: the worker after an answer has sent it a moment ago (#card1717).
@@ -213,12 +225,7 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   try { mkdirSync(path.dirname(cacheFile), { recursive: true }); writeFileSync(cacheFile, JSON.stringify(built.cache)); } catch { /* a cache is optional */ }
 
   onPhase("sending");
-  let index = built.index;
-  // The server takes JSON bodies up to 8 MB. An index that big is all tree: keep two levels.
-  if (Buffer.byteLength(JSON.stringify(index)) > 7_000_000) {
-    const shallow = (n, d) => ({ ...n, children: d >= 2 ? [] : n.children.map((c) => shallow(c, d + 1)) });
-    index = { ...index, dirTree: shallow(index.dirTree, 0), docs: { files: index.docs.files.slice(0, 500), undocumentedDirs: index.docs.undocumentedDirs.slice(0, 200) } };
-  }
+  const { index, tooLarge } = fitting(built.index);
   // `bench`: asked for in the bench, so an app in `root` is what the person wants to see. Without it the dashboard keeps what it has.
   await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target, ...(t.bench && { bench: t.bench }) }, { timeoutMs });
   sent.push("index");
@@ -231,6 +238,6 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, changedOnly, timeoutMs });
   if (apis.some((a) => !a.failed)) sent.push("app-api");
-  const linked = t.linked ?? [], leftOut = [...built.leftOut, ...linked.map(linkedApp)];
+  const linked = t.linked ?? [], leftOut = [...built.leftOut, ...tooLarge, ...linked.map(linkedApp)];
   return { target: t.target, app: t.app ?? null, linked, apart: built.apart, leftOut, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }
