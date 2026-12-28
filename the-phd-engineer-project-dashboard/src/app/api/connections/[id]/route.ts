@@ -18,7 +18,7 @@ async function edit(req: Request, ctx: Ctx) {
   const b = await readJson<{ role?: unknown; note?: unknown; inbound?: unknown; was?: { role?: string | null; note?: string | null } | null }>(req, { role: 1, note: 1, inbound: 1, was: 1 });
   const wrong = notText(b, "role", "note") ?? wrongWas(b.was, "role", "note") ?? notSwitch("inbound", b.inbound); if (wrong) return wrong;
   const note = cleanText(b.note);
-  const role = cleanText(b.role).trim(), long = tooLong("The note", note, MAX_APP_NOTE) ?? tooLong("The role", role, 80); if (long) return long;
+  const role = cleanText(b.role).trim(), long = tooLong("The note", note, MAX_APP_NOTE) ?? tooLong("The role", role, 200); if (long) return long;
   try {
     const c = await (await getStore()).updateAppConnection(id, {
       ...(b.role !== undefined ? { role: role || null } : {}),

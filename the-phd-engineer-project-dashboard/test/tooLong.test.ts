@@ -41,7 +41,7 @@ const MOST: Record<string, number> = {
   "notes/[id] title": 200, "notes/[id] content": 200_000, "notes/[id] header": 2000, "notes/[id] footer": 2000,
   "projects/[id]/cheatsheets library": 120, "projects/[id]/cheatsheets content": 40_000, "projects/[id]/cheatsheets version": 120,
   "projects/[id]/template before": 100_000, "projects/[id]/template after": 100_000,
-  "projects/[id]/connections role": 80, "projects/[id]/connections note": 4000, "connections/[id] role": 80, "connections/[id] note": 4000,
+  "projects/[id]/connections role": 200, "projects/[id]/connections note": 4000, "connections/[id] role": 200, "connections/[id] note": 4000,
   "projects name": 200, "projects description": 20_000, "projects rootPath": 4096, "projects repoUrl": 2000,
   "projects/[id] name": 200, "projects/[id] description": 20_000, "projects/[id] rootPath": 4096, "projects/[id] benchPath": 4096, "projects/[id] repoUrl": 2000,
   "projects/[id] githubUrl": 2000, "projects/[id] gitlabUrl": 2000, "projects/[id] homepage": 2000, "projects/[id] setupGuide": 20_000,

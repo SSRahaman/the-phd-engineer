@@ -147,7 +147,7 @@ test("connecting projects: what they share was refused, and is sent again withou
   await go(() => get(saying("Connect a project"), "Connect a project").props.onClick());
   const project = () => get((el) => el.props.placeholder === "Choose a project", "the choice").props;
   await go(() => project().onChange("p2"));
-  await go(() => get((el) => el.props.maxLength === 80, "the role").props.onChange(typing("mobile app")));
+  await go(() => get((el) => el.props.maxLength === 200, "the role").props.onChange(typing("mobile app")));
   await go(() => get((el) => el.props.maxLength === 4000, "the note").props.onChange(typing("One sign-in for both.")));
   const LONG_TEXT = "The text is too long: 40,012 characters, and 40,000 is the most. Nothing was saved.";
   server.answer = (method, url) => url === "/api/groups" ? Response.json({ id: "g1" }, { status: 201 }) : url === "/api/groups/g1" ? refuse(413, LONG_TEXT) : Response.json({ ok: true });
@@ -171,7 +171,7 @@ test("connecting a bench: the apps that were refused stay chosen, the others are
   server.lists["/api/projects/p1/services?of=group"] = { rows: [] };
   server.lists["/api/projects/p2/facets/frappe"] = { facet: { apps: [{ name: "stock" }, { name: "sales" }, { name: "wages" }] } };
   server.lists["/api/groups"] = [{ id: "g1", ref: "group1", name: "Shop", description: null, members: [] }];
-  const { find, get, go, leave } = await shown(ui.ConnectionsPanel, { project: { id: "p1", name: "Shop", groupId: "g1", groupRole: "r".repeat(150) }, onUpdate() {} });
+  const { find, get, go, leave } = await shown(ui.ConnectionsPanel, { project: { id: "p1", name: "Shop", groupId: "g1", groupRole: "r".repeat(200) }, onUpdate() {} });
   await go(() => get(saying("Connect a project"), "Connect a project").props.onClick());
   await go(() => get((el) => el.props.placeholder === "Choose a project", "the choice").props.onChange("p2"));
   const apps = () => get((el) => el.props.noun === "apps", "the apps").props;
@@ -180,7 +180,7 @@ test("connecting a bench: the apps that were refused stay chosen, the others are
   server.answer = (_, __, body) => body.app === "sales" ? refuse(409, "These two are connected already.") : body.app === "wages" ? null : Response.json({ ok: true });
   await go(() => get(FORM, "the form").props.onSubmit(submit));
   assert.deepEqual([apps().values, get((el) => el.props.maxLength === 4000, "the note").props.value], [["sales", "wages"], "One price list."]);
-  assert.ok(server.sent.filter((s) => s.body.app).every((s) => s.body.role === undefined), "a connection takes a role of 80 characters. The group has this one whole");
+  assert.ok(server.sent.filter((s) => s.body.app).every((s) => s.body.role === "r".repeat(200)), "the longest role of a project goes to each app whole");
   server.sent = [];
   server.answer = () => Response.json({ ok: true });
   await go(() => get(FORM, "the form").props.onSubmit(submit));
@@ -195,9 +195,9 @@ test("connecting one app: the apps that were refused stay chosen with the role a
   const { find, get, go, leave } = await shown(ui.AppConnectionsPanel, { projectId: "p1", app: "shop" });
   await go(() => get(saying("Connect a project"), "Connect a project").props.onClick());
   await go(() => get((el) => el.props.placeholder === "Choose a project", "the choice").props.onChange("p2"));
-  const now = () => [get((el) => el.props.noun === "apps", "the apps").props.values, get((el) => el.props.maxLength === 80, "the role").props.value, get((el) => el.props.maxLength === 4000, "the note").props.value];
+  const now = () => [get((el) => el.props.noun === "apps", "the apps").props.values, get((el) => el.props.maxLength === 200, "the role").props.value, get((el) => el.props.maxLength === 4000, "the note").props.value];
   await go(() => get((el) => el.props.noun === "apps", "the apps").props.onChange(["stock", "sales", "wages"]));
-  await go(() => get((el) => el.props.maxLength === 80, "the role").props.onChange(typing("warehouse")));
+  await go(() => get((el) => el.props.maxLength === 200, "the role").props.onChange(typing("warehouse")));
   await go(() => get((el) => el.props.maxLength === 4000, "the note").props.onChange(typing("One price list.")));
   server.answer = (_, __, body) => body.connectedApp === "sales" ? refuse(409, "These two are connected already.") : Response.json({ ok: true });
   await go(() => get(FORM, "the form").props.onSubmit(submit));

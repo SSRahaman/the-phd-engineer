@@ -47,7 +47,7 @@ async function add(req: Request, ctx: Ctx) {
 
   const note = cleanText(b.note);
   const role = b.role?.trim() || null, appRole = b.appRole?.trim() || null;
-  const long = tooLong("The note", note, MAX_APP_NOTE) ?? tooLong("The role", role, 80) ?? tooLong("The role of the app", appRole, 80); if (long) return long;
+  const long = tooLong("The note", note, MAX_APP_NOTE) ?? tooLong("The role", role, 200) ?? tooLong("The role of the app", appRole, 200); if (long) return long;
 
   const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);

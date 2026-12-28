@@ -168,7 +168,7 @@ test("the limit that a schema names is the limit of the route: one letter more i
   };
   const TOO_LONG = /too long|too many|is the most|at most/i;
   // These must name something that is there, or have a form of their own. Such a value is refused for that, and not for its length.
-  const NAMES = ["app", "connectedApp", "assetId", "brandColor"];
+  const NAMES = ["app", "connectedApp", "assetId"];
   // A tool that replaces a text asks first which text Claude has read, and names it in the answer.
   const sent = async (name: string, args: Record<string, unknown>) => {
     const a = await claude(name, args), asks = /\b(textVersion|bodyVersion) "([0-9a-f]{12})"/.exec(a.text);

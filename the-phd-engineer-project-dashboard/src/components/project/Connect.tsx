@@ -109,7 +109,7 @@ export function ConnectionRow({ id, role, note, projectId, onSaved, onStale, onR
         {!editing ? shared : (
           <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); void save(); }}>
             {edit.changed && <OtherText what="this connection" onKeep={edit.keep} onUse={close}>{role && <p>{role}</p>}{shared}</OtherText>}
-            <Field label="Role" hint={`What ${name} is. For example: backend, mobile app, cloud service.`}><input className="input" autoFocus={open} maxLength={80} value={edit.value.role} onChange={(e) => { const typed = e.target.value; setOpen(true); edit.type((now) => ({ ...now, role: typed })); }} /></Field>
+            <Field label="Role" hint={`What ${name} is. For example: backend, mobile app, cloud service.`}><input className="input" autoFocus={open} maxLength={200} value={edit.value.role} onChange={(e) => { const typed = e.target.value; setOpen(true); edit.type((now) => ({ ...now, role: typed })); }} /></Field>
             <Field label="What they share"><MarkdownEditor rows={3} projectId={projectId} value={edit.value.note} onChange={(typed) => { setOpen(true); edit.type((now) => ({ ...now, note: typed })); }} /></Field>
             <div className="cluster">
               <button type="submit" className="btn btn-primary" disabled={busy || edit.changed}>Save connection</button>

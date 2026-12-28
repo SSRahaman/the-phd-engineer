@@ -646,7 +646,7 @@ export function buildTools(via: Via): McpTool[] {
       inputSchema: schema({
         projectId: PROJECT, textVersion: s.str("needed with `description`, `setupGuide`, `aiPhilosophy` or `uiPhilosophy`: the textVersion of the project you read (phd_get_project)"), name: s.text("new name", 200), description: s.text("what the codebase is", 20_000), repoUrl: address("git repository URL"),
         homepage: address("where the product runs"), setupGuide: s.text("how to set the project up (markdown)", 20_000), framework: s.str("one or more comma-separated technology IDs such as frappe,python"),
-        aiPhilosophy: s.text("how Claude should work on this project", 20_000), uiPhilosophy: s.text("the look and feel to keep to", 20_000), brandColor: s.text("hex colour, like #2f6fed", 9),
+        aiPhilosophy: s.text("how Claude should work on this project", 20_000), uiPhilosophy: s.text("the look and feel to keep to", 20_000), brandColor: s.str("hex colour, like #2f6fed"),
       }, ["projectId"]),
       run: async (a) => {
         const id = await pid(a);
@@ -987,7 +987,7 @@ export function buildTools(via: Via): McpTool[] {
       description: "Frappe bench projects only: record that one app of the bench works with another project (and, when that project is a bench too, which of its apps). `role` says what the other one is to this app, `appRole` what this app is to the other one; `note` says what they share. The connection then travels with every brief.",
       inputSchema: schema({
         projectId: PROJECT, app: s.text("the app of this bench", 120), connectedId: s.str("the other project's id or ref"),
-        connectedApp: s.text("the app of the other bench, when it is one", 120), role: s.text("what the other project is to this app, e.g. \"mobile app\"", 80), appRole: s.text("what this app is to the other project, e.g. \"backend\"", 80), note: s.text("what they share", 4000),
+        connectedApp: s.text("the app of the other bench, when it is one", 120), role: s.text("what the other project is to this app, e.g. \"mobile app\"", 200), appRole: s.text("what this app is to the other project, e.g. \"backend\"", 200), note: s.text("what they share", 4000),
       }, ["projectId", "app", "connectedId"]),
       run: async (a) => {
         const id = await pid(a);

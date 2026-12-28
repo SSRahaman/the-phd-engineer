@@ -112,10 +112,8 @@ export function ConnectionsPanel({ project, onUpdate }: {
       const joined = await send("PATCH", `/api/projects/${picked.id}`, { groupId, groupRole: role, groupAppRef: form.apps.length === 1 ? form.apps[0] : "" });
       if (!joined.ok) return stop(joined);
     }
-    // The role of a project takes more than the 80 characters that a connection takes. The group has it whole.
-    const own = project.groupRole && project.groupRole.length <= 80 ? project.groupRole : undefined;
     const { left: apps, why } = await connectEach(form.apps, (app) => app, (app) =>
-      send("POST", `/api/projects/${picked.id}/connections`, { app, connectedId: project.id, role: own, appRole: role || undefined, note: note || undefined }));
+      send("POST", `/api/projects/${picked.id}/connections`, { app, connectedId: project.id, role: project.groupRole || undefined, appRole: role || undefined, note: note || undefined }));
     // >>> With no app chosen there is no app row to carry the note, so it becomes a line in the text of the group.
     const text = form.apps.length === 0 && note ? await addToText(groupId, `- **${picked.name}**: ${note}`) : null;
     reloadAll();
@@ -202,7 +200,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
             )}
             {!form.joined && (
               <Field label="Its role" hint="Optional. What the project you choose is. For example: backend, mobile app, cloud service.">
-                <input className="input" maxLength={80} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
+                <input className="input" maxLength={200} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
               </Field>
             )}
             <Field label="What they share" hint="Optional. Claude reads this before changing anything that crosses the boundary.">

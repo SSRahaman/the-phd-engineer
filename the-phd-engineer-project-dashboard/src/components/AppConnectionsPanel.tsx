@@ -133,7 +133,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
               </Field>
             )}
             <Field label="Its role" hint="Optional. What the project you choose is to this app. For example: cloud service, mobile app, shared backend.">
-              <input className="input" maxLength={80} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
+              <input className="input" maxLength={200} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
             </Field>
             <Field label="What they share" hint="Optional. Claude reads this before changing anything that crosses the boundary.">
               <input className="input" maxLength={4000} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
