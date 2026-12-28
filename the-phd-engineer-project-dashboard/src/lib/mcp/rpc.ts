@@ -433,8 +433,10 @@ function fitted(prop: Prop, value: unknown, at: string): unknown {
   return fields(prop, value as Record<string, unknown>, `\`${at}\``, `${at}.`);
 }
 
-/** A name that somebody sent, for a sentence. A text in its place is not repeated, and a long one is cut. */
-const nameOf = (key: string): string | undefined => (/^[\w.-]+$/.test(key) ? (key.length > 60 ? `${key.slice(0, 60)}…` : key) : undefined);
+/** What was sent as an id, a ref or a title, for a sentence that repeats it. A whole text can stand in its place. */
+export const short = (value: string): string => (value.length > 60 ? `${value.slice(0, 60)}…` : value);
+/** The name of a field that was sent, for a sentence. A text in its place is not repeated. */
+const nameOf = (key: string): string | undefined => (/^[\w.-]+$/.test(key) ? short(key) : undefined);
 
 /**
  * The fields of an object, each as the schema says it. `whose` takes them, and `before` stands before their names.
