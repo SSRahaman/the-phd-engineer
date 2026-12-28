@@ -224,6 +224,7 @@ test("an open page that saves for a project in the Bin, or for one that is gone,
 });
 
 test("no address stores anything for a project that was deleted for good", async () => {
+  const there = await makeProject(), { id: picture } = await store.upsertAsset({ projectId: there.id, folder: "icons", name: "logo.png", key: "logo", contentType: "image/png", size: 1 });
   // What to send to each address under a project, and what it answers for one that is there and for one that is gone.
   const saves: Record<string, [body: object | string, there: number, gone: number]> = {
     "PATCH ": [{ name: "Late" }, 200, 404],
@@ -240,10 +241,10 @@ test("no address stores anything for a project that was deleted for good", async
     "POST git": [{ action: "late" }, 400, 404],
     "PUT git/account": [{ app: null, repoUrl: "https://github.com/demo-work/late", forgeCredentialId: null }, 200, 404],
     "PUT git/snapshot": [{ deviceId: DEVICE, repos: [] }, 200, 404],
-    "POST icons": [{ scope: "module", key: "late", assetId: "a1" }, 201, 404],
+    "POST icons": [{ scope: "module", key: "late", assetId: picture }, 201, 404],
     "PUT index": [{ index: { dirTree: { name: "late", children: [] } } }, 200, 404],
     "POST log": [{ action: "late" }, 201, 404],
-    "POST logo": [{ assetId: "a1" }, 200, 404],
+    "POST logo": [{ assetId: picture }, 200, 404],
     "POST memory": [{ content: "late" }, 201, 404],
     "POST notes": [{ title: "Late" }, 201, 404],
     "POST palette": [{ palette: [] }, 200, 404],
@@ -268,7 +269,6 @@ test("no address stores anything for a project that was deleted for good", async
 
   const lane = (boardId: string) => lanesRoute.POST(new Request("http://localhost/api/columns", { method: "POST", headers: PAGE, body: JSON.stringify({ title: "Late", boardId }) }));
 
-  const there = await makeProject();
   for (const save of Object.keys(saves)) assert.equal((await send(save, there.id)).status, saves[save][1], save);
   assert.deepEqual([(await board(there.id)).status, (await lane((await store.listBoards(there.id))[0].id)).status], [201, 201]);
 
