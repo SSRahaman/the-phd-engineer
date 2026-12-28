@@ -81,6 +81,25 @@ phd link --all              # shows the plan, asks, and does it
 Nothing is committed for you. A folder without a repository of its own is left out and named, and so is one that lies more
 than three folders below this one.
 
+### Take out what was linked by mistake — `phd unlink`
+
+```sh
+phd unlink --check          # shows what is linked and what would happen, and changes nothing
+phd unlink                  # asks which folders, asks what happens with their projects, shows the plan, and does it
+```
+
+- In the folder of a product you choose from the list. In any other linked folder it is about that one. You can also name
+  them: `phd unlink "old website" playground`.
+- The project moves to the Bin for 30 days (`--bin`), or it stays and is not connected with the others any more (`--keep`),
+  or nothing changes in the dashboard and only this computer lets go of the folder (`--here`).
+- **A project with work in it never goes to the Bin from here,** nor one that another computer has linked. `phd` says why.
+  To delete it, open **Projects** in the dashboard.
+- Your files stay as they are. Only what `phd` wrote goes: `.phd.json`, `.phd/SOP.md`, its lines in `CLAUDE.md` and empty
+  folders of `phd documentation`. The Git repository and `.gitignore` stay too.
+- It stays taken out: `phd link --all` leaves the folder out and says when you took it out. Type its number there to link it
+  again.
+- For scripts, `--yes` does it without a question, together with one of the three answers.
+
 ## What stays up to date by itself
 
 You link a folder once. After that `phd` compares what the dashboard has with what is there, at the start of a session, after
