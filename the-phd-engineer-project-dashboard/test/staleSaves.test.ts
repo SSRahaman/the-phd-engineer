@@ -212,6 +212,17 @@ const others: [string, () => Promise<{ first: string; save: Save; there: () => P
     const there = async () => (await store.listAppConnections(from.id))[0].note ?? "";
     return { first: "", there, save: (note, was) => saver(PATCH, id)({ role: "Phone app", note, ...(was === undefined ? {} : { was: { role: was ? "Phone app" : "", note: was } }) }) };
   }],
+  ["tags of a file (#card1801)", async () => {
+    const { PATCH } = await import("../src/app/api/assets/[id]/route"), store = await getStore();
+    const { id: projectId } = await store.createProject({ name: "Pictures", slug: "pictures" });
+    const { id } = await store.upsertAsset({ projectId, folder: "assets", name: "logo.png", key: "k1", contentType: "image/png", size: 1 });
+    return { first: "", there: async () => (await store.getAsset(id))!.tags.join(), save: (tag, was) => saver(PATCH, id)({ tags: [tag], ...(was === undefined ? {} : { tagsWas: was ? [was] : [] }) }) };
+  }],
+  ["colours of a project (#card1801)", async () => {
+    const { POST } = await import("../src/app/api/projects/[id]/palette/route"), store = await getStore();
+    const { id } = await store.createProject({ name: "Colours", slug: "colours" }), one = (name: string) => [{ name: name.slice(0, 40), color: "#2f6fed" }];
+    return { first: "", there: async () => (await store.getProject(id))!.palette[0]?.name ?? "", save: (name, was) => saver(POST, id, "POST")({ palette: one(name), ...(was === undefined ? {} : { was: was ? one(was) : [] }) }) };
+  }],
 ];
 for (const [what, make] of others) {
   test(`the ${what}: not replaced by a save that began from an older text`, async () => {
@@ -223,7 +234,7 @@ for (const [what, make] of others) {
     assert.match(late.body.error ?? "", /changed/);
     assert.equal(await there(), "mine");
     assert.ok((await save("both", "mine")).status < 300);
-    assert.ok((await save("from Claude or an older tab, which name no text")).status < 300);
-    assert.equal(await there(), "from Claude or an older tab, which name no text");
+    assert.ok((await save("from an older tab, which names nothing")).status < 300);
+    assert.equal(await there(), "from an older tab, which names nothing");
   });
 }

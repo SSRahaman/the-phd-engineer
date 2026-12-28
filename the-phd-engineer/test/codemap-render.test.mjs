@@ -183,6 +183,14 @@ test("phd_file_outline: nesting, imports, used by, tests, the doc, pattern-parse
   assert.deepEqual(json.siblings, []);
 });
 
+test("one line, one definition and one match are said as one (#card1801)", () => {
+  const small = E.loadSnapshot({ manifest: fx.manifest, get: (k) => fx.objects[k] || null }), said = (name, args) => E.runTool(name, small, args, ctx).text.split("\n")[1];
+  small.files.find((f) => f.path === "test/api.test.ts").lines = 1;
+  assert.match(said("phd_file_outline", { path: "test/api.test.ts" }), /^test\/api\.test\.ts · typescript · 1 line · 1 definition($| ·)/);
+  assert.equal(said("phd_code_search", { query: "body", max: 1 }), '1 match for "body" in the map (@3f2a9c1d):');
+  assert.match(E.answerPrompt(small, { prompt: "look at test/api.test.ts" }, ctx).text, /\nEDIT test\/api\.test\.ts — 1 line; top: /);
+});
+
 test("phd_related_files: uses, used by, tests, two hops, the doc; empty sections omitted", () => {
   assert.equal(tool("phd_related_files", { path: "src/lib/api.ts" }), lines(
     H,

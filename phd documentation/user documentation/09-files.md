@@ -45,6 +45,7 @@ To stop sharing, open [Access → Guest Portal](https://phd-engineer-32270786284
 3. The names are there at once. Where each file is used can take some seconds more, because the dashboard looks through everything ever written. Meanwhile a line above the list says **Looking up where each file is used**. You can already search, filter and open files.
 4. Open the matching result. **Used in** helps you find where it appears. Choose **Open original** to open the file itself, or download a copy if needed.
 5. Inside a project, choose **Files** in the row below its name. On a phone, swipe that row sideways to find it. **Attachments** has the files added to work, and **Assets** beside it has the logos and icons of the project. A folder that you make there gets a name without spaces: “My pictures” is called “Mypictures”, and a message says so.
+   Has Claude added a label or a colour since you opened the page? Then your next change is not saved at once. A message says “Somebody else changed the tags of this file meanwhile”, and the page shows the present ones. Make your change once more.
 6. A pasted file is listed under the project that uses it. To list it under another one, open the menu with the three dots beside it and choose **Move to a project**. Choose **No project** when it belongs to none, such as a logo for everything. Your choice stays.
 
 For a folder of instructions and examples that Claude should use, follow [Upload a skill](04-skills.md).

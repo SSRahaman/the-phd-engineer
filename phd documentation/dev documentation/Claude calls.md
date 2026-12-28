@@ -51,6 +51,7 @@ The tool looks first. The route compares once more in the write (`fromColumnId`,
 - **A card that is in the new lane already is no fault,** and neither is a text that is there already. The note is kept once, and the order of the lane stays.
 - **An empty place asks for no version,** because there are no words to lose. When Claude names a version and a person has emptied the text since, Claude is told.
 - **A longer list of tags or colours asks for no version,** because nothing of a person goes with it. Only a list that leaves something out does (#card1801).
+- **The page guards Claude's side of it too.** **Files → Assets** can be open for hours and does not hear when Claude adds a tag or a colour. So it says which list it began with. When that is another one by now, nothing is saved, and the page shows the present list with a message (#card1801).
 - **A part of the work prompt that nobody has rewritten** is the dashboard's own text. It counts as empty: the version does not change with it, and the answer says so in place of the text.
 - **A cheatsheet keeps the version of its library** when the call names none. Before, it was lost with every change (#card1797).
 - **Not checked:** title, kind, tags, priority and app of a card; name, addresses, framework and colour of a project; the descriptions of features and an icon. There the last change of Claude's counts. A person's form names all its fields ([Releases](Releases.md)).

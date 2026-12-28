@@ -38,7 +38,9 @@ test("a field that is full says it once, until there is room again", () => {
   field.selectionStart = 290;
   assert.equal(says(), undefined, "it takes the place of what is selected");
   field.selectionStart = 300;
-  assert.match(says("insertLineBreak"), /full/, "and full again");
+  assert.equal(says("insertLineBreak"), undefined, "Enter in a field of one line sends the form, and puts nothing in");
+  assert.match(says(), /full/, "and full again");
+  assert.match(says("insertLineBreak", { ...field, type: "textarea" }), /full/, "in a long text it is one character more");
   assert.equal(says("insertFromPaste", { ...field }), undefined, "a pasted text has its own message");
   assert.equal(says("insertText", { ...field, maxLength: -1 }), undefined, "no limit");
   end();

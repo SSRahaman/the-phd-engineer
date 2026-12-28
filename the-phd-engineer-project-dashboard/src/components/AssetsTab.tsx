@@ -71,11 +71,23 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
     assets.reload();
   }
   /** The list has the answer at once: the next tag goes along with the ones before it. */
-  async function patch(a: Asset, body: Record<string, unknown>): Promise<boolean> {
+  async function patch(a: Asset, body: Record<string, unknown>): Promise<Asset | null> {
     const { data, ...reply } = await request<Asset>("PATCH", `/api/assets/${a.id}`, body);
     if (data) assets.setData((all) => (all ?? []).map((x) => (x.id === data.id ? data : x)));
     else toast(refusal("That was not saved.", { ...reply, data }), "error");
-    return !!data;
+    if (reply.status === 409) assets.reload();     // brings what is there now, for the person to compare
+    return data;
+  }
+  /*
+    >>> WHY: a change sends all tags of the file. So it says which ones it began with, and it waits for the change before it. From a page that
+    was open for long, one new tag took away what Claude had added since, and of two tags taken off quickly the first came back (#card1801).
+  */
+  const tagging = useRef<Record<string, Promise<Asset | null>>>({});
+  function setTags(a: Asset, change: (tags: string[]) => string[]): Promise<Asset | null> {
+    return tagging.current[a.id] = (tagging.current[a.id] ?? Promise.resolve(null)).then((last) => {
+      const { tags } = last && last.updatedAt > a.updatedAt ? last : a;
+      return patch(a, { tags: change(tags), tagsWas: tags });
+    });
   }
   async function remove(a: Asset) {
     if (!(await send(`/api/assets/${a.id}`, "DELETE"))) return;
@@ -96,9 +108,9 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
   async function assign(scope: string, key: string, assetId: string) {
     if (assetId && await send(`${base}/icons`, "POST", { scope, key, assetId })) icons.reload();
   }
-  function addTag(a: Asset, typed: string): boolean | Promise<boolean> {
+  async function addTag(a: Asset, typed: string): Promise<boolean> {
     const tag = typed.toLowerCase();
-    return a.tags.includes(tag) || patch(a, { tags: [...a.tags, tag] });
+    return a.tags.includes(tag) || !!(await setTags(a, (tags) => [...tags, tag]));
   }
 
   const failed = anyFailed(folders, assets);
@@ -141,7 +153,7 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
                 {a.id === logoAssetId && <span><Badge tone="accent">Logo</Badge></span>}
                 <span className="cluster">
                   {a.tags.map((t) => (
-                    <span key={t} className="tag">{t}<button type="button" aria-label={`Remove tag ${t} from ${a.name}`} onClick={() => void patch(a, { tags: a.tags.filter((x) => x !== t) })}><X size={10} /></button></span>
+                    <span key={t} className="tag">{t}<button type="button" aria-label={`Remove tag ${t} from ${a.name}`} onClick={() => void setTags(a, (tags) => tags.filter((x) => x !== t))}><X size={10} /></button></span>
                   ))}
                   <TagField label={`Add a tag to ${a.name}`} onAdd={(tag) => addTag(a, tag)} />
                 </span>
@@ -187,15 +199,20 @@ function PaletteEditor({ projectId, palette, onSaved }: { projectId: string; pal
   const [busy, setBusy] = useState(false);
   /*
     >>> WHY: a change sends the whole palette, so it starts from what the server answered last, until the page was read again.
-    Two colours that were removed one after the other brought the first one back (#card1795).
+    Two colours that were removed one after the other brought the first one back (#card1795). It says what it started from, because
+    Claude can have added a colour since the page was opened (#card1801).
   */
   const [saved, setSaved] = useState<{ over: PaletteColor[]; colours: PaletteColor[] } | null>(null);
   const colours = saved?.over === palette ? saved.colours : palette;
   async function save(next: PaletteColor[]): Promise<boolean> {
     setBusy(true);
-    const reply = await request<{ palette: PaletteColor[] }>("POST", `/api/projects/${projectId}/palette`, { palette: next });
+    const reply = await request<{ palette: PaletteColor[] }>("POST", `/api/projects/${projectId}/palette`, { palette: next, was: colours });
     setBusy(false);
-    if (!reply.data) { toast(refusal("The palette was not saved.", reply), "error"); return false; }
+    if (!reply.data) {
+      toast(refusal("The palette was not saved.", reply), "error");
+      if (reply.status === 409) onSaved();     // brings what is there now
+      return false;
+    }
     setSaved({ over: palette, colours: reply.data.palette });
     onSaved();
     return true;

@@ -254,8 +254,63 @@ test("assets: a refused folder and a refused tag stay in their fields, and two t
   server.sent = [];
   assert.equal(await says(() => tag().onAdd("Red")), true);
   assert.equal(await says(() => tag().onAdd("green")), true);
-  assert.deepEqual(server.sent.map((s) => s.body.tags), [["blue", "red"], ["blue", "red", "green"]], "the second one knows of the first");
+  assert.deepEqual(server.sent.map((s) => [s.body.tagsWas, s.body.tags]), [[["blue"], ["blue", "red"]], [["blue", "red"], ["blue", "red", "green"]]], "the second one knows of the first");
   await leave();
+});
+
+const TAGGED = { id: "a1", folder: "assets", name: "logo.svg", contentType: "image/svg+xml", size: 3, tags: ["blue", "red", "sea"], createdAt: "2026-12-01T10:00:00Z", updatedAt: "2026-12-01T10:00:00Z" };
+const assetsPage = (more: object = {}) => {
+  server.lists["/api/projects/p1/folders"] = [{ id: "d1", path: "assets" }];
+  server.lists["/api/projects/p1/assets"] = [TAGGED];
+  return shown(ui.AssetsTab, { projectId: "p1", logoAssetId: null, features: [], palette: [], onChanged() {}, ...more });
+};
+
+test("assets: a tag that Claude added since the page was opened stays, and the typed one is kept for the next try (#card1801)", async () => {
+  const { find, get, says, leave } = await assetsPage();
+  const changed = "Somebody else changed the tags of this file meanwhile. Nothing was saved. Look at them and try again.";
+  const add = () => says(() => get(labelled("Add a tag to logo.svg"), "the field for a tag").props.onAdd("green"));
+  server.answer = () => refuse(409, changed);
+  server.lists["/api/projects/p1/assets"] = [{ ...TAGGED, tags: [...TAGGED.tags, "from claude"], updatedAt: "2026-12-01T11:00:00Z" }];
+  assert.equal(await add(), false, "the word stays in the field");
+  assert.deepEqual(told, [changed]);
+  assert.ok(find(labelled("Remove tag from claude from logo.svg")), "the page shows what is there now");
+  server.answer = (_, __, body) => Response.json({ ...TAGGED, ...body, updatedAt: "2026-12-01T11:01:00Z" });
+  server.sent = [];
+  assert.equal(await add(), true);
+  assert.deepEqual(server.sent[0].body, { tags: ["blue", "red", "sea", "from claude", "green"], tagsWas: ["blue", "red", "sea", "from claude"] });
+  await leave();
+});
+
+test("assets: two tags that are taken off quickly are both gone (#card1801)", async () => {
+  const { find, get, go, leave } = await assetsPage();
+  let minute = 0;
+  server.answer = (_, __, body) => Response.json({ ...TAGGED, tags: body.tags, updatedAt: `2026-12-01T12:0${++minute}:00Z` });
+  const off = (tag: string) => get(labelled(`Remove tag ${tag} from logo.svg`), tag).props.onClick as () => void;
+  const [blue, red] = [off("blue"), off("red")];
+  await go(() => { blue(); red(); });      // the second one before the first is answered
+  assert.deepEqual(server.sent.map((s) => [s.body.tagsWas, s.body.tags]), [[["blue", "red", "sea"], ["red", "sea"]], [["red", "sea"], ["sea"]]]);
+  assert.ok(find(labelled("Remove tag sea from logo.svg")));
+  assert.deepEqual(["blue", "red"].filter((tag) => find(labelled(`Remove tag ${tag} from logo.svg`))), []);
+  await leave();
+});
+
+test("assets: a colour that Claude added since the page was opened stays (#card1801)", async () => {
+  const ink = { name: "Ink", color: "#111111" }, sea = { name: "Sea", color: "#2f6fed" };
+  let asked = 0;
+  const outside = await assetsPage({ palette: [ink, sea], onChanged: () => { asked++; } });
+  const editor = outside.get((el) => Array.isArray(el.props.palette), "the colours");
+  const { get, go, leave } = await shown(editor.type as never, editor.props);
+  const press = () => go(() => get(labelled("Remove Ink"), "its button").props.onClick());
+  const changed = "Somebody else changed the palette meanwhile. Nothing was saved. Look at it and try again.";
+  server.answer = () => refuse(409, changed);
+  await press();
+  assert.deepEqual([told, asked], [[changed], 1], "the page is read again, and shows what is there now");
+  server.answer = (_, __, body) => Response.json({ ok: true, palette: body.palette });
+  await press();
+  await go(() => get(labelled("Remove Sea"), "its button").props.onClick());
+  assert.deepEqual(server.sent.map((s) => s.body), [{ palette: [sea], was: [ink, sea] }, { palette: [sea], was: [ink, sea] }, { palette: [], was: [sea] }], "each says what it began with");
+  await leave();
+  await outside.leave();
 });
 
 const FORM = (el: El) => el.type === "form";

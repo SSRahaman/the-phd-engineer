@@ -24,7 +24,9 @@ export function watchLimits(): () => void {
   const typed = (e: InputEvent) => {
     const at = limited(e);
     if (!at || at.room > 0) { if (full === e.target) full = null; return; }
-    if (full === at.field || !/^insert(Text|LineBreak|CompositionText)$/.test(e.inputType)) return;
+    // Enter puts a line into a long text only. In a field of one line it sends the form.
+    const writes = at.field.type === "textarea" ? /^insert(Text|LineBreak|CompositionText)$/ : /^insert(Text|CompositionText)$/;
+    if (full === at.field || !writes.test(e.inputType)) return;
     full = at.field;
     toast(`This field is full. It takes ${at.takes}.`, "warning");
   };

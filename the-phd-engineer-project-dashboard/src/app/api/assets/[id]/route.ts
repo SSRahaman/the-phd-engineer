@@ -48,11 +48,11 @@ async function edit(req: Request, ctx: Ctx) {
     const there = await store.getAssetAt(asset.projectId, folder, asset.name, asset.appRef);
     if (there && there.id !== id) return fail(`The folder ${folder} already has a file named ${asset.name}. Delete that one first, or keep this one where it is.`, 409);
     try { const moved = await store.moveAsset(id, folder, asset); if (!moved) return fail(DELETED, 404); now = moved; }
-    catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed this file. Load the page again.", 409); throw err; }
+    catch (err) { if (isStaleDoc(err)) return fail("Somebody else changed this file meanwhile. Nothing was saved. Look at it and try again.", 409); throw err; }
   }
   if (b.tags) {
     try { const saved = await store.updateAsset(id, { tags: b.tags }, b.tagsWas ?? undefined); if (!saved) return fail(DELETED, 404); now = saved; }
-    catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed the tags of this file. Load the page again.", 409); throw err; }
+    catch (err) { if (isStaleDoc(err)) return fail("Somebody else changed the tags of this file meanwhile. Nothing was saved. Look at them and try again.", 409); throw err; }
   }
   return json(now);
 }

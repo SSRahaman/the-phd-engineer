@@ -342,7 +342,7 @@ export function answerOutline(snap, args, ctx = {}) {
     tests, siblings: siblingsOf(snap, f.path),
   };
   const pattern = json.tier === "rx" || json.tier === "inline";
-  lines.push(`${f.path} · ${f.lang} · ${f.lines} lines · ${rows.length} definitions${doc ? ` · doc ${doc.path}:${doc.line}${doc.heading ? ` "${doc.heading}"` : ""}` : ""}${pattern ? " · parsed by pattern" : ""}`);
+  lines.push(`${f.path} · ${f.lang} · ${count(f.lines, "line")} · ${count(rows.length, "definition")}${doc ? ` · doc ${doc.path}:${doc.line}${doc.heading ? ` "${doc.heading}"` : ""}` : ""}${pattern ? " · parsed by pattern" : ""}`);
   if (json.imports.length) lines.push(`imports: ${json.imports.slice(0, 10).join(", ")}${json.imports.length > 10 ? `, … +${json.imports.length - 10}` : ""}`);
   const walk = (list, indent) => {
     for (const r of list) {
@@ -433,7 +433,7 @@ export function answerSearch(snap, args, ctx = {}) {
     hits = searchDefs(snap, lexiconOf(snap), query, { kind: args.kind || "any", path: args.path || "", max, inScope })
       .map((h) => symbolHit(snap, snap.defs[h.row]));
   }
-  const lines = [headerText(header, now(snap, ctx)), `${hits.length} matches for "${query}" in the map (@${sha8(header.commit)}):`, ...hits.map(toolRow)];
+  const lines = [headerText(header, now(snap, ctx)), `${count(hits.length, "match", "matches")} for "${query}" in the map (@${sha8(header.commit)}):`, ...hits.map(toolRow)];
   return { json: { header, stage: "substring", hits, more: [] }, text: capText(lines) };
 }
 
@@ -656,7 +656,7 @@ export function answerPrompt(snap, opts = {}, ctx = {}) {
       continue;
     }
     const best = snap.defsByFile[fi].map((r) => snap.defs[r]).sort((a, b) => (snap.usersOf(b.row).length - snap.usersOf(a.row).length) || (b.flags & 1) - (a.flags & 1) || a.line - b.line).slice(0, 2);
-    rows.push({ type: "EDIT", path: f.path, line: 0, text: `EDIT ${f.path} — ${f.lines} lines${best.length ? `; top: ${best.map((d) => `${d.line}-${d.end} ${d.name}`).join(", ")}` : ""}` });
+    rows.push({ type: "EDIT", path: f.path, line: 0, text: `EDIT ${f.path} — ${count(f.lines, "line")}${best.length ? `; top: ${best.map((d) => `${d.line}-${d.end} ${d.name}`).join(", ")}` : ""}` });
   }
   const seedPaths = pathHits.map((p) => p.fi);
   const { scores } = rankWith(snap, { paths: seedPaths, names: nameHits.map((h) => h.name), dirty: idxs(snap, opts.dirty), touched: idxs(snap, opts.touched) }, new Set(seedPaths));

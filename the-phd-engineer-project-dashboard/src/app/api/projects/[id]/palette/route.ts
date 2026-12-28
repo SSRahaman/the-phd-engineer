@@ -32,7 +32,7 @@ async function save(req: Request, ctx: Ctx) {
     const project = await (await getStore()).setProjectPalette(id, palette, b.was ?? undefined);
     return project ? json({ ok: true, palette }) : fail("project not found", 404);
   } catch (e) {
-    if (isStaleDoc(e)) return fail("Somebody else has just changed the palette. Load the page again.", 409);
+    if (isStaleDoc(e)) return fail("Somebody else changed the palette meanwhile. Nothing was saved. Look at it and try again.", 409);
     throw e;
   }
 }
