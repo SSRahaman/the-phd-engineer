@@ -50,7 +50,7 @@ export async function DELETE(req: Request) {
   const who = await person(req, "admin");
   if (who instanceof Response) return who;
   const id = grantId.safeParse(new URL(req.url).searchParams.get("id")), strange = wrongQuery(req, "id"); if (strange) return strange;
-  if (!id.success) return fail("Invalid access ID");
+  if (!id.success) return fail("id must be the id of an access to documentation. Nothing was revoked.");
   const docs = await getDocStore();
   const old = await docs.get<Grant>(SHARES, id.data);
   if (!old) return fail("This access was revoked already. Load the page again.", 404);

@@ -135,6 +135,11 @@ async function edit(req: Request, ctx: Ctx) {
       if (bench) { patch.rootPath = `${withoutEndSlashes(bench)}/apps/${patch.frappeApp}`; if (!eff.benchPath) patch.benchPath = bench; }
     }
   }
+  // Without an app the project is the whole bench again, and its folder too. The one of the app stayed (#card1797).
+  if (b.frappeApp !== undefined && !patch.frappeApp && current.frappeApp && patch.rootPath === undefined) {
+    const bench = benchRoot(current);
+    if (bench && current.rootPath === `${withoutEndSlashes(bench)}/apps/${current.frappeApp}`) patch.rootPath = bench;
+  }
   try {
     const named = Object.keys(patch).filter((k) => typeof was[k] === "string"), next = wordsOf(patch, named);
     const changed = (now: Record<string, string>) => json({ error: "Someone changed this project after you began. Choose which text to keep.", code: "changed", now }, 409);

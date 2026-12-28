@@ -24,7 +24,9 @@ async function save(req: Request, ctx: Ctx) {
   // 214 is the longest name of a package on npm.
   const long = tooLong("The name", b.library, 214) ?? tooLong("The cheatsheet", b.content, 40_000) ?? tooLong("The version", b.version, 120); if (long) return long;
   const store = await getStore(), { library, content } = b;
-  if (b.was !== undefined && savedSince(b.was, (await store.getCheatsheet(id, library))?.content ?? "", content)) return fail("This cheatsheet has changed. Keep your text and open the latest version.", 409);
-  const cs = await unlessDeleted(() => store.setCheatsheet({ projectId: id, library, content, version: b.version ?? null }));
+  // A version that is not sent stays: a script that changed the words took it away (#card1797). "" takes it away.
+  const now = b.was === undefined && b.version != null ? null : await store.getCheatsheet(id, library);
+  if (b.was !== undefined && savedSince(b.was, now?.content ?? "", content)) return fail("This cheatsheet has changed. Keep your text and open the latest version.", 409);
+  const cs = await unlessDeleted(() => store.setCheatsheet({ projectId: id, library, content, version: (b.version ?? now?.version) || null }));
   return cs instanceof Response ? cs : json(cs, 201);
 }

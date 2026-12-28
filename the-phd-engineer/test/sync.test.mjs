@@ -330,6 +330,9 @@ test("a folder inside with a link of its own keeps its sessions: nothing of it i
   const of = (dir) => transcriptsForRoot(box.env, dir).map((t) => t.sessionId).sort();
   assert.deepEqual(of(root), [1, 2, 6, 8].map(id), "its own, and those of another copy of the same project. A folder that is gone counts for the one around it");
   assert.deepEqual(of(path.join(root, "backend")), [3, 4].map(id));
+  // Some editors on Windows put a mark before the first letter of a file. The folder counted as not linked (#card1797).
+  writeTree(path.join(root, "broken"), { ".phd.json": `\ufeff${JSON.stringify({ project: "p_broken", url: fake.url })}` });
+  assert.deepEqual(of(path.join(root, "broken")), [id(7)]);
 });
 
 for (const [k, name] of ["Café", "দোকান"].entries()) test(`a folder whose name the Finder stored as two signs has the sessions and the memory that Claude Code keeps under one: ${name}`, { skip: process.platform !== "darwin" && "only the disk of a Mac opens one folder under both spellings" }, async () => {

@@ -6,6 +6,7 @@ import { changeDoc, compareStrings, type DocQuery, type DocRow } from "./store/d
 import { ATTACHMENTS, SETTINGS } from "./store/collections";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "./sanitize";
 import { OCTET, mediaType, ownType } from "./contentType";
+import { short } from "./fileName";
 
 /**
  * Attachments — every file that entered through a prompt or an editor: an image pasted into a
@@ -59,8 +60,9 @@ export function asSource(v: unknown): AttachmentSource {
   return SOURCES.includes(v as AttachmentSource) ? (v as AttachmentSource) : "paste";
 }
 
+/** A browser sends it along with the picture. It is only shown, so a longer one is shortened as in the Drive. */
 const cleanName = (v: unknown, fallback: string): string =>
-  ((typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f/\\]/g, " ").trim().slice(0, 160)) || fallback;
+  short((typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f/\\]/g, " ").trim(), 160) || fallback;
 
 /**
  * Which image type is this upload? From the file name's extension first, then the declared content type.

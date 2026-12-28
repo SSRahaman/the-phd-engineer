@@ -24,7 +24,7 @@ export function DevicesTab() {
 
   async function revoke(t: AccessToken) {
     const r = await request("DELETE", `/api/access/tokens/${encodeURIComponent(t.tid)}`);
-    if (!r.ok) { setFailure(explain(r, `${t.name} was not revoked.`)); return; }
+    if (!r.ok && r.status !== 404) { setFailure(explain(r, `${t.name} was not revoked.`)); return; }      // 404: revoked already, as this person wanted
     setFailure("");
     toast(`Revoked ${t.name}. It has to sign in again.`, "success");
     reload();

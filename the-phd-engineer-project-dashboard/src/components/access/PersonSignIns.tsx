@@ -40,7 +40,7 @@ function Lists({ person, self }: { person: Person; self: boolean }) {
 
   async function signOut(s: BrowserSession) {
     const r = await request("DELETE", `/api/access/sessions/${encodeURIComponent(s.sid)}${q}`);
-    if (!r.ok) { setFailure(explain(r, "That browser was not signed out.")); return; }
+    if (!r.ok && r.status !== 404) { setFailure(explain(r, "That browser was not signed out.")); return; }      // 404: signed out already, as this person wanted
     // A full navigation, not a router push: the shell around this page still believes someone is signed in.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     if (self && s.current) { window.location.assign("/login"); return; }
@@ -59,7 +59,7 @@ function Lists({ person, self }: { person: Person; self: boolean }) {
 
   async function revoke(t: AccessToken) {
     const r = await request("DELETE", `/api/access/tokens/${encodeURIComponent(t.tid)}`);
-    if (!r.ok) { setFailure(explain(r, `${t.name} was not revoked.`)); return; }
+    if (!r.ok && r.status !== 404) { setFailure(explain(r, `${t.name} was not revoked.`)); return; }      // the same
     setFailure("");
     toast(`Revoked ${t.name}. ${t.kind === "device" ? "It" : "Whatever used it"} has to sign in again.`, "success");
     tokens.reload();

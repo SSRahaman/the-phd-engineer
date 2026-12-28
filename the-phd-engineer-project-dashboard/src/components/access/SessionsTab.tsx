@@ -28,7 +28,7 @@ export function SessionsTab() {
     if (busy) return;
     setBusy(s.sid);
     const r = await request("DELETE", `/api/access/sessions/${encodeURIComponent(s.sid)}`);
-    if (!r.ok) { setBusy(""); setFailure(explain(r, "That browser was not signed out.")); return; }
+    if (!r.ok && r.status !== 404) { setBusy(""); setFailure(explain(r, "That browser was not signed out.")); return; }      // 404: signed out already, as this person wanted
     if (s.current) { window.location.assign("/login"); return; }
     setBusy(""); setFailure("");
     toast(`Signed out ${s.label}.`, "success");

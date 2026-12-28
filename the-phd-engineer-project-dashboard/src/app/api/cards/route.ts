@@ -42,16 +42,16 @@ async function add(req: Request) {
     if (at && projectId && at.projectId !== projectId) return fail("That lane is not in this project. Nothing was saved.");
     projectId = at ? at.projectId : projectId;
   } else {
-    if (!projectId && !askedBoard) return fail("say where the card goes: columnId, or projectId (optionally with lane)");
+    if (!projectId && !askedBoard) return fail("Say where the card goes: columnId, or projectId (with the title of a lane, if you want another one than the first). Nothing was saved.");
     const boards = projectId ? await store.listBoards(projectId) : null, boardId = askedBoard || boards?.[0]?.id;
-    if (!boardId) return fail("that project has no board");
+    if (!boardId) return fail("That project has no board. Nothing was saved.");
     if (boards && !boards.some((x) => x.id === boardId)) return fail("That board is not in this project. Nothing was saved.");
     const board = boards ? { projectId, columns: await store.listColumns(boardId) } : await store.getBoardInfo(boardId, () => []);      // without a card
-    if (!board) return fail("board not found", 404);
+    if (!board) return fail("There is no such board. Nothing was saved.", 404);
     projectId = board.projectId;
     const lanes = board.columns, want = b.lane?.trim().toLowerCase();
     const lane = want ? lanes.find((c) => c.title.toLowerCase() === want) : backlogLane(lanes);
-    if (!lane) return fail(want ? `no lane called "${b.lane}" — lanes are: ${lanes.map((c) => c.title).join(", ")}` : "that board has no lanes");
+    if (!lane) return fail(`${want ? `That board has no lane with this title. Its lanes are: ${lanes.map((c) => c.title).join(", ")}` : "That board has no lanes"}. Nothing was saved.`);
     columnId = lane.id;
   }
 

@@ -80,7 +80,7 @@ A prompt also carries `app`: the app of a bench whose folder this is, for its st
 → `{ ok, saved }`. Each call **replaces** the device's previous report (≤ 400 files; `content` only
 for memory files, ≤ 200 KB each). `project` is a project id, or `null` for user-level files.
 
-`DELETE /api/claude/sessions/{id}` — drop the synced copy (`phd sync --session <id> --reset`).
+`DELETE /api/claude/sessions/{id}` — drop the synced copy. A person does that on its page: a computer’s sign-in may not.
 
 Reading them back — `phd pull` (`lib/pull.mjs`), read scope:
 
@@ -109,7 +109,7 @@ a notification gets `202` with an empty body; `401` carries
 
 Claude Code reaches it either directly (`claude mcp add --transport http phd <url>/api/mcp …`) or
 through `phd mcp`, a stdio proxy that forwards every message with this machine's token and adds
-three tools that need the local disk: `phd_index_project`, `phd_git_sync`, `phd_sync_session`.
+four tools that need the local disk: `phd_index_project`, `phd_git_sync`, `phd_sync_session`, `phd_save_skill`.
 The tools themselves (cards, log, memory, SOP, docs, sessions…) are the dashboard's — ask
 `tools/list`, or `phd_guide`, rather than trusting a list written here.
 

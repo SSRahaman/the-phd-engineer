@@ -3,7 +3,7 @@ import { getDocStore } from "./store";
 import { gitSnapshots, projectFacets, documentationReports } from "./store/collections";
 import { isSafeDocKey } from "./store/docs";
 import { normalizeRepoUrl, repoSlug, type RepoHost } from "./repoUrl";
-import { getDevice, touchDevice } from "./devices";
+import { getDevice, MAX_FOLDER, touchDevice } from "./devices";
 import { notYourDevice, speaksFor } from "./claude/sync";
 import { versionOnly } from "./projectIndex";
 import { appFolder } from "./projectPaths";
@@ -79,6 +79,8 @@ const MAX_LOG = 60;
 const MAX_REPOS = 40;
 
 const clip = (v: unknown, n: number): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+/** The folder that a report speaks of. >>> RULE: none when it is too long, and never its beginning: that is another folder (#card1797). */
+const folder = (v: unknown): string | null => { const path = clip(v, Infinity); return path && path.length <= MAX_FOLDER ? path : null; };
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 1_000_000) : 0);
 /*
   >>> RULE (security review, round three: `+275760-09-13T…` passed every check below as a string): a
@@ -149,7 +151,7 @@ function cleanRepo(v: unknown): GitRepoState {
     trackedBranch: typeof r.trackedBranch === "string" && r.trackedBranch.length <= 250 ? r.trackedBranch : null,
     upstreamHash, comparisonKnown: !!upstreamHash && r.comparisonKnown === true,
     committedDiff: r.committedDiff ? { count: Math.max(num(diff.count), diffFiles.length), files: diffFiles } : null,
-    root: clip(r.root, 1000),
+    root: folder(r.root),
     isRepo: r.isRepo !== false, ...(r.elsewhere === true && { elsewhere: true as const }),
     branch: clip(r.branch, 250),
     detached: r.detached === true,
@@ -304,7 +306,7 @@ const names = (v: unknown, cap: number, len = 160): string[] =>
 function cleanFrappe(d: Record<string, unknown>, stamp: FacetStamp): FrappeFacet {
   return {
     ...stamp,
-    bench: clip(d.bench, 1000),
+    bench: folder(d.bench),
     sites: names(d.sites, 100),
     apps: arr(d.apps).slice(0, 80).map((x) => {
       const a = rec(x);
@@ -323,7 +325,7 @@ function cleanFrappe(d: Record<string, unknown>, stamp: FacetStamp): FrappeFacet
 function cleanRust(d: Record<string, unknown>, stamp: FacetStamp): RustFacet {
   return {
     ...stamp,
-    workspaceRoot: clip(d.workspaceRoot, 1000),
+    workspaceRoot: folder(d.workspaceRoot),
     toolchain: clip(d.toolchain, 60),
     edition: clip(d.edition, 12),
     msrv: clip(d.msrv, 20),
@@ -397,7 +399,7 @@ export interface IndexStamp extends FacetStamp { fileCount: number; root: string
 export async function saveIndexStamp(projectId: string, input: { deviceId?: string | null; deviceName?: string | null; fileCount: number; root?: string | null }): Promise<IndexStamp> {
   const stamp: IndexStamp = {
     deviceId: clip(input.deviceId, 80), deviceName: clip(input.deviceName, 120), at: new Date().toISOString(),
-    fileCount: num(input.fileCount), root: clip(input.root, 1000),
+    fileCount: num(input.fileCount), root: folder(input.root),
   };
   await (await getDocStore()).set(projectFacets(projectId), "index", { ...stamp });
   return stamp;

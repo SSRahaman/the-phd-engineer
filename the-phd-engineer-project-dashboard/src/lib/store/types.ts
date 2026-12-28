@@ -774,7 +774,8 @@ export interface DataStore {
   // asset folders + assets (object-storage backed)
   listFolders(projectId: string): Promise<AssetFolder[]>;
   createFolder(input: { projectId: string; path: string }): Promise<AssetFolder>;
-  deleteFolder(id: string): Promise<void>;
+  /** "stays": one that every project has. */
+  deleteFolder(id: string): Promise<"deleted" | "stays" | "none">;
   listAssets(projectId: string, folder?: string, app?: string | null): Promise<Asset[]>;
   /** What `listAssets` gives for each project, in one query for all of them. */
   listAllAssets(): Promise<Asset[]>;
@@ -925,7 +926,7 @@ export interface DataStore {
   /** Query only (CQS): find an active key by its hash, or null. */
   findApiKeyByHash(keyHash: string): Promise<ApiKey | null>;
   touchApiKey(id: string): Promise<void>;
-  revokeApiKey(id: string): Promise<void>;
+  revokeApiKey(id: string): Promise<boolean>;
 
   // forge credentials (GitHub/GitLab token vault — many, named, ENCRYPTED at rest)
   listForgeCredentials(): Promise<ForgeCredential[]>;               // masked (no token)

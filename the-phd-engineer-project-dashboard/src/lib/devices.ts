@@ -54,7 +54,7 @@ const clean = (v: unknown, max: number): string | null => {
   return s || null;
 };
 
-const MAX_FOLDER = 4_096;      // as for the folder of a project (projectTexts.ts)
+export const MAX_FOLDER = 4_096;      // as for the folder of a project (projectTexts.ts)
 const longFolder = (path: unknown) => tooLong("The folder", typeof path === "string" ? path.trim() : null, MAX_FOLDER);
 /** What `phd link` prints of a folder that `cleanPath` does not take because of its length. Null for any other. */
 export const folderLeftOut = (path: unknown): string | null => longFolder(path)

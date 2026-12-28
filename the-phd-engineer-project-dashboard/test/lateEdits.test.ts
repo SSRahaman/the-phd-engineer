@@ -149,7 +149,7 @@ test("a card for a board or a project that is deleted, before or in that moment,
     rows.write = async function (ops) { rows.write = write; await (whole ? store.deleteProject(p.id) : store.deleteBoard(board.id)); return write.call(this, ops); };
     try { assert.deepEqual(await add(), [404, "That lane no longer exists. Open the board again."], `${where}, in that moment`); } finally { rows.write = write; }
     assert.deepEqual(await add(), {
-      columnId: [404, "That lane no longer exists. Open the board again."], boardId: [404, "board not found"], projectId: [400, "that project has no board"],
+      columnId: [404, "That lane no longer exists. Open the board again."], boardId: [404, "There is no such board. Nothing was saved."], projectId: [400, "That project has no board. Nothing was saved."],
     }[where], `${where}, before`);
     assert.equal(await count("cards"), before, "and no card lies in a lane that nobody can open");
   }

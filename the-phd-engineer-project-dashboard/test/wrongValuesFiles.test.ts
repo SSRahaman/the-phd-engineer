@@ -163,10 +163,29 @@ test("an index with more folders than the server keeps has the upper levels of e
 
 test("DELETE of what is not there answers 404 with a sentence, and changes nothing", async () => {
   const none = "0".repeat(32), was = await everything();
-  for (const [route, id, query] of [["drive/[id]", none, ""], ["assets/[id]", none, ""], ["resources/[code]", "gcp:no_such_product", ""], ["shares", "", `?id=${none}`], ["devices/[id]", "dev-not-there", ""]] as const) {
+  for (const [route, id, query] of [["drive/[id]", none, ""], ["assets/[id]", none, ""], ["resources/[code]", "gcp:no_such_product", ""], ["shares", "", `?id=${none}`], ["devices/[id]", "dev-not-there", ""], ["folders/[id]", "no-such-folder", ""], ["access/tokens/[tid]", "legacy_no-such-key", ""], ["access/tokens/[tid]", "no-such-token", ""]] as const) {
     const r = await ask("DELETE", route, id, undefined, query);
     assert.equal(r.status, 404, `${route} answered ${r.status}`);
     assert.match(r.error, /^[A-Z].*\.$/, route);
   }
   assert.equal(await everything(), was);
+  // A folder that every project has said "ok" as well, and stayed.
+  const icons = (await store.listFolders(at.site)).find((f) => f.path === "icons")!;
+  assert.deepEqual(await ask("DELETE", "folders/[id]", icons.id, undefined).then((r) => [r.status, r.error]), [400, "Every project has this folder, so it stays. Nothing was deleted."]);
+});
+
+test("a report of a computer names a folder whole or not at all, as Devices does", async () => {
+  const { saveFacet, saveGitSnapshot, saveIndexStamp } = await import("../src/lib/deviceData");
+  for (const [size, stands] of [[4096, true], [4097, false]] as const) {
+    const path = folder(size), of = { deviceId: at.mac, deviceName: "Studio" };
+    const said = [(await saveGitSnapshot(at.site, { ...of, repos: [{ root: path, branch: "main" }] })).repos[0].root, (await saveIndexStamp(at.site, { ...of, fileCount: 1, root: path })).root,
+      (await saveFacet(at.site, "frappe", { ...of, data: { bench: path, apps: [], sites: [] } }) as { bench: string | null }).bench, (await saveFacet(at.site, "rust", { ...of, data: { workspaceRoot: path, crates: [] } }) as { workspaceRoot: string | null }).workspaceRoot];
+    assert.deepEqual(said, Array(4).fill(stands ? path : null), String(size));
+  }
+});
+
+test("the name of a picture keeps its ending and whole signs when it is shortened", async () => {
+  const { saveAttachment } = await import("../src/lib/attachments");
+  const { name } = await saveAttachment({ bytes: Buffer.from("GIF89a"), ext: "gif", name: `${"🙂".repeat(200)}.gif`, uploadedBy: "you", source: "paste" });
+  assert.equal(name, `${"🙂".repeat(156)}.gif`);
 });

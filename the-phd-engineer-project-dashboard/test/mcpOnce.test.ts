@@ -23,7 +23,10 @@ const { buildTools, MCP_INSTRUCTIONS } = await import("../src/app/api/mcp/tools"
 const REPEAT = /^This is the result of the first call, .+ ago\. Nothing was added again\.$/;
 const outside = async (f: () => Promise<unknown>) => { const { error } = console; console.error = () => {}; try { return await f(); } finally { console.error = error; } };
 
-/** The clock is the test's own. `until` lets it run while the server works, a tenth of a second at a time. */
+/**
+ * The clock is the test's own. `until` lets it run while the server works, a tenth of a second at a time, and never faster than 25 times the
+ * real one: a real database on a busy computer needs its time.
+ */
 function clock(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.UTC(2026, 11, 24) });
   return {
@@ -32,7 +35,7 @@ function clock(t: TestContext) {
       let done = false, ms = 0;
       void p.finally(() => { done = true; }).catch(() => {});
       for (; ; ms += 100) {
-        for (let i = 0; i < 20 && !done; i++) await new Promise((r) => setImmediate(r));
+        for (const began = performance.now(); !done && performance.now() - began < 4;) await new Promise((r) => setImmediate(r));
         if (done) return { value: await p, ms };
         assert.ok(ms < 60_000, "no answer after a minute");
         t.mock.timers.tick(100);
@@ -103,7 +106,7 @@ for (const backend of BACKENDS) {
     const args = { projectId: project.id, title: "Ship it", lane: "Shipping" };
     const refused = await claude("phd_add_card", args);
     assert.equal(refused.failed, true);
-    assert.match(refused.text, /no lane called "Shipping"/);
+    assert.match(refused.text, /That board has no lane with this title\. Its lanes are: .+\. Nothing was saved\./);
     await store.createColumn({ boardId: board, title: "Shipping" });
     const made = await claude("phd_add_card", args);
     assert.deepEqual([made.failed, made.said, await cards()], [false, "", ["Ship it"]]);

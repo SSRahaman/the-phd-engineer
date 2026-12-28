@@ -173,6 +173,17 @@ test("a name, a folder and an address of a project are stored without the spaces
   assert.deepEqual((await store.getGroup(at.group))!.members.map((m) => m.id), [at.bench], "the group knows it");
   assert.equal((await edit({ frappeApp: " shop " })).status, 200);
   assert.deepEqual([(await now()).frappeApp, (await now()).rootPath], ["shop", "/bench/apps/shop"]);
+  // Without an app it is the whole bench again. The folder of the app stayed.
+  assert.equal((await edit({ frappeApp: "" })).status, 200);
+  assert.deepEqual([(await now()).frappeApp, (await now()).rootPath], [null, "/bench"]);
+});
+
+test("a cheatsheet keeps its version when a script sends the words alone", async () => {
+  const save = (more: object) => ask("POST", "projects/[id]/cheatsheets", at.site, { library: "zod", content: "Words", ...more }).then((r) => [r.status, r.body.version]);
+  assert.deepEqual(await save({ version: "4.1.0" }), [201, "4.1.0"]);
+  assert.deepEqual(await save({ content: "Better words" }), [201, "4.1.0"], "it was gone");
+  assert.deepEqual(await save({ content: "Other words", was: "Better words" }), [201, "4.1.0"]);
+  assert.deepEqual(await save({ version: "" }), [201, null]);
 });
 
 test("a project does not go into a group that is not there", async () => {
@@ -208,7 +219,7 @@ test("a card goes where it was sent, in each of the ways that name a place", asy
   assert.deepEqual(await add({ boardId: at.board, lane: "Testing", app: "shop" }), [201, testing.id], "a board and the title of a lane are one place");
   assert.deepEqual(await add({ projectId: at.bench, boardId: at.board }), [201, todo.id]);
   assert.deepEqual(await add({ columnId: "no-such-lane", app: "shop" }), [404, "That lane no longer exists. Open the board again."]);
-  assert.deepEqual(await add({ boardId: "no-such-board" }), [404, "board not found"]);
+  assert.deepEqual(await add({ boardId: "no-such-board" }), [404, "There is no such board. Nothing was saved."]);
   const card = (await store.createCard({ columnId: at.lane, title: "Checked" })).id, say = async (body: object) => (await ask("POST", "cards/[id]/feedback", card, { note: "Words", ...body })).status;
   assert.deepEqual([await say({ rework: false }), await say({}), await say({ rework: true, toColumnId: at.other })], [201, 201, 201]);
   assert.equal((await store.getCard(card))!.columnId, at.other);

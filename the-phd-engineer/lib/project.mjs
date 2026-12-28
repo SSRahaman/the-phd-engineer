@@ -29,7 +29,8 @@ import { readState, updateState } from "./state.mjs";
 export const LINK_FILE = ".phd.json";
 const PROJECT_ID = /^[A-Za-z0-9._-]{1,200}$/;
 const there = (file) => { try { lstatSync(file); return true; } catch { return false; } };
-const parseJson = (text) => { try { return JSON.parse(text); } catch { return null; } };
+/** >>> WHY without the mark: some editors on Windows put one before the first letter. The folder counted as not linked then, and nothing said why (#card1797). */
+const parseJson = (text) => { try { return JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return null; } };
 
 /** The nearest `.phd.json` at or above `startDir`. → `{ root, file, project, url }` or null. */
 export function findLink(startDir) {

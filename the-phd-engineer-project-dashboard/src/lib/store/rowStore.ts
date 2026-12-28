@@ -41,7 +41,8 @@ import { compareCells, isMissingRow, isStaleDoc, isTaken, pkOf, rowMatches, sort
  * before their parent, and parents are inserted before their children.
  */
 
-const id = () => nanoid(12);
+/** >>> RULE: never `__…__`. Firestore keeps such names for itself, and one save in 17 million failed (#card1797). */
+const id = (): string => { const made = nanoid(12); return /^__.*__$/.test(made) ? id() : made; };
 
 /*
   A strictly increasing clock (per process).
@@ -1176,12 +1177,14 @@ export class RowStore implements DataStore {
     await this.d.write([{ op: "insert", table: "project_folders", row }]);
     return toFolder(row);
   }
-  async deleteFolder(fid: string) {
+  async deleteFolder(fid: string): Promise<"deleted" | "stays" | "none"> {
     // >>> RESTRICTION: system default folders (assets/icons/live-codebase) are permanent — never
     // delete one, even if asked. Its assets are left intact.
     const r = await this.d.get("project_folders", fid);
-    if (!r || isDefaultFolder(r.path as string)) return;
+    if (!r) return "none";
+    if (isDefaultFolder(r.path as string)) return "stays";
     await this.d.write([{ op: "delete", table: "project_folders", id: fid }]);
+    return "deleted";
   }
 
   // ── assets ───────────────────────────────────────────────────────────────────
@@ -1831,7 +1834,11 @@ export class RowStore implements DataStore {
     return r ? toApiKey(r) : null;
   }
   async touchApiKey(kid: string) { await this.patch("api_keys", kid, { last_used_at: now() }); }
-  async revokeApiKey(kid: string) { await this.d.write([{ op: "delete", table: "api_keys", id: kid }]); }
+  async revokeApiKey(kid: string) {
+    if (!(await this.d.get("api_keys", kid))) return false;
+    await this.d.write([{ op: "delete", table: "api_keys", id: kid }]);
+    return true;
+  }
 
   // ── forge credentials (encrypted token vault) ────────────────────────────────
   async listForgeCredentials() { return sortRows(await this.d.find("forge_credentials", undefined, { omit: ["token_enc"] }), ["created_at", "desc"]).map(toForge); }
