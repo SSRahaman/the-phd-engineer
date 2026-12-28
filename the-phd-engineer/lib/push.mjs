@@ -57,10 +57,12 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
 }
 
 /** Which folder `phd index` walks: the project folder, or — in a bench (`facet`) — the app that IS the project. */
-async function indexTarget(root, { facet, app, frappeApp }) {
+async function indexTarget(root, { facet, app, frappeApp, isOther }) {
   if (!facet) return { target: root, bench: null, skipDirs: [] };
   const own = facet.apps.filter((a) => !a.core).map((a) => a.name);
-  const pick = [app, frappeApp].find((n) => n && facet.apps.some((a) => a.name === n)) ?? (own.length === 1 ? own[0] : null);
+  // An app with a project of its own is not the bench's, also when it is the project app or the only one. Asked for by name it is.
+  const other = (n) => isOther(path.join(root, "apps", n)), mine = own.filter((n) => !other(n));
+  const pick = [app, frappeApp && !other(frappeApp) ? frappeApp : null].find((n) => n && facet.apps.some((a) => a.name === n)) ?? (mine.length === 1 ? mine[0] : null);
   if (pick) return { target: path.join(root, "apps", pick), bench: root, app: pick, skipDirs: [] };
   // >>> RULE (#card1659): a bench with several of the team's apps and none chosen is the sum of those apps. Never the
   // framework's own (read-only to the AI, and hundreds of thousands of files), and nothing beside `apps/`: `archived`
@@ -131,8 +133,9 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
     sent.push("facets/frappe");
   }
   const frappeApp = projectApp(env, projectId);
-  const t = await indexTarget(root, { facet, app, frappeApp });
-  const isApart = (dir, entries) => entries.some((e) => e.name === LINK_FILE) && hasOwnProject(dir, projectId, cfg.url);
+  const isOther = (dir) => hasOwnProject(dir, projectId, cfg.url);
+  const t = await indexTarget(root, { facet, app, frappeApp, isOther });
+  const isApart = (dir, entries) => entries.some((e) => e.name === LINK_FILE) && isOther(dir);
 
   // the import cache: per project + folder, in the agent's own cache dir — never inside the repo
   const cacheFile = path.join(cacheDir(env), `imports-${createHash("sha256").update(`${projectId}\0${t.target}`).digest("hex").slice(0, 24)}.json`);
@@ -159,5 +162,5 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, timeoutMs });
   if (apis.some((a) => !a.failed)) sent.push("app-api");
-  return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
+  return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], apart: built.apart, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { renameSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { isBench, scanBench } from "../lib/index/frappe.mjs";
+import { readState } from "../lib/state.mjs";
 import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 
@@ -136,6 +137,20 @@ test("the next phd index and phd git follow the project app that was chosen in t
   project.frappeApp = null;
   await run("index");
   assert.equal(index().root, bench, "no app is the project app again");
+});
+
+test("the code of an app with a project of its own never goes to the bench, also when it is the project app or the only one", async () => {
+  const { bench, env, project, run, index } = await linkedBench("A client's app inside");
+  const elsewhere = (name) => writeTree(path.join(bench, "apps", name), { ".phd.json": JSON.stringify({ project: "p_client", url: "https://client.example.com" }) });
+  project.frappeApp = "sales_app"; elsewhere("sales_app");
+  await run("index");
+  assert.equal(index().root, path.join(bench, "apps", "hr_tools"), "the other one is what the bench has");
+  elsewhere("hr_tools");
+  const said = await run("index");
+  assert.deepEqual([index().root, index().index.fileCount], [bench, 0]);
+  assert.match(said, /Each app of your own in this bench has a project of its own, so the index of the bench is empty/);
+  assert.doesNotMatch(said, /no app of your own yet/);
+  assert.deepEqual(readState(env).projects[project.id].apart, ["apps/hr_tools", "apps/sales_app"], "phd link --all reads there that nothing is left to do");
 });
 
 test("a dashboard from before that does not name the project app changes nothing: the choice counts from the next phd link", async () => {
