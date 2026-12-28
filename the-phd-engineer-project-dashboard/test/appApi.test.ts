@@ -1,4 +1,4 @@
-import { after, before, beforeEach, test } from "node:test";
+import { after, before, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { register } from "node:module";
@@ -135,6 +135,12 @@ test("a list that is too long for one document gets shorter, and says by how muc
   assert.deepEqual([lists[0].functions, lists[0].left], [api.functions.length, api.left]);
 });
 
+test("a list in letters of three bytes fits into the store as well", async () => {
+  const choices = Array.from({ length: 5 }, (_, i) => "\u0985\u09b0\u09cd\u09a1\u09be\u09b0".repeat(8) + i), fields = Array.from({ length: 60 }, (_, i) => ({ name: `f_${i}`, type: "Select", choices }));
+  assert.equal((await put(bench, list([], Array.from({ length: 60 }, (_, i) => dt(`Order ${i}`, fields))))).status, 200);
+  for (const d of await (await getDocStore()).query(projectFacets(bench))) assert.ok(Buffer.byteLength(JSON.stringify(d)) < 500_000, "a document stays under 500 KB (lib/store/docs.ts)");
+});
+
 test("a stock app, no app and a project that is not there are refused; who may only read cannot send, and a stranger gets nothing", async () => {
   assert.deepEqual([(await put(bench, { ...list(), app: "erpnext" })).status, (await put(bench, { ...list(), app: "../x" })).status, (await put(bench, null)).status], [400, 400, 400]);
   const gone = await put("nothing", list());
@@ -189,6 +195,15 @@ test("every kind of change is said in one plain sentence", async () => {
   assert.deepEqual(field({ name: "a", type: "Data" }, { name: "a", type: "Data", required: true }), ["The field `a` of DocType `Order` is required now"]);
   assert.deepEqual(field({ name: "a", type: "Data", required: true }, { name: "a", type: "Data" }), ["The field `a` of DocType `Order` is no longer required"]);
   assert.deepEqual(texts(list([], [dt("Order")]), list([], [dt("Order", [{ name: "a", type: "Data", required: true }])])), ["DocType `Order` has a new field `a`, and needs it"]);
+});
+
+test("what an old app can still do is not said to break it, and another order in the code is no change", async () => {
+  const { changesOf } = await import("../src/lib/appApiText");
+  const methods = (was: string[], now: string[]) => changesOf(list([fn("f", [], { methods: was })]) as never, list([fn("f", [], { methods: now })]) as never).map((c) => c.breaks);
+  assert.deepEqual([methods(["POST"], ["POST", "PUT"]), methods(["POST", "PUT"], ["PUT", "POST"]), methods([], ["POST"]), methods(["POST", "PUT"], ["PUT"])], [[false], [], [true], [true]]);
+  const choices = (was: string[], now: string[]) => changesOf(list([], [dt("Order", [{ name: "a", type: "Select", choices: was }])]) as never, list([], [dt("Order", [{ name: "a", type: "Select", choices: now }])]) as never).map((c) => c.breaks);
+  assert.deepEqual([choices(["New", "Paid"], ["Paid", "New"]), choices(["New"], ["New", "Paid"]), choices(["New", "Paid"], ["New"])], [[], [false], [true]]);
+  assert.deepEqual(changesOf(list([fn("f", [{ name: "a" }, { name: "**kwargs" }])]) as never, list([fn("f", [{ name: "**kwargs" }])]) as never), [], "`**kwargs` takes the name all the same");
 });
 
 test("two hundred changes at once are one entry with a number", async () => {
@@ -282,6 +297,26 @@ test("work that stayed on a computer nobody uses any more holds the list for a d
   assert.equal((await put(bench, list([fn("a"), fn("b")], [], on(10, "d2", "c1")))).kept, undefined);
 });
 
+test("a commit of a computer whose clock runs years ahead does not hold the list for ever", async () => {
+  await put(bench, list([fn("a"), fn("never_pushed")], [], { ...on(1, "c2", "c1"), commitAt: "2099-01-01T00:00:00.000Z" }), { device: OFFICE });
+  const docs = await getDocStore(), coll = projectFacets(bench), { lists } = (await docs.get<{ lists: { at: string }[] }>(coll, "appApis"))!;
+  assert.ok((await get(bench)).api.commitAt <= new Date().toISOString(), "no commit was made after now");
+  await docs.patch(coll, "appApis", { lists: lists.map((l) => ({ ...l, at: new Date(Date.now() - 2 * 86_400_000).toISOString() })) });
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  mock.timers.enable({ apis: ["Date"], now: tomorrow });
+  try { assert.equal((await put(bench, list([fn("a"), fn("b")], [], { ...on(1, "d2", "c1"), commitAt: tomorrow.toISOString() }))).kept, undefined); }
+  finally { mock.timers.reset(); }
+});
+
+test("two copies of an app on one computer do not call each other's work gone, and the person reads that it is the other folder", async () => {
+  const folder = "aaaaaaaaaaaa", second = "bbbbbbbbbbbb";
+  await put(bench, list([fn("a"), fn("b")], [], { ...on(9, "c2", "c1"), folder }));
+  const behind = await put(bench, list([fn("a")], [], { ...on(8, "c1"), folder: second }));
+  assert.deepEqual([behind.kept, behind.from, await log(phone)], [true, "another folder on this computer", []]);
+  assert.equal((await put(bench, list([fn("a")], [], { ...on(9, "c2", "c1"), folder }))).kept, undefined, "where it was, it may go");
+  assert.match((await log(phone))[0], /`shop_api\.api\.b` is gone/);
+});
+
 test("a computer that has not pulled, where the list is the same, is not told to pull and does not count as the newest", async () => {
   await put(bench, list([fn("a")], [], on(9, "c2", "c1")), { device: OFFICE });
   assert.equal((await put(bench, list([fn("a")], [], on(8, "c1")))).kept, undefined);
@@ -342,6 +377,8 @@ test("a session start in the phone app says where to look, what changed and what
   assert.doesNotMatch(brief, /Others build on/);
   for (const app of ["shop_api", null]) assert.match((await agentBriefing(bench, { app }))!.text, /Others build on shop_api, and a phone keeps an old version[^\n]*add, do not rename or remove\./);
   assert.doesNotMatch((await agentBriefing(bench, { app: "hr_tools" }))!.text, /Others build on/, "nobody is connected to this one");
+  await store.updateProject(bench, { frappeApp: null });
+  assert.match((await agentBriefing(bench))!.text, /Others build on the Frappe code of this project, and/, "one app without a bench, or a bench whose project app nobody chose");
   const alone = await project("Notes", { framework: "nextjs" });
   assert.doesNotMatch((await agentBriefing(alone.id))!.text, /phd_app_api|Others build/);
 });
@@ -353,6 +390,17 @@ test("what breaks an old app stays in the brief behind many small changes, and t
   const { text } = (await agentBriefing(phone))!, lines = text.split("\n");
   assert.deepEqual(lines.filter((l) => l.includes(" changed: ")).map((l) => l.split(" changed: ")[1]), ["New function `shop_api.api.b6`", "New function `shop_api.api.b5`", "`shop_api.api.z` is gone"], "the newest first");
   assert.ok(lines.includes("- … more — phd_list_log"), text);
+});
+
+test("what changed leaves the brief after 30 days, and at once when the projects are not connected any more", async () => {
+  await put(bench, list([fn("a"), fn("z")])); await put(bench, list([fn("a")]));
+  const docs = await getDocStore(), coll = projectFacets(phone), { items } = (await docs.get<{ items: object[] }>(coll, "apiNews"))!;
+  const told = async (days: number) => { await docs.patch(coll, "apiNews", { items: items.map((n) => ({ ...n, at: new Date(Date.now() - days * 86_400_000).toISOString() })) }); return /`shop_api\.api\.z` is gone/.test((await agentBriefing(phone))!.text); };
+  assert.deepEqual([await told(29), await told(31)], [true, false]);
+  const other = await store.createGroup({ name: `Other shop ${made}` });
+  await project("Other backend", { framework: "frappe", frappeApp: "other_api", groupId: other.id });
+  await store.updateProject(phone, { groupId: other.id });
+  assert.equal(await told(1), false, "it builds on another app now");
 });
 
 test("Claude without phd reads where to look as well: in the mission of a card and in the prompt a person copies", async () => {
@@ -402,6 +450,15 @@ test("a long list is answered in a short form that says how to see more, and nev
 });
 
 /* ── where it goes with its project ── */
+
+test("an app that got a project of its own leaves the lists of the bench, and nobody hears that its functions are gone", async () => {
+  await put(bench, list([fn("a")])); await put(bench, list([fn("a")], [], { branch: "next" })); await put(bench, list([fn("b")], [], { app: "other_app" }));
+  assert.equal((await put(bench, { app: "shop_api", apart: true })).status, 200);
+  const { lists, api } = await get(bench);
+  assert.deepEqual([lists.map((l: { app: string }) => l.app), api.app, (await log(phone)).length], [["other_app"], "other_app", 0]);
+  assert.equal((await (await getDocStore()).query(projectFacets(bench))).length, 2, "and no list of it is left in the store");
+  assert.deepEqual([(await put(bench, { app: "shop_api", apart: true })).status, (await put(bench, { apart: true })).status], [200, 400], "said twice, and without a name");
+});
 
 test("the lists and the news go with their project: into the Bin, back, and for good", async () => {
   await put(bench, list([fn("a")])); await put(bench, list([fn("b")]));

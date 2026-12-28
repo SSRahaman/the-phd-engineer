@@ -395,9 +395,10 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
 - **Rust / Frappe facets** — crate names, versions, features, binaries, dependency names; bench app
   names, versions, branches, site names.
 - **What your own Frappe apps offer** — each function with `@frappe.whitelist()`: its address, arguments,
-  types and defaults, the first line of its description, file and line; each DocType: its fields, their
-  types and choices. With it the short hashes of the last 50 commits. A default that is a text is sent as
-  `"…"`, because a key can stand there. No code, and nothing of Frappe's own apps or of a site.
+  types and defaults, the first line of its description or of the comment above it, file and line; each
+  DocType: its fields, their types and choices. With it the short hashes of the last 50 commits, and one of
+  the path of the app's folder, which tells two copies on one computer apart. A default that is a text is
+  sent as `"…"`, because a key can stand there. No code, and nothing of Frappe's own apps or of a site.
 - **Git state** — branch, upstream, ahead/behind, changed file *paths*, the last 40 commit
   subjects/authors/dates (control and invisible characters removed; a date that is not an ISO date
   is sent empty), the remote URL **with credentials stripped**, and the login name of the account that Git

@@ -182,6 +182,8 @@ test("detectFramework: the most specific stack wins, and a stack new to the regi
   assert.equal(await detectFramework(tree(TREES.monorepo)), "other");
   // a Frappe app folder is Frappe, though its pyproject.toml alone would say Python
   assert.equal(await detectFramework(tree({ "hooks.py": "app_name = 'shop'\n", "pyproject.toml": pyproject() })), "frappe");
+  assert.equal(await detectFramework(tree({ "shop_api/hooks.py": 'app_name = "shop_api"\n', "pyproject.toml": pyproject() })), "frappe", "a clone of an app in a folder with another name");
+  assert.equal(await detectFramework(tree({ "tool/hooks.py": "def before(): pass\n", "pyproject.toml": pyproject() })), "python", "hooks of something else");
   assert.equal(await detectFramework(tree({ "pyproject.toml": pyproject() })), "python");
   // a bench is Frappe whatever else lies in it
   const bench = { "Procfile": "web: bench serve\n", "sites/apps.txt": "shop\n", "apps/shop/shop/hooks.py": "", "package.json": pkg({ next: "16.5.2" }) };

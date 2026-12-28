@@ -400,6 +400,7 @@ every repository).
 | `src/lib/agentBriefing.ts` | the standing brief and the per-prompt digest |
 | `src/lib/files.ts` · `src/lib/fileList.ts` · `src/lib/attachments.ts` | the Files list, usage, retention |
 | `src/lib/services.ts` · `src/lib/appAccounts.ts` · `src/lib/forgeAuth.ts` | the services of a product, the apps of a bench, and which repository and account a call is about |
+| `src/lib/appApi.ts` · `src/lib/appApiText.ts` | what a Frappe app offers: its functions and DocTypes, and who hears of a change |
 | `src/lib/cloudStatus.ts` | the deployment self-check and repair |
 | `src/lib/skills/` | the skills library: the contract, the checks, uploads, reading, publishing, clean-up — [README](src/lib/skills/README.md) |
 | `src/lib/backup/` | the whole dashboard as one file, the locked credentials, and the check of both — [README](src/lib/backup/README.md) |

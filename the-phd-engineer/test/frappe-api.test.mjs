@@ -1,6 +1,7 @@
 /** What `phd` tells of the functions and DocTypes that a Frappe app offers (#card1670). */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
+import { symlinkSync } from "node:fs";
 import path from "node:path";
 import { loneApp } from "../lib/index/frappe.mjs";
 import { readFrappeApi } from "../lib/index/frappeApi.mjs";
@@ -48,6 +49,11 @@ def helper(x):
     { name: "shop_api.api.orders.track_order", args: [{ name: "order_id" }], guest: true, methods: [], about: null, file: "shop_api/api/orders.py", line: 11 },
   ]);
   assert.deepEqual(left, { functions: 0, docTypes: 0 });
+});
+
+test("a function that anybody can call is told as one, also with allow_guest=1", async () => {
+  const { functions } = await read({ "api/open.py": ["allow_guest=True", "allow_guest=1", "True", "1", "allow_guest=0", "allow_guest=False", "", "xss_safe=True"].map((said, i) => `@frappe.whitelist(${said})\ndef f${i}(): pass\n`).join("\n") });
+  assert.deepEqual(functions.map((f) => f.guest), [true, true, true, true, false, false, false, false]);
 });
 
 test("a default that is a text is never told, only that there is one", async () => {
@@ -184,6 +190,28 @@ test("phd index sends one list for each own app of a bench, and none of a stock 
   assert.ok(lists()[1].deviceId);
 });
 
+test("an app with a project of its own is not in the lists of the bench around it, also when it was before", async () => {
+  const names = ["client_api", "elsewhere", "same_api", "shop_api"];
+  const { box, dir, run, project, lists } = await linked((b) => {
+    const bench = writeTree(path.join(b.root, "frappe-bench"), { Procfile: "web: bench serve\n", "sites/apps.txt": "frappe\n" });
+    git(bench, b.env, "init", "-q");
+    makeRepo(path.join(bench, "apps", "frappe"), b.env, { "frappe/hooks.py": 'app_name = "frappe"\n' });
+    for (const name of names) makeRepo(path.join(bench, "apps", name), b.env, { [`${name}/hooks.py`]: `app_name = "${name}"\n`, [`${name}/api.py`]: FN("one") });
+    return bench;
+  }, "Bench with a client's app");
+  const link = (app, to) => writeTree(path.join(dir, "apps", app), { ".phd.json": JSON.stringify(to) });
+  link("elsewhere", { project: project.id, url: "https://other.example.com" }); link("same_api", { project: project.id, url: fake.url });
+  await run("index");
+  assert.deepEqual(lists().map((l) => l.data.app), ["client_api", "same_api", "shop_api"], "a link to this very project makes no other one, and another dashboard does");
+  link("client_api", { project: "p_client", url: fake.url });
+  const from = lists().length, said = await run("index");
+  assert.deepEqual(lists().slice(from).map((l) => [l.data.app, l.data.functions?.length ?? l.data]), [["client_api", { app: "client_api", apart: true }], ["same_api", 1], ["shop_api", 1]], "what the bench had of it goes");
+  assert.doesNotMatch(said, /client_api|elsewhere/);
+  assert.equal(readState(box.env).projects[project.id].appApis.client_api, undefined);
+  const again = lists().length; await run("index");
+  assert.deepEqual(lists().slice(again).map((l) => l.data.app), ["same_api", "shop_api"], "and that is said once");
+});
+
 test("the commits that go along show that the work of another computer was pulled, also through a merge that changed nothing here", async () => {
   const box = sandbox(), dir = makeRepo(path.join(box.root, "shop_api"), box.env, { ...HOOKS, "shop_api/api.py": FN("one") });
   const g = (...args) => git(dir, box.env, ...args).trim(), head = () => g("rev-parse", "HEAD").slice(0, 12), commits = async () => (await readFrappeApi(dir, "shop_api")).commits;
@@ -198,6 +226,15 @@ test("the commits that go along show that the work of another computer was pulle
   writeTree(dir, { "not_in_git/shop_api/api.py": FN("two") });
   const none = await readFrappeApi(path.join(dir, "not_in_git"), "shop_api");
   assert.deepEqual([none.commits, none.commitAt], [[], null], "the commits of the repository around it are not its own");
+});
+
+test("two copies of an app on one computer can be told apart, and nothing says where they are", async () => {
+  const box = sandbox(), [one, two] = ["frappe-bench", "second-bench"].map((name) => makeRepo(path.join(box.root, name, "shop_api"), box.env, HOOKS)), link = path.join(box.root, "link");
+  symlinkSync(one, link);
+  const [a, b, c] = await Promise.all([one, two, link].map(async (dir) => (await readFrappeApi(dir, "shop_api")).folder));
+  assert.match(a, /^[0-9a-f]{12}$/);
+  assert.notEqual(b, a);
+  assert.equal(c, a, "one folder, however it is reached");
 });
 
 test("phd index sends the list of an app that is linked without a bench", async () => {

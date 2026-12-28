@@ -77,10 +77,12 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
 }
 
 /** Which folder `phd index` walks: the project folder, or — in a bench (`facet`) — the app that IS the project. */
-async function indexTarget(root, { facet, app, frappeApp }) {
+async function indexTarget(root, { facet, app, frappeApp, isOther }) {
   if (!facet) return { target: root, bench: null, skipDirs: [] };
   const own = facet.apps.filter((a) => !a.core).map((a) => a.name);
-  const pick = [app, frappeApp].find((n) => n && facet.apps.some((a) => a.name === n)) ?? (own.length === 1 ? own[0] : null);
+  // An app with a project of its own is not the bench's, also when it is the project app or the only one. Asked for by name it is.
+  const other = (n) => isOther(path.join(root, "apps", n)), mine = own.filter((n) => !other(n));
+  const pick = [app, frappeApp && !other(frappeApp) ? frappeApp : null].find((n) => n && facet.apps.some((a) => a.name === n)) ?? (mine.length === 1 ? mine[0] : null);
   if (pick) return { target: path.join(root, "apps", pick), bench: root, app: pick, skipDirs: [] };
   // >>> RULE (#card1659): a bench with several of the team's apps and none chosen is the sum of those apps. Never the
   // framework's own (read-only to the AI, and hundreds of thousands of files), and nothing beside `apps/`: `archived`
@@ -103,10 +105,23 @@ export async function pushBench({ api, cfg, env = process.env, root, projectId, 
 export const importCache = (env, projectId, target) => path.join(cacheDir(env), `imports-${createHash("sha256").update(`${projectId}\0${target}`).digest("hex").slice(0, 24)}.json`);
 
 /**
+ * Has the folder `dir` a project of its own: another one, or one on another dashboard?
+ * >>> RULE (#card1610): then its code is in that project's index, and what its app offers in that project's list. A master folder
+ * would otherwise hold the code of all its services a second time. A folder without a link of its own stays in the one around it.
+ * The disk says which they are: what this computer remembers knows nothing of a fresh clone or of another dashboard, and the code
+ * of a client's service went to this one with the index of the folder around it.
+ */
+function hasOwnProject(dir, projectId, url) {
+  const link = findLink(dir);
+  return link?.root === path.resolve(dir) && (link.project !== projectId || (!!link.url && !sameDashboard(link.url, url)));
+}
+
+/**
  * What the own apps in `root` offer (lib/index/frappeApi.mjs): `PUT /api/projects/{id}/app-api`, one list for each app, of a bench or
  * linked without one (#card1670). → `{ app, functions, docTypes, left, kept, from }` for each list that was sent, and
  * `{ app, failed, refused }` for one that did not get through: it is an extra, and the index beside it counts all the same.
  * `changedOnly` is for the hooks: an app whose files are the ones of last time is not opened, and nothing is sent.
+ * An app of a bench with a project of its own is not among them. When it was before, the dashboard hears once that it left (`apart`).
  * >>> RULE: a dashboard from before that has no such address answers 404 without a sentence. Nobody is told, and the files count as
  * sent: a request after every answer of Claude would help nobody. The same for a list that the dashboard refuses. `phd index` sends
  * the list whatever was sent before.
@@ -117,19 +132,19 @@ export async function pushAppApis({ api, cfg, env = process.env, root, projectId
   if (!apps.length) return [];
   const { readFrappeApi } = await import("./index/frappeApi.mjs"), sent = [];      // the engine of the code map: only where there is an app to read
   for (const { name, dir, branch } of apps) {
-    const known = readState(env).projects[projectId]?.appApis?.[name] ?? null;
-    const list = await readFrappeApi(dir, name, { branch, seen: changedOnly ? known : null });
+    const known = readState(env).projects[projectId]?.appApis?.[name] ?? null, apart = !!bench && hasOwnProject(dir, projectId, cfg.url);
+    const list = apart ? known && { apart } : await readFrappeApi(dir, name, { branch, seen: changedOnly ? known : null });
     if (!list) continue;
     const { mark, ...data } = list;
     let answer = null;
     try { answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/app-api`, { ...who(cfg), data: { app: name, ...data } }, { timeoutMs }); }
     catch (e) {
       const older = e.status === 404 && !e.body?.error, refused = e.status === 400 || e.status === 413;
-      if (!older) sent.push({ app: name, failed: e.body?.error ?? e.message, refused });
+      if (!older && !apart) sent.push({ app: name, failed: e.body?.error ?? e.message, refused });
       if (!older && !refused) break;      // no mark, so the next answer of Claude sends it
     }
-    updateState((s) => { (projectState(s, projectId).appApis ??= {})[name] = mark; }, env);
-    if (answer) sent.push({ app: name, functions: data.functions.length, docTypes: data.docTypes.length, left: data.left, kept: !!answer.kept, from: answer.from ?? null });
+    updateState((s) => { (projectState(s, projectId).appApis ??= {})[name] = mark; }, env);      // `apart` has none: it goes out of the file
+    if (answer && !apart) sent.push({ app: name, functions: data.functions.length, docTypes: data.docTypes.length, left: data.left, kept: !!answer.kept, from: answer.from ?? null });
   }
   return sent;
 }
@@ -147,15 +162,9 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
     sent.push("facets/frappe");
   }
   const frappeApp = projectApp(env, projectId);
-  const t = await indexTarget(root, { facet, app, frappeApp });
-  // >>> RULE (#card1610): a folder inside with a project of its own is in that project's index. A master folder would
-  // otherwise hold the code of all its services a second time. A folder without a link of its own stays in this one.
-  // The disk says which they are: what this computer remembers knows nothing of a fresh clone or of another dashboard,
-  // and the code of a client's service went to this one with the index of the folder around it.
-  const isApart = (dir, entries) => {
-    const link = entries.some((e) => e.name === LINK_FILE) ? findLink(dir) : null;
-    return !!link && (link.project !== projectId || (!!link.url && !sameDashboard(link.url, cfg.url)));
-  };
+  const isOther = (dir) => hasOwnProject(dir, projectId, cfg.url);
+  const t = await indexTarget(root, { facet, app, frappeApp, isOther });
+  const isApart = (dir, entries) => entries.some((e) => e.name === LINK_FILE) && isOther(dir);
 
   const cacheFile = importCache(env, projectId, t.target);
   let cache = {};
@@ -182,5 +191,5 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, timeoutMs });
   if (apis.some((a) => !a.failed)) sent.push("app-api");
-  return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
+  return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], apart: built.apart, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }

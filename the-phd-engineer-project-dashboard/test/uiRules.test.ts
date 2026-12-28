@@ -158,6 +158,11 @@ test("a list that opens below a mouse at rest and loses its current choice is ca
   assert.deepEqual(rulesOf("src/components/Tooltip.tsx", `<span onMouseEnter={show} />`), []);
 });
 
+test("a button that draws more rows and leaves the keyboard behind is caught (#card1670)", () => {
+  assert.deepEqual(rulesOf("src/components/New.tsx", `<button type="button" className="btn" onClick={() => setN(n + 40)}>Show {Math.min(40, all - n)} more</button>`), ["more-rows"]);
+  assert.deepEqual(rulesOf("src/components/New.tsx", `<button type="button" className="btn" onClick={(e) => more(e.currentTarget)}>Show {Math.min(40, all - n)} more</button>`), []);
+});
+
 test("a rule may be discussed in a comment, and line numbers survive the comments", () => {
   const src = [
     `/* never write style={{ color: "#fff" }} or <select> or alert("x") */`,
@@ -188,7 +193,7 @@ test("the list of exceptions is reported when it goes stale", () => {
 });
 
 test("every rule has a line that says how to fix it", () => {
-  const rules: UiRule[] = ["inline-style", "native-select", "native-dialog", "hex-colour", "key-glyph", "form-in-address", "early-words", "own-fetch", "resting-mouse"];
+  const rules: UiRule[] = ["inline-style", "native-select", "native-dialog", "hex-colour", "key-glyph", "form-in-address", "early-words", "own-fetch", "resting-mouse", "more-rows"];
   for (const r of rules) assert.ok(RULE_HELP[r].length > 15, r);
 });
 

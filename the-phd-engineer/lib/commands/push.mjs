@@ -35,7 +35,7 @@ export async function index(argv, ctx) {
     if (a.kept) { say(warn(`    ${a.app}: the dashboard keeps the list from ${printable(a.from ?? "another computer")}, which has something that is missing here. Get the newest code (git pull) or commit your change, then run phd index again`)); continue; }
     say(`    ${a.app} offers ${plural(a.functions, "function")} and ${plural(a.docTypes, "DocType")}${a.left.functions + a.left.docTypes ? warn(`, and ${a.left.functions + a.left.docTypes} more that the list has no room for`) : ""}`);
   }
-  if (r.frappe && !i.fileCount && !r.linked.length) say(warn("    This bench has no app of your own yet, so the index is empty. Make your first app with bench new-app, then run phd index again"));
+  if (r.frappe && !i.fileCount && !r.linked.length) say(warn(r.apart.length ? "    Each app of your own in this bench has a project of its own, so the index of the bench is empty" : "    This bench has no app of your own yet, so the index is empty. Make your first app with bench new-app, then run phd index again"));
   say(dim(`    sent: ${r.sent.map((s) => `PUT …/${s}`).join(", ")}`));
 }
 

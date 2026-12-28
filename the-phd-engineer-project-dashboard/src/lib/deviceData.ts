@@ -92,7 +92,7 @@ export const isoOrNull = (v: unknown): string | null => {
   device's report ever took over): a time a device reports is never later than the server's now.
   A device whose clock runs ahead is simply stamped "now". Compared as instants, not as strings.
 */
-const notAfterNow = (iso: string | null): string | null => {
+export const notAfterNow = (iso: string | null): string | null => {
   if (!iso) return null;
   const now = Date.now();
   return Date.parse(iso) > now ? new Date(now).toISOString() : iso;

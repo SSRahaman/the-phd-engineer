@@ -2,11 +2,12 @@
 import test, { after, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { saveConfig } from "../lib/config.mjs";
 import { handleMessage, LOCAL_TOOLS } from "../lib/mcp.mjs";
-import { CLI, cleanup, makeRepo, sandbox } from "./helpers/fixtures.mjs";
+import { CLI, cleanup, makeRepo, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
 
@@ -96,6 +97,15 @@ test("the three local tools of a project run on this machine and push to the das
   assert.equal(idx.indexed, repo);
   assert.equal(fake.index.get("p_shop").index.fileCount, 2);
   assert.equal(fake.index.get("p_shop").deviceId, "dev_0123456789abcdef01234567");
+
+  writeTree(repo, { "shop_api/hooks.py": 'app_name = "shop_api"\n', "shop_api/api.py": "import frappe\n\n@frappe.whitelist()\ndef ping(): pass\n" });
+  const frappe = await call("phd_index_project");
+  assert.deepEqual(frappe.offers.map((a) => [a.app, a.functions, a.docTypes, a.kept]), [["shop_api", 1, 0, false]]);
+  fake.failNext.push({ match: /PUT .*\/app-api$/, status: 200, body: { ok: true, kept: true, from: "office" }, times: 1 });
+  const kept = await call("phd_index_project");
+  assert.deepEqual(kept.offers.map((a) => [a.kept, a.from]), [[true, "office"]], "the list of another computer stays, and Claude hears whose");
+  assert.equal(idx.offers, undefined, "a project without Frappe has no such line");
+  rmSync(path.join(repo, "shop_api"), { recursive: true });
 
   const git = await call("phd_git_sync");
   assert.equal(git.repos[0].branch, "main");

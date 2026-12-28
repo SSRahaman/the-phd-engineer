@@ -144,23 +144,28 @@ export async function isBench(root) {
   return (await Promise.all(SIGNS.map((sign) => exists(path.join(root, ...sign))))).includes(true);
 }
 
-/** A single Frappe app (not a bench)? It has a top-level or one-level-down `hooks.py`. */
-export async function isFrappeAppDir(root) {
-  return await exists(path.join(root, "hooks.py")) || await exists(path.join(root, path.basename(root).replace(/-/g, "_"), "hooks.py"));
-}
-
 /**
- * The Frappe app that is linked without its bench: `{ name, dir, branch }`, or null. Never one of Frappe's own.
- * >>> WHY by its package: a clone can have any name. `hooks.py` with an `app_name` in it is what `bench new-app` writes, and a
- * Python project can have a file of that name without it.
+ * The package of the Frappe app in this folder, or null.
+ * >>> WHY by its `hooks.py`: a clone can have any name. `app_name` in that file is what `bench new-app` writes, and a Python
+ * project can have a file of that name without it.
  */
-export async function loneApp(root) {
+async function packageOf(root) {
   const folders = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && isAppName(d.name) && !SKIP.has(d.name)).map((d) => d.name);
   for (const name of folders.sort((a, b) => Number(b === path.basename(root)) - Number(a === path.basename(root)))) {
-    if (!/^app_name\s*=/m.test(await readFile(path.join(root, name, "hooks.py"), "utf8").catch(() => ""))) continue;
-    return isFrappeApp(name, ...Object.values(await gitRemotes(root))) ? null : { name, dir: root, branch: await gitBranch(root) };
+    if (/^app_name\s*=/m.test(await readFile(path.join(root, name, "hooks.py"), "utf8").catch(() => ""))) return name;
   }
   return null;
+}
+
+/** A single Frappe app (not a bench)? It has a top-level `hooks.py`, or one in its package. */
+export async function isFrappeAppDir(root) {
+  return await exists(path.join(root, "hooks.py")) || await exists(path.join(root, path.basename(root).replace(/-/g, "_"), "hooks.py")) || Boolean(await packageOf(root));
+}
+
+/** The Frappe app that is linked without its bench: `{ name, dir, branch }`, or null. Never one of Frappe's own. */
+export async function loneApp(root) {
+  const name = await packageOf(root);
+  return !name || isFrappeApp(name, ...Object.values(await gitRemotes(root))) ? null : { name, dir: root, branch: await gitBranch(root) };
 }
 
 /**

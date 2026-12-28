@@ -144,7 +144,7 @@ A bench somewhere else on the computer is connected in the dashboard, with **Ove
 ### What else follows from it
 
 - The code index of the master folder leaves out each folder that is linked to a project of its own (`isApart` in `pushIndex`). Else every service would be there twice. The `.phd.json` on the disk decides, so this holds for a fresh clone too, and for a service that is linked to another dashboard: nothing of it goes to this one. Until 28 Dec 2026 `phd` left out only the folders that this computer had linked to this dashboard.
-- A bench stays one project. If it has one app of its own, that becomes the project app. With several, the person is asked. An app that has a project of its own keeps it, and is not connected with the bench.
+- A bench stays one project. If it has one app of its own, that becomes the project app. With several, the person is asked. An app that has a project of its own keeps it, and is not connected with the bench. Its code never goes to the project of the bench, also when it is the project app there or the only app (`indexTarget` in `lib/push.mjs`). Only `phd index --app NAME` sends it, because then a person asked for it.
 - `bench update` writes an app without an address into `sites/excluded_apps.txt` and skips it from then on, also when it has an address. The plan names such an app, with `bench include-app`.
 - The name of a project keeps the letters of every script (`slugify` in `src/app/api/projects/route.ts`). Before, two names in Bengali letters both had an empty short form, and the second one was refused as taken.
 - A name is taken when a project has it now. A renamed project keeps the short form of its first name (`slug`), and a new project of that name gets the next free one, such as `backend-2`. Before, it was refused as taken, although no list showed a project of that name.
@@ -189,6 +189,7 @@ The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every co
 | **Code → Frappe** | The apps, the sites, the connections of the project app, and [what each own app offers](What%20a%20Frappe%20app%20offers.md) | What the app offers. Before its first `phd index` it says how to send that, and where the connections are |
 | **Code → Git** | The repository of the project app | Its one repository |
 
+- A folder is known as one Frappe app by the `app_name` in the `hooks.py` of its package, whatever the folder is called (`isFrappeAppDir`). Until agent 0.3.6 the package had to have the name of the folder. A clone in `shop-backend` with the package `shop_api` was linked as **Python** or **Other**, so its project had no page **Code → Frappe**, and Claude in a connected phone app was not told where the functions are. A project that was linked like that before gets **Frappe** by hand: **Overview → Edit → Built on**.
 - `OverviewTab.tsx` decides by the list of apps the computers reported. An empty list means one app alone.
 - `repoIn` in `src/lib/deviceData.ts` finds the project's own repository by the app's name, then the one without a name. It never takes the first one: on a bench whose project app nobody had chosen, that was Frappe's own repository with its pull requests. Such a bench now shows none and says where to choose the app (`needsApp` in the answer of `GET /api/projects/ID/git`).
 

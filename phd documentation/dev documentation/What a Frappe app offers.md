@@ -16,18 +16,20 @@ A phone app or a web page calls the functions of a Frappe app and reads its DocT
 
 ## What is in a list
 
-- **Functions:** each one with `@frappe.whitelist()` at the top level of a module. Its address, its arguments with types and defaults, who may call it (`allow_guest`), the HTTP methods, the first line of its description, file and line.
+- **Functions:** each one with `@frappe.whitelist()` at the top level of a module. Its address, its arguments with types and defaults, who may call it (`allow_guest`), the HTTP methods, the first line of its description (without one, of the comment above it), file and line.
 - **DocTypes:** the name, the module, whether it is a single record or a table inside another DocType, and the fields that hold a value: name, type, what a link points to, the choices, required.
 - **Not in it:** Frappe's own apps, methods of a class, and what somebody made on a site alone, such as a custom field or a server script.
 
-A list has room for 300 functions, 200 DocTypes with 80 fields each, and 40 choices for a field. What has no room is counted, and the page and Claude say so.
+A list has room for 300 functions, 200 DocTypes with 80 fields each, and 40 choices for a field. The whole list has room for 450,000 bytes, because the store takes no larger document: a longer one loses the last fields of its DocTypes first. What has no room is counted, and the page and Claude say so.
 
 The reader was compared with Python's own parser on Frappe 16 on 28 Dec 2026. All 653 functions agreed, with their names, arguments, types, defaults and lines. So did the 334 DocTypes that lie in the folder of a DocType.
 
 ## When a list is sent
 
-- **Always** with `phd index`, `phd link --all` and the local tool `phd_index_project`.
+- **Always** with `phd index`, `phd link --all` and the local tool `phd_index_project`. That tool tells Claude in `offers` what became of each list: sent, kept back for the one of another computer (`kept`, `from`), or not sent (`failed`).
 - **After an answer of Claude,** at most once a minute, when a file of the app changed or there is a new commit. `mark` in the agent's `state.json` stands for the names, sizes and times of the files and for the last commit. Where nobody touched the app, no file is opened and nothing is sent. For an app with 2,000 files this look takes about 40 milliseconds.
+
+An app of the bench with a project of its own, or with one on another dashboard, is not in the lists of the bench. Its code index is not there either (`hasOwnProject` in `lib/push.mjs`). When it got its project later, `phd` says so once with `apart: true`, and the dashboard takes the old lists of the app out of the project of the bench. The connected projects hear nothing of it, because nothing is gone.
 
 A dashboard from before that knows no such address answers 404. `phd` then goes on without a word.
 
@@ -39,12 +41,14 @@ On one branch, two computers can have different code. `phd` sends its last 50 co
 
 | The computer that sends | What happens |
 | --- | --- |
-| Is the one that sent the last list | Its list is taken |
+| Is the one that sent the last list, from the same folder | Its list is taken |
 | Has the last commit of the other computer, and newer ones | Its list is taken. What is missing in it was removed |
 | Is on the same commit, or has newer ones without that of the other computer | Its list is taken when nothing is missing in it. Else the other one stays, for a day at most |
 | Has an older commit | The other one stays |
 
-Without this rule each commit of one person told the phone app that the new function of the other one is gone. The day is there for work that was never pushed from a computer that nobody uses any more. When a list is not taken, `phd index` says which computer has more, and what to do.
+Without this rule each commit of one person told the phone app that the new function of the other one is gone. The day is there for work that was never pushed from a computer that nobody uses any more. A commit from the future counts as one of now (`notAfterNow`), or a computer with a wrong clock would hold its list until that day comes. When a list is not taken, `phd index` says which computer has more, and what to do.
+
+A second copy of the app on one computer, for example in another bench, counts like another computer. `folder` tells the two apart: a short hash of the path, and never the path. Without it the phone app heard after each answer of Claude in one bench that a function is gone, and after each answer in the other one that it is new.
 
 The page, and Claude when it names no app, start with the project's own app. When that one offers nothing yet, they start with an app of the bench that does, and Claude reads which other apps there are.
 
