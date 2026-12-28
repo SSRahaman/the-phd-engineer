@@ -515,7 +515,7 @@ export async function startFakeDashboard(opts = {}) {
     if (sess && req.method === "GET") {
       const v = fake.sessions.get(sess[1]);
       if (!v) return fail(res, 404, "no such session");
-      return send(res, 200, { session: { id: sess[1], projectId: v.projectId ?? null, userId: v.userId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, title: v.title ?? null, byteCount: v.byteCount, status: v.status ?? "active" }, project: null, turns: [] });
+      return send(res, 200, { session: { id: sess[1], projectId: v.projectId ?? null, userId: v.userId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, title: v.title ?? null, byteCount: v.byteCount, status: v.status ?? "active" }, project: fake.projects.find((p) => p.id === v.projectId) ?? null, turns: [] });
     }
 
     /* ── MCP: JSON-RPC 2.0, single message or batch, JSON answers, 202 for notifications ── */

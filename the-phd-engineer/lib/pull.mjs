@@ -96,7 +96,7 @@ export function defaultSession(sessions, myId) {
 export async function ownerOf(api, id) {
   try {
     const r = await api.get(`/api/claude/sessions/${encodeURIComponent(id)}`, { query: { turns: 1 } });
-    return r?.session && "userId" in r.session ? { userId: r.session.userId ?? null, deviceName: r.session.deviceName ?? null } : undefined;
+    return r?.session && "userId" in r.session ? { userId: r.session.userId ?? null, deviceName: r.session.deviceName ?? null, project: r.project ?? null } : undefined;
   } catch { return undefined; }
 }
 

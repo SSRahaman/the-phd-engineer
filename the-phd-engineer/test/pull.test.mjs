@@ -208,6 +208,21 @@ test("a folder that is not linked: a clear error and `phd link`, before any requ
   assert.equal(existsSync(path.join(box.claudeDir, "projects")), false);
 });
 
+test("a session of another project is not brought here: what is said next would take all of it to the project of this folder", async () => {
+  fake.projects.push({ id: "p_blog", ref: "proj2", name: "Blog" });
+  stored(SESSION_A, linesA(3), { projectId: "p_blog" });
+  const r = await pull([SESSION_A]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /This conversation belongs to Blog #proj2, and this folder to another project\. Nothing was written\./);
+  assert.match(r.stderr, /fix: run the same command in the folder of Blog\n/);
+  assert.equal(existsSync(path.join(box.claudeDir, "projects")), false);
+  assert.equal(readState(box.env).sessions[SESSION_A], undefined);
+
+  // one whose project is gone from the dashboard is brought as before
+  stored(SESSION_A, linesA(3), { projectId: "p_gone" });
+  assert.equal((await pull([SESSION_A])).code, 0);
+});
+
 test("an id the dashboard does not know (404): says so, points at --list, writes nothing", async () => {
   const unknown = "ffffffff-0000-4000-8000-000000000000";
   const r = await pull([unknown]);
