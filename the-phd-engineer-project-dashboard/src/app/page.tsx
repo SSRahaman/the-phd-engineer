@@ -7,6 +7,7 @@ import { NO_PROJECT, plural, sessionTitle } from "@/lib/fmt";
 import type { CardInfo, LogEntry, Project } from "@/lib/store/types";
 import { currentPrincipal } from "@/lib/auth/current";
 import { withNames } from "@/lib/whoDidIt";
+import { words } from "@/lib/search/words";
 import { actorName } from "@/components/board/model";
 import { NewProject } from "@/components/NewProject";
 import { Badge } from "@/components/ui/Badge";
@@ -177,7 +178,7 @@ export default async function Home() {
                 <li key={entry.id}>
                   <Link className="row" href={`/projects/${project.id}?tab=activity`}>
                     <span className="row-main">
-                      <span className="clamp-2">{entry.action}</span>
+                      <span className="clamp-2">{words(entry.action, 300)}</span>
                       <span className="row-meta">
                         <span>{actorName(entry.actor, entry.person)}</span>
                         <span>{project.name}</span>

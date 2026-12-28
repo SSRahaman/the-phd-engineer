@@ -165,7 +165,7 @@ test("a refusal that does not name the call is still the answer to it (#card1410
   // both as the dashboard sends them: its MCP route for a call of 5 MB, and the gate before it for one of 9 MB
   for (const [status, body, said] of [
     [413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, "Request too large"],
-    [413, { error: "body too large — nothing was saved (9.0 MB, limit 8 MB)" }, "body too large — nothing was saved (9.0 MB, limit 8 MB)"],
+    [413, { error: "This is too large (9 MB). At most 8 MB can be sent at once. Nothing was saved." }, "This is too large (9 MB). At most 8 MB can be sent at once. Nothing was saved."],
     [403, { error: "Device is offline. Resume it in Devices.", code: "device_paused" }, "Device is offline. Resume it in Devices."],
   ]) {
     const refusal = { match: /^POST \/api\/mcp$/, status, body, times: 9 };

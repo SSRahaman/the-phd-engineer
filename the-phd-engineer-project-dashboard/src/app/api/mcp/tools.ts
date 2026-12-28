@@ -945,15 +945,15 @@ export function buildTools(via: Via): McpTool[] {
       title: "Record an app connection",
       destructive: false,
       adds: { kind: "connection", look: "phd_connections" },
-      description: "Frappe bench projects only: record that one app of the bench works with another project (and, when that project is a bench too, which of its apps). `role` says what the other one is to this app; `note` says what they share. The connection then travels with every brief.",
+      description: "Frappe bench projects only: record that one app of the bench works with another project (and, when that project is a bench too, which of its apps). `role` says what the other one is to this app, `appRole` what this app is to the other one; `note` says what they share. The connection then travels with every brief.",
       inputSchema: schema({
         projectId: PROJECT, app: s.str("the app of this bench"), connectedId: s.str("the other project's id or ref"),
-        connectedApp: s.str("the app of the other bench, when it is one"), role: s.str("what the other project is to this app, e.g. \"payments API\""), note: s.str("what they share"),
+        connectedApp: s.str("the app of the other bench, when it is one"), role: s.str("what the other project is to this app, e.g. \"mobile app\""), appRole: s.str("what this app is to the other project, e.g. \"backend\""), note: s.str("what they share"),
       }, ["projectId", "app", "connectedId"]),
       run: async (a) => {
         const id = await pid(a);
         return call(addConnection, "POST", `/api/projects/${id}/connections`, {
-          params: { id }, body: { app: need(a, "app"), connectedId: await projectIdOf(need(a, "connectedId")), connectedApp: opt(a, "connectedApp"), role: opt(a, "role"), note: opt(a, "note") },
+          params: { id }, body: { app: need(a, "app"), connectedId: await projectIdOf(need(a, "connectedId")), connectedApp: opt(a, "connectedApp"), role: opt(a, "role"), appRole: opt(a, "appRole"), note: opt(a, "note") },
         });
       },
     },

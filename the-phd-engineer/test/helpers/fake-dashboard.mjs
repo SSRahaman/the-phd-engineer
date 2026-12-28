@@ -354,7 +354,7 @@ export async function startFakeDashboard(opts = {}) {
       const project = fake.projects.find((p) => p.id === docsOf[1]);
       if (!project) return fail(res, 404, "Project not found");
       if (fake.hangUp(entry, "before")) return req.socket.destroy();
-      if (rawBytes.length > 8_000_000) return fail(res, 413, "body too large — the request was not saved (limit 8 MB)");
+      if (rawBytes.length > 8_000_000) return fail(res, 413, "This is too large. At most 8 MB can be sent at once. Nothing was saved.");
       const answer = (status, data) => (fake.hangUp(entry, "after") ? req.socket.destroy() : send(res, status, data));
       if (req.method === "POST") { fake.docReports.push(body); return answer(200, { ok: true }); }
       const shown = ({ data, ...file }) => file;
@@ -438,7 +438,7 @@ export async function startFakeDashboard(opts = {}) {
     }
 
     if (path === "/api/claude/sync" && req.method === "POST") {
-      if (rawBytes.length > MAX_UPLOAD_BODY) return fail(res, 413, "body too large — the request was not saved (limit 32 MB)");
+      if (rawBytes.length > MAX_UPLOAD_BODY) return fail(res, 413, "This is too large. At most 32 MB can be sent at once. Nothing was saved.");
       const b = body ?? {};
       if (typeof b.sessionId !== "string" || !SESSION_ID.test(b.sessionId)) return fail(res, 400, "sessionId is required");
       if (typeof b.deviceId !== "string" || !DEVICE_ID.test(b.deviceId)) return fail(res, 400, "deviceId is required — run `phd login` on this machine");

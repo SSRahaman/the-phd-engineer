@@ -1,5 +1,6 @@
 /**
- * A body as the page shows it: Markdown without its signs. Pure. Used by `sources.ts` only.
+ * A body as the page shows it: Markdown without its signs. Pure. For a line in a list, where nothing draws the format: a result of
+ * the search, an entry of Activity on Home, a place on the Files page and an SOP step in the Bin (#card1795).
  *
  * >>> WHY: the line below a result was full of `**`, `|---|` and `- [ ]`, which the page never shows (#card1661).
  * >>> RULE: signs go only where the reader (markdown.ts) takes them for signs. `a * b`, `snake_case`, `src/*.ts` and a

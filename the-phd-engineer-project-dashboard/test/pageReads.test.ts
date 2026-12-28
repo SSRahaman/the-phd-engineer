@@ -158,9 +158,10 @@ test("Home names the colleague who asked for something, and says You to the read
     const store = await stores.getStore();
     await store.addLog({ projectId: project, actor: "you", personId: asha.id, action: "Asked Claude: Mend the total" });
     await store.addLog({ projectId: project, actor: "ai", action: "Mended the total" });
+    let words: string[] = [];
     const activity = async (reader: typeof asha) => {
       seen.__pageHeaders = { [PRINCIPAL_HEADER]: signPrincipal({ kind: "user", userId: reader.id, name: reader.name, email: reader.email, role: reader.role, scopes: ["read"], tokenId: null, deviceId: null }) };
-      const words: string[] = [];
+      words = [];
       const walk = (node: unknown, inside: boolean): void => {
         if (Array.isArray(node)) { for (const n of node) walk(n, inside); return; }
         if (typeof node === "string" && inside) words.push(node);
@@ -172,8 +173,11 @@ test("Home names the colleague who asked for something, and says You to the read
     };
     assert.deepEqual(await activity(asha), { who: ["Claude", "You"], people: undefined });
     assert.deepEqual(await activity(ravi), { who: ["Claude", "Asha Rao"], people: 1 });
+    await store.addLog({ projectId: project, actor: "ai", action: "**Done**: run `phd sync` twice" });
+    await activity(ravi);
+    assert.ok(words.includes("Done: run phd sync twice"), "nothing draws the format there, so its signs are left out (#card1795)");
     // The Bin comes with its entries, so the first look at it says it too.
-    for (const { id } of [asha, ravi]) await store.deleteSopStep((await store.addSopStep({ projectId: project, text: "Of " + id })).id, { by: "you", personId: id });
+    for (const { id } of [asha, ravi]) await store.deleteSopStep((await store.addSopStep({ projectId: project, text: "**Of** " + id })).id, { by: "you", personId: id });
     const { props } = await pages.bin.default({}) as { props: { initial: { label: string; person?: string | null }[] } };
     assert.deepEqual(props.initial.map((e) => [e.label, e.person]).sort(), [["SOP step: Of " + asha.id, "Asha Rao"], ["SOP step: Of " + ravi.id, undefined]].sort());
   } finally { delete process.env.PHD_AUTH; delete seen.__pageHeaders; }

@@ -142,8 +142,10 @@ code, kbd, pre, samp { font-family: var(--font-mono); }
 
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s-4); min-width: 0; }
+/* What has no room beside the title goes under it, before it squeezes the title: a long folder on a page of the documentation,
+   three buttons on a phone. */
 .panel-header {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--s-3);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3);
   padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); min-height: 44px;
 }
 /* A header and a list inside a padded panel run edge to edge, so their hairlines meet the border. */
@@ -961,8 +963,6 @@ button.row-title { text-align: left; }
 .docs-pages .docs-folder > .row { gap: var(--s-1); }
 .docs-folder > .row > .row-title { flex: 1 1 0%; }
 .docs-pages > .cluster > .btn:focus-visible { outline-offset: -2px; }
-/* The folder a page is in can be long. It goes under the title before it squeezes the title. */
-.docs-layout .panel-header { flex-wrap: wrap; }
 .docs-layout .phd-rich { overflow-x: auto; }
 /* A followed link starts at the page or at one of its headings, below the bar at the top. */
 .docs-layout > .panel, .docs-layout .phd-rich :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: calc(var(--topbar-h) + var(--s-4)); }

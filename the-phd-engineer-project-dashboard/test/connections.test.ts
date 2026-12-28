@@ -162,6 +162,11 @@ test("the role beside a name is the role of that project, from whichever page th
   // Claude, or the page of the bench, says what the phone app is. Nobody has said what the bench is to it.
   await ask("POST", "projects/[id]/connections", bench.id, { app: "stock_app", connectedId: phone.id, role: "scanner" });
   assert.deepEqual(await both("stock_app"), ["scanner", "backend", null]);
+  // With both words, each page shows the role of the other one at once (#card1795).
+  const { buildTools } = await import("../src/app/api/mcp/tools"), connect = buildTools({ origin: "http://localhost:4300", headers: HERE }).find((t) => t.name === "phd_connect_app")!;
+  const kiosk = await product("Kiosk stand");
+  await connect.run({ projectId: kiosk.bench.id, app: "shop_api", connectedId: kiosk.phone.id, role: "till", appRole: "price list" });
+  assert.deepEqual([...(await connectionsAt(kiosk.bench.id, "?app=shop_api")).connections, ...(await connectionsAt(kiosk.phone.id)).connections].map((c) => c.role), ["till", "price list"]);
 
   // Either page changes the role that it shows, and never the other one.
   const row = async (id: string) => (await connectionsAt(id)).connections[0], at = await row(phone.id);

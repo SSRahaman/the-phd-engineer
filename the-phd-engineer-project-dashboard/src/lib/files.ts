@@ -11,6 +11,7 @@ import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } fro
 import { cleanBin } from "./bin";
 import { eachLimit } from "./skills/pool";
 import { textWords } from "./sanitize";
+import { words } from "./search/words";
 import { sweepSkills, type SkillsSweepReport } from "./skills/gc";
 import { readDriveFile } from "./storeFile";
 import type { DataStore, DoneBy } from "./store/types";
@@ -49,6 +50,8 @@ const short = (s: string | null | undefined, n = 60): string => {
   const t = textWords(s ?? "").replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t || "(untitled)";
 };
+/** The first words of something without a title. Its page does not show the signs of the format, so neither does its name. */
+const opening = (v: unknown, n?: number): string => short(words(v, 200), n);
 
 /**
  * The scan could not read everything, so it cannot say what is unused. Whatever was about to be
@@ -232,12 +235,12 @@ function placeOf(table: string, r: Row): UsedIn {
     case "projects": return { type: "doc", id, label: `${short(text(r.name))} — overview`, projectId: id };
     case "project_notes": return { type: "note", id, label: short(text(r.title)), projectId };
     case "project_docs": return { type: "doc", id, label: short(text(r.title)), projectId };
-    case "project_memory": return { type: "memory", id, label: `${short(text(r.content))}${r.deleted_at ? " (removed)" : ""}`, projectId };
-    case "project_sop": return { type: "sop", id, label: `SOP ${Number(r.position) + 1}: ${short(text(r.text), 40)}`, projectId };
-    case "project_log": return { type: "log", id, label: short(text(r.action)), projectId };
+    case "project_memory": return { type: "memory", id, label: `${opening(r.content)}${r.deleted_at ? " (removed)" : ""}`, projectId };
+    case "project_sop": return { type: "sop", id, label: `SOP ${Number(r.position) + 1}: ${opening(r.text, 40)}`, projectId };
+    case "project_log": return { type: "log", id, label: opening(r.action), projectId };
     case "project_roadmap": return { type: "roadmap", id, label: `Roadmap: ${short(text(r.title))}`, projectId };
     case "project_cheatsheets": return { type: "doc", id, label: `Cheatsheet: ${short(text(r.library))}`, projectId };
-    case "app_connections": return { type: "doc", id, label: `Connection note: ${short(text(r.note), 40)}`, projectId };
+    case "app_connections": return { type: "doc", id, label: `Connection note: ${opening(r.note, 40)}`, projectId };
     case "trash": return { type: "bin", id, label: `Bin: ${short(text(r.label))}`, projectId };
     case "project_groups": return { type: "setting", id, label: `Project group: ${short(text(r.name))}`, projectId: null };
     case "abbreviations": return { type: "setting", id, label: `Shortcut $${short(text(r.key), 30)}`, projectId: null };

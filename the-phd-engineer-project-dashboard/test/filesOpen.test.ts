@@ -287,6 +287,15 @@ test("a picture in a Drive text that was replaced or deleted is in use for as lo
   assert.deepEqual([where(before.id), where(inFolder.id)], [["bin: Bin: notes.md"], ["bin: Bin: Old plans"]]);
 });
 
+test("a place without a title is named by its first words, without the signs of Markdown (#card1795)", async () => {
+  const store = await getStore(), shop = await store.createProject({ name: "Marks", slug: "marks" }), pic = await image("marks"), projectId = shop.id;
+  await store.addMemory({ projectId, content: `**Rule**: ask \`phd\` first ${pic.md}`, author: "ai" });
+  await store.addSopStep({ projectId, text: `**Read** the \`README\` ${pic.md}` });
+  await store.addLog({ projectId, actor: "ai", action: `**Done**: the sign-in page ${pic.md}` });
+  const labels = (await usageIndex()).places.get(pic.id)!.map((u) => u.label);
+  for (const shown of ["Rule: ask phd first", "SOP 1: Read the README", "Done: the sign-in page"]) assert.ok(labels.some((l) => l.startsWith(shown)), `${shown} in ${JSON.stringify(labels)}`);
+});
+
 test("after a failure nothing more is read", async () => {
   const rows = Array.from({ length: 1200 }, (_, i) => ({ id: `log-${i}`, project_id: null, actor: "ai", action: "a step" }));
   await (await raw()).d.write(rows.map((row): RowOp => ({ op: "insert", table: "project_log", row })));
