@@ -750,6 +750,17 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual([await store.updateGroup("gone", { description: "x" }, { description: "" }), await store.updateAppConnection("gone", { note: "x" }, { note: "" })], [null, null]);
   });
 
+  t("under a key that cannot be, a read finds nothing and a write is refused (#card1675)", async (store, driver) => {
+    const { id } = await store.createProject({ name: "Atlas", slug: "atlas" }), strange = ["", "a/b", ".", "..", "__x__", "x".repeat(1_600)];
+    for (const key of strange) {
+      assert.deepEqual([await driver.get("projects", key), await store.getProject(key), await store.getProjectInfo(key)], [null, null, null], key.slice(0, 9));
+      if (driver.backend === "memory") continue;    // it is empty at every start, so nothing has to move from it to another database
+      await assert.rejects(driver.write([{ op: "insert", table: "projects", row: { id: key } }]), /cannot be used as a projects key|without a id/, key.slice(0, 9));
+    }
+    assert.deepEqual((await driver.find("projects", { id: [...strange, id] })).map((r) => r.id), [id], "the others of a list are found");
+    assert.deepEqual(await driver.find("projects", { id: strange }), []);
+  });
+
   t("what was deleted before its project stays in the Bin, waits for the project and comes back after it", async (store, driver) => {
     const project = await store.createProject({ name: "Harbour", slug: "harbour" }), other = await store.createProject({ name: "Atlas", slug: "atlas" });
     const [board] = await store.listBoards(project.id), lane = (await store.getBoard(board.id))!.columns[0];

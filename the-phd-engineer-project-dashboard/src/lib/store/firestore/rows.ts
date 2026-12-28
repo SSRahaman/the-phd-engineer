@@ -96,11 +96,14 @@ function explain(e: unknown, what: string): Error {
   return e instanceof Error ? e : new Error(raw);
 }
 
+const canBeKey = (k: string): boolean => !!k && !k.includes("/") && k !== "." && k !== ".." && !/^__.*__$/.test(k) && Buffer.byteLength(k) <= 1500;
+/**
+ * >>> RULE: for writing only. An address can name anything, and nothing is stored under a key that cannot be, so whoever
+ * reads it finds nothing, as on the other databases. It was an error of the server (#card1675).
+ */
 function assertKey(table: string, key: unknown): string {
   const k = String(key ?? "");
-  if (!k || k.includes("/") || k === "." || k === ".." || /^__.*__$/.test(k) || Buffer.byteLength(k) > 1500) {
-    throw new Error(`"${k.slice(0, 60)}" cannot be used as a ${table} key`);
-  }
+  if (!canBeKey(k)) throw new Error(`"${k.slice(0, 60)}" cannot be used as a ${table} key`);
   return k;
 }
 const cell = (v: unknown): string | number | null => {
@@ -201,8 +204,9 @@ export class FirestoreRows implements RowDriver {
 
   // ── reads ───────────────────────────────────────────────────────────────────
   async get(table: string, id: string) {
+    if (!canBeKey(String(id ?? ""))) return null;
     try {
-      const snap = await this.coll(table).doc(assertKey(table, id)).get();
+      const snap = await this.coll(table).doc(String(id)).get();
       return snap.exists ? (await this.decode([{ ref: snap.ref, data: snap.data()! }]))[0] : null;
     } catch (e) { throw explain(e, `${table}/${id}`); }
   }
@@ -243,7 +247,7 @@ export class FirestoreRows implements RowDriver {
       let docs: Array<{ ref: DocumentReference; data: DocumentData }>;
       if (list && list[0] === pkOf(table)) {
         // "These keys" is a direct fetch, not a query.
-        const keys = [...new Set(list[1].map((k) => assertKey(table, k)))];
+        const keys = [...new Set(list[1].map(String))].filter(canBeKey);
         docs = [];
         for (let i = 0; i < keys.length; i += 200) {
           for (const s of await this.db.getAll(...keys.slice(i, i + 200).map((k) => coll.doc(k)))) if (s.exists) docs.push({ ref: s.ref, data: s.data()! });

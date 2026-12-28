@@ -1,4 +1,5 @@
 import { getStore } from "@/lib/store";
+import { isSafeDocKey } from "@/lib/store/docs";
 import { json, fail, caller, readJson, withBody } from "@/lib/api";
 import { cleanIndex } from "@/lib/projectIndex";
 import { benchApps, strayApp } from "@/lib/benchReports";
@@ -51,6 +52,7 @@ export async function PUT(req: Request, ctx: Ctx) {
 /** When this project was last indexed, and from which device. `indexed: false` until a device has sent one. */
 export async function GET(_req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
+  if (!isSafeDocKey(id)) return fail("project not found", 404);   // no project has such an id, and the store refuses it (#card1675)
   const stamp = await getIndexStamp(id);
   return json(stamp ? { indexed: true, ...stamp } : { indexed: false, how: "Run `phd index` in the project folder on the machine that has the code." });
 }
