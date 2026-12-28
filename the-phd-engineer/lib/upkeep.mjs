@@ -19,7 +19,7 @@ import { waitLock } from "./lock.mjs";
 import { printable } from "./log.mjs";
 import { passwordsInGit, sameFolder, takesTooMuch } from "./masterRepo.mjs";
 import { lockDir } from "./paths.mjs";
-import { knownLinks } from "./project.mjs";
+import { knownLinks, placeOf } from "./project.mjs";
 import { appsTold, benchMark, importCache, ownApps, pushBench, pushIndex } from "./push.mjs";
 import { holds, linkedBench, ownLink } from "./services.mjs";
 import { claimSlot, projectState, readState, updateState } from "./state.mjs";
@@ -46,7 +46,10 @@ async function benchOf(root, projectId, cfg) {
  */
 async function speaker(env, cfg, projectId) {
   const state = readState(env), roots = [];
-  for (const l of knownLinks(state, cfg)) if (l.projectId === projectId && (await linkedBench(l.root, cfg))?.project !== projectId) roots.push(l.root);
+  for (const l of knownLinks(state, cfg)) {
+    if (l.projectId !== projectId || (await linkedBench(l.root, cfg))?.project === projectId) continue;
+    if (await placeOf({ cfg, env, root: l.root, projectId }) === l.root) roots.push(l.root);      // up to 0.3.7 a session in a worktree made it one of them (#card1674)
+  }
   const { told, indexedAt } = state.projects[projectId] ?? {};
   if (told && roots.includes(told.root)) return told.root;
   const ran = (root) => Math.max(...[root, ...appFolders(root)].map((dir) => changedAt(importCache(env, projectId, dir))));

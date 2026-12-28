@@ -154,6 +154,16 @@ test("what phd up to 0.3.7 did with a worktree is put right: the place goes back
   assert.equal(pc.device().paths[id], own);
 });
 
+test("the code index that phd up to 0.3.7 sent from a worktree is replaced, although no session runs in that worktree again", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix", path.join(pc.box.root, "fix")), { id } = pc.project("shop");
+  await pc.phd(tree, "link");
+  await pc.phd(tree, "index");
+  assert.equal(pc.fake.index.get(id).root, tree);
+  updateState((s) => { delete s.links[tree].byHand; s.links[own].posted = true; delete s.projects[id].told; }, pc.env);      // as it was left: both are folders of the project, and nothing says which one spoke
+  await pc.claude("SessionStart", own, { source: "startup" });
+  assert.equal(pc.fake.index.get(id).root, own);
+});
+
 test("a worktree in which a person ran phd link speaks for the project, until phd link in another folder", async () => {
   const pc = await computer(), own = await pc.linked("shop"), { id } = pc.project("shop"), tree = pc.worktree(own, "next", path.join(pc.box.root, "shop next"));
   await pc.phd(tree, "link");
