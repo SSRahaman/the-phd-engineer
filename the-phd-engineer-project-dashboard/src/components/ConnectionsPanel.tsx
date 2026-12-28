@@ -6,23 +6,24 @@ import type { ServiceRow } from "@/lib/services";
 import { refusal, send, type Reply } from "./board/api";
 import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
+import { GroupText } from "./GroupText";
 import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
-import { ConnectionRow, useProjectApps } from "./project/Connect";
+import { ConnectionRow, useProjectApps, withWords } from "./project/Connect";
 import { ServicesTable, useServices } from "./ServicesTable";
 import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
 import { startHere } from "./ui/startHere";
-import { anyFailed, useFetched } from "./ui/useFetched";
+import { anyFailed, getJson, useFetched } from "./ui/useFetched";
 
 /*
   Connected projects — the other projects this one shares services with (a backend, a mobile app,
   a cloud service). Members share a group, so from any one of them Claude is handed all the others:
   their roles and their folders. The table shows all of them, this one included (ServicesTable.tsx).
 
-  >>> The role and the shared-services note are asked ONCE, while connecting, because they describe
-  one connection. Two places to say the same thing is how they end up disagreeing.
+  >>> What they share is ONE text for the whole group, below the table (GroupText.tsx, #card1673). The form that connects
+  a project adds a line to it. The note of a single app of a bench stays in the row of that app.
 
   >>> A bench can take part as SEVERAL of its apps and a group cannot say that (membership is one
   row per project), so each chosen app is also recorded as an app-wise connection from the bench.
@@ -34,6 +35,19 @@ type Proj = { id: string; name: string; framework: string | null };
 type AppConn = { id: string; appRef: string; connectedApp: string | null; role: string | null; note: string | null; inbound: boolean; otherName: string; otherRootPath: string | null };
 
 const EMPTY = { pick: "", role: "", note: "", apps: [] as string[] };
+
+/**
+ * Adds one line to what the projects of a group share.
+ * >>> WHY it is read first, and again when somebody saved it in that moment: this page may be hours old. The text it
+ * held went back to the server with the new line, over everything that was written since (#card1673).
+ */
+async function addToText(groupId: string, line: string, tries = 5): Promise<Reply> {
+  const group = await getJson<Group>(`/api/groups/${groupId}`);
+  if (!group.data) return { ok: false, status: group.status, data: null, error: group.error };
+  const was = group.data.description ?? "", text = was.trimEnd();
+  const reply = await send("PATCH", `/api/groups/${groupId}`, { description: text ? `${text}\n${line}` : line, was: { description: was } });
+  return reply.status === 409 && tries > 1 ? addToText(groupId, line, tries - 1) : reply;
+}
 
 export function ConnectionsPanel({ project, onUpdate }: {
   project: { id: string; name: string; groupId: string | null; groupRole: string | null };
@@ -79,13 +93,8 @@ export function ConnectionsPanel({ project, onUpdate }: {
     for (const app of form.apps) {
       more.push(await send("POST", `/api/projects/${picked.id}/connections`, { app, connectedId: project.id, role: role || undefined, note: note || undefined }));
     }
-    // >>> With no app chosen there is no app row to carry the note, so it is appended to the
-    // group's description, never written over what earlier connections said.
-    if (form.apps.length === 0 && note && groupId) {
-      const existing = (current?.description ?? "").trim();
-      const line = `**${picked.name}**: ${note}`;
-      more.push(await send("PATCH", `/api/groups/${groupId}`, { description: existing ? `${existing}\n${line}` : line }));
-    }
+    // >>> With no app chosen there is no app row to carry the note, so it becomes a line in the text of the group.
+    if (form.apps.length === 0 && note && groupId) more.push(await addToText(groupId, `- **${picked.name}**: ${note}`));
     const lost = more.find((reply) => !reply.ok);
     if (lost) toast(refusal(form.apps.length ? "The projects are connected, but not every app of the bench." : "The projects are connected, but what they share was not saved.", lost), "error");
     setBusy(false);
@@ -114,8 +123,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
   }
 
   const failed = anyFailed(groups, projects, appConns);
-  // >>> RULE: nothing can be connected before all three are here. The note is added to the group's description,
-  // and one that is not known would be written over.
+  // Nothing can be connected before all three are here: the form offers the projects that are not connected yet.
   const known = !!(groups.data && projects.data && appConns.data);
   return (
     <section className="panel" aria-labelledby="connections-title">
@@ -140,12 +148,18 @@ export function ConnectionsPanel({ project, onUpdate }: {
           )} />
         )}
 
+        {current && (
+          <GroupText key={current.id} group={current} projectId={project.id} onStale={groups.reload}
+            onSaved={(description) => groups.setData((all) => (all ?? []).map((g) => (g.id === current.id ? { ...g, description } : g)))} />
+        )}
+
         {connections.length > 0 && (
           <div className="stack-sm">
             <h3 className="label">Single apps of a bench</h3>
             <ul className="list">
               {connections.map((c) => (
-                <ConnectionRow key={c.id} name={c.otherName} app={c.inbound ? c.appRef : c.connectedApp} role={c.role} note={c.note} path={c.otherRootPath} inbound={c.inbound}
+                <ConnectionRow key={c.id} id={c.id} projectId={project.id} name={c.otherName} app={c.inbound ? c.appRef : c.connectedApp} role={c.role} note={c.note} path={c.otherRootPath} inbound={c.inbound}
+                  onStale={appConns.reload} onSaved={(saved) => appConns.setData((now) => ({ ...now, connections: withWords(now?.connections ?? [], c.id, saved) }))}
                   removeQuestion="Disconnect this app? That ends it for both projects. It moves to the bin." onRemove={() => void disconnectApp(c)} />
               ))}
             </ul>

@@ -1,40 +1,84 @@
 "use client";
 import Link from "next/link";
-import { Unlink } from "lucide-react";
-import { textWords } from "@/lib/sanitize";
+import { useState } from "react";
+import { Pencil, Unlink } from "lucide-react";
+import { failure, send } from "../board/api";
 import { ConfirmButton } from "../ConfirmButton";
+import { MarkdownEditor } from "../MarkdownEditor";
+import { MarkdownViewer } from "../MarkdownViewer";
+import { toast } from "../Toaster";
+import { OtherText, Unsaved } from "../Unsaved";
 import { Badge } from "../ui/Badge";
+import { Field } from "../ui/Field";
 import { useFetched, type Failed } from "../ui/useFetched";
+import { useFocusBack } from "../ui/useFocusBack";
+import { useEdit } from "../useDraft";
 
 /*
   What both connection panels share: one row, and the apps of a picked bench.
 
-  >>> A connection can be ended from EITHER end. The far end owns the wording (its role, what the
-  two share), but a relationship you can see and cannot end is worse than one you cannot see.
+  >>> A connection can be changed and ended from EITHER end. It is one row with one role and one note, and a relationship
+  you can see and cannot change is worse than one you cannot see.
 */
 
-export interface ConnectionRowProps {
+/** What a person says about a connection. */
+interface ConnectionWords { role: string | null; note: string | null }
+const wordsOf = ({ role, note }: ConnectionWords) => ({ role: role ?? "", note: note ?? "" });
+
+/** The list of a panel with the words that were just saved: what is typed on goes on from them (useDraft.ts). */
+export const withWords = <C extends ConnectionWords & { id: string }>(all: C[], id: string, { role, note }: ConnectionWords): C[] => all.map((c) => (c.id === id ? { ...c, role, note } : c));
+
+export interface ConnectionRowProps extends ConnectionWords {
+  id: string;
   name: string;
   refLabel?: string | null;
   /** Which app of the far end, when it is a bench. */
   app?: string | null;
   framework?: string | null;
-  role?: string | null;
-  note?: string | null;
   /** The far end's folder, as its device reported it. */
   path?: string | null;
+  /** The project that is open: a picture that is pasted into the note belongs to it. */
+  projectId: string;
   /** It points at this project instead of away from it; `viaApp` is the app of theirs doing so. */
   inbound?: boolean;
   viaApp?: string | null;
   href?: string;
+  onSaved: (words: ConnectionWords) => void;
+  /** The server has other words by now. */
+  onStale: () => void;
   onRemove: () => void;
   removeQuestion?: string;
 }
 
-export function ConnectionRow({ name, refLabel, app, framework, role, note, path, inbound, viaApp, href, onRemove, removeQuestion }: ConnectionRowProps) {
+/** Give it the connection as its `key`, or the words typed for one land in another (useDraft.ts). */
+export function ConnectionRow({ id, name, refLabel, app, framework, role, note, path, projectId, inbound, viaApp, href, onSaved, onStale, onRemove, removeQuestion }: ConnectionRowProps) {
+  const edit = useEdit(`connection/${id}`, wordsOf({ role, note }));
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [row, editButton, closing] = useFocusBack<HTMLLIElement>();
+  const editing = open || !!edit.now;          // unsaved words open the editor by themselves
+  const shared = note && <MarkdownViewer value={note} rich title="What they share" className="scroll-box" />;
+
+  function close() { closing(); edit.discard(); setOpen(false); }
+  async function save() {
+    const sent = edit.read();
+    if (!sent) { close(); return; }
+    setBusy(true);
+    const reply = await send<ConnectionWords>("PATCH", `/api/connections/${id}`, { ...sent.value, was: sent.was });
+    setBusy(false);
+    if (reply.data) {
+      onSaved(reply.data);
+      if (edit.saved(sent, wordsOf(reply.data))) { closing(); setOpen(false); } else edit.wait();
+      return;
+    }
+    edit.wait();
+    if (reply.status === 409) onStale();
+    toast(failure("The connection was not saved.", reply), "error");
+  }
+
   return (
-    <li className="row">
-      <span className="row-main">
+    <li ref={row} className="row is-top">
+      <div className="row-main">
         <span className="cluster">
           {href ? <Link className="row-title link" href={href}>{name}</Link> : <span className="row-title">{name}</span>}
           {app && <Badge tone="accent">{app}</Badge>}
@@ -42,17 +86,31 @@ export function ConnectionRow({ name, refLabel, app, framework, role, note, path
         </span>
         <span className="row-meta">
           {refLabel && <span className="ref">{refLabel}</span>}
-          {role && <span>{role}</span>}
+          {role && !editing && <span>{role}</span>}
           {framework && <span>{framework}</span>}
           {path && <span className="mono">{path}</span>}
         </span>
-        {note && <span className="row-meta">{textWords(note).trim()}</span>}
-      </span>
-      <span className="row-end is-inline">
-        <ConfirmButton className="icon-btn" aria-label={`Disconnect ${name}`} question={removeQuestion ?? "Disconnect? It moves to the bin."} confirmLabel="Disconnect" onConfirm={onRemove}>
-          <Unlink size={14} />
-        </ConfirmButton>
-      </span>
+        {!editing ? shared : (
+          <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+            {edit.changed && <OtherText what="this connection" onKeep={edit.keep} onUse={close}>{role && <p>{role}</p>}{shared}</OtherText>}
+            <Field label="Role"><input className="input" autoFocus={open} maxLength={80} value={edit.value.role} onChange={(e) => { const typed = e.target.value; setOpen(true); edit.type((now) => ({ ...now, role: typed })); }} /></Field>
+            <Field label="What they share"><MarkdownEditor rows={3} projectId={projectId} value={edit.value.note} onChange={(typed) => { setOpen(true); edit.type((now) => ({ ...now, note: typed })); }} /></Field>
+            <div className="cluster">
+              <button type="submit" className="btn btn-primary" disabled={busy || edit.changed}>Save connection</button>
+              <button type="button" className="btn" onClick={close}>{edit.waiting ? "Discard" : "Cancel"}</button>
+              {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} />}
+            </div>
+          </form>
+        )}
+      </div>
+      {!editing && (
+        <span className="row-end is-inline">
+          <button ref={editButton} type="button" className="icon-btn" aria-label={`Edit the connection to ${name}`} onClick={() => setOpen(true)}><Pencil size={14} /></button>
+          <ConfirmButton className="icon-btn" aria-label={`Disconnect ${name}`} question={removeQuestion ?? "Disconnect? It moves to the bin."} confirmLabel="Disconnect" onConfirm={onRemove}>
+            <Unlink size={14} />
+          </ConfirmButton>
+        </span>
+      )}
     </li>
   );
 }

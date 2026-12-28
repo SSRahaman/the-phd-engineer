@@ -94,7 +94,7 @@ function caretCoords(ta: HTMLTextAreaElement): { top: number; left: number } {
   return at;
 }
 
-export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projectId, skillPicker = false, id, "aria-labelledby": labelledBy, preview }: {
+export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projectId, skillPicker = false, autoFocus, id, "aria-labelledby": labelledBy, preview }: {
   id?: string;
   "aria-labelledby"?: string;
   preview?: (value: string) => string;
@@ -106,6 +106,8 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
   projectId?: string | null;
   /** "//" opens the skill picker (the project prompt). Off elsewhere. */
   skillPicker?: boolean;
+  /** A person has just opened it: the keyboard goes on behind the text. Not for one that opens by itself with unsaved words. */
+  autoFocus?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("edit");
   const [size, setSize] = useState<Size>("normal");
@@ -123,7 +125,7 @@ export function MarkdownEditor({ value, onChange, placeholder, rows = 12, projec
   const drop = useImageDrop((files) => void insertImages(files, "drop"), mode === "preview" || uploading);
   const latest = useRef({ value, onChange });        // what an upload finds when it finishes
   const placeholderRef = useRef("");                 // what stands in the text while an upload is under way
-  const selRef = useRef<[number, number] | null>(null);   // the selection to restore after a programmatic change
+  const selRef = useRef<[number, number] | null>(autoFocus ? [value.length, value.length] : null);   // the selection to set: at the start, and after a programmatic change
   useEffect(() => { latest.current = { value, onChange }; });
   /*
     >>> RULE: an editor that is gone writes nothing (#card1372). The words can have gone on in another one by the time its

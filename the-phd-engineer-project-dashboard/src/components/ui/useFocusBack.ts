@@ -8,8 +8,8 @@ import { useCallback, useRef } from "react";
  * >>> WHY a ref and not `autoFocus`: the button takes the focus once. In Docs it goes away and comes back with each page
  * that is opened later, and would take the focus out of the list (#card1582).
  */
-export function useFocusBack() {
-  const section = useRef<HTMLElement>(null), owed = useRef(false);
+export function useFocusBack<Part extends HTMLElement = HTMLElement>() {
+  const section = useRef<Part>(null), owed = useRef(false);
   const button = useCallback((el: HTMLButtonElement | null) => {
     if (!el || !owed.current) return;
     owed.current = false;
