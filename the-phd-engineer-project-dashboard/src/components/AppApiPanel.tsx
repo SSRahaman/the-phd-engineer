@@ -77,11 +77,17 @@ function DocTypeRow({ d, find }: { d: ApiDocType; find: string }) {
 function Part<T extends { name: string }>({ title, noun, rows, left, find, row }: { title: string; noun: string; rows: T[]; left: number; find: string; row: (x: T) => ReactNode }) {
   const [step, setStep] = useState({ find, n: STEP }), n = step.find === find ? step.n : STEP;
   if (!rows.length) return null;
+  // The button moves down with the new rows, or goes away. A keyboard carries on at the first new one, as in a lane of the board.
+  function more(button: HTMLElement) {
+    const list = button.parentElement?.previousElementSibling;
+    setStep({ find, n: n + STEP });
+    requestAnimationFrame(() => list?.children[n]?.querySelector<HTMLElement>("button, summary")?.focus());
+  }
   return (
     <section className="stack-sm" aria-label={title}>
       <h3 className="h3">{title} <span className="count" aria-label={plural(rows.length, noun)}>{rows.length}</span></h3>
       <ul className="list card">{rows.slice(0, n).map(row)}</ul>
-      {rows.length > n && <div><button type="button" className="btn btn-sm" onClick={() => setStep({ find, n: n + STEP })}>Show {Math.min(STEP, rows.length - n)} more</button></div>}
+      {rows.length > n && <div><button type="button" className="btn btn-sm" onClick={(e) => more(e.currentTarget)}>Show {Math.min(STEP, rows.length - n)} more</button></div>}
       {left > 0 && rows.length <= n && <p className="hint">This app has {plural(left, `more ${noun}`)}. The list has no room for {left === 1 ? "it" : "them"}.</p>}
     </section>
   );

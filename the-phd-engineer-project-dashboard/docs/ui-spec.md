@@ -426,4 +426,6 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   exceptions. A page shared with a guest asks once a minute whether its link still works, so that it
   leaves the screen soon after the owner ends the access. The Machine page shows a computer’s load as it
   is now, and exists only on a computer. The GitHub sign on a project asks once an hour.
+- **Show 40 more** goes away with the last rows. It hands the focus to the first new row, on the board and in every other list (rule
+  `more-rows` in `lib/ui/rules.ts`).
 - An update from outside must not steal focus, move the scroll position, or clobber a field being edited.
