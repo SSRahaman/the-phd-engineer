@@ -14,6 +14,7 @@ import { PromptButton } from "./PromptButton";
 import { toast } from "./Toaster";
 import { OtherText, Unsaved } from "./Unsaved";
 import { failure, LONG_MS, refusal, send as request, type Reply } from "./board/api";
+import { actorName } from "./board/model";
 import { Dialog } from "./ui/Dialog";
 import { EmptyState } from "./ui/EmptyState";
 import { LoadFailed } from "./ui/LoadFailed";
@@ -33,7 +34,7 @@ import { useUpload } from "./useUpload";
   the search result, and opening a folder from it ends the search.
 */
 
-interface Node { id: string; parentId: string | null; kind: "folder" | "file"; name: string; contentType: string | null; size: number; color: string | null; addedBy: string; createdAt: string; updatedAt: string }
+interface Node { id: string; parentId: string | null; kind: "folder" | "file"; name: string; contentType: string | null; size: number; color: string | null; addedBy: string; person?: string | null; createdAt: string; updatedAt: string }
 interface Listing { nodes: Node[]; path: Node[] }
 
 const ext = (n: Node) => (n.name.includes(".") ? n.name.split(".").pop()!.toLowerCase() : "");
@@ -71,7 +72,6 @@ function NodeIcon({ n, size }: { n: Node; size: number }) {
   if (isText(n)) return <FileText size={size} aria-hidden />;
   return <FileIcon size={size} aria-hidden />;
 }
-const who = (n: Node) => (n.addedBy === "ai" ? "Claude" : "You");
 /** Its time is in the address: the browser keeps a file for a while, and gave the older one after a new version. */
 const address = (n: Node) => `/api/drive/${n.id}/raw?v=${encodeURIComponent(n.updatedAt)}`;
 
@@ -261,7 +261,7 @@ export function DriveManager() {
                     <td data-label="Name">
                       {nameOf(n) ?? <button type="button" className="link title-line" onClick={() => void open(n)}><NodeIcon n={n} size={14} /> <span className="truncate">{n.name}</span></button>}
                     </td>
-                    <td data-label="Added by">{who(n)}</td>
+                    <td data-label="Added by">{actorName(n.addedBy, n.person)}</td>
                     <td data-label="Added"><RelativeTime iso={n.createdAt} /></td>
                     <td data-label="Modified"><RelativeTime iso={n.updatedAt} /></td>
                     <td data-label="Size">{n.kind === "folder" ? "" : humanBytes(n.size)}</td>
@@ -336,7 +336,7 @@ function FileDialog({ file: { node, content, cut }, onClose, onSaved, onStale }:
           : isMd(node) ? <MarkdownViewer value={content ?? ""} />
           : content !== undefined ? <pre className="pre">{content}</pre>
           : <p className="muted">This kind of file has no preview. It is {humanBytes(node.size)}.</p>}
-        <p className="meta">Added <RelativeTime iso={node.createdAt} /> by {who(node)}, modified <RelativeTime iso={node.updatedAt} /></p>
+        <p className="meta">Added <RelativeTime iso={node.createdAt} /> by {actorName(node.addedBy, node.person, "a person")}, modified <RelativeTime iso={node.updatedAt} /></p>
       </div>
     </Dialog>
   );

@@ -115,7 +115,7 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
                   <Badge>{KIND[e.kind] ?? e.kind}</Badge>
                   {e.project && <span>{e.project}{projectInBin(e) && " (in the Bin too)"}</span>}
                   {e.origin && <span>{e.origin}</span>}
-                  <span>Deleted by {actorName(e.deletedBy)}</span>
+                  <span>Deleted by {actorName(e.deletedBy, e.person, "a person")}</span>
                   <RelativeTime iso={e.deletedAt} />
                 </span>
               </span>

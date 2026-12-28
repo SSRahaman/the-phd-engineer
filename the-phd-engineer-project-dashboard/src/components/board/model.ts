@@ -169,5 +169,9 @@ export function reworkLane(columns: BoardColumn[]): BoardColumn | null {
 /** True when rich text has nothing in it but markup. */
 export const isBlank = (html: string): boolean => !textWords(html).trim() && !/<img\b/i.test(html);
 
-/** Who did something, as the UI names them. */
-export const actorName = (by: string): string => (by === "you" ? "You" : /^(ai|claude)$/i.test(by) ? "Claude" : by);
+/**
+ * Who did something, as the UI names them. `person`: the name of somebody else than the reader, or null when nobody knows
+ * who it was (lib/whoDidIt.ts). `unknown`: what a page says then, "a person" within a sentence.
+ */
+export const actorName = (by: string, person?: string | null, unknown = "A person"): string =>
+  by === "you" ? (person === undefined ? "You" : person ?? unknown) : /^(ai|claude)$/i.test(by) ? "Claude" : by;

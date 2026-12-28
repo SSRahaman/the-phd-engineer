@@ -133,7 +133,9 @@ test("a text saved here is the newest one until the list names a later version",
 });
 
 test("a page says Claude and You, never the word the server keeps for them", () => {
-  assert.deepEqual(["ai", "claude", "you", "Mia Member"].map(actorName), ["Claude", "Claude", "You", "Mia Member"]);
+  assert.deepEqual(["ai", "claude", "you", "Mia Member"].map((by) => actorName(by)), ["Claude", "Claude", "You", "Mia Member"]);
+  // With more than one person in the workspace, "you" is somebody else when the answer names them (#card1676).
+  assert.deepEqual([actorName("you", "Mia Member"), actorName("you", null), actorName("you", null, "a person"), actorName("ai", null)], ["Mia Member", "A person", "a person", "Claude"]);
   // Memory showed "ai" below each entry of Claude. The author of a commit or a pull request is a name already.
   const files = readdirSync(path.join(root, "src"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !f.endsWith("GitTab.tsx"));
   assert.deepEqual(files.filter((f) => /\{\w+\.(?:author|by|actor|deletedBy)\}/.test(readFileSync(path.join(root, "src", f), "utf8"))), []);

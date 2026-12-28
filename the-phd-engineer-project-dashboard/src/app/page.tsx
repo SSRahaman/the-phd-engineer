@@ -5,6 +5,8 @@ import { currentWork } from "@/lib/boardWork";
 import { recentSessions } from "@/lib/claude/sessions";
 import { plural } from "@/lib/fmt";
 import type { CardInfo, LogEntry, Project } from "@/lib/store/types";
+import { currentPrincipal } from "@/lib/auth/current";
+import { withNames } from "@/lib/whoDidIt";
 import { actorName } from "@/components/board/model";
 import { NewProject } from "@/components/NewProject";
 import { Badge } from "@/components/ui/Badge";
@@ -89,10 +91,10 @@ export default async function Home() {
   waiting.sort((a, b) => a.card.updatedAt.localeCompare(b.card.updatedAt));
 
   // 3. The newest log lines of those projects, merged.
-  const activity: { entry: LogEntry; project: Project }[] = facts
-    .flatMap(({ project, log }) => log.map((entry) => ({ entry, project })))
-    .sort((a, b) => b.entry.createdAt.localeCompare(a.entry.createdAt))
-    .slice(0, ACTIVITY_ROWS);
+  const newest = facts.flatMap(({ log }) => log).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, ACTIVITY_ROWS);
+  const ofProject = new Map(recent.map((project) => [project.id, project]));
+  const activity: { entry: LogEntry; project: Project }[] = (await withNames(await currentPrincipal(), newest, (e) => [e.actor, e.createdAt]))
+    .map((entry) => ({ entry, project: ofProject.get(entry.projectId)! }));
 
   const nameOf = new Map(projects.map((p) => [p.id, p.name]));
 
@@ -171,7 +173,7 @@ export default async function Home() {
                     <span className="row-main">
                       <span className="clamp-2">{entry.action}</span>
                       <span className="row-meta">
-                        <span>{actorName(entry.actor)}</span>
+                        <span>{actorName(entry.actor, entry.person)}</span>
                         <span>{project.name}</span>
                       </span>
                     </span>
