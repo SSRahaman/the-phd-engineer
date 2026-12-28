@@ -13,7 +13,7 @@ import { ApiError, isGone } from "./api.mjs";
 import { betweenSyncs, forgetContext, removeEmptyDocs } from "./documentation.mjs";
 import { isWorktreeOf } from "./git.mjs";
 import { sameFolder } from "./masterRepo.mjs";
-import { activeLink, knownLinks, LINK_FILE, ownKeys, removeLink } from "./project.mjs";
+import { activeLink, knownLinks, LINK_FILE, ownKeys, placeOf, removeLink } from "./project.mjs";
 import { hasSop, importedIn, removeImport, removeSop, SOP_REL } from "./sop.mjs";
 import { readState, updateState } from "./state.mjs";
 
@@ -37,6 +37,10 @@ export function whyLocked(root) {
 export async function heirOf({ cfg, env, root, projectId }, leaving = []) {
   const above = activeLink(path.dirname(root), cfg).link;
   if (above?.project === projectId) return above.root;
+  // A worktree leaves it to the repository's own folder, also on a computer that has only the worktree in its notes: without a folder
+  // the dashboard refuses every page of the project (#card1674)
+  const own = await placeOf({ cfg, env, root, projectId, leaving: true });
+  if (![root, ...leaving].some((dir) => sameFolder(dir, own))) return own;
   for (const l of knownLinks(readState(env), cfg)) {
     if (l.projectId === projectId && ![root, ...leaving].some((dir) => sameFolder(dir, l.root)) && !await isWorktreeOf(l.root, root)) return l.root;
   }

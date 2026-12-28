@@ -66,11 +66,12 @@ Each server keeps what it looked up for a minute (`KEPT_MS`). There is no list o
 
 1. The route passes `doneBy(req)` to the store. Every method that deletes something takes it as its last argument.
 2. The store writes `personColumn(who)` into the row, and `withPerson(entry, row)` reads it.
-3. The route answers with `withNames(readPrincipal(req), entries, (e) => [word, when])`.
+3. The route answers with `withNames(readPrincipal(req), entries, (e) => [word, when])`. The answer to a save too: a file that is written over stays the file of whoever added it, and without `person` the answer says it is the reader's.
 4. The page says `actorName(e.by, e.person)`. Within a sentence, give it `"a person"` as the third word.
-5. Add it to `test/whoDidIt.test.ts` and to the scenario in `test/storeSuite.ts`, which runs on every database.
+5. Add it to `test/whoDidIt.test.ts` and to the scenario in `test/storeSuite.ts`, which runs on every database. A new kind of entry in the Bin needs its route in the table there, or the type check fails.
 
 ## Not covered
 
+- What a person removes with `phd docs sync --delete` is Claude’s in the Bin. Both send the token of the computer, and a request with a token counts as Claude (`actorOf`). Up to release 4 the Bin said **You** for everything.
 - A pasted picture under Files has the name of its uploader from the day of the upload, also for the uploader.
 - A card, a page and a note do not say who saved them last. The history of a card does.

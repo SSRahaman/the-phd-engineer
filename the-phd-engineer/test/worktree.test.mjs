@@ -5,7 +5,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isWorktreeOf, ownFolder } from "../lib/git.mjs";
 import { rememberLink } from "../lib/project.mjs";
@@ -104,6 +104,19 @@ test("a session that goes into a worktree later still speaks for the folder it w
   assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [own, [], [own]]);
 });
 
+test("a slow Git costs a session in a worktree that sentence, and never the brief", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix"), { id } = pc.project("shop");
+  const bin = path.join(pc.box.root, "slow"), real = process.env.PATH.split(path.delimiter).map((p) => path.join(p, "git")).find(existsSync);
+  // as on a computer that is busy, or a folder on a network disk. The work that the hook leaves behind has time
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "git"), `#!/bin/sh\n[ -n "$PHD_HOOK_PAYLOAD" ] || case "$*" in *git-common-dir*) sleep 2;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  Object.assign(pc.env, { PATH: `${bin}${path.delimiter}${pc.env.PATH}`, PHD_HOOK_BUDGET_MS: "1500" });
+  const { says } = await pc.claude("SessionStart", tree, { source: "startup" });
+  assert.match(says, /standing brief \(start\)/);
+  assert.doesNotMatch(says, NOTE);
+  assert.deepEqual([pc.device().paths[id], Object.keys(readState(pc.env).links)], [own, [own]], "nobody took the worktree for a folder of the project");
+});
+
 test("a page that is new in the dashboard comes to the repository's own folder, and into no worktree", async () => {
   const pc = await computer(), own = await pc.linked("shop"), other = await pc.linked("other"), tree = pc.worktree(own, "fix");
   page(other, "News.md", "# News\n");      // the made-up dashboard has one list of pages for all projects
@@ -141,6 +154,16 @@ test("what phd up to 0.3.7 did with a worktree is put right: the place goes back
   assert.equal(pc.device().paths[id], own);
 });
 
+test("the code index that phd up to 0.3.7 sent from a worktree is replaced, although no session runs in that worktree again", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix", path.join(pc.box.root, "fix")), { id } = pc.project("shop");
+  await pc.phd(tree, "link");
+  await pc.phd(tree, "index");
+  assert.equal(pc.fake.index.get(id).root, tree);
+  updateState((s) => { delete s.links[tree].byHand; s.links[own].posted = true; delete s.projects[id].told; }, pc.env);      // as it was left: both are folders of the project, and nothing says which one spoke
+  await pc.claude("SessionStart", own, { source: "startup" });
+  assert.equal(pc.fake.index.get(id).root, own);
+});
+
 test("a worktree in which a person ran phd link speaks for the project, until phd link in another folder", async () => {
   const pc = await computer(), own = await pc.linked("shop"), { id } = pc.project("shop"), tree = pc.worktree(own, "next", path.join(pc.box.root, "shop next"));
   await pc.phd(tree, "link");
@@ -150,12 +173,34 @@ test("a worktree in which a person ran phd link speaks for the project, until ph
   await pc.claude("Stop", tree);
   assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [tree, ["dev documentation/Checkout.md"], [tree]]);
 
+  // over a symbolic link it is the same folder
+  symlinkSync(pc.box.root, path.join(pc.box.root, "way"));
+  page(tree, "Cart.md", "# Cart\n");
+  await pc.claude("Stop", path.join(pc.box.root, "way", "shop next"));
+  assert.deepEqual(pc.pages(), ["dev documentation/Cart.md", "dev documentation/Checkout.md"]);
+
   await pc.phd(own, "link");
   pc.fake.git.clear();
   page(tree, "Payment.md", "# Payment\n");
   assert.match((await pc.claude("SessionStart", tree, { source: "startup" })).says, NOTE);
   await pc.claude("Stop", tree);
-  assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [own, ["dev documentation/Checkout.md"], []]);
+  assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [own, ["dev documentation/Cart.md", "dev documentation/Checkout.md"], []]);
+});
+
+test("phd link --unlink in a worktree leaves the place to the repository's own folder, or gives it back", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), { id } = pc.project("shop");
+  await pc.phd(own, "index");
+  for (const [branch, byHand, forgotten] of [["one", false], ["two", true], ["three", true, true]]) {
+    const tree = pc.worktree(own, branch, path.join(pc.box.root, branch));
+    if (byHand) { await pc.phd(tree, "link"); await pc.phd(tree, "index"); }
+    if (forgotten) updateState((s) => { delete s.links[own]; }, pc.env);      // as on a new computer: only Git knows of that folder
+    assert.equal(pc.device().paths[id], byHand ? tree : own);
+    assert.match(await pc.phd(tree, "link", "--unlink"), new RegExp(`The folder of this project on this computer is ${own}\n`));
+    assert.equal(pc.device().paths[id], own, "without a folder the dashboard refuses every page of the project from this computer");
+    assert.deepEqual([".phd.json", ".phd/SOP.md"].filter((f) => existsSync(path.join(tree, f))), []);
+    await pc.claude("SessionStart", own, { source: "startup" });
+    assert.equal(pc.fake.index.get(id).root, own);
+  }
 });
 
 test("a repository without a folder of its own, and one whose own folder belongs to no project: a worktree stands for itself, as before", async () => {
@@ -248,6 +293,39 @@ test("a folder with several services: a worktree of a service, of a submodule an
     await pc.claude("Stop", dir);
     assert.ok(pc.pages().includes(`dev documentation/${id} 1.md`), id);
   }
+});
+
+test("the code index of the own folder holds nothing of a worktree in it, and an app that is a worktree of a repository elsewhere stays", async () => {
+  const pc = await computer([{ id: "p_bench", ref: "proj1", name: "Shop bench", framework: "frappe" }, { id: "p_site", ref: "proj2", name: "Website" }]), { env, fake } = pc;
+  const own = await pc.linked("shop", { "src/index.js": "export const a = 1;\n" }), { id } = pc.project("shop");
+  pc.worktree(makeRepo(path.join(own, "website"), env, { ".phd.json": pc.linkFile("p_site") }), "wide", path.join(own, "website-wide"));
+  const files = async (dir, project) => { await pc.phd(dir, "index"); return fake.index.get(project).index; };
+  const before = await files(own, id);
+  for (const at of [undefined, path.join(own, "beside")]) writeTree(pc.worktree(own, at ? "beside" : "inside", at), { "server/main.py": "import flask\n", "requirements.txt": "flask==3.0.0\n" });
+  const after = await files(own, id);
+  assert.deepEqual([after.fileCount, after.techStack, after.libraries], [before.fileCount, before.techStack, before.libraries]);
+  assert.doesNotMatch(JSON.stringify(after), /flask|main\.py|worktrees\/inside/);
+  assert.deepEqual(readState(env).projects[id].apart.sort(), ["website", "website-wide"], "a service with a project of its own, and its worktree, are counted as before");
+
+  const bench = makeRepo(path.join(pc.box.root, "bench"), env, { ".gitignore": "/apps/\n", ".phd.json": pc.linkFile("p_bench"), "sites/apps.txt": "frappe\nsales_app\n", "sites/shop.localhost/site_config.json": "{}" });
+  for (const name of ["frappe", "hr_tools"]) app(bench, env, name);
+  pc.worktree(app(path.join(pc.box.root, "sources"), env, "sales_app"), "shop", path.join(bench, "apps/sales_app"));
+  pc.worktree(path.join(bench, "apps/sales_app"), "fix", path.join(bench, "apps/sales_app/.claude/worktrees/fix"));
+  const tree = JSON.stringify((await files(bench, "p_bench")).dirTree);
+  assert.match(tree, /"apps\/sales_app\/sales_app"/);
+  assert.doesNotMatch(tree, /worktrees\/fix/);
+});
+
+test("phd index in a worktree, typed or asked for by Claude, sends nothing and says where the code index comes from", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix"), { id } = pc.project("shop");
+  await pc.phd(own, "index");
+  const words = `This is a second working copy (git worktree) of ${own}, and the code index of the project comes from there. Merge this branch, then run phd index there.`;
+  const typed = await runCli(["index"], { env: pc.env, cwd: tree });
+  assert.deepEqual([typed.code, typed.stdout + typed.stderr.replace(/\x1b\[[\d;]*m/g, "")], [1, `\n  ✗ ${words}\n\n`]);
+  const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_index_project", arguments: {} } };
+  const asked = await runCli(["mcp"], { env: { ...pc.env, CLAUDE_PROJECT_DIR: tree }, cwd: tree, input: `${JSON.stringify(call)}\n` });
+  assert.deepEqual(JSON.parse(asked.stdout).result, { content: [{ type: "text", text: words }], isError: true });
+  assert.equal(pc.fake.index.get(id).root, own);
 });
 
 test("which folder is the repository's own", async () => {

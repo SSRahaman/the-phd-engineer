@@ -173,8 +173,8 @@ function planOf(seen, choices) {
   const astray = here ? folders.filter((f) => f.astray && f.does !== "out") : [];      // what the dashboard has for the master folder is about them
   const todo = new Map(folders.map((f) => [f, f === master && astray.length ? ["link", "index"] : leftFor(f, seen)]));
   // The code of a service that has a project of its own by now is still in the index that went up for the folder around it.
-  // >>> RULE: count as `isApart` does (lib/push.mjs), or the index goes up at every run: a copy whose link names this folder's
-  // own project is a part of it, and below a folder that was left out nothing was looked at.
+  // >>> RULE: count as `isApart` does (lib/push.mjs), or the index goes up at every run: a clone whose link names this folder's
+  // own project is a part of it, a worktree is left out without a word, and below a folder that was left out nothing was looked at.
   if (here && !master.bench && !todo.get(master).includes("index")) {
     const { id } = master.project, without = seen.state.projects[id]?.apart ?? [];
     const own = folders.filter((f) => f !== master && (f.does !== "out" || (f.own && f.own.project !== id)) && !f.rel.split("/").some((name) => IGNORE.has(name)));

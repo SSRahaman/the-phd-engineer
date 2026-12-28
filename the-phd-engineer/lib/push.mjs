@@ -17,7 +17,8 @@ import { fewAtATime, reportedLogin } from "./gitAccount.mjs";
 import { buildProjectIndex } from "./index/build.mjs";
 import { benchContext, isAppName, isCoreApp, loneApp, scanBench } from "./index/frappe.mjs";
 import { cacheDir } from "./paths.mjs";
-import { findLink, LINK_FILE } from "./project.mjs";
+import { Fail, printable } from "./log.mjs";
+import { findLink, LINK_FILE, placeOf } from "./project.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
 const who = (cfg) => ({ deviceId: cfg.deviceId, deviceName: cfg.deviceName });
@@ -36,8 +37,9 @@ export function told(env, projectId, root, what) {
     delete known.refusedAt;
   }, env);
 }
+const markOf = (report) => createHash("sha256").update(JSON.stringify(report)).digest("hex").slice(0, 24);
 /** Everything the report of a bench says, as one short word. */
-export const benchMark = ({ apps, sites }) => createHash("sha256").update(JSON.stringify([apps, sites])).digest("hex").slice(0, 24);
+export const benchMark = ({ apps, sites }) => markOf([apps, sites]);
 export const ownApps = (facet) => facet.apps.filter((a) => !a.core).map((a) => a.name);
 /** `phd link --all` compares this with the apps it finds: one that came later is not linked already. */
 export const appsTold = (env, projectId, facet) => updateState((s) => { projectState(s, projectId).benchApps = facet.apps.map((a) => [a.name, a.remoteUrl]); }, env);
@@ -55,20 +57,24 @@ function heardApp(env, projectId, answer) {
 /**
  * `PUT /api/projects/{id}/git/snapshot` — one repo, or one per app when `root` is a bench.
  * `kept`: why nothing changed there, for the person. `root` is one app of the bench that this project is (#card1657).
+ * `changedOnly` is for a bench that a session in the folder around it looks after: `same`, and no request, when the last report from here
+ * said all of this. A report is one row on the server, and that folder has one of its own to send after every answer.
  */
-export async function pushGit({ api, cfg, env = process.env, root, projectId, fetch = false, timeoutMs }) {
+export async function pushGit({ api, cfg, env = process.env, root, projectId, fetch = false, changedOnly = false, timeoutMs }) {
   const ctx = await benchContext(root);
   const bench = ctx && ctx.app === null ? ctx.bench : null;
   const frappeApp = projectApp(env, projectId);
-  const repos = await projectRepos({ root, bench, frappeApp, fetch });
-  await fewAtATime(repos.filter((r) => r.isRepo), async (r) => { r.account = await reportedLogin(r); });
+  const repos = await projectRepos({ root, bench, frappeApp, fetch, elsewhere: (dir) => onOtherDashboard(dir, cfg.url) });
+  await fewAtATime(repos.filter((r) => r.isRepo && !r.elsewhere), async (r) => { r.account = await reportedLogin(r); });
   const at = new Date().toISOString();
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
-  const answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: repos.map(({ fetchError: _e, ...r }) => r) }, { timeoutMs });
+  const report = repos.map(({ fetchError: _e, ...r }) => r), mark = markOf([cfg.deviceId, report]);
+  if (changedOnly && readState(env).projects[projectId]?.gitMark === mark) return { at, repos, kept: null, same: true };
+  const answer = await api.put(`/api/projects/${encodeURIComponent(projectId)}/git/snapshot`, { ...who(cfg), at, repos: report }, { timeoutMs });
   heardApp(env, projectId, answer);
   // `phd link --all` compares this with the folder. The report of a bench names its apps, and its own repository can have an address too.
   const address = bench ? await remoteOf(bench) : repos[0].remoteUrl;
-  updateState((s) => { projectState(s, projectId).gitAddress = address; }, env);
+  updateState((s) => { Object.assign(projectState(s, projectId), { gitAddress: address, gitMark: mark }); }, env);
   // the list for the terminal begins with the project app of now; the dashboard finds each repository by its name
   const own = projectApp(env, projectId);
   if (bench && own) repos.sort((a, b) => Number(b.app === own) - Number(a.app === own));
@@ -113,7 +119,12 @@ export const importCache = (env, projectId, target) => path.join(cacheDir(env), 
  */
 function hasOwnProject(dir, projectId, url) {
   const link = findLink(dir);
-  return link?.root === path.resolve(dir) && (link.project !== projectId || (!!link.url && !sameDashboard(link.url, url)));
+  return link?.root === path.resolve(dir) && (link.project !== projectId || onOtherDashboard(dir, url));
+}
+/** Does the folder `dir` itself name another dashboard than `url`? */
+function onOtherDashboard(dir, url) {
+  const link = findLink(dir);
+  return link?.root === path.resolve(dir) && !!link.url && !sameDashboard(link.url, url);
 }
 
 /**
@@ -154,6 +165,10 @@ export async function pushAppApis({ api, cfg, env = process.env, root, projectId
  * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests), and what its Frappe apps offer.
  */
 export async function pushIndex({ api, cfg, env = process.env, root, projectId, app = null, onPhase = () => {}, timeoutMs = 120_000 }) {
+  // >>> RULE (#card1674): the code of a branch that nobody merged is not that of the project. `SKILL.md` tells Claude to run `phd index` after
+  // new folders, so it is refused here for the command and for Claude's tool, as `phd docs sync` is.
+  const place = await placeOf({ cfg, env, root, projectId });
+  if (place !== root) throw new Fail(`This is a second working copy (git worktree) of ${printable(place)}, and the code index of the project comes from there. Merge this branch, then run phd index there.`);
   const id = encodeURIComponent(projectId), sent = [];
   const facet = await scanBench(root);
   if (facet) {

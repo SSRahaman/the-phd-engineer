@@ -50,8 +50,8 @@ When the connection was gone it reads once more by itself ([lib/liveConnection.t
 A list with a request of its own uses `getJson()`, which has the server looked for when nobody answered, and
 listens with `useLive`.
 
-`useFocusBack()` `→ [section, button, closing]` gives the focus back to the button that opened an editor. Both refs go on the
-elements, and `closing()` is called as the editor closes.
+`useFocusBack()` `→ [section, button, closing]` gives the focus back to the button that opened an editor or a form. Both refs go on
+the elements, and `closing()` is called as it closes.
 
 **A button that waits for the server** needs `disabled={busy}` and nothing more. The browser forgets the focus of a button that is
 switched off, so the shell watches for it (`watchFocus` in `keepFocus.ts`, #card1677):
@@ -62,12 +62,17 @@ switched off, so the shell watches for it (`watchFocus` in `keepFocus.ts`, #card
 | It is gone, as after **Restore** in the Bin | The next control of its row, else of the row below or above. Never of another panel |
 | The person went on meanwhile, with Tab or the mouse | Whatever they chose |
 
+A list that is closed gets the focus on its heading (`summary`): Chrome refuses it to what is inside. Before that was known, the
+keyboard was on nothing after the last entry of Memory was removed.
+
 `keepFocus(el)` does the same for a button that is new on the page: `ConfirmButton` after its question, and whatever opened a dialog.
+It also stands in a button that goes away as it is pressed: the choice between two texts (`OtherText`).
 While nothing waits, only the attribute `disabled` is watched. On a board with 300 cards that is nine short calls for a search, three
 refreshes and an opened card (measured on 28 December 2026).
 
 `startHere` is the `ref` of a form that opens inside a page: its first field takes the keyboard, so the window goes there. The form
-that connects a project opens below the services of a product, and was out of sight (#card1611).
+that connects a project opens below the services of a product, and was out of sight (#card1611). When it closes, the button that
+opened it has the focus again (`useFocusBack`, `test/uiRules.test.ts`).
 
 `useEarlyWords(form)` `→ ready` is for a form that the server sends with its fields, such as the sign-in: words that were typed
 before the page's script was there are kept. Put `ref={form}` on the form and `disabled={busy || !ready}` on its button.

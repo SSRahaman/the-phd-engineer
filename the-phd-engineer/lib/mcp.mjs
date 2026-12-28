@@ -107,7 +107,7 @@ async function callLocal(name, args, { env, cwd }) {
     }
     if (name === "phd_git_sync") {
       const r = await pushGit({ api, cfg: live, env, root: link.root, projectId: link.project, fetch: args?.fetch === true });
-      return text({ ok: true, ...(args?.fetch ? {documentation:REMINDER}:{}), at: r.at, ...(r.kept ? { kept: r.kept } : {}), repos: r.repos.map((g) => ({ app: g.app, branch: g.branch, detached: g.detached, ahead: g.ahead, behind: g.behind, changed: g.changedCount, fetchedAt: g.fetchedAt, ...(g.fetchError ? { fetchError: g.fetchError } : {}) })) });
+      return text({ ok: true, ...(args?.fetch ? {documentation:REMINDER}:{}), at: r.at, ...(r.kept ? { kept: r.kept } : {}), repos: r.repos.map((g) => g.elsewhere ? { app: g.app, elsewhere: true } : ({ app: g.app, branch: g.branch, detached: g.detached, ahead: g.ahead, behind: g.behind, changed: g.changedCount, fetchedAt: g.fetchedAt, ...(g.fetchError ? { fetchError: g.fetchError } : {}) })) });
     }
     const list = typeof args?.session === "string" && args.session ? [findTranscript(env, args.session)].filter(Boolean) : transcriptsForRoot(env, link.root);
     const out = [];

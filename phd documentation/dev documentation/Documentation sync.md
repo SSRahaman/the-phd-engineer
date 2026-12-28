@@ -70,16 +70,18 @@ Claude Code makes a second working copy (`git worktree`) by itself, for one bran
 - **No page comes down into a worktree either.** It would be a change that nobody made there, and the merge could stop at it. New pages come to the repository's own folder, and Git brings them to the branches.
 - **Claude reads it once**, in one sentence behind the brief, also behind the copy of it when the dashboard does not answer. In a worktree of an app that is a part of a bench the sentence is left out: the pages of a bench are written in the bench.
 - **On a new computer** Devices hears of the repository's own folder, also when the first session runs in a worktree. A worktree is not kept in `links` of `state.json`, so its `.claude` files do not count as those of the project.
-- **The own folder is found without Git** wherever `.git` is a folder (`ownFolder` in `lib/git.mjs`). In a worktree Git is asked three times. A submodule has its Git folder in the repository around it, so its own folder is read from there.
+- **The own folder is found without Git** wherever `.git` is a folder (`ownFolder` in `lib/git.mjs`). In a worktree Git is asked three times, beside the request for the brief and never before it: a slow Git costs a session the sentence, not the brief. A submodule has its Git folder in the repository around it, so its own folder is read from there.
+- **The code index of the own folder holds nothing of a worktree in it** (`isSecondCopy` in `lib/index/walk.mjs`). `claude --worktree` makes them in `.claude/worktrees`, so each one was in the index as well, with files and libraries of a branch that nobody had merged. A worktree of a repository somewhere else stays in it: an app of a bench can be one.
 - **A worktree stands for itself, as before,** when its repository has no folder of its own (a bare one), or when that folder is not linked to the same project.
 
 ### Who gets the place back
 
-- **A worktree in which somebody ran `phd link` has the place**, because some people work in one for good. `tieFolder` notes it (`byHand` in `state.json`), a session does not. The last `phd link` counts: in another folder of the project it ends the note.
+- **A worktree in which somebody ran `phd link` has the place**, because some people work in one for good. `tieFolder` notes it (`byHand` in `state.json`), a session does not. The last `phd link` counts: in another folder of the project it ends the note. `phd link --unlink` in the worktree ends it too, and the repository's own folder has the place again. In a worktree that never had the place it changes nothing about it. Until 28 Dec 2026 both left the project without a folder on this computer when the worktree lay beside the repository, and the dashboard refused every page from there.
 - **The repository's own folder takes the place back from a worktree** in which nobody did that, at its next run, by hand or from a hook (`takesBack` in `lib/documentation.mjs`, #card1665). Up to agent 0.3.7 the first session in a worktree took it.
 - **Any folder takes it once the other one is gone** from the disk.
 - **`phd docs sync` in a worktree** says that the pages come from the repository's own folder, and to merge the branch first. `phd link` in a worktree inside that folder, where Claude Code makes them, says that there is nothing to do. It used to name `phd link --create`, and the next merge would have moved the whole repository to that new project.
-- **`phd git`, `phd index` and `phd sync` typed in a worktree** send what they find there. Who types them asks for it.
+- **`phd index` in a worktree** says the same about the code index, and so does Claude's tool `phd_index_project` (`pushIndex` in `lib/push.mjs`).
+- **`phd git` and `phd sync` typed in a worktree** send what they find there: the branch for a pull request, and the conversations. The next answer in the repository's own folder sends its state of Git again. A pull request without `head` takes the branch of the newest report, so the description of `phd_git_create_pr` tells Claude to give it in a worktree.
 
 A second computer that downloads a page before its `git pull` can still meet “… would be overwritten by merge”. `git add -A`, `git stash`, the pull and `git stash pop` go past it. Up to agent 0.3.7 the repository's own folder met it after each page that was written in a worktree.
 

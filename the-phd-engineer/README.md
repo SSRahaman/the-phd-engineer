@@ -107,8 +107,8 @@ an answer of Claude (once a minute at most) and at the end of `phd setup --updat
 
 - **A Frappe bench:** its apps, versions, branches, addresses and sites, as soon as one of them changes.
 - **The code index:** after an update of `phd`. On a bench also when an app of your own came or went, and when somebody chose
-  another project app in the dashboard. In the folder of a product around the bench that is heard once a day. After other changes
-  of the code, run `phd index`.
+  another project app in the dashboard. In the folder of a product around the bench that is heard with the next change in the
+  bench, at the latest on the next day. After other changes of the code, run `phd index`.
 
 When nothing changed, nothing is sent. A bench on a disk that is not plugged in is not reported as empty. Of two folders of
 one project, the one that sent last goes on: run `phd index` in the other to change that. It is the same with two computers: an
@@ -355,8 +355,8 @@ phd git account --all                                 # each service of a master
 | **SessionEnd** | detached: final upload with `event: "end"`; git snapshot and a bench that changed, changed documentation pages and the `.claude` files report, as after Stop | nothing |
 
 **In a second working copy (`git worktree`)** only the conversation goes up. The folder in Devices, the pages, the state of Git and
-what a Frappe app offers come from the repository's own folder, with the first answer there after the merge. `phd link` typed in the
-worktree changes that.
+what a Frappe app offers come from the repository's own folder, with the first answer there after the merge. The code index is that of the own folder too, and
+holds no worktree that lies in it. `phd link` typed in the worktree changes that.
 
 **A hook never blocks or breaks Claude Code:** ~4 s budget, every request has a timeout, every
 failure is swallowed (exit 0, silent unless `PHD_DEBUG=1`), slow work runs in a detached process,

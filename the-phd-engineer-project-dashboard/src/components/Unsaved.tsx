@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
+import { keepFocus } from "./ui/keepFocus";
 
 /**
  * One short line beside a field: the words in it are not saved. It is not there while they are typed for the first
@@ -16,13 +17,15 @@ export function Unsaved({ waiting, kept, onDiscard }: { waiting: boolean; kept: 
 
 /** Somebody saved another text after this one was begun. Both are here, and the person chooses. */
 export function OtherText({ what, children, onKeep, onUse }: { what: string; children: ReactNode; onKeep: () => void; onUse: () => void }) {
+  /** The question goes away with its buttons, so the keyboard goes on to what stands beside it: the field (#card1677). */
+  const goes = (on: () => void) => (e: MouseEvent<HTMLButtonElement>) => { keepFocus(e.currentTarget); on(); };
   return (
     <div className="notice stack-sm" role="status">
       <p>Someone changed {what} after you began. Your text is not saved.</p>
       <details><summary className="link">See the other text</summary>{children}</details>
       <div className="cluster">
-        <button type="button" className="btn btn-sm" onClick={onKeep}>Keep my text</button>
-        <button type="button" className="btn btn-sm" onClick={onUse}>Use the other text</button>
+        <button type="button" className="btn btn-sm" onClick={goes(onKeep)}>Keep my text</button>
+        <button type="button" className="btn btn-sm" onClick={goes(onUse)}>Use the other text</button>
       </div>
     </div>
   );

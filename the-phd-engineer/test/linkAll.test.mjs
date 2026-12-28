@@ -971,8 +971,9 @@ test("the plan says who joins the group, that a choice counts for this time, and
   let r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["1", "#proj1", "y"] });
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /\n  api: the dashboard has another repository for Old shop, github\.com\/demo-shop\/old, and keeps it\. To change it, open that project and press Edit\.\n/);
+  // Disconnected in the dashboard, it stays so. Its number alone connects it again, and only then it asks what else it can be (#card1716).
   Object.assign(named("Shop web"), { groupId: null, groupRole: null });
-  r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["2", "-", "n"] });
+  r = await talkToCli(["link", "--all"], { env, cwd: top, answers: ["2", "2", "-", "n"] });
   assert.match(r.stdout, /\n  web joins the group Shop, so Claude knows that they belong together\.\n/);
   assert.match(r.stdout, /web +left out: as you chose, for this time\n/);
 

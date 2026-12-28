@@ -7,6 +7,9 @@ import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { textWords } from "@/lib/sanitize";
 import type { Project } from "@/lib/store/types";
 
+/** The longest text of a group, and the longest note of one app. A longer one is refused: cut to this length, its end would be gone without a word. */
+export const MAX_GROUP_TEXT = 40_000, MAX_APP_NOTE = 4_000;
+
 /*
   EVERYTHING THIS PROJECT IS CONNECTED TO — resolved to real folders on disk.
 

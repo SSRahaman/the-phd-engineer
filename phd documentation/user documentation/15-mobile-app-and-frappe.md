@@ -116,7 +116,7 @@ Only an owner can do this. The dashboard uses the account to show pull requests.
 
 **You should see** both login names in the table. The folder around the two, here **my-shop**, can stay without an address and without an account.
 
-Git sends the code from this computer, so tell it too.
+Git sends the code from this computer, so tell it too. If Terminal answers with a line that has `credential.helper` in it, type that line too, in the same folder. Then Git remembers the token, and Claude can send code as well.
 
 1. Go into the folder of the Frappe app.
 
@@ -161,7 +161,7 @@ Linking has put new files into the folder of the mobile app, such as `.phd.json`
 | **POST** | It changes something, such as making an order |
 | **No sign-in needed** | Everybody can ask for it, also without an account on your site. That is right for opening hours, and wrong for orders |
 
-**Is the list empty?** Then your app has no function for other programs yet. Start Claude Code in the folder of the Frappe app and write: "Our mobile app must make an order and show the orders of the person who is signed in. Write a function for each, and say in one sentence what it does."
+**Is the list empty?** Then your app has no function for other programs yet. Start Claude Code in the folder of the Frappe app and write: "Our mobile app must make an order and show the orders of the person who is signed in. Write a function for each, and say in one sentence what it does." When Claude has finished, come back to this list. The functions are in it now.
 
 ## 4. Let a phone reach the bench
 
@@ -222,15 +222,16 @@ Claude writes these addresses into the app.
    claude
    ```
 
-3. Write, with your number: "The bench answers at http://localhost:8000 in the iPhone simulator, at http://10.0.2.2:8000 in the Android emulator and at http://192.168.1.20:8000 on a real phone. Allow http only in the test version of the app, and only for these addresses."
+3. Write, with your number: "The bench answers at http://localhost:8000 in the iPhone simulator, at http://10.0.2.2:8000 in the Android emulator and at http://192.168.1.20:8000 on a real phone. Allow http only in the test version of the app, and only for these addresses. Let this version ask the phone for access to the local network."
 
-**You should see** that the app shows something from your site, for example the opening hours. An iPhone asks once whether the app may reach devices in your network: choose **Allow**. The number of your computer can change when it joins the Wi-Fi again. Then ask for it once more and tell Claude the new one.
+**You should see** that the app shows something from your site, for example the opening hours. An iPhone asks once whether the app may reach devices in your network, and so does a phone with Android 17 or newer: choose **Allow**. The number of your computer can change when it joins the Wi-Fi again. Then ask for it once more and tell Claude the new one.
 
-**Why the last sentence for Claude?** With `http`, others in the same Wi-Fi can read along. So phones refuse such an address unless the app allows it. You do not have to know how: Claude does it. These are the sources.
+**Why the last two sentences for Claude?** With `http`, others in the same Wi-Fi can read along. So phones refuse such an address unless the app allows it. And an app must ask you before it may reach devices in your network. You do not have to know how: Claude does it. These are the sources.
 
 | Phone | What it does | Where that is written |
 | --- | --- | --- |
 | Android | Since Android 9 it refuses `http`, unless the app allows it for one address | [Network security configuration](https://developer.android.com/privacy-and-security/security-config) |
+| Android | Since Android 17 it blocks devices in your network until the app asks you. Choose **Allow** | [Local network permission](https://developer.android.com/privacy-and-security/local-network-permission) |
 | Android emulator | It calls itself `localhost`. Your computer is `10.0.2.2` | [Emulator networking](https://developer.android.com/studio/run/emulator-networking-address) |
 | iPhone | It refuses `http`, unless the app allows it. Names in your own network have a setting of their own | [NSAllowsLocalNetworking](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking) |
 | iPhone | It asks once whether the app may reach devices in your network. Choose **Allow** | [Local network](https://support.apple.com/en-us/102229) |
@@ -241,7 +242,7 @@ Claude writes these addresses into the app.
 bench --site shop.localhost set-config -p allow_cors '["http://localhost:8081"]'
 ```
 
-The site takes it at once, without a new start. **`allow_cors` is never `"*"` on a site with real data.** With it, any website that a person opens could ask your site for the data of this person.
+The site takes it within a minute, without a new start. **`allow_cors` is never `"*"` on a site with real data.** With it, any website that a person opens could ask your site for the data of this person.
 
 ## 5. Let people sign in inside the app
 
@@ -346,11 +347,12 @@ Claude follows this rule in the Frappe app, and tells you before something must 
 | --- | --- |
 | `192.168.1.20 does not exist` on the phone, on a page with **Not Found** | The bench does not know which site is meant. Type `bench use shop.localhost`. Then press Control and C in the window of the site, and type `bench start` again |
 | The phone waits, or cannot open the page | Is the phone in the same Wi-Fi? Does `bench start` still run? Has the number of the computer changed? If all three are right, the firewall of the computer stops the phone |
-| The address opens in the browser of an iPhone, but your app gets no answer | The app may not reach your network yet. On the iPhone, open **Settings**, then **Privacy & Security**, then **Local Network**, and turn your app on |
+| The address opens in the browser of the phone, but your app gets no answer | The app may not reach your network yet. On an iPhone, open **Settings**, then **Privacy & Security**, then **Local Network**, and turn your app on. With Android 17 or newer, open **Settings**, then **Apps**, then your app, then **Permissions**, then **Nearby devices**, and choose **Allow**. Is it not there? Tell Claude: "Let the app ask the phone for access to the local network" |
 | It works in the iPhone simulator, but not in the Android emulator | There the address is `http://10.0.2.2:8000`, not `localhost` |
 | `Invalid client_id parameter value` | The person does not have the role under **Allowed Roles** of the OAuth Client, or the Client ID in the app is another one |
 | `Mismatching redirect URI` | The address in the app and the one under **Redirect URIs** must be the same, letter for letter. The field is empty, or it has two addresses. Write one |
 | `You are not permitted to access this resource` | The app asked without a token. Tell Claude: "Send the token of the person with every call" |
+| `Insufficient Permission`, although the person has signed in | Their role may not make or see this kind of record yet. Tell Claude in the folder of the Frappe app, with your role: "People with the role Customer Shop make orders in the mobile app, and each of them sees only their own. Give the role the rights for that" |
 | It works for an hour, and then every call is refused with `401` | The token has ended. Tell Claude: "Get a new token with the refresh token when the old one has ended" |
 | An error with the word `CORS`, only in the browser | The site does not allow the address of that page yet. See the end of [step 4](#4-let-a-phone-reach-the-bench) |
 | **Functions and DocTypes** says that no computer has sent this list yet | Type `phd index` in the folder of the bench |

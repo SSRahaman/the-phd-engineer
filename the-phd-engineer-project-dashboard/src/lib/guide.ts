@@ -618,7 +618,7 @@ If Terminal says **command not found**, install that program first. Node.js come
 
 Open [Connect](/connect) on that computer. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.7 is installed**. The two commands in that line are steps 3 and 4. The command is private and works for 15 minutes. Reload the page for a new one.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.8 is installed**. The two commands in that line are steps 3 and 4. The command is private and works for 15 minutes. Reload the page for a new one.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write \`~/.bashrc\` in place of \`~/.zshrc\`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
 4. Run the command under **Set up Claude Code**. It adds the rules, the dashboard tools and the PhD Engineer skill to Claude Code.
@@ -656,7 +656,7 @@ The helper is updated by you.
 
 ![Devices, where Office Mac has a link that begins with Update to](/guide/devices-update.webp)
 
-**You should see** a line such as \`skill: 0.3.6 → 0.3.7\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
+**You should see** a line such as \`skill: 0.3.7 → 0.3.8\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
 
 **Did Terminal say "Background sync is off from now on"?** Older versions looked for changes every minute, also where nobody had asked for it. That has ended. New rules and pages still arrive while you work in Claude Code. If you want the regular check, [switch it on](/guide?section=sync).
 
@@ -1379,7 +1379,7 @@ Only an owner can do this. The dashboard uses the account to show pull requests.
 
 **You should see** both login names in the table. The folder around the two, here **my-shop**, can stay without an address and without an account.
 
-Git sends the code from this computer, so tell it too.
+Git sends the code from this computer, so tell it too. If Terminal answers with a line that has \`credential.helper\` in it, type that line too, in the same folder. Then Git remembers the token, and Claude can send code as well.
 
 1. Go into the folder of the Frappe app.
 
@@ -1405,7 +1405,9 @@ Git sends the code from this computer, so tell it too.
    phd git account demo-shop
    \`\`\`
 
-**You should see** a check mark and the name of the account, both times.
+**You should see** a check mark and the name of the account, both times. Does Terminal show three steps in place of the check mark? Then this folder is not on GitHub yet. Do them first.
+
+Linking has put new files into the folder of the mobile app, such as \`.phd.json\`. They tell your other computers which project the folder belongs to. [Several services in one folder](/guide?section=services) shows how to save and send them, under **The GitHub account on this computer**.
 
 ### 3. See what the Frappe app offers
 
@@ -1416,7 +1418,7 @@ Git sends the code from this computer, so tell it too.
 
 **You should see** every function that the mobile app can ask for. Below them are the **DocTypes**. A DocType is one kind of record, such as an order. Claude reads the same list when it works on the mobile app, so you do not have to explain the Frappe app to it.
 
-**Is the list empty?** Then your app has no function for other programs yet. Start Claude Code in the folder of the Frappe app and write: "Our mobile app must make an order and show the orders of the person who is signed in. Write a function for each, and say in one sentence what it does."
+**Is the list empty?** Then your app has no function for other programs yet. Start Claude Code in the folder of the Frappe app and write: "Our mobile app must make an order and show the orders of the person who is signed in. Write a function for each, and say in one sentence what it does." When Claude has finished, come back to this list. The functions are in it now.
 
 ### 4. Let a phone reach the bench
 
@@ -1477,9 +1479,9 @@ Claude writes these addresses into the app.
    claude
    \`\`\`
 
-3. Write, with your number: "The bench answers at http://localhost:8000 in the iPhone simulator, at http://10.0.2.2:8000 in the Android emulator and at http://192.168.1.20:8000 on a real phone. Allow http only in the test version of the app, and only for these addresses."
+3. Write, with your number: "The bench answers at http://localhost:8000 in the iPhone simulator, at http://10.0.2.2:8000 in the Android emulator and at http://192.168.1.20:8000 on a real phone. Allow http only in the test version of the app, and only for these addresses. Let this version ask the phone for access to the local network."
 
-**You should see** that the app shows something from your site, for example the opening hours. An iPhone asks once whether the app may reach devices in your network: choose **Allow**. Phones refuse an address that begins with \`http\` unless the app allows it, because others in the same Wi-Fi can read along. That is why only the test version may use it.
+**You should see** that the app shows something from your site, for example the opening hours. An iPhone asks once whether the app may reach devices in your network, and so does a phone with Android 17 or newer: choose **Allow**. Phones refuse an address that begins with \`http\` unless the app allows it, because others in the same Wi-Fi can read along. That is why only the test version may use it.
 
 **Does your app also run in a browser?** Then the site must allow the address it has there. Type this line in the folder of the bench, with that address.
 
@@ -1487,7 +1489,7 @@ Claude writes these addresses into the app.
 bench --site shop.localhost set-config -p allow_cors '["http://localhost:8081"]'
 \`\`\`
 
-**\`allow_cors\` is never \`"*"\` on a site with real data.**
+The site takes it within a minute, without a new start. **\`allow_cors\` is never \`"*"\` on a site with real data.**
 
 ### 5. Let people sign in inside the app
 
@@ -1516,6 +1518,8 @@ Now let Claude build the sign-in. Copy this into Claude Code in the folder of th
 **You should see** the sign-in page of your site when you sign in inside the app. After it comes the page **Confirm Access**. Choose **Allow**, and the app opens again.
 
 **Does the page say "Invalid client_id parameter value"?** Then the person does not have the role under **Allowed Roles**. If you leave that field empty, only people who may open the desk of Frappe can sign in.
+
+**Does the sign-in work, but the app cannot make or show an order?** Then the role may not do that yet. Tell Claude in the folder of the Frappe app, with your role: "People with the role Customer Shop make orders in the mobile app, and each of them sees only their own. Give the role the rights for that."
 
 ### 6. One wish, a card on each side
 

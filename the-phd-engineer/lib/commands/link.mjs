@@ -141,7 +141,7 @@ export async function link(argv, ctx) {
       const [there, around, report] = await isBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
       return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this ${there} is gone, and the ${around} has its place back\n  Now run phd link --all in ${printable(home)}. It sends ${report} again`);
     }
-    say(`  ${ok("✓")} Unlinked ${root}. Your files stay as they are. phd took out ${listed(goes, 9)}\n  Its project stays in the dashboard as it is`);
+    say(`  ${ok("✓")} Unlinked ${root}. Your files stay as they are. phd took out ${listed(goes, 9)}\n  ${heir ? `The folder of this project on this computer is ${printable(heir)}` : "Its project stays in the dashboard as it is"}`);
     if (unheard) say(warn(`  ! The page Devices still shows this folder: ${unheard}`));
     return;
   }

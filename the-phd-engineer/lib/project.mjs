@@ -147,19 +147,18 @@ export async function benchScope(linkRoot, cwd) {
  * second working copy (`git worktree`) the repository's own folder. What is made in a worktree belongs to the project after the merge, and
  * Claude Code makes one by itself (#card1674).
  * >>> RULE: a person who ran `phd link` in the worktree has decided (`byHand`): it stands for itself. So does one whose repository has no
- * folder of its own, or one that is not linked to this project.
+ * folder of its own, or one that is not linked to this project. `leaving`: that person now unlinks it.
  */
-export async function placeOf({ cfg, env, root, projectId }) {
-  const links = readState(env).links ?? {};
-  if (links[root]?.byHand) return root;
+export async function placeOf({ cfg, env, root, projectId, leaving = false }) {
+  const links = readState(env).links ?? {}, names = (dir) => Object.keys(links).filter((at) => links[at].projectId === projectId && sameFolder(at, dir));
+  if (!leaving && names(root).some((at) => links[at].byHand)) return root;      // also over a symbolic link: what a person decided is about the folder, not about its name
   const own = await ownFolder(root);
   if (!own) return root;
   const { link } = activeLink(own, cfg), linked = link?.project === projectId;
   const { bench, app } = linked ? await benchScope(link.root, own) : {};
   if (app) return bench;      // an app with the `.phd.json` of its bench: the bench has the place
   // As this computer calls that folder already: another way to it is another folder for the dashboard. And the branch there can be older than its `.phd.json`
-  const known = Object.keys(links).find((at) => links[at].projectId === projectId && sameFolder(at, own));
-  return known ?? (linked ? link.root : root);
+  return names(own)[0] ?? (linked ? link.root : root);
 }
 
 /**
