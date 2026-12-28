@@ -4,8 +4,10 @@
  * >>> RULE: the age comes first, and what cannot be known is said. Claude acts on this text: without it a card that
  * a person closed yesterday is open, and "I moved the card" is said about a dashboard that never heard of it (#card1410).
  */
+import path from "node:path";
 import { cachedAt, cachedContext } from "./documentation.mjs";
-import { ago } from "./log.mjs";
+import { ago, printable } from "./log.mjs";
+import { SOP_REL } from "./sop.mjs";
 
 /**
  * How a text begins that is HTML, as the dashboard's editor saves it. The same sign as `isHtml` in its sanitize.ts.
@@ -58,10 +60,11 @@ export function readableCopy(saved) {
 }
 
 /**
+ * @param {string} here         the folder of the session. In a second working copy the rules are those of `root`, the repository's own folder
  * @param {string | null} app   on a bench: the app the session is in. Its rules are not in `.phd/SOP.md`, which every app shares
  * @returns {{ text: string, line: string } | null}   for Claude and for the person; null when there is no copy here
  */
-export function offlineBrief({ cfg, projectId, root, env, app }) {
+export function offlineBrief({ cfg, projectId, root, here = root, env, app }) {
   const saved = cachedContext(cfg, projectId, root, env);
   if (saved?.project?.id !== projectId) return null;
   const at = cachedAt(cfg, projectId, root, env), from = ago(at);
@@ -73,7 +76,7 @@ export function offlineBrief({ cfg, projectId, root, env, app }) {
   const text = [
     `The dashboard did not answer. This is the copy on this computer, from ${from} (${at}). Cards, notes and feedback may have changed since.`,
     "Call phd_briefing once before you start: the dashboard may only have been asleep. If you do not have that tool, this session began without a connection. Ask the person to type /mcp and reconnect phd when they are online again. While the dashboard does not answer, nothing is recorded there. Do not say that a card was moved or something was logged before a phd tool confirms it, and record what you did when the tools answer again.",
-    `\n# ${line(saved.project.name, 120)} (#${saved.project.ref})\nThe project's rules are in .phd/SOP.md. They hold now too. The whole copy: phd context show`,
+    `\n# ${line(saved.project.name, 120)} (#${saved.project.ref})\nThe project's rules are in ${here === root ? SOP_REL : printable(path.join(root, SOP_REL))}. They hold now too. The whole copy: phd context show`,
     section(`Rules of ${app} only, beside those in .phd/SOP.md`, rules, rules.length, (s) => line(s.text, Math.max(60, Math.floor(RULES_ROOM / rules.length)))),
     section("What the person wrote on cards", saved.humanFeedback, 5, (f) => `on "${line(f.cardTitle, 60)}": ${line(f.note, 300)}`),
     section("Open cards", cards, 12, card, noAppLine(noApp)),

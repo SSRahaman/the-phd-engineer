@@ -17,6 +17,7 @@ import { writeTranscript } from "./helpers/transcripts.mjs";
 const fakes = [];
 after(async () => { await Promise.all(fakes.map((f) => f.close())); cleanup(); });
 
+const OLDER = /The steps above count: \.phd\/SOP\.md in this folder is not up to date/;
 const NOTE = /second working copy \(git worktree\) of (.+): pages written here reach the dashboard after the merge/;
 
 /** A computer that is signed in, with a dashboard of its own. */
@@ -59,6 +60,7 @@ async function computer(projects = []) {
   };
   return pc;
 }
+const rulesIn = (dir) => readFileSync(path.join(dir, ".phd/SOP.md"), "utf8");
 const page = (dir, name, text) => writeTree(dir, { [`phd documentation/dev documentation/${name}`]: text });
 
 test("a page written in a worktree reaches the dashboard with the first answer in the repository's own folder after the merge", async () => {
@@ -111,10 +113,59 @@ test("a slow Git costs a session in a worktree that sentence, and never the brie
   mkdirSync(bin);
   writeFileSync(path.join(bin, "git"), `#!/bin/sh\n[ -n "$PHD_HOOK_PAYLOAD" ] || case "$*" in *git-common-dir*) sleep 2;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
   Object.assign(pc.env, { PATH: `${bin}${path.delimiter}${pc.env.PATH}`, PHD_HOOK_BUDGET_MS: "1500" });
+  pc.fake.sop.push("Show the person a picture.");
   const { says } = await pc.claude("SessionStart", tree, { source: "startup" });
   assert.match(says, /standing brief \(start\)/);
   assert.doesNotMatch(says, NOTE);
+  assert.doesNotMatch(rulesIn(tree), /picture/, "nobody knows whether this is a worktree, so phd writes nothing in it (#card1717)");
   assert.deepEqual([pc.device().paths[id], Object.keys(readState(pc.env).links)], [own, [own]], "nobody took the worktree for a folder of the project");
+});
+
+test("a rule that changes while a branch is open does not stop the merge, and Claude hears in the worktree which rules count (#card1717)", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix"), { env, fake } = pc, before = rulesIn(tree);
+  assert.doesNotMatch((await pc.claude("SessionStart", tree, { source: "startup" })).says, OLDER);
+  fake.sop.push("Show the person a picture.");
+  assert.match((await pc.claude("SessionStart", tree, { source: "startup" })).says, new RegExp(`4\\. Show the person a picture\\.[\\s\\S]*${OLDER.source}`));
+  assert.equal(rulesIn(tree), before, "the branch brings the file, and phd leaves it alone");
+  assert.doesNotMatch((await pc.claude("SessionStart", own, { source: "startup" })).says, OLDER);
+  assert.match(rulesIn(own), /4\. Show the person a picture\./);
+  page(tree, "Checkout.md", "# Checkout\n");
+  pc.commit(tree, "everything that is there");
+  git(own, env, "merge", "-q", "fix");
+  assert.match(rulesIn(own), /4\. Show the person a picture\./);
+
+  // without the dashboard, the rules are those of the repository's own folder
+  fake.failNext.push({ match: /briefing/, status: 503, times: 9 });
+  assert.ok((await pc.claude("SessionStart", tree, { source: "startup" })).says.includes(`The project's rules are in ${own}/.phd/SOP.md.`));
+});
+
+test("a branch that brings a .phd/SOP.md of its own still stops at the one phd wrote, and the way out on the help page works (#card1717)", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix", path.join(pc.box.root, "fix")), { env, fake } = pc;
+  fake.sop.push("Show the person a picture.");
+  await pc.claude("SessionStart", own, { source: "startup" });
+  writeFileSync(path.join(tree, ".phd/SOP.md"), `${rulesIn(tree)}As phd up to 0.3.7 left it in a branch, or as a colleague committed it.\n`);
+  pc.commit(tree);
+  assert.throws(() => git(own, env, "merge", "-q", "fix"), /SOP\.md/);
+  git(own, env, "checkout", "--", ".phd/SOP.md");
+  git(own, env, "merge", "-q", "fix");
+  // >>> phd does not write it again before a rule changes: a file that nobody changed would be in the way of the next git switch or merge
+  assert.match((await pc.claude("SessionStart", own, { source: "startup" })).says, OLDER);
+  assert.equal(git(own, env, "status", "--porcelain"), "");
+  fake.sop.pop();
+  assert.doesNotMatch((await pc.claude("SessionStart", own, { source: "startup" })).says, OLDER);
+  assert.doesNotMatch(rulesIn(own), /colleague/);
+});
+
+test("phd doctor in a worktree without .phd/SOP.md does not send the person to phd link, which would make the worktree the folder of the project (#card1717)", async () => {
+  const pc = await computer(), own = await pc.linked("shop");
+  git(own, pc.env, "rm", "-q", "--cached", ".phd/SOP.md");
+  git(own, pc.env, "commit", "-q", "-m", "without the rules");
+  const tree = pc.worktree(own, "fix"), doctor = async (cwd) => (await runCli(["doctor"], { env: pc.env, cwd })).stdout;
+  await pc.claude("SessionStart", tree, { source: "startup" });
+  assert.ok(!existsSync(path.join(tree, ".phd/SOP.md")));
+  assert.doesNotMatch(await doctor(tree), /SOP\.md is missing|rewrites it/);
+  rmSync(path.join(own, ".phd/SOP.md"));
+  assert.match(await doctor(own), /SOP\.md is missing[\s\S]*phd link/);
 });
 
 test("a page that is new in the dashboard comes to the repository's own folder, and into no worktree", async () => {

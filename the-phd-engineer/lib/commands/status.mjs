@@ -14,7 +14,7 @@ import { askHere } from "../gitAccount.mjs";
 import { findOnPath, installedSkill, mcpRegistered, olderVersion, versionOfCli } from "../install.mjs";
 import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
-import { activeLink } from "../project.mjs";
+import { activeLink, placeOf } from "../project.mjs";
 import { backgroundSync, receiverRuns } from "../receiver.mjs";
 import { masterFolder } from "../services.mjs";
 import { transcriptsForRoot, waitingSessions } from "../sessions.mjs";
@@ -178,7 +178,9 @@ export async function doctor(argv, { env, cwd }) {
     const asked = await askHere({ api: signedIn && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
     if (asked.gone) line(false, `${GONE.what}: ${name} (${link.root}). Nothing that is done here reaches it`, GONE.way);
     else line(true, `this folder is linked to project ${name} (${link.root})`);
-    line(existsSync(path.join(link.root, SOP_REL)), `${SOP_REL} is ${existsSync(path.join(link.root, SOP_REL)) ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
+    // In a second working copy the branch brings the file or it does not, and `phd link` there would make that copy the folder of the project (#card1717)
+    const rules = existsSync(path.join(link.root, SOP_REL));
+    if (rules || await placeOf({ cfg, env, root: link.root, projectId: link.project }) === link.root) line(rules, `${SOP_REL} is ${rules ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
     // a memory file phd may not change: say what it is, and stop saying it once the line is there
     const imp = importState(link.root);
     if (asked.uses) note(`Git uses the account ${asked.uses} in this folder, and the project uses ${asked.chosen}. To use ${asked.chosen} here: phd git account ${asked.chosen}`);

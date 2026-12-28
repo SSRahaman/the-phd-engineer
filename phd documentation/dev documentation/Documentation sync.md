@@ -63,11 +63,13 @@ Claude Code makes a second working copy (`git worktree`) by itself, for one bran
 
 | A session in a worktree | |
 | --- | --- |
-| Has as in every folder | Its conversation stored with the project, the brief, the digest with each prompt, `.phd/SOP.md`, a look at the skills |
+| Has as in every folder | Its conversation stored with the project, the brief with the rules, the digest with each prompt, a look at the skills |
+| Gets from Git | `.phd/SOP.md`, as the branch has it |
 | Leaves to the repository's own folder | The folder in **Devices**, the pages, the state of Git, what a Frappe app offers. The code index and the list of a bench have a rule of their own (`speaker` in `lib/upkeep.mjs`) |
 
 - **After the merge** the next answer of Claude in the repository's own folder sends the pages. Who has no session there runs `phd docs sync` in it.
 - **No page comes down into a worktree either.** It would be a change that nobody made there, and the merge could stop at it. New pages come to the repository's own folder, and Git brings them to the branches.
+- **`phd` does not write `.phd/SOP.md` there** (#card1717). Up to agent 0.3.7 it did. When a rule had changed, Claude committed the file with its own work, and the merge stopped at the one that `phd` had written in the repository's own folder. The brief brings the rules at every start. When the file in the folder says something else, one sentence behind the brief tells Claude that the steps in it count (`otherSop` in `lib/sop.mjs`). Without the dashboard the brief names the file of the repository's own folder.
 - **Claude reads it once**, in one sentence behind the brief, also behind the copy of it when the dashboard does not answer. In a worktree of an app that is a part of a bench the sentence is left out: the pages of a bench are written in the bench.
 - **On a new computer** Devices hears of the repository's own folder, also when the first session runs in a worktree. A worktree is not kept in `links` of `state.json`, so its `.claude` files do not count as those of the project.
 - **The own folder is found without Git** wherever `.git` is a folder (`ownFolder` in `lib/git.mjs`). In a worktree Git is asked three times, beside the request for the brief and never before it: a slow Git costs a session the sentence, not the brief. A submodule has its Git folder in the repository around it, so its own folder is read from there.
@@ -84,6 +86,14 @@ Claude Code makes a second working copy (`git worktree`) by itself, for one bran
 - **`phd git` and `phd sync` typed in a worktree** send what they find there: the branch for a pull request, and the conversations. The next answer in the repository's own folder sends its state of Git again. A pull request without `head` takes the branch of the newest report, so the description of `phd_git_create_pr` tells Claude to give it in a worktree.
 
 A second computer that downloads a page before its `git pull` can still meet “… would be overwritten by merge”. `git add -A`, `git stash`, the pull and `git stash pop` go past it. Up to agent 0.3.7 the repository's own folder met it after each page that was written in a worktree.
+
+### When `.phd/SOP.md` still stops a merge
+
+In the repository's own folder `phd` writes the file when a rule changes, for Claude and for a colleague without `phd`. As long as nobody commits it, Git refuses a merge or a `git pull` that brings another version, also one with the same text. Such a version comes from a colleague or another computer that committed the new rules, from a branch in which agent 0.3.7 or older wrote it, or from a worktree with `phd link`.
+
+- **The way out:** `git checkout -- .phd/SOP.md`, then the same command again. Nothing is lost, because the text is the dashboard's. The help page says so too.
+- **`phd` leaves the file then as Git brought it**, until a rule changes. If it is older, the sentence behind the brief says which rules count.
+- **Why it is not compared and written at every start:** a session on an older branch would then change a file that nobody touched, and the next `git switch` would stop at it.
 
 ## The copy on this computer
 
