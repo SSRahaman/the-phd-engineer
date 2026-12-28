@@ -37,10 +37,15 @@ Where a text has to be there, one of only spaces is none, and gets the same word
 The actor of a log entry, the author of a memory entry and the texts that a project can be without count as left out when they are only spaces.
 
 **RULE: a text is stored whole, or refused with a sentence that says how long it can be** (`tooLong` in `src/lib/api.ts`, 413,
-#card1796). **RULE: a value that cannot be used is refused, never replaced or left out** (`notOneOf`, `notWhole`, `wrongApp`, 400,
-#card1797). Both say what became of it: "Nothing was saved." `test/tooLong.test.ts` and `test/wrongValues.test.ts` hold the
-routes to it, and `Long texts and wrong values.md` in `phd documentation/dev documentation` says the rest: also which things a
-computer sends by itself, and why those keep their cut.
+#card1796). **RULE: a value that cannot be used is refused, never replaced or left out** (`notOneOf`, `notWhole`, `notSwitch`,
+`wrongApp`, 400, #card1797). Both say what became of it: "Nothing was saved." `test/tooLong.test.ts` and
+`test/wrongValues*.test.ts` hold the routes to it.
+
+**RULE: a route says which names it takes.** `readJson` wants the names of all fields, and refuses another one. `wrongQuery` does
+the same for an address that says what is deleted or replaced. A misspelt name was left out, and then the wider thing happened:
+the pictures of every project were deleted in place of those of one (#card1797). Requests of `phd` are exempt, because its version
+can be another than the server's. `Long texts and wrong values.md` in `phd documentation/dev documentation` says the rest: also
+which things a computer sends by itself, and why those keep their cut.
 
 **RULE: never answer with the message of an error you did not write.** It can name files and tables of the server. Throw it
 on: Next puts it into the log and answers 500 without a body, and the page has its own words for that (#card1567).

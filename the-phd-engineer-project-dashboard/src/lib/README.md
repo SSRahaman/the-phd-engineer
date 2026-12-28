@@ -13,7 +13,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 |--------|------|
 | `mode.ts` · `runtime.ts` | local or hosted; is sign-in required (`authRequired()`); the public origin |
 | `config.ts` | where the data lives — read from the environment and nowhere else; `publicConfig()` is the only shape allowed to reach the browser |
-| `api.ts` | route helpers: `json` / `fail` / `readJson` (size-capped) / `withBody`, and the access checks `guard()` · `caller(req, scope)` · `person()` · `actorOf()`. `savedSince`: did somebody save another text after an edit began. What a route refuses before it writes: `notText` · `tooLong` · `longCardText` · `tooMany` · `wrongTags` · `notOneOf` · `notWhole` |
+| `api.ts` | route helpers: `json` / `fail` / `readJson` (size-capped, and it takes only the fields that the route names) / `withBody` / `wrongQuery` (the same for the parts of an address), and the access checks `guard()` · `caller(req, scope)` · `person()` · `actorOf()`. `savedSince`: did somebody save another text after an edit began. What a route refuses before it writes: `notText` · `tooLong` · `longCardText` · `tooMany` · `wrongTags` · `notOneOf` · `notWhole` · `notSwitch` · `wrongWas` |
 | `auth/` | who is calling — [README](auth/README.md) |
 | `store/` | the storage seam — [README](store/README.md) |
 | `host/` | the machine this dashboard runs on, when it is hosted on the owner's own: load, memory, disk, busiest programs, listening ports, running Claude Code programs. No package; a program's arguments are never shown — [README](host/README.md) |
@@ -41,7 +41,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `benchReports.ts` | what a computer sends from the folder of one app, or from a clone of it, never takes the place of the whole bench: its folder in Devices, its Git report, its index |
 | `claude/` | session sync (`sync.ts`), transcript parsing (`transcript.ts`), the session list (`sessions.ts`) |
 | `projectIndex.ts` | accepting a code index pushed by the agent |
-| `appScope.ts` | where the texts for one place lie: under one app, or under the project. A project that is one Frappe app and no bench has both names, and both are read as one. `wrongApp` refuses the name of an app that the project does not have |
+| `appScope.ts` | where the texts for one place lie: under one app, or under the project. A project that is one Frappe app and no bench has both names, and both are read as one. `wrongApp` refuses the name of an app that the project does not have on any computer |
 | `projectTexts.ts` | the texts and addresses of a project, and what is wrong with them: shared by the route that makes one and the route that changes one |
 | `projectSop.ts` | the SOP steps in force in one place: the bench's, then what one app adds. Everything that instructs Claude reads them here; `.phd/SOP.md` holds the bench's part only |
 | `projectContext.ts` · `contextForModel.ts` | everything about a project in one answer, for the API and a computer's copy · the part of it Claude gets from `phd_project_context`, sized for one answer. When the saved prompt cannot be read, Claude is told to ask for it, and a computer keeps the copy it has |

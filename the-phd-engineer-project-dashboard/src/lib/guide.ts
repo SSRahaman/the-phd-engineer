@@ -598,6 +598,8 @@ phd index
 phd git
 \`\`\`
 
+A **yellow line** in the answer names what was too much to send, and why. Everything else was sent, and your files are as they were.
+
 To say what a project is built on, open **Overview → Edit → Built on** and tick every item that applies. A Frappe bench has a section of its own: [A Frappe bench and all its apps](/guide?section=frappe).`,
   },
   {
@@ -717,7 +719,7 @@ You do not need to know which one you have. The next command shows it, and asks 
    phd link --all
    \`\`\`
 
-3. Read the list. To give a project another name or to leave a folder out, type its number, press Return and answer the question.
+3. Read the list. To give a project another name or to leave a folder out, type its number, press Return and answer the question. A name can have 200 characters. If a folder has a longer one, a line below the list says how it is cut.
 4. Type \`y\` and press Return.
 
 ![Terminal lists the services of My product and asks whether to go on](/guide/link-all-plan.webp)
@@ -1692,6 +1694,7 @@ To see it in the dashboard, open the project, then **Knowledge → Docs**, and c
 | You want to stop | Press **Control + C**. Nothing is left half done. Run the command again later and it goes on from there |
 | The internet drops | Wait. It tries again by itself. After 100 seconds without an answer it stops and names the files that are not done. Run the command again when you are online. Finished files are not sent twice |
 | It lists files under a heading | Read the line below the names. It says what to do. All other files are done |
+| It says **Not sent to the dashboard** | Each line names a file that stays on your computer, and why. A page needs a name that ends in \`.md\`, a picture belongs in the folder **screen shots**, and a name cannot have \`?\` or \`:\`. Rename or move the file, then run the command again |
 | A file is too large | Make the picture smaller than 5.5 MB, or split a page of more than 100,000 characters |
 
 **After the computer restarts**, background sync begins again with your next Claude Code session, if you had switched it on. To begin at once, run \`phd context start\`.

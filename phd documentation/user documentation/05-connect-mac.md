@@ -155,6 +155,7 @@ To see it in the dashboard, open the project, then **Knowledge → Docs**, and c
 | You want to stop | Press **Control + C**. Nothing is left half done. Run the command again later and it goes on from there |
 | The internet drops | Wait. It tries again by itself. After 100 seconds without an answer it stops and names the files that are not done. Run the command again when you are online. Finished files are not sent twice |
 | It lists files under a heading | Read the line below the names. It says what to do. All other files are done |
+| It says **Not sent to the dashboard** | Each line names a file that stays on your computer, and why. A page needs a name that ends in `.md`, a picture belongs in the folder **screen shots**, and a name cannot have `?` or `:`. Rename or move the file, then run the command again |
 | A file is too large | Make the picture smaller than 5.5 MB, or split a page of more than 100,000 characters |
 
 **After the computer restarts**, background sync begins again with your next Claude Code session, if you had switched it on. To begin at once, run `phd context start`.

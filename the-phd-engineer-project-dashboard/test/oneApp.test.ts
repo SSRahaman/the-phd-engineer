@@ -106,6 +106,16 @@ test("a bench keeps an app's texts apart from its own, and so does another app t
   assert.deepEqual((await projectContext(p.id))!.roadmap.map((r) => r.title), ["One login for all"]);
 });
 
+test("a composed prompt has a description of one line as a heading, and one of several lines as text below the headings", async () => {
+  const store = await getStore(), p = await project("Its description"), head = async () => (await composePrompt(p.id, "Add a field")).split("\n\n").slice(0, 2);
+  await store.updateProject(p.id, { description: "Sells tea online." });
+  assert.match((await head())[0], /\n# Sells tea online\.$/);
+  await store.updateProject(p.id, { description: "Sells tea online.\n- a shop\n- a till" });
+  const [headings, text] = await head();
+  assert.doesNotMatch(headings, /Sells tea/);
+  assert.equal(text, "Sells tea online.\n- a shop\n- a till");
+});
+
 test("of two saved prompts of one app the later one counts, and it is the one that is changed and reset", async () => {
   const p = await project("Sales app, its prompt"), later = () => new Promise((r) => setTimeout(r, 5));
   await saveTemplate(p.id, { before: "From the page" }, APP);

@@ -403,14 +403,17 @@ behind, and it would lie in every copy on a computer); one more list of people f
 
 **ADR-026 — What somebody sends is stored whole and as it was meant, or it is refused with a sentence.**
 Context: about 35 routes cut a text at their limit or put another value in the place of a wrong one, and answered "ok". Claude read "ok" and told
-the person that everything was saved. A clean-up with `olderThanDays: "a year"` deleted every unused picture, and an access key with the scope
-"readonly" could write (#card1796 and #card1797, 28 Dec 2026). Decision: (1) a length or a number of entries answers 413, a wrong value 400, both
-before the first write and with a sentence that names the field, the limit and what became of it. (2) The arguments of a tool are held against
-the tool's schema first, unknown names too. (3) What a computer sends by itself keeps its cut, and `phd` says in the terminal what it left out.
-(4) The store refuses nothing: the prompt hook and the server write through it. Consequences: a client that relied on the cut has to send less,
-so every form keeps its words after a refusal. A tool never loses a name from its schema, because a session keeps the list it began with. A field
-of a newer `phd` that a project or a card does not know is left alone. Rejected: saving the first part with a warning in the answer (nobody
-reads it, and the end is gone); a limit in the store (a hook would lose its entry without anybody there); 422 (`phd` knows 400 and 413).
+the person that everything was saved. A clean-up with `olderThanDays: "a year"` deleted every unused picture, an access key with the scope
+"readonly" could write, and a misspelt name did the wider thing: `projectId` in place of `project` cleaned up in every project (#card1796 and
+#card1797, 28 Dec 2026). Decision: (1) a length or a number of entries answers 413, a wrong value 400, both before the first write and with a
+sentence that names the field, the limit and what became of it. (2) An unknown name is refused: every route gives `readJson` the names it takes,
+an address that says what is deleted asks `wrongQuery`, and the arguments of a tool are held against its schema. (3) What a computer sends by
+itself keeps its cut, and `phd` says in the terminal what it left out. (4) The store refuses nothing: the prompt hook and the server write through
+it. Consequences: a client that relied on the cut has to send less, so every form keeps its words after a refusal. A tool never loses a name from
+its schema, because a session keeps the list it began with, and a route keeps the names that the pages of the release before send. Requests of
+`phd` may have a name that the server does not know: its version can be newer or older. Rejected: saving the first part with a warning in the
+answer (nobody reads it, and the end is gone); a limit in the store (a hook would lose its entry without anybody there); 422 (`phd` knows 400 and
+413); a schema library for every route (the types are there already, and the compiler holds the names to them).
 [Long texts and wrong values](../phd%20documentation/dev%20documentation/Long%20texts%20and%20wrong%20values.md) has the rules for a new route.
 
 ## Where things live

@@ -130,7 +130,7 @@ export default async function proxy(req: NextRequest) {
   // being counted. Next waits for the whole upload before the route runs in any case, so counting
   // it here adds no delay.
   const counted = await countBody(req, max);
-  if (counted === null) return NextResponse.json({ error: "This did not arrive in full, so nothing was saved. Try again." }, { status: 400 });
+  if (counted === null) return NextResponse.json({ error: "This did not arrive in full. Nothing was saved. Try again." }, { status: 400 });
   if (counted > max) {
     bodyNotWanted();
     return tooLarge(max);

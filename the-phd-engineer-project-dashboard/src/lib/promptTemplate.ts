@@ -468,7 +468,8 @@ export async function composePrompt(projectId: string, requirement: string, app?
   return [
     `# ${p.name}${t.app ? ` · ${t.app}` : ""}  ·  Standing Prompt`,
     headerPath ? `# Path: ${headerPath}` : null,
-    p.description ? `# ${p.description}` : null,
+    // Several lines are a paragraph: after "# " only the first of them was the heading.
+    p.description ? (p.description.includes("\n") ? `\n${p.description}` : `# ${p.description}`) : null,
     ``,
     t.before,
     load ? `\n${load}` : null,

@@ -54,7 +54,7 @@ export function NewProject({ admin = false }: { admin?: boolean }) {
         </>}>
         <form id="new-project" className="stack" onSubmit={(e) => { e.preventDefault(); void create(); }}>
           <Field label="Name" error={error || undefined}>
-            <input className="input" data-autofocus placeholder="Checkout service" value={name} maxLength={120} autoComplete="off"
+            <input className="input" data-autofocus placeholder="Checkout service" value={name} maxLength={200} autoComplete="off"
               onChange={(e) => { setName(e.target.value); setError(""); }} />
           </Field>
           <BuiltOn value={framework} onChange={setFramework} />

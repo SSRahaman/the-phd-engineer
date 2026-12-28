@@ -144,7 +144,7 @@ export async function connectEach<App extends string | undefined>(apps: App[], n
     // The next app would get the same answer.
     if (reply.status === 0 || reply.status === 401) return { left: [...left, ...apps.slice(i)], why: [...why, failure(`${nameOf(app)} was not connected.`, reply)].join(" ") };
     left.push(app);
-    why.push(sentence(`${nameOf(app)}: ${refusal("It was not connected.", reply)}`));
+    why.push(`${nameOf(app)}: ${sentence(refusal("It was not connected.", reply))}`);
   }
   return { left, why: why.join(" ") };
 }
