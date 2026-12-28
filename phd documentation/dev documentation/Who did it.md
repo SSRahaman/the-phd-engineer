@@ -68,7 +68,7 @@ Each server keeps what it looked up for a minute (`KEPT_MS`). There is no list o
 2. The store writes `personColumn(who)` into the row, and `withPerson(entry, row)` reads it.
 3. The route answers with `withNames(readPrincipal(req), entries, (e) => [word, when])`. The answer to a save too: a file that is written over stays the file of whoever added it, and without `person` the answer says it is the reader's.
 4. The page says `actorName(e.by, e.person)`. Within a sentence, give it `"a person"` as the third word.
-5. Add it to `test/whoDidIt.test.ts` and to the scenario in `test/storeSuite.ts`, which runs on every database.
+5. Add it to `test/whoDidIt.test.ts` and to the scenario in `test/storeSuite.ts`, which runs on every database. A new kind of entry in the Bin needs its route in the table there, or the type check fails.
 
 ## Not covered
 

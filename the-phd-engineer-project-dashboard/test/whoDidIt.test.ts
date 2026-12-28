@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Principal } from "../src/lib/auth/principal";
+import type { TrashEntry } from "../src/lib/store/types";
 
 /*
   Two people in one workspace, and who the pages say did something (#card1676).
@@ -24,6 +26,7 @@ const { readsOf } = await import("./readMeter");
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
 const { createUser, getUser, patchUser, scopesForRole, userIdFor } = await import("../src/lib/auth/users");
 const { audit } = await import("../src/lib/auth/audit");
+const { linkDevicePath, registerDevice } = await import("../src/lib/devices");
 const { contextSnapshot } = await import("../src/lib/projectContext");
 const { getStore, getDocStore, resetStores } = await import("../src/lib/store");
 const { buildTools } = await import("../src/app/api/mcp/tools");
@@ -66,7 +69,8 @@ after(() => { mock.timers.reset(); resetStores(); rmSync(dir, { recursive: true,
 /* ── who asks ── */
 const signedIn = (u: User) => ({ [PRINCIPAL_HEADER]: signPrincipal({ kind: "user", userId: u.id, name: u.name, email: u.email, role: u.role, scopes: scopesForRole(u.role), tokenId: null, deviceId: null }) });
 /** Claude, or `phd`, with the token of this person's computer. */
-const claudeOf = (u: User) => ({ [PRINCIPAL_HEADER]: signPrincipal({ kind: "token", userId: u.id, name: "a laptop", email: null, role: u.role, scopes: ["read", "write"], tokenId: `tok_${u.id}`, deviceId: "dev_1" }) });
+const tokenOf = (u: User): Principal => ({ kind: "token", userId: u.id, name: "a laptop", email: null, role: u.role, scopes: ["read", "write"], tokenId: `tok_${u.id}`, deviceId: "device-1" });
+const claudeOf = (u: User) => ({ [PRINCIPAL_HEADER]: signPrincipal(tokenOf(u)) });
 
 type Entry = Record<string, unknown> & { id: string; person?: string | null };
 type Route = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
@@ -126,6 +130,44 @@ test("the Bin names who deleted something, and Claude is not the reader", async 
   const bin = async (who: Record<string, string>) => signs(await ask<Entry[]>(who, routes.bin.GET, "GET", "/api/trash"), "label", "deletedBy");
   assert.deepEqual(await bin(signedIn(asha)), [["Claude's", "ai", undefined], ["Theirs", "you", "Ravi Nair"], ["Mine", "you", undefined]]);
   assert.deepEqual(await bin(signedIn(ravi)), [["Claude's", "ai", undefined], ["Theirs", "you", undefined], ["Mine", "you", "Asha Rao"]]);
+});
+
+test("whatever is deleted, the Bin names who did it: each route that deletes passes the person on", async () => {
+  const store = await getStore(), { id: projectId } = await store.createProject({ name: "Lyra", slug: "lyra" }), { id: connectedId } = await store.createProject({ name: "Vela", slug: "vela" });
+  const lane = await store.createColumn({ boardId: (await store.listBoards(projectId))[0].id, title: "Later" }), board = await store.createBoard({ projectId, title: "Second" });
+  const file = { contentType: "text/plain", size: 1 };
+  // A new kind has no place here, and the type check says so. Nothing writes an "item" any more.
+  const things: Record<Exclude<TrashEntry["kind"], "item">, [route: { DELETE: unknown }, thing: { id: string }]> = {
+    asset: [await import("../src/app/api/assets/[id]/route"), await store.upsertAsset({ projectId, folder: "assets", name: "a.txt", key: "assets/a", ...file })],
+    board: [await import("../src/app/api/boards/[id]/route"), board],
+    card: [routes.card, await store.createCard({ columnId: lane.id, title: "Late" })],
+    column: [await import("../src/app/api/columns/[id]/route"), lane],
+    connection: [await import("../src/app/api/connections/[id]/route"), await store.addAppConnection({ projectId, appRef: "shop", connectedId })],
+    doc: [await import("../src/app/api/docs/[id]/route"), await store.createDoc({ projectId, kind: "dev", title: "Setup", content: "Words" })],
+    drive: [routes.driveNode, await store.createDriveFolder({ parentId: null, name: "Old" })],
+    note: [await import("../src/app/api/notes/[id]/route"), await store.createNote({ projectId, title: "Note", content: "Words" })],
+    roadmap: [await import("../src/app/api/roadmap/[id]/route"), await store.addRoadmapItem({ projectId, title: "Later" })],
+    sop: [await import("../src/app/api/sop/[id]/route"), await store.addSopStep({ projectId, text: "Read first" })],
+    project: [await import("../src/app/api/projects/[id]/route"), { id: connectedId }],
+  };
+  for (const [kind, [route, { id }]] of Object.entries(things)) {
+    await ask(signedIn(ravi), route.DELETE, "DELETE", `/api/${kind}/x`, id);
+    const entry = (await ask<Entry[]>(signedIn(asha), routes.bin.GET, "GET", "/api/trash")).find((e) => e.kind === kind && e.entityId === id);
+    assert.deepEqual([kind, entry?.deletedBy, entry?.person], [kind, "you", "Ravi Nair"]);
+  }
+  const inBin = async (label: string) => signs((await ask<Entry[]>(signedIn(asha), routes.bin.GET, "GET", "/api/trash")).filter((e) => e.label === label), "label", "deletedBy");
+  // An upload over a file of the same name puts the older one into the Bin.
+  const { POST: upload } = await import("../src/app/api/projects/[id]/assets/route");
+  for (const [who, text] of [[asha, "one"], [ravi, "two"]] as const) await ask(signedIn(who), upload, "POST", "/api/projects/x/assets?name=plan.txt", projectId, text);
+  assert.deepEqual(await inBin("plan.txt"), [["plan.txt", "you", "Ravi Nair"]]);
+  // `phd docs sync --delete` comes with the token of a computer, as Claude does, and nobody can tell them apart.
+  const page = await store.createDoc({ projectId, syncId: "sync-page", syncPath: "dev documentation/Old.md", kind: "dev", title: "Old page", content: "Words" });
+  await registerDevice({ id: "device-1", name: "Home Mac" }, tokenOf(ravi));
+  await linkDevicePath("device-1", projectId, "/work/lyra");
+  const { PUT: sync } = await import("../src/app/api/projects/[id]/docs/sync/route");
+  await ask(claudeOf(ravi), sync, "PUT", "/api/projects/x/docs/sync", projectId, { deviceId: "device-1", root: "/work/lyra", git: true, path: "dev documentation/Old.md", id: page.id, base: page.updatedAt, remove: true, mtime: new Date(Date.now() + 60_000).toISOString() });
+  assert.deepEqual(await inBin("Old page"), [["Old page", "ai", undefined]]);
+  await store.deleteProject(projectId, { by: "ai" });
 });
 
 /* ── the Drive and the list of files ── */
@@ -207,6 +249,9 @@ test("two people who accept cards in turn are one line for Claude, so a card tha
 test("the copy of a project is the same for every computer, and names each person", async () => {
   const { context, version } = (await contextSnapshot(project))!;
   assert.deepEqual([...new Set(context.recentLog.filter((e) => e.actor === "you").map((e) => e.person))].sort(), ["Asha Rao", "Ravi Nair"]);
+  // What `phd_project_context` answers is for one reader.
+  const mine = await ask<{ recentLog: Entry[] }>(claudeOf(asha), routes.context.GET, "GET", "/api/projects/x/context", project);
+  assert.deepEqual([...new Set(mine.recentLog.filter((e) => e.actor === "you").map((e) => e.person))].sort(), ["Ravi Nair", undefined]);
   // An entry from before the accounts were kept: with anything new in it, every linked computer would load its copy again after the release.
   await (await getStore()).addMemory({ projectId: project, content: "From before", author: "you" });
   const old = (await contextSnapshot(project))!;
