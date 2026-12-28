@@ -144,7 +144,9 @@ export function importedIn(root) {
     const cur = read(file);
     const m = cur === null ? null : ANY_BLOCK_RE.exec(cur);
     if (!m) continue;
-    const rest = cur.slice(0, m.index).replace(/(\r?\n)+$/, "$1") + cur.slice(m.index + m[0].length);
+    // The empty line above the block came with it (`ensureImport`). It stays where a text of the person follows at once, or two paragraphs become one
+    const above = cur.slice(0, m.index), below = cur.slice(m.index + m[0].length);
+    const rest = (/^(\r?\n|$)/.test(below) ? above.replace(/(\r?\n)+$/, "$1") : above) + below;
     found.push({ file, rel, rest: rest.trim() === "" ? "" : rest });
   }
   return found;

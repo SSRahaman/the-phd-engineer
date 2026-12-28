@@ -85,6 +85,14 @@ test("what phd wrote into a folder is told from what the person wrote", () => {
   const windows = path.join(at("mine"), "CLAUDE.md"), crlf = (text) => text.replace(/\n/g, "\r\n");
   writeFileSync(windows, crlf(readFileSync(windows, "utf8")));
   assert.deepEqual(importedIn(at("mine")).map((x) => x.rest), [crlf("# Mine\n\nTabs, never spaces.\n")]);
+  // the person went on writing at the end of the file, which is right below the block: the empty line above it keeps two paragraphs apart
+  const longer = makeRepo(at("longer"), env, { "CLAUDE.md": "One paragraph.\n" });
+  for (const [end, rest] of [["\n", "One paragraph.\n\nAnother one.\n"], ["\r\n", "One paragraph.\r\n\r\nAnother one.\r\n"]]) {
+    writeFileSync(path.join(longer, "CLAUDE.md"), "One paragraph.\n");
+    applySop(longer, "p_1", RULES, env);
+    writeFileSync(path.join(longer, "CLAUDE.md"), (readFileSync(path.join(longer, "CLAUDE.md"), "utf8") + "Another one.\n").replace(/\n/g, end));
+    assert.deepEqual(importedIn(longer).map((x) => x.rest), [rest]);
+  }
   // somebody put a text of their own in that place: it is not the file that phd wrote
   writeFileSync(at("mine/.phd/SOP.md"), "# My own rules\n");
   assert.equal(hasSop(at("mine")), false);
