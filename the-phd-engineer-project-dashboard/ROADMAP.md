@@ -57,6 +57,8 @@ end to end; anything only written is listed under **Not verified**.
   card in, and an edit the text it began with.
 - Every tool tells the client what it is: a short title, and whether it only reads, adds, or can
   replace or remove. Three reach your git host and say so.
+- The arguments of every call are held against the tool's own description first. A field that the tool
+  does not know, or a value that it cannot use, is named in the answer, and nothing is done.
 - What a person attaches to a conversation and starts like a command: the guide, a project's
   brief, a published skill and its files (MCP resources), and two prompts (`use_skill`,
   `start_work`). Both only read.
@@ -174,6 +176,8 @@ end to end; anything only written is listed under **Not verified**.
 **Interface**
 - What a person types stays in their browser until the server has it, for up to 30 days. A text
   somebody else saved meanwhile is shown beside it, and the person chooses.
+- What is sent is stored whole, or refused with a sentence that says what is wrong. Nothing is cut or
+  replaced without a word, and the form stays open with the words in it.
 - A page says when it could not load, keeps what it had, and reads again by itself when the
   connection is back. Back and Forward leave working tabs.
 - The keyboard keeps its place: after a save, after **Cancel**, and when a question appears or goes.
