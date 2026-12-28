@@ -31,6 +31,9 @@ export function thingsIn(c: ProjectContents): string {
   return things.length ? `Holds ${listed(things)}` : "Nobody has written anything in it yet";
 }
 
+/** Where a deleted project goes, and for how long: the owner chooses the days, 0 is for ever. Without an answer (`undefined`) none are named. */
+export const toBin = (days?: number): string => `to the Bin${days ? ` for ${plural(days, "day")}` : ""}`;
+
 /** What happened, in one sentence. */
 export function result(projects: Member[], fate: Fate): string {
   const who = listed(projects.map((p) => p.name));
