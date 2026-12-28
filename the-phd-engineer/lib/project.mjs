@@ -19,7 +19,7 @@ import { lstatSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sameDashboard } from "./config.mjs";
 import { ownFolder, repoRoot } from "./git.mjs";
-import { benchContext, isBenchOrApp } from "./index/frappe.mjs";
+import { appOf, benchContext, isBenchOrApp } from "./index/frappe.mjs";
 import { detectStacks, frameworkOf } from "./stacks.mjs";
 import { Fail } from "./log.mjs";
 import { sameFolder } from "./masterRepo.mjs";
@@ -132,6 +132,8 @@ export async function detectProjectStacks(root) {
  * For a linked folder: is it (inside) a bench, and which app is the session standing in?
  * `app` is only reported when the project is the BENCH's — an app that is linked as its own project
  * is the whole project, there is nothing to narrow. `folder` names the app in both cases.
+ * >>> WHY not the name of the folder: in a second working copy beside its app (`apps/hr_fix`) Claude heard none of the app's rules and
+ * cards, and what it wrote down for an app `hr_fix` stood on no page (#card1717).
  */
 export async function benchScope(linkRoot, cwd) {
   const ctx = await benchContext(cwd);
@@ -139,7 +141,8 @@ export async function benchScope(linkRoot, cwd) {
   const root = path.resolve(linkRoot), whole = findLink(ctx.bench);
   // `phd link` up to 0.3.6 wrote the project of the bench into the folder of an app too: that is still one app of it (#card1658)
   const part = root === ctx.bench || (whole?.root === ctx.bench && whole.project === findLink(root)?.project);
-  return { bench: ctx.bench, app: part ? ctx.app : null, folder: ctx.app };
+  const name = ctx.app && await appOf(ctx.bench, ctx.app);
+  return { bench: ctx.bench, app: part ? name : null, folder: name };
 }
 
 /**

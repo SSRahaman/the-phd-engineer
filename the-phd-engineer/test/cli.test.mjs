@@ -306,6 +306,22 @@ test("a paused device is told to resume, not to sign in again", () => {
   assert.match(refused("write permission needed"), /^write permission needed — sign in again with `phd login`/);
 });
 
+test("a refusal because the dashboard has another folder for the project, or none, names phd link and not the sign-in (#card1717)", async () => {
+  const box = sandbox();
+  saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test" }, box.env);
+  const repo = makeRepo(path.join(box.root, "shop"), box.env, { "README.md": "# shop\n", ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
+  // the words of both refusals (src/app/api/projects/[id]/docs/sync/route.ts there)
+  for (const error of ["Link the project on this device.", "Link this checkout on this device with phd link."]) {
+    const refusal = { match: /^GET \/api\/projects\/p_shop\/docs\/sync/, status: 403, times: 1, body: { error } };
+    fake.failNext.push(refusal);
+    const r = await runCli(["docs", "sync"], { env: box.env, cwd: repo });
+    refusal.times = 0;
+    assert.equal(r.code, 1, r.stdout);
+    assert.ok((r.stdout + r.stderr).includes(`the dashboard does not know the folder ${repo} for the project — run \`phd link\` in it\n`), r.stderr);
+    assert.doesNotMatch(r.stdout + r.stderr, /phd login|sign in/);
+  }
+});
+
 test("every command of a computer that is marked offline says how it comes back, and none says to sign in", async () => {
   const box = sandbox();
   saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test" }, box.env);

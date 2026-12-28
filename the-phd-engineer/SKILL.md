@@ -179,7 +179,7 @@ When a project is managed by **the-phd-engineer-project-dashboard** (its `phd_*`
 
 The project's SOP (its read-before-touching-code checklist) is **pushed into your context**; you do not have to remember to fetch it:
 
-1. **`CLAUDE.md` imports `.phd/SOP.md`** — written by `phd` from the dashboard, in context for the whole session, on every machine that has the repo. Never edit `.phd/SOP.md` or the marked `phd` block in `CLAUDE.md`; change the SOP in the dashboard (`phd_add_sop` / `phd_update_sop`).
+1. **`CLAUDE.md` imports `.phd/SOP.md`** — written by `phd` from the dashboard, in context for the whole session, on every machine that has the repo. Never edit `.phd/SOP.md` or the marked `phd` block in `CLAUDE.md`; change the SOP in the dashboard (`phd_add_sop` / `phd_update_sop`). In a branch it can be older than the rules in the dashboard: then the brief says so, and its steps count.
 2. **At session start — including after a resume and after every compaction** — a hook injects the standing brief: the SOP in full, what the person is waiting on, open cards, memory.
 3. **On every prompt** a hook re-injects a short digest: the SOP as one-liners plus anything the person wrote on a card since your last prompt. It starts with `[PhD Engineer]`.
 

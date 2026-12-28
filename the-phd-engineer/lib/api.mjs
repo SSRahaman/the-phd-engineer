@@ -161,6 +161,9 @@ export const fromDisk = (e) => !(e instanceof ApiError) && Object.hasOwn(DISK, e
 export const isGone = (e) => e instanceof ApiError && e.status === 404 && /^(project not found|no such project)$/i.test(e.body?.error ?? "");
 export const GONE = { what: "the project of this folder is not in the dashboard any more", way: 'take it back from the Bin there. For another one: phd link --project <ref>, or phd link --create "<name>". If the link was a mistake: phd unlink' };
 
+/** The dashboard takes pages only from the folder that is linked on this computer. Its sentences for a computer without one, and for another folder (docs/sync/route.ts there). */
+export const notLinkedHere = (e) => e.status === 403 && /^link (the project|this checkout) on this device\b/i.test(e.body?.error ?? "");
+
 /** Turn any failure into one short, token-free sentence with the next step. */
 export function explain(e) {
   if (fromDisk(e)) return `phd cannot use ${e.path ? printable(e.path) : "a file"}. ${DISK[e.code]}`;
@@ -169,6 +172,7 @@ export function explain(e) {
   // >>> WHY before the general 403: a paused device is refused whatever its token may do. Told to
   // sign in again, a person would do so and be refused again; only Resume in Devices helps.
   if (isPaused(e)) return printable(e.body.error).slice(0, 300);
+  if (notLinkedHere(e)) return `the dashboard does not know ${e.folder ? `the folder ${printable(e.folder)}` : "this folder"} for the project — run \`phd link\` in it`;
   if (e.status === 403) return `${printable(e.body?.error).slice(0, 300) || "this token is not allowed to do that"} — sign in again with \`phd login\` (it asks for read + write)`;
   if (e.status === 404 && /unknown device/i.test(e.body?.error ?? "")) return "the dashboard does not know this device — run `phd login`";
   if (isGone(e)) return `${GONE.what} — ${GONE.way}`;

@@ -124,6 +124,15 @@ test("phd index leaves the same marks, so nothing goes up twice", async () => {
   assert.deepEqual(sent(), []);
 });
 
+test("the first answer in a bench sends one list of what each app offers, and phd index sends them whatever was sent before (#card1717)", async () => {
+  const lists = () => { const out = fake.requests.filter((q) => q.path.endsWith("/app-api")).map((q) => q.body.data.app); fake.reset(); return out; };
+  const { did } = await worker("Stop");
+  assert.ok(did.includes("index"), String(did));
+  assert.deepEqual(lists(), ["hr_tools", "sales_app"]);
+  assert.equal((await runCli(["index"], { env: box.env, cwd: bench })).code, 0);
+  assert.deepEqual(lists(), ["hr_tools", "sales_app"]);
+});
+
 test("a folder that is no bench sends its index again after an update of phd, and only if it had sent one", async () => {
   const site = folder("website", "p_site");
   assert.equal((await look(site, "p_site")).sent, null, "phd link sends no index, and neither does this");

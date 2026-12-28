@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { receiveAll } from "../lib/commands/docs.mjs";
 import { isWorktreeOf, ownFolder } from "../lib/git.mjs";
+import { appOf, scanBench } from "../lib/index/frappe.mjs";
 import { rememberLink } from "../lib/project.mjs";
 import { readState, updateState } from "../lib/state.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
@@ -17,6 +19,7 @@ import { writeTranscript } from "./helpers/transcripts.mjs";
 const fakes = [];
 after(async () => { await Promise.all(fakes.map((f) => f.close())); cleanup(); });
 
+const OLDER = /The steps above count: \.phd\/SOP\.md in this folder is not up to date/;
 const NOTE = /second working copy \(git worktree\) of (.+): pages written here reach the dashboard after the merge/;
 
 /** A computer that is signed in, with a dashboard of its own. */
@@ -59,6 +62,7 @@ async function computer(projects = []) {
   };
   return pc;
 }
+const rulesIn = (dir) => readFileSync(path.join(dir, ".phd/SOP.md"), "utf8");
 const page = (dir, name, text) => writeTree(dir, { [`phd documentation/dev documentation/${name}`]: text });
 
 test("a page written in a worktree reaches the dashboard with the first answer in the repository's own folder after the merge", async () => {
@@ -111,10 +115,60 @@ test("a slow Git costs a session in a worktree that sentence, and never the brie
   mkdirSync(bin);
   writeFileSync(path.join(bin, "git"), `#!/bin/sh\n[ -n "$PHD_HOOK_PAYLOAD" ] || case "$*" in *git-common-dir*) sleep 2;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
   Object.assign(pc.env, { PATH: `${bin}${path.delimiter}${pc.env.PATH}`, PHD_HOOK_BUDGET_MS: "1500" });
+  pc.fake.sop.push("Show the person a picture.");
   const { says } = await pc.claude("SessionStart", tree, { source: "startup" });
   assert.match(says, /standing brief \(start\)/);
   assert.doesNotMatch(says, NOTE);
+  assert.match(says, OLDER, "to compare the two texts, nobody waits for Git (#card1717)");
+  assert.doesNotMatch(rulesIn(tree), /picture/, "nobody knows whether this is a worktree, so phd writes nothing in it (#card1717)");
   assert.deepEqual([pc.device().paths[id], Object.keys(readState(pc.env).links)], [own, [own]], "nobody took the worktree for a folder of the project");
+});
+
+test("a rule that changes while a branch is open does not stop the merge, and Claude hears in the worktree which rules count (#card1717)", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix"), { env, fake } = pc, before = rulesIn(tree);
+  assert.doesNotMatch((await pc.claude("SessionStart", tree, { source: "startup" })).says, OLDER);
+  fake.sop.push("Show the person a picture.");
+  assert.match((await pc.claude("SessionStart", tree, { source: "startup" })).says, new RegExp(`4\\. Show the person a picture\\.[\\s\\S]*${OLDER.source}`));
+  assert.equal(rulesIn(tree), before, "the branch brings the file, and phd leaves it alone");
+  assert.doesNotMatch((await pc.claude("SessionStart", own, { source: "startup" })).says, OLDER);
+  assert.match(rulesIn(own), /4\. Show the person a picture\./);
+  page(tree, "Checkout.md", "# Checkout\n");
+  pc.commit(tree, "everything that is there");
+  git(own, env, "merge", "-q", "fix");
+  assert.match(rulesIn(own), /4\. Show the person a picture\./);
+
+  // without the dashboard, the rules are those of the repository's own folder
+  fake.failNext.push({ match: /briefing/, status: 503, times: 9 });
+  assert.ok((await pc.claude("SessionStart", tree, { source: "startup" })).says.includes(`The project's rules are in ${own}/.phd/SOP.md.`));
+});
+
+test("a branch that brings a .phd/SOP.md of its own still stops at the one phd wrote, and the way out on the help page works (#card1717)", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix", path.join(pc.box.root, "fix")), { env, fake } = pc;
+  fake.sop.push("Show the person a picture.");
+  await pc.claude("SessionStart", own, { source: "startup" });
+  writeFileSync(path.join(tree, ".phd/SOP.md"), `${rulesIn(tree)}As phd up to 0.3.7 left it in a branch, or as a colleague committed it.\n`);
+  pc.commit(tree);
+  assert.throws(() => git(own, env, "merge", "-q", "fix"), /SOP\.md/);
+  git(own, env, "checkout", "--", ".phd/SOP.md");
+  git(own, env, "merge", "-q", "fix");
+  // >>> phd does not write it again before a rule changes: a file that nobody changed would be in the way of the next git switch or merge
+  assert.match((await pc.claude("SessionStart", own, { source: "startup" })).says, OLDER);
+  assert.equal(git(own, env, "status", "--porcelain"), "");
+  fake.sop.pop();
+  assert.doesNotMatch((await pc.claude("SessionStart", own, { source: "startup" })).says, OLDER);
+  assert.doesNotMatch(rulesIn(own), /colleague/);
+});
+
+test("phd doctor in a worktree without .phd/SOP.md does not send the person to phd link, which would make the worktree the folder of the project (#card1717)", async () => {
+  const pc = await computer(), own = await pc.linked("shop");
+  git(own, pc.env, "rm", "-q", "--cached", ".phd/SOP.md");
+  git(own, pc.env, "commit", "-q", "-m", "without the rules");
+  const tree = pc.worktree(own, "fix"), doctor = async (cwd) => (await runCli(["doctor"], { env: pc.env, cwd })).stdout;
+  await pc.claude("SessionStart", tree, { source: "startup" });
+  assert.ok(!existsSync(path.join(tree, ".phd/SOP.md")));
+  assert.doesNotMatch(await doctor(tree), /SOP\.md is missing|rewrites it/);
+  rmSync(path.join(own, ".phd/SOP.md"));
+  assert.match(await doctor(own), /SOP\.md is missing[\s\S]*phd link/);
 });
 
 test("a page that is new in the dashboard comes to the repository's own folder, and into no worktree", async () => {
@@ -152,6 +206,32 @@ test("what phd up to 0.3.7 did with a worktree is put right: the place goes back
   assert.deepEqual(Object.keys(readState(pc.env).links), [own]);
   await pc.claude("SessionStart", own, { source: "startup" });
   assert.equal(pc.device().paths[id], own);
+});
+
+test("background sync brings no page into a worktree that phd up to 0.3.7 noted as a folder of the project, and does not ask for it (#card1717)", async () => {
+  for (const noted of ["own tree", "tree own", "tree"]) {
+    const pc = await computer(), own = await pc.linked("shop"), other = await pc.linked("other"), tree = pc.worktree(own, "fix"), { id } = pc.project("shop");
+    page(other, "News.md", "# News\n");      // the made-up dashboard has one list of pages for all projects
+    await pc.phd(other, "docs", "sync");
+    pc.device().paths[id] = tree;
+    updateState((s) => { s.links = Object.fromEntries(noted.split(" ").map((k) => [{ own, tree }[k], { projectId: id, url: pc.fake.url, posted: true }])); }, pc.env);
+    const minute = async () => { pc.fake.reset(); await receiveAll({ env: pc.env, cwd: own }); return pc.fake.requests.length; };
+    await minute();
+    assert.equal(git(tree, pc.env, "status", "--porcelain"), "", noted);
+    assert.deepEqual(Object.keys(readState(pc.env).links), noted === "tree" ? [] : [own], noted);
+    // where only the worktree was noted, the next session names the repository's own folder
+    if (noted === "tree") { assert.equal(await minute(), 0); await pc.claude("SessionStart", tree, { source: "startup" }); await minute(); }
+    assert.equal(await minute(), 2, `${noted}: what changed is asked, and the report is sent, for one folder`);
+    assert.equal(pc.device().paths[id], own, noted);
+    assert.ok(existsSync(path.join(own, "phd documentation/dev documentation/News.md")), noted);
+  }
+  // a person who ran phd link in the worktree gets the pages there
+  const pc = await computer(), own = await pc.linked("shop"), other = await pc.linked("other"), tree = pc.worktree(own, "next", path.join(pc.box.root, "next"));
+  await pc.phd(tree, "link");
+  page(other, "News.md", "# News\n");
+  await pc.phd(other, "docs", "sync");
+  await receiveAll({ env: pc.env, cwd: tree });
+  assert.ok(existsSync(path.join(tree, "phd documentation/dev documentation/News.md")));
 });
 
 test("the code index that phd up to 0.3.7 sent from a worktree is replaced, although no session runs in that worktree again", async () => {
@@ -268,6 +348,63 @@ test("a bench: a worktree of an app tells nothing of the app, and one of the ben
   for (const [name, dir] of [["hr", hr], ["bench", bench]]) { pc.commit(trees[name]); git(dir, env, "merge", "-q", "fix"); await pc.claude("Stop", dir); }
   assert.deepEqual(pc.pages(), ["dev documentation/bench.md", "dev documentation/hr.md"]);
   assert.deepEqual(offers(), { "p_bench sales_app": 1, "p_hr hr_tools": 2 }, "the projects that build on an app hear of a new function after the merge");
+});
+
+test("a worktree of an app that lies beside it in apps is not one more app of the bench, and one of a repository elsewhere is (#card1717)", async () => {
+  const pc = await computer([{ id: "p_bench", ref: "proj1", name: "Shop bench", framework: "frappe" }]), { env, fake } = pc;
+  const bench = makeRepo(path.join(pc.box.root, "shop-bench"), env, { ".gitignore": "/apps/\n", ".phd.json": pc.linkFile("p_bench"), "sites/apps.txt": "frappe\nhr_tools\n" });
+  app(bench, env, "frappe");
+  const hr = app(bench, env, "hr_tools"), tree = pc.worktree(hr, "fix", path.join(bench, "apps/hr_fix"));
+  pc.worktree(hr, "next", path.join(bench, "apps/hr-next"));      // no name for an app, and still a repository
+  pc.worktree(app(path.join(pc.box.root, "sources"), env, "sales_app"), "shop", path.join(bench, "apps/sales_app"));
+  const told = () => ({
+    list: fake.facets.get("p_bench:frappe").data.apps.map((a) => a.name),
+    git: fake.git.get("p_bench").at(-1).repos.map((r) => r.app),
+    offers: [...new Set(fake.appApis.map((a) => a.body.data.app))],
+  });
+  const three = { list: ["frappe", "hr_tools", "sales_app"], git: ["frappe", "hr_tools", "sales_app"], offers: ["hr_tools", "sales_app"] };
+  await pc.phd(bench, "index");
+  await pc.phd(bench, "git");
+  assert.deepEqual(told(), three);
+
+  // over a symbolic link, and with the app itself gone: then the worktree is what is left of it
+  symlinkSync(pc.box.root, path.join(pc.box.root, "way"));
+  await pc.phd(path.join(pc.box.root, "way", "shop-bench"), "git");
+  assert.deepEqual(told(), three);
+  assert.deepEqual((await scanBench(path.join(pc.box.root, "way", "shop-bench"))).apps.map((a) => a.name), three.list);
+  assert.equal(existsSync(tree), true);
+});
+
+test("a session in a worktree that lies beside its app in apps works on that app, and hears its rules, its cards and its notes (#card1717)", async () => {
+  const pc = await computer([{ id: "p_bench", ref: "proj1", name: "Shop bench", framework: "frappe" }]), { env, fake } = pc;
+  const bench = makeRepo(path.join(pc.box.root, "shop-bench"), env, { ".gitignore": "/apps/\n", ".phd.json": pc.linkFile("p_bench"), "sites/apps.txt": "frappe\nhr_tools\n" });
+  app(bench, env, "frappe");
+  const hr = app(bench, env, "hr_tools"), sales = path.join(bench, "apps/sales_app");
+  const trees = { hr_tools: hr, hr_fix: pc.worktree(hr, "fix", path.join(bench, "apps/hr_fix")), sales_app: pc.worktree(app(path.join(pc.box.root, "sources"), env, "sales_app"), "shop", sales) };
+  for (const [folder, name] of [["hr_tools", "hr_tools"], ["hr_fix", "hr_tools"], ["sales_app", "sales_app"]]) {
+    await pc.claude("SessionStart", path.join(trees[folder], folder === "sales_app" ? folder : "hr_tools"), { source: "startup" }, trees[folder]);
+    await pc.claude("UserPromptSubmit", trees[folder], { prompt: "What is open?" });
+    assert.deepEqual([fake.calls("/api/agent/briefing").at(-1).query.app, fake.prompts.at(-1).app], [name, name], folder);
+  }
+  // `bench get-app --soft-link` leaves a link in apps, and the list of the bench passes over it. Its worktree is what the list has then
+  const pay = app(path.join(pc.box.root, "sources"), env, "pay_app");
+  symlinkSync(pay, path.join(bench, "apps/pay_app"));
+  pc.worktree(pay, "fix", path.join(bench, "apps/pay_fix"));
+  const listed = (await scanBench(bench)).apps.map((a) => a.name);
+  assert.deepEqual(listed, ["frappe", "hr_tools", "pay_fix", "sales_app"]);
+  for (const folder of ["frappe", "hr_tools", "hr_fix", "sales_app", "pay_fix"]) assert.ok(listed.includes(await appOf(bench, folder)), `${folder}: the pages show a note for this app`);
+});
+
+test("on a computer that never linked the project phd docs sync names the folder where phd link helps, from a worktree and from an app of a bench too (#card1717)", async () => {
+  const pc = await computer([{ id: "p_shop", ref: "proj1", name: "Shop" }, { id: "p_bench", ref: "proj2", name: "Shop bench", framework: "frappe" }]), { env, fake } = pc;
+  const own = makeRepo(path.join(pc.box.root, "shop"), env, { "README.md": "# Shop\n", ".phd.json": pc.linkFile("p_shop") }), tree = pc.worktree(own, "fix");
+  const bench = makeRepo(path.join(pc.box.root, "shop-bench"), env, { ".gitignore": "/apps/\n", ".phd.json": pc.linkFile("p_bench"), "sites/apps.txt": "frappe\nhr_tools\n" }), hr = app(bench, env, "hr_tools");
+  const said = async (cwd) => { const r = await runCli(["docs", "sync"], { env, cwd }); assert.equal(r.code, 1, r.stdout); return r.stdout + r.stderr; };
+  // the answer of the dashboard while it has no folder of this computer for the project (docs/sync/route.ts there)
+  fake.failNext.push({ match: /docs\/sync/, status: 403, times: 99, body: { error: "Link the project on this device." } });
+  assert.ok((await said(own)).includes(`the dashboard does not know the folder ${own} for the project — run \`phd link\` in it`));
+  assert.ok((await said(hr)).includes(`the dashboard does not know the folder ${bench} for the project — run \`phd link\` in it`), "phd link in the app has nothing to do");
+  assert.ok((await said(tree)).includes(`This is a second working copy (git worktree) of ${own}, and the pages of the project come from there.`));
 });
 
 test("a folder with several services: a worktree of a service, of a submodule and of the folder itself", async () => {

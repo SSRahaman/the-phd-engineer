@@ -47,8 +47,9 @@
  * Each SessionStart has one worker, and it sends what the dashboard does not know yet about this folder or bench, as the one after
  * an answer does (lib/upkeep.mjs). What only the person can put right about a bench is said to that person here, once a day.
  *
- * In a second working copy (`git worktree`) a session has all of this for itself: its brief, its rules, its skills, and its conversation is
- * stored. What it changes in the files waits for the merge (`placeOf` in lib/project.mjs, #card1674).
+ * In a second working copy (`git worktree`) a session has its brief with the rules, its skills, and its conversation is stored. What it
+ * changes in the files waits for the merge (`placeOf` in lib/project.mjs, #card1674), and phd changes none there: `.phd/SOP.md` comes with
+ * the branch.
  *
  * Library skills (`phd skills …`) are kept current from here too: SessionStart tells the dashboard
  * what this machine has installed — alongside the brief, never ahead of it — and has the worker look
@@ -74,7 +75,7 @@ import { activeLink, benchScope, forgetLink, knownLinks, placeOf, rememberLink }
 import { pushAppApis, pushGit } from "./push.mjs";
 import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ONCE, waitingSessions } from "./sessions.mjs";
 import { liveClaim, liveForget } from "./liveTick.mjs";
-import { applySop } from "./sop.mjs";
+import { applySop, otherSop, SOP_REL } from "./sop.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
 import { laterServices, linkNew, lookedAfter, openPoints, upkeep } from "./upkeep.mjs";
 
@@ -235,7 +236,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // waiting for it once cost the whole brief (#card1612). Without its answer the worker looks for the place itself.
     const asked = api.get("/api/agent/briefing", { query: { project: projectId, app, session: sessionId, event: START_EVENT[input?.source] ?? "start" } });
     asked.catch(() => {});      // looked at below
-    const state = readState(env), placed = placeOf({ cfg, env, root, projectId }), inWorktree = worktreeNote(cwd, placed), place = await inTime(placed) || root;
+    const state = readState(env), placed = placeOf({ cfg, env, root, projectId }), inWorktree = worktreeNote(cwd, placed), known = await inTime(placed), place = known || root;
     // housekeeping that must not cost the hook anything: make sure the dashboard knows this device and this checkout
     const unknown = !isRegistered(state, cfg, env) || state.links?.[place]?.projectId !== projectId || !state.links[place].posted;
     if (unknown) detach({ ...job, kind: "start" }, env);      // that worker looks at the skills as well, once the device exists
@@ -252,11 +253,13 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     catch (e) {
       debug("brief:", e?.message);
       if (look && passing(e) && !e.neverLeft) detach({ ...job, kind: "docs" }, env);      // it may only be waking up, and a worker can wait
-      const copy = passing(e) ? offlineBrief({ cfg, projectId, root: place, env, app }) : null;
+      const copy = passing(e) ? offlineBrief({ cfg, projectId, root: place, here: root, env, app }) : null;
       const why = isPaused(e) ? `PhD Engineer: ${explain(e)}` : copy?.line;
       return context(event, copy?.text ? withNotes(copy.text, await inTime(inWorktree)) : "", [line, why].filter(Boolean).join(" "));
     }
-    applySop(root, projectId, brief, env);
+    // >>> RULE: never in a second working copy, and not while nobody knows whether this is one. A branch that brings a `.phd/SOP.md` of its own
+    // stops the merge at the one that phd wrote in the repository's own folder (#card1717).
+    if (known === root) applySop(root, projectId, brief, env);
     // before a push nobody is asked (lib/gitAccount.mjs), so a worker brings the chosen accounts now
     const accounts = unknown ? [] : accountsDue(state, { root, projectId, links, project: brief?.project, app });
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills", accounts }, env);
@@ -277,12 +280,14 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (!text) return context(event, "", await forPerson());
     // >>> The notes are about THIS disk, so the dashboard cannot send them.
     // The one about memory points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
-    const notes = (await Promise.all([
+    // >>> The first one waits for nothing, so it is not among those that get the time that is left: a slow Git has used that up.
+    const older = otherSop(root, brief) && `The steps above count: ${SOP_REL} in this folder is not up to date. phd_list_sop has them in full.`;
+    const notes = [older, ...await Promise.all([
       inWorktree,
       accountNote({ api, env, root: app ? bench : root, app, projectId, project: brief.project }),
       text.includes("Memory on this bench") && missingMemory(root, app ?? brief.project?.frappeApp ?? null).then(memoryNote),
       later.then((l) => l?.note),
-    ].map(inTime))).filter(Boolean).join("\n\n");
+    ].map(inTime))].filter(Boolean).join("\n\n");
     return context(event, withNotes(text, notes), await forPerson());
   }
 

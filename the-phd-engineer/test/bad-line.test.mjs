@@ -280,6 +280,14 @@ test("a word in angle brackets is in the copy that Claude starts with, and in th
   assert.ok(shown.includes("`fix/<card>-<word>`"), shown);
 });
 
+test("a comment names who wrote it, in the copy that Claude starts with and in the one a person reads (#card1717)", async () => {
+  fake.context = { ...PROJECT, humanFeedback: [{ cardTitle: "Checkout", note: "The total is wrong", person: "Ravi Nair" }, { cardTitle: "Receipt", note: "From before the names" }] };
+  assert.equal((await phd(["context", "sync"])).code, 0);
+  const brief = offlineBrief({ cfg: loadConfig({ env: box.env }), projectId: "p_shop", root: repo, env: box.env, app: null }).text;
+  const shown = readableCopy({ ...fake.context, project: { name: "Shop", ref: "proj1" } });
+  for (const text of [brief, shown]) assert.match(text, /\n- Ravi Nair on "Checkout": The total is wrong\n- on "Receipt": From before the names\n/);
+});
+
 test("without a copy, or when the dashboard says no, a session starts as before", async () => {
   fake.failNext.push({ match: /briefing/, status: 503, times: 1 });
   assert.equal(says(await hook("SessionStart", { source: "startup" })), null);

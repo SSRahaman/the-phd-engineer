@@ -8,7 +8,8 @@ import { applySop } from "./sop.mjs";
 import { findLink } from "./project.mjs";
 import { readState } from "./state.mjs";
 import { waitLock } from "./lock.mjs";
-import { ApiError } from "./api.mjs";
+import { ApiError, notLinkedHere } from "./api.mjs";
+import { placeOf } from "./project.mjs";
 import { bytes as sized, Fail, printable } from "./log.mjs";
 
 export const REMINDER = "Check developer and user documentation for this change. Update both in phd documentation, remove obsolete pages, refresh screen shots and run phd docs sync.";
@@ -271,6 +272,11 @@ async function takesBack(root,other,env) {
 const notTheFolder = async (root,other) => await isWorktreeOf(root,other)
   ? `This is a second working copy (git worktree) of ${printable(other)}, and the pages of the project come from there. Merge this branch, then run phd docs sync there.`
   : "Another folder is linked on this device. Check Devices before relinking.";
+/** The dashboard has no folder of this computer for the project. `phd link` has nothing to do in a worktree or in an app of a bench, so the folder where it helps is named. */
+async function noFolderYet(e,{cfg,env,root,projectId}) {
+  const place = await placeOf({cfg,env,root,projectId});
+  return place === root ? Object.assign(e,{folder:root}) : new Error(await notTheFolder(root,place));
+}
 
 /** Three-way comparison against the last common version, keyed by device AND checkout.
  * receive only downloads unambiguous changes. A pull with --accept-cloud explicitly
@@ -329,7 +335,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     const getManifest = () => ask(o => api.get(url,{query:{manifest:1,deviceId,context:priorVersion},...o}));
     onProgress({step:"ask"});
     heard = Date.now();
-    let summary = await getManifest();
+    let summary = await getManifest().catch(async e => { throw notLinkedHere(e) ? await noFolderYet(e,{cfg,env,root,projectId}) : e; });
     if (summary.registeredRoot && summary.registeredRoot !== root) {
       if (!await takesBack(root,summary.registeredRoot,env)) throw new Error(await notTheFolder(root,summary.registeredRoot));
       const remoteUrl = await remoteOf(root);

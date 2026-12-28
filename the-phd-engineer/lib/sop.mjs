@@ -6,7 +6,10 @@
  *
  * >>> RULE: the dashboard is the source of truth. `.phd/SOP.md` is written VERBATIM from the
  * briefing's `sopMarkdown` whenever `sopHash` differs from the one stored for this checkout (or
- * the file is gone). Nobody edits it by hand — its first line says so.
+ * the file is gone). Nobody edits it by hand — its first line says so. When Git brings another text
+ * meanwhile, as in a branch, the file stays as Git has it, and the brief says which rules count
+ * (`otherSop`). Written again at every start, a file that nobody changed would stop the next
+ * `git switch` or `git merge` (#card1717).
  *
  * >>> RESTRICTION: in `CLAUDE.md` the agent owns exactly the block between its two markers.
  * Everything else in that file is the user's and is never rewritten, reordered or reformatted —
@@ -46,12 +49,14 @@ function writeAtomic(file, text) {
   renameSync(tmp, file);
 }
 
+const asFile = (markdown) => (markdown.endsWith("\n") ? markdown : markdown + "\n");
+
 /** Write `.phd/SOP.md` if its content differs. → true when the file changed. */
 export function writeSop(root, markdown) {
   const file = path.join(root, SOP_REL);
   const state = fileState(file, root);
   if (state !== "file" && state !== "absent") return false;   // a linked `.phd` or SOP.md: leave it alone
-  const text = markdown.endsWith("\n") ? markdown : markdown + "\n";
+  const text = asFile(markdown);
   if (read(file) === text) return false;
   writeAtomic(file, text);
   return true;
@@ -59,6 +64,12 @@ export function writeSop(root, markdown) {
 
 /** Is `.phd/SOP.md` here the one that phd wrote? Not a link, and not a text that somebody put in its place: the first line tells. */
 export const hasSop = (root) => fileState(path.join(root, SOP_REL), root) === "file" && /^<!-- Managed by the PhD Engineer dashboard\b/.test(read(path.join(root, SOP_REL)) ?? "");
+
+/** Does `.phd/SOP.md` here hold other rules than the briefing? Git on Windows may end its lines in another way: that is no other rule. */
+export function otherSop(root, { sopMarkdown } = {}) {
+  const text = typeof sopMarkdown === "string" && sopMarkdown.trim() ? readOwnFile(path.join(root, SOP_REL), root) : null;
+  return text !== null && text.replace(/\r\n/g, "\n") !== asFile(sopMarkdown);
+}
 
 /** Take the file away again, and `.phd` when nothing else is in it: for a folder that is unlinked, and for an app that got the rules of its bench by mistake (#card1657). */
 export function removeSop(root) {
