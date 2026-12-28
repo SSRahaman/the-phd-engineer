@@ -65,3 +65,6 @@ export function fmtRelative(iso: string, now: number = Date.now()): string {
 export function plural(n: number, one: string, many: string = `${one}s`): string {
   return `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 }
+
+/** "3 cards, 1 note and 12 pages". */
+export const listed = (words: string[]): string => new Intl.ListFormat("en-GB").format(words);

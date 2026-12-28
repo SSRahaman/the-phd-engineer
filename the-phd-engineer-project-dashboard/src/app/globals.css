@@ -1303,9 +1303,9 @@ button.pic { padding: 0; cursor: pointer; }
   .services td:first-child { display: block; font-size: var(--text-md); font-weight: 500; color: var(--ink); }
   .services .service-more { padding-top: 0; }
   .services .service-more > td { padding-right: 0; font-size: var(--text-sm); font-weight: 400; }
-  /* The icon that ends a connection stands in the corner. Its question needs the room below. */
-  .services .service-action:has(> .icon-btn) { position: absolute; top: var(--s-1); right: 0; padding: 0; }
-  .services tr:has(> .service-action > .icon-btn) > td:first-child { padding-right: 48px; }
+  /* The icon that ends a connection stands in the corner, beside the name. A button with words has a line of its own. */
+  .services .service-action:has(> .tip-anchor) { position: absolute; top: var(--s-1); right: 0; padding: 0; }
+  .services tr:has(> .service-action > .tip-anchor) > td:first-child { padding-right: 48px; }
 }
 @media (max-width: 640px) { .services td { display: block; padding-right: 0; } }
 /*
@@ -1337,6 +1337,8 @@ button.tag[aria-pressed="true"] { background: var(--ink); color: var(--bg); bord
 .stack-0 { display: flex; flex-direction: column; min-width: 0; }
 ul.thumb-grid, ul.tile-grid, ul.cluster, ul.stats { list-style: none; margin: 0; padding: 0; }
 fieldset.stack-sm { margin: 0; padding: 0; border: 0; min-width: 0; }
+/* The gap of a column does not reach its legend. */
+fieldset.stack-sm > legend { margin-bottom: var(--s-2); }
 /* Drive fills the available space below any account reminder, even in an empty folder. */
 .shell-main:has(> .drive-workspace) { display: flex; flex-direction: column; }
 .page.drive-workspace { flex: 1; }
