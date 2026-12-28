@@ -128,6 +128,19 @@ test("the question after a refused save has the focus, and what stands beside it
   tell("pointerdown", body); active = body; takeFocus(question as unknown as HTMLElement); assert.equal(active, body, "nobody pressed a button");
 });
 
+test("the question has the keyboard also when it comes as the button is switched off, and of two questions the first has it (#card1721)", () => {
+  const save = find("Restore 2"), ask = (name: string) => new El(name, "box", button(`Keep ${name}`)), first = ask("first"), second = ask("second");
+  // Save now in a note waits for nothing before the question is there, so the watch has not heard of the button yet.
+  save.focus(); save.off = true; save.parentElement!.add(first);
+  takeFocus(first as unknown as HTMLElement); assert.equal(active, first);
+  set(true, save); assert.equal(active, first);
+  // The form of a project asks once for each field that somebody else changed. The questions come together.
+  save.parentElement!.add(second); takeFocus(second as unknown as HTMLElement); assert.equal(active, first);
+  // The first one is answered: its button goes away with it, and the keyboard is on the next question.
+  const keep = find("Keep first"); keepFocus(keep as unknown as HTMLElement); takeAway(first);
+  assert.equal(active.name, "Keep second");
+});
+
 test("while nothing waits, only the attribute `disabled` is watched", () => {
   const all = () => [...watching].map((w) => w.what);
   assert.deepEqual(all(), [{ subtree: true, attributes: true, attributeFilter: ["disabled"] }]);

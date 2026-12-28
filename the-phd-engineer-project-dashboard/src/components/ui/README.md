@@ -60,7 +60,7 @@ switched off, so the shell watches for it (`watchFocus` in `keepFocus.ts`, #card
 | --- | --- |
 | The button is switched on again | The button |
 | It is gone, as after **Restore** in the Bin | The next control of its row, else of the row below or above. Never of another panel |
-| A question stands in its way: someone changed the text meanwhile (`OtherText`) | The question. Its box is `ref={takeFocus}` with `tabIndex={-1}` (#card1721) |
+| A question stands in its way: someone changed the text meanwhile (`OtherText`) | The question. Its box is `ref={takeFocus}` with `tabIndex={-1}` (#card1721). Of several questions, as in the form of a project, the first has it, and an answer hands on to the next |
 | Nothing is left to save, as in **Settings** | The button. It is dimmed with `aria-disabled` and not switched off, and the save does nothing then |
 | The person went on meanwhile, with Tab or the mouse | Whatever they chose |
 

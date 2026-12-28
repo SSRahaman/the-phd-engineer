@@ -63,9 +63,12 @@ export function keepFocus(el: HTMLElement) {
 /**
  * The `ref` of what comes in the way of the button that was pressed: the question after a refused save. That button stays off
  * until the question is answered, so the question has the keyboard (#card1721). It needs `tabIndex={-1}`.
+ *
+ * >>> WHY the button itself is asked, and not only `held`: **Save now** in a note is switched off in the same moment as the
+ * question comes, before the watch hears of it. The project form asks once for each field: the first question keeps the keyboard.
  */
 export function takeFocus(el: HTMLElement | null) {
-  if (!el || !held || !(nobodyHasIt() || document.activeElement === held.el)) return;
+  if (!el || !(document.activeElement?.matches(":disabled") || (held && nobodyHasIt()))) return;
   el.focus();     // the window goes along: the question stands above a text that can be long
   hold(el);
 }
