@@ -20,6 +20,7 @@ export function AbbrManager() {
   const { data, failed, reload } = useFetched<Abbr[]>("/api/abbreviations");
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
 
   async function send(url: string, method: "POST" | "DELETE", body?: unknown) {
     const reply = await request(method, url, body);
@@ -30,7 +31,10 @@ export function AbbrManager() {
   }
   async function add() {
     if (!key.trim() || !value.trim()) return;
-    if (await send("/api/abbreviations", "POST", { key: key.trim(), value: value.trim() })) { setKey(""); setValue(""); }
+    setBusy(true);
+    const added = await send("/api/abbreviations", "POST", { key: key.trim(), value: value.trim() });
+    setBusy(false);
+    if (added) { setKey(""); setValue(""); }
   }
 
   const list = data ?? [];
@@ -45,7 +49,7 @@ export function AbbrManager() {
             <input className="input" value={value} onChange={(e) => setValue(e.target.value)} />
           </Field>
         </div>
-        <div><button type="submit" className="btn btn-primary" aria-disabled={!key.trim() || !value.trim() || undefined}><Plus size={14} aria-hidden /> Add abbreviation</button></div>
+        <div><button type="submit" className="btn btn-primary" disabled={busy} aria-disabled={!key.trim() || !value.trim() || undefined}><Plus size={14} aria-hidden /> {busy ? "Adding" : "Add abbreviation"}</button></div>
       </form>
 
       {data === undefined && <Spinner label="Loading the abbreviations" />}
