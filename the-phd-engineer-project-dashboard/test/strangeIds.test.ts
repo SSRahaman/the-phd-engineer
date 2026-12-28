@@ -22,7 +22,7 @@ for (const file of (readdirSync(API, { recursive: true }) as string[]).sort()) {
 }
 after(() => resetStores());
 
-/** What every route answers to every strange id: `{ "projects/[id] a/b": 404 }`. */
+/** What every route answers to every strange id: `{ "projects/[id] a/b": 404 }`. The page asks: a stranger gets a 401 before anything is read. */
 async function answers(backend: "memory" | "firestore"): Promise<Record<string, number | string>> {
   process.env.PHD_DB_BACKEND = backend;
   resetStores();
@@ -31,7 +31,7 @@ async function answers(backend: "memory" | "firestore"): Promise<Record<string, 
   const out: Record<string, number | string> = {};
   for (const { name, get } of routes) for (const id of STRANGE) {
     const url = `http://localhost:4300/api/${name.replace("[id]", encodeURIComponent(id)).replace(/\[\w+\]/g, "x")}`;
-    out[`${name} ${id.slice(0, 5)}`] = await get(new Request(url), { params: Promise.resolve({ id, name: "rust", docId: "x", deviceId: "x", file: "x" }) }).then((r) => r.status, (e: Error) => `threw: ${e.message.slice(0, 80)}`);
+    out[`${name} ${id.slice(0, 5)}`] = await get(new Request(url, { headers: { "sec-fetch-site": "same-origin" } }), { params: Promise.resolve({ id, name: "rust", docId: "x", deviceId: "x", file: "x" }) }).then((r) => r.status, (e: Error) => `threw: ${e.message.slice(0, 80)}`);
   }
   return out;
 }
