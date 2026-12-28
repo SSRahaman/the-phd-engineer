@@ -14,6 +14,8 @@ Open [Projects](https://phd-engineer-322707862847.asia-south1.run.app/projects) 
 
 **You should see** your rule at the end of the list. The pencil beside it changes the words, and the bin removes it. To paste the rules into a conversation yourself, choose **Copy for Claude** above the list.
 
+Claude can add and change rules too. Leave the page for another tab or app for more than half a minute, and the new rules are there when you come back. A rule that you are changing stays as you are writing it until you choose **Save step** or **Cancel**.
+
 ## Prepare one request
 
 Here is a request that you can adapt.
