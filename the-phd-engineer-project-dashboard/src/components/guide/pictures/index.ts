@@ -88,6 +88,14 @@ import searchBox from "./search-box.webp";
 import searchBoxDark from "./search-box.dark.webp";
 import serviceAccount from "./service-account.webp";
 import serviceAccountDark from "./service-account.dark.webp";
+import serviceLaterDone from "./service-later-done.webp";
+import serviceLaterDoneDark from "./service-later-done.dark.webp";
+import serviceLaterLine from "./service-later-line.webp";
+import serviceLaterLineDark from "./service-later-line.dark.webp";
+import serviceLaterPlan from "./service-later-plan.webp";
+import serviceLaterPlanDark from "./service-later-plan.dark.webp";
+import serviceLaterTable from "./service-later-table.webp";
+import serviceLaterTableDark from "./service-later-table.dark.webp";
 import sessionRename from "./session-rename.webp";
 import sessionRenameDark from "./session-rename.dark.webp";
 import sessionsFind from "./sessions-find.webp";
@@ -152,6 +160,10 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/project-account.webp": { light: projectAccount, dark: projectAccountDark },
   "/guide/search-box.webp": { light: searchBox, dark: searchBoxDark },
   "/guide/service-account.webp": { light: serviceAccount, dark: serviceAccountDark },
+  "/guide/service-later-done.webp": { light: serviceLaterDone, dark: serviceLaterDoneDark },
+  "/guide/service-later-line.webp": { light: serviceLaterLine, dark: serviceLaterLineDark },
+  "/guide/service-later-plan.webp": { light: serviceLaterPlan, dark: serviceLaterPlanDark },
+  "/guide/service-later-table.webp": { light: serviceLaterTable, dark: serviceLaterTableDark },
   "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
   "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
   "/guide/share-docs.webp": { light: shareDocs, dark: shareDocsDark },

@@ -75,7 +75,7 @@ To look first and change nothing, run `phd link --all --check`.
 | **is linked to …** | Nothing to do |
 | **no address on GitHub yet** | The folder has a repository, and GitHub has no copy of it. [The GitHub account on this computer](#the-github-account-on-this-computer) shows the way |
 | **left out: it has no Git repository of its own** | Git keeps no version of these files yet. [Give the folder its own repository](#give-a-folder-its-own-repository) |
-| **a part of this folder** | The services share the repository of the master folder |
+| **a part of this folder** | Git keeps its files together with those of the master folder. That is right when one account is enough. For a project of its own, [give the folder its own repository](#give-a-folder-its-own-repository) |
 
 After a number, type the new name, or `-` to leave that folder out. Nothing in a folder changes when it is left out.
 
@@ -90,6 +90,53 @@ When all services share one repository, the list looks like this. The product th
 - **In the dashboard:** the projects are connected, so each one knows the others.
 
 You can run the command again at any time. It does only what is missing.
+
+## Add a service later
+
+Your product is linked, and one more service comes. Run the same command again. It links the new folder and changes nothing in the others.
+
+1. Open Terminal in the master folder.
+2. Put the folder of the new service beside the others, for example in Finder. Is it only on GitHub? Then run a line like this one, with the login name of its account before the `@`. When Git asks for a password, paste the token of that account and press Return.
+
+   ```sh
+   git clone https://demo-work@github.com/demo-work/booking.git
+   ```
+
+3. Run this line.
+
+   ```sh
+   phd link --all
+   ```
+
+4. Read the list. The new folder has the words **a new project** beside it, and the others **is linked to**.
+5. Type `y` and press Return.
+
+![Terminal lists five services: booking gets a new project, and the others are linked already](screen%20shots/service-later-plan.webp)
+
+**You should see** the words **new project** beside the new service.
+
+![Every service has a check mark, and beside booking stands new project](screen%20shots/service-later-done.webp)
+
+To see it in the dashboard, open the project of the master folder and choose **Overview**. The new service has a row under **Connected projects**.
+
+![The table of the services of My product with a row for booking and its button Choose account](screen%20shots/service-later-table.webp)
+
+| What comes next | What to do |
+| --- | --- |
+| The new service needs its GitHub account | Follow [The GitHub account on this computer](#the-github-account-on-this-computer), then [The GitHub account in the dashboard](#the-github-account-in-the-dashboard). Do it for this one folder |
+| The list says **it has no Git repository of its own** beside the new folder | Make one for it first. [Give a folder its own repository](#give-a-folder-its-own-repository) shows how, and its last step is this command again |
+
+**If you forget it**, Claude Code says so when it starts, once a day.
+
+![A line below the word claude says that booking is new in My product and has no project yet](screen%20shots/service-later-line.webp)
+
+Until you run the command, Claude works in the new folder with the rules of the master folder. Its cards and notes go to the project of the master folder and stay there. You do not want a project for this folder? Run the command and answer `n`. Then the line does not come back.
+
+| When something changes | What to do |
+| --- | --- |
+| A service gets another name, or another place in the master folder | Run `phd link --all` once, so that the dashboard knows the new place. The service keeps its project |
+| You no longer need a service | Move its folder to the Trash. Its project stays, with all cards and notes. To take it out of the table, choose the chain at the end of its row, then **Disconnect** |
+| A Frappe bench gets one more app | Nothing. The app shows by itself after the next answer of Claude: [A Frappe bench and all its apps](14-frappe-bench.md#another-app) |
 
 ## Give a folder its own repository
 
@@ -226,7 +273,6 @@ A conversation belongs to the project of the folder in which you started it. `ph
 
 ## Later
 
-- **A new service.** Put its folder into the master folder and run `phd link --all` there again.
 - **What must fit together.** Does the website call an address of the backend? Write that as a step under **SOP** in the project of the website. Claude reads it at the start of every conversation there.
 
 ### On another computer

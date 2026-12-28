@@ -1,0 +1,22 @@
+[3] $ phd link --all
+
+  My product holds 5 services
+
+    1  backend       is linked to My product backend #proj4
+                     github.com/demo-work/backend
+    2  booking       a new project "My product booking"
+                     github.com/demo-work/booking
+    3  desktop app   is linked to My product desktop app #proj8
+                     github.com/demo-work/desktop-app
+    4  mobile app    is linked to My product mobile app #proj5
+                     github.com/demo-shop/mobile-app
+    5  website       is linked to My product website #proj6
+                     github.com/demo-shop/website
+
+    0  This folder   is linked to My product #proj7. Its .gitignore gets a line
+                     for booking
+
+  The projects are connected in the group My product, so Claude knows that they belong together.
+  The code index and the state of Git of this folder and booking are sent to the dashboard.
+
+[5]   Go on? y for yes, n for no, or a number to change one: y

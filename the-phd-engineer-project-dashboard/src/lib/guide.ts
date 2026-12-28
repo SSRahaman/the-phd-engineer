@@ -714,6 +714,53 @@ The master folder has a project too. Use it for work that concerns several servi
 
 If Terminal says \`unknown option --all\`, \`phd\` on this computer is an older one. Open [Connect](/connect) and update it.
 
+### Add a service later
+
+Your product is linked, and one more service comes. Run the same command again. It links the new folder and changes nothing in the others.
+
+1. Open Terminal in the master folder.
+2. Put the folder of the new service beside the others, for example in Finder. Is it only on GitHub? Then run a line like this one, with the login name of its account before the \`@\`. When Git asks for a password, paste the token of that account and press Return.
+
+   \`\`\`
+   git clone https://demo-work@github.com/demo-work/booking.git
+   \`\`\`
+
+3. Run this line.
+
+   \`\`\`
+   phd link --all
+   \`\`\`
+
+4. Read the list. The new folder has the words **a new project** beside it, and the others **is linked to**.
+5. Type \`y\` and press Return.
+
+![Terminal lists five services: booking gets a new project, and the others are linked already](/guide/service-later-plan.webp)
+
+**You should see** the words **new project** beside the new service.
+
+![Every service has a check mark, and beside booking stands new project](/guide/service-later-done.webp)
+
+To see it in the dashboard, open the project of the master folder and choose **Overview**. The new service has a row under **Connected projects**.
+
+![The table of the services of My product with a row for booking and its button Choose account](/guide/service-later-table.webp)
+
+| What comes next | What to do |
+|---|---|
+| The new service needs its GitHub account | Follow **The GitHub account on this computer**, then **The GitHub account in the dashboard**. Do it for this one folder |
+| The list says **it has no Git repository of its own** beside the new folder | Make one for it first. **Give a folder its own repository** below shows how, and its last step is this command again |
+
+**If you forget it**, Claude Code says so when it starts, once a day.
+
+![A line below the word claude says that booking is new in My product and has no project yet](/guide/service-later-line.webp)
+
+Until you run the command, Claude works in the new folder with the rules of the master folder. Its cards and notes go to the project of the master folder and stay there. You do not want a project for this folder? Run the command and answer \`n\`. Then the line does not come back.
+
+| When something changes | What to do |
+|---|---|
+| A service gets another name, or another place in the master folder | Run \`phd link --all\` once, so that the dashboard knows the new place. The service keeps its project |
+| You no longer need a service | Move its folder to the Trash. Its project stays, with all cards and notes. To take it out of the table, choose the chain at the end of its row, then **Disconnect** |
+| A Frappe bench gets one more app | Nothing. The app shows by itself after the next answer of Claude: [A Frappe bench and all its apps](/guide?section=frappe) |
+
 ### Give a folder its own repository
 
 You need this in two cases. A service stands under **Left out**, so Git keeps no version of its files yet. Or the list says **one Git repository for everything**, and a service needs another account than the rest.
@@ -829,7 +876,6 @@ Claude knows the other services and tells you when a change here needs one there
 
 ### Later
 
-- **A new service.** Put its folder into the master folder and run \`phd link --all\` there again.
 - **Which account does each folder use?** Run \`phd git account --all\` in the master folder.
 - **Another computer.** Get \`phd\` there from [Connect](/connect), and make a folder with the same name as the master folder. Download each service into it with a line like the one below, and paste the token when Git asks for a password. Then run \`phd link --all\`. It finds the projects you have and makes none twice.
 
@@ -1084,15 +1130,9 @@ Is the account not in the list? Save it once in [Settings](/settings?tab=git), u
 **Another app.**
 
 1. Do **2. Make an app and put it on the site** and **3. Give each app its place on GitHub** for it.
-2. In the folder of the bench, link again. This keeps what is there and adds the new app.
+2. Choose its account, as in **5. Choose the account of each app**.
 
-   \`\`\`
-   phd link --all
-   \`\`\`
-
-3. Choose its account, as in **5. Choose the account of each app**.
-
-**You should see** the new app under **Code → Frappe** and in the menu of a card.
+**You should see** the new app under **Code → Frappe** and in the menu of a card. It comes there by itself after the next answer of Claude in the bench. To have it there at once, run \`phd link --all\` in the folder of the bench.
 
 **Update the bench.** Frappe and all apps get their newest version.
 
