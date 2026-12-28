@@ -58,19 +58,20 @@ export async function unlink(argv, ctx) {
   const seen = await look(ctx, signedIn(ctx)), { product, linked } = seen;
 
   let chosen = args._.length ? named(seen, args._, ctx.cwd) : args.all || !product ? linked : null;
-  if (product) showList(seen);
+  const [only] = chosen ?? [];
+  if (chosen?.length === 1) say(`\n  ${only.name} ${isLinkedTo(only)}${only.group ? `, in the group ${only.group}` : ""}.`);
   if (!chosen) {
+    showList(seen);
     if (args.check) return say(`  ${LOOKED} To choose one: phd unlink\n`);
     if (args.yes || !interactive()) throw new Fail("Nothing was changed, because phd does not know which folders you mean", { fix: `name them, such as ${commandFor(seen, [linked.find((f) => f.rel) ?? linked[0]])}` });
     chosen = await askWhich(seen);
     if (!chosen) return nothing();
   }
   const command = commandFor(seen, chosen), { offers, why } = await answersFor(seen, chosen, given[0]);
-  if (!product) say(`\n  ${chosen[0].name} ${isLinkedTo(chosen[0])}${chosen[0].group ? `, in the group ${chosen[0].group}` : ""}.`);
   for (const line of why) text(line);
 
   let choice = given[0] ?? (chosen.some((f) => f.project) ? null : "here");      // without a project in this dashboard only the folder is left
-  if (choice === "bin" && !offers.includes("bin")) throw new Fail("Nothing was changed. The Bin is not for a project with work in it, or one that is linked somewhere else", { fix: offers.filter((c) => c !== "bin").map((c) => `${command} --${c}`).join("\n         ") });
+  if (choice === "bin" && why.length) throw new Fail("Nothing was changed. The Bin is not for a project with work in it, or one that is linked somewhere else", { fix: offers.filter((c) => c !== "bin").map((c) => `${command} --${c}`).join("\n         ") });
   const asks = !choice, words = args.check || !interactive();
   if (asks && (words || offers.length > 1)) showAnswers(chosen, offers, words);
   if (asks && !args.check) {
@@ -113,12 +114,12 @@ async function look({ env, cwd }, { cfg, api }) {
     const root = await detectRoot(cwd), own = ownLink(root, cfg), services = await servicesOf(root, env, !!own), product = services.some((s) => ownLink(s.dir, cfg));
     if (!own && !product) throw await notLinked(root, cfg);
     if (own?.project && !product) await notACopy({ cfg, env, root, projectId: own.project });
-    const found = [{ rel: "", dir: root, address: await remoteOf(root) }, ...(product ? services : [])];
+    const found = [{ rel: "", dir: root, address: await remoteOf(root) }, ...services];
     line.show("  Asking the dashboard for its projects…");
     const [projects, groups] = await Promise.all([api.get("/api/projects"), api.get("/api/groups")]);
     const folders = await Promise.all(found.map(async (f, no) => {
       const link = ownLink(f.dir, cfg), project = projects.find((p) => p.id === link?.project) ?? null, group = groups.find((g) => g.id === project?.groupId);
-      return { ...f, no, own: link, project, group: group ? plainName(group.name) : null, bench: await isBench(f.dir), name: product ? nameOf(f) : printable(path.basename(root)) };
+      return { ...f, no, own: link, project, group: group ? plainName(group.name) : null, bench: await isBench(f.dir), name: product || f.rel ? nameOf(f) : printable(path.basename(root)) };
     }));
     return { api, cfg, env, projects, product, title: plainName(path.basename(root)), folders, linked: folders.filter((f) => f.own) };
   } finally { line.clear(); }
@@ -155,15 +156,22 @@ function showList({ title, linked }) {
   say("");
 }
 
-/** The folders that a person named: as in the list, as a way from here, or by the short name of the project. */
+/**
+ * The folders that a person named: as in the list, as a way from here, or by the short name of the project. One that is not linked is said and
+ * left out, so the same words finish a run that was cut off.
+ */
 function named({ product, folders, linked }, words, cwd) {
-  return [...new Set(words.map((word) => {
+  const found = [...new Set(words.map((word) => {
     if (word.startsWith("-")) throw new Fail(`phd unlink does not know "${printable(word)}"`, { fix: "phd unlink --help" });
     const at = word === "." ? folders[0].dir : path.resolve(cwd, word), ref = word.replace(/^#/, "").toLowerCase();
-    const found = folders.find((f) => f.rel === word || sameFolder(at, f.dir)) ?? folders.find((f) => f.project?.ref === ref);
-    if (found?.own) return found;
-    throw new Fail(found ? `${found.name} is not linked. Nothing was changed` : `No linked folder here is called "${printable(word)}". Nothing was changed`, { fix: product ? `one of these: ${listed(linked.filter((f) => f.rel).map((f) => `"${printable(f.rel)}"`), 9)}` : "phd unlink" });
+    const one = folders.find((f) => f.rel === word || sameFolder(at, f.dir)) ?? folders.find((f) => f.project?.ref === ref);
+    if (!one) throw new Fail(`No linked folder here is called "${printable(word)}". Nothing was changed`, { fix: product ? `one of these: ${listed(linked.filter((f) => f.rel).map((f) => `"${printable(f.rel)}"`), 9)}` : "phd unlink" });
+    return one;
   }))];
+  const free = found.filter((f) => !f.own), are = `${listed(free.map((f) => f.name))} ${free.length > 1 ? "are" : "is"} not linked`;
+  if (free.length === found.length) throw new Fail(`${are}. Nothing was changed`, { fix: "phd unlink without a name shows what is linked here" });
+  if (free.length) text(`${are}, so there is nothing to take out.`);
+  return found.filter((f) => f.own);
 }
 
 async function askWhich({ folders, linked }) {
@@ -184,6 +192,7 @@ async function askWhich({ folders, linked }) {
 const WORK = {
   cards: ["card"], notes: ["note"], steps: ["step of the SOP that is not a standard one", "steps of the SOP that are not standard ones"], memory: ["entry in Memory", "entries in Memory"],
   roadmap: ["entry in the Roadmap", "entries in the Roadmap"], files: ["file"], texts: ["text such as its description", "texts such as its description"],
+  other: ["thing that somebody set up, such as a board or an icon", "things that somebody set up, such as a board or an icon"],
 };
 const ELSE = ["thing that phd does not know", "things that phd does not know"];
 /** Counted, and compared with the folder in place of the number (`pagesOnlyThere`). */
@@ -210,8 +219,8 @@ async function staysFor({ api, cfg, env }, f, leaving) {
   if (others.length) return stays(`${name} is linked on ${listed([...new Set(others.map((at) => printable(at?.computer) || "another computer"))])} too.`);
   const heir = await heirOf(where, leaving);
   if (heir) return stays(`${name} is linked to ${printable(heir)} on this computer too.`);
-  const only = holds.pages ? await pagesOnlyThere(where) : 0;
-  if (only) return stays(`${name} holds ${plural(only, "page that this folder does not have", "pages that this folder does not have")}.`);
+  const only = await pagesOnlyThere(where);      // pictures too, which the dashboard does not count
+  if (only) return stays(`${name} holds ${plural(only, "page or picture", "pages or pictures")} that this folder does not have.`);
   return { stays: null, along: [conversations && plural(conversations, "conversation with Claude", "conversations with Claude"), holds.pages && `${plural(holds.pages, "page")} that this folder has too`].filter(Boolean) };
 }
 

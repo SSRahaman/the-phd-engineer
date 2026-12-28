@@ -14,7 +14,6 @@ import { betweenSyncs, forgetContext, removeEmptyDocs } from "./documentation.mj
 import { isWorktreeOf } from "./git.mjs";
 import { sameFolder } from "./masterRepo.mjs";
 import { activeLink, knownLinks, LINK_FILE, ownKeys, removeLink } from "./project.mjs";
-import { fileState, whyNot } from "./safeFiles.mjs";
 import { hasSop, importedIn, removeImport, removeSop, SOP_REL } from "./sop.mjs";
 import { readState, updateState } from "./state.mjs";
 
@@ -28,8 +27,6 @@ export const written = (root) => [
 
 /** Why phd cannot take the link out of this folder, or null. Asked before the dashboard hears anything, or only half of it would be done. */
 export function whyLocked(root) {
-  const file = path.join(root, LINK_FILE), state = fileState(file, root);
-  if (state !== "file" && state !== "absent") return `its ${LINK_FILE} ${whyNot(file, root)}, and phd never changes one. Delete it by hand`;
   try { accessSync(root, constants.W_OK); return null; } catch { return "phd may not change anything in this folder. It belongs to another user of this computer, or it is locked"; }
 }
 

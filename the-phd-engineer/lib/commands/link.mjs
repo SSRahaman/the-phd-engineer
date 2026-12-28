@@ -8,7 +8,7 @@
  */
 import { statSync } from "node:fs";
 import path from "node:path";
-import { ApiError, GONE } from "../api.mjs";
+import { ApiError, explain, GONE } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { pushGit } from "../push.mjs";
 import { setupDocs } from "../documentation.mjs";
@@ -17,11 +17,12 @@ import { syncByHand } from "./docs.mjs";
 import { isWorktreeOf, repoRoot, remoteOf } from "../git.mjs";
 import { benchContext, isBench } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
-import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
-import { applySop, removeImport, removeSop, SOP_REL } from "../sop.mjs";
+import { activeLink, detectFramework, detectRoot, findLink, LINK_FILE, rememberLink, writeLink } from "../project.mjs";
+import { applySop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
 import { projectState, readState, updateState } from "../state.mjs";
 import { holds, holdsServices, linkedBench, ownLink, whereToLink } from "../services.mjs";
+import { clearFolder, heirOf, leaveDevices, written } from "../unlink.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
 const HELP = `
@@ -31,7 +32,7 @@ const HELP = `
     phd link --create "<name>"        a new project for this folder
     phd link --project <ref>          a project that exists, such as #proj7
     phd link --framework <f>          with --create: what the project is built on
-    phd link --unlink                 take the link away on this computer
+    phd link --unlink                 take the link away on this computer. phd unlink asks what happens with the project too
 
   ${b("A folder with several services, or a Frappe bench")}
 
@@ -92,7 +93,7 @@ function belongs(env, root, { project, root: bench }, leftover) {
 async function keepAround(env, around, project) {
   if (project.id !== around?.project) return;
   throw new Fail(`${label(project)} is linked to ${printable(around.root)}, the folder around this one. A project has one folder on each computer. Nothing was changed`, {
-    fix: [await allThere(env, around), 'phd link --create "<name>"     a project of its own for this folder', `phd link --unlink in ${printable(around.root)}     if the link of that folder is the wrong one`].filter(Boolean).join("\n       "),
+    fix: [await allThere(env, around), 'phd link --create "<name>"     a project of its own for this folder', `phd unlink in ${printable(around.root)}     if the link of that folder is the wrong one`].filter(Boolean).join("\n       "),
   });
 }
 const nameAround = (env, { root, project }) => { const known = readState(env).projects[project]; return known?.name ? label(known) : b(printable(path.basename(root))); };
@@ -128,18 +129,19 @@ export async function link(argv, ctx) {
   const root = await detectRoot(cwd);
 
   if (args.unlink) {
-    const cur = findLink(root);
+    const { listed } = await import("./linkAll.mjs"), cur = findLink(root);
     if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
     const above = activeLink(path.dirname(root), cfg0).link, home = above?.project === cur.project ? above.root : null;      // who took the place of the folder around gives it back
-    try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: home }); } catch { /* the local unlink still stands */ }
-    removeLink(root); removeImport(root); forgetLink(env, root);
+    const where = { cfg: cfg0, api, env, root, projectId: cur.project }, goes = written(root), here = !!activeLink(root, cfg0).link, heir = here ? await heirOf(where) : null;
+    let unheard = null;
+    if (here) try { await leaveDevices({ ...where, heir }); } catch (e) { unheard = explain(e); }      // the local unlink still stands
+    await clearFolder({ ...where, heir });
     if (home) {
-      removeSop(root);
-      updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt", "told"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about this folder
-      const [here, there, report] = await isBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
-      return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this ${here} is gone, and the ${there} has its place back\n  Now run phd link --all in ${printable(home)}. It sends ${report} again`);
+      const [there, around, report] = await isBench(home) ? ["app", "bench", "the report of the whole bench"] : ["folder", "folder around it", "the state of Git and the code index"];
+      return say(`  ${ok("✓")} Unlinked ${root}. What phd wrote into this ${there} is gone, and the ${around} has its place back\n  Now run phd link --all in ${printable(home)}. It sends ${report} again`);
     }
-    say(`  ${ok("✓")} Unlinked ${root} ${dim(`(${SOP_REL} is left in place — delete it if you no longer want it)`)}`);
+    say(`  ${ok("✓")} Unlinked ${root}. Your files stay as they are. phd took out ${listed(goes, 9)}\n  Its project stays in the dashboard as it is`);
+    if (unheard) say(warn(`  ! The page Devices still shows this folder: ${unheard}`));
     return;
   }
 
