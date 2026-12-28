@@ -170,7 +170,7 @@ function transcriptOf(input, env) {
 import { LOST_AFTER, passing, REMINDER, syncDocs } from "./documentation.mjs";
 import { offlineBrief } from "./offlineBrief.mjs";
 import { backgroundSync, endUnaskedSync, startReceiver, SWITCHED_OFF } from "./receiver.mjs";
-import { repoRoot, remoteOf } from "./git.mjs";
+import { holdsRepository, repoRoot, remoteOf } from "./git.mjs";
 export async function handleHook(eventArg, input, { env = process.env, started = Date.now() } = {}) {
   const event = typeof input?.hook_event_name === "string" ? input.hook_event_name : eventArg;
   // After a tool call: nothing at all unless this session's slot is free — and it is taken first.
@@ -189,7 +189,9 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   }
   if (!found.link) { debug(`not linked (${found.reason}) — nothing to do`); return ""; }
   const { root, project: projectId } = found.link;
-  if (!await repoRoot(root)) return event === "SessionStart" ? context(event,"PhD Engineer requires Git. Open the linked Git checkout.") : "";
+  // >>> RULE: a folder with a repository in it is not asked about in Git. Git can need longer than the whole hook has, as on a disk in the
+  // network, and then Claude began without the rules (#card1715). Nothing before the request may wait for Git.
+  if (!holdsRepository(root) && !await repoRoot(root)) return event === "SessionStart" ? context(event,"PhD Engineer requires Git. Open the linked Git checkout.") : "";
   const sessionId = typeof input?.session_id === "string" && SESSION_ID.test(input.session_id) ? input.session_id : null;
   const deadline = started + budgetMs(env) - 400;      // leave time to print and exit
   const api = clientFor(cfg, env, { deadline });
