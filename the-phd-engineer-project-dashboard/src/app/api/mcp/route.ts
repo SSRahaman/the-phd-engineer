@@ -1,4 +1,4 @@
-import { BodyError, caller, readJson } from "@/lib/api";
+import { BodyError, caller, readText } from "@/lib/api";
 import { hasScope, PRINCIPAL_HEADER, signInKey, signPrincipal } from "@/lib/auth/principal";
 import { onceFor } from "@/lib/mcp/once";
 import { handlePayload, protocolHeaderProblem, refused } from "@/lib/mcp/rpc";
@@ -62,8 +62,9 @@ export async function POST(req: Request) {
     return new Response(who.body, { status: who.status, headers });
   }
 
+  // Not `readJson`: JSON-RPC takes a list of messages too, and has its own words for what cannot be read.
   let payload: unknown;
-  try { payload = await readJson<unknown>(req, MAX_RPC_BODY); } catch (e) {
+  try { payload = JSON.parse(await readText(req, MAX_RPC_BODY)); } catch (e) {
     if (e instanceof BodyError && e.status === 413) {
       return reply({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large" } }, 413);
     }

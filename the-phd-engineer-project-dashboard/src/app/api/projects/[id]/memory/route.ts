@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, personOf, projectGone, readJson, actorOf, notText } from "@/lib/api";
+import { json, fail, guard, personOf, projectGone, readJson, actorOf, notText, withBody } from "@/lib/api";
 import { entriesOf, newestFirst, scopeOf } from "@/lib/appScope";
 import { memoryInForce } from "@/lib/projectMemory";
 import type { MemoryEntry } from "@/lib/store/types";
@@ -27,13 +27,14 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 /** Add a memory note. Body: { content, author? }. */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => add(req, ctx));
+async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ content?: string; author?: string; app?: string }>(req);
   const wrong = notText(b, "content", "author", "app"); if (wrong) return wrong;
-  if (!b.content) return fail("content is required");
+  if (!b.content?.trim()) return fail("content is required");
   const actor = (b.author || actorOf(req)).slice(0, 80);
   const m = await (await getStore()).addMemory({ projectId: id, content: b.content.slice(0, 20000), author: actor, personId: personOf(req), appRef: b.app ?? null });
   tell({ by: actor, text: `${actor === "ai" ? "Claude" : "You"} updated project memory`, area: "memory", projectId: id });

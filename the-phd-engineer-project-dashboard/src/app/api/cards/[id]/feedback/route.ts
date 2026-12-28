@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, laneGone, readJson, doneBy, notText } from "@/lib/api";
+import { json, fail, guard, laneGone, readJson, doneBy, notText, withBody } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -13,7 +13,8 @@ type Ctx = { params: Promise<{ id: string }> };
  * `rework` + `toColumnId` moves the card back instead, with the note as the reason of the move:
  * one entry in the history, so Claude is told it once. Fires an activity so the owner's/AI's ring twinkles.
  */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => add(req, ctx));
+async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();

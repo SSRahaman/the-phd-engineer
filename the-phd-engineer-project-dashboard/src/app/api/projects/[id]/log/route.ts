@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, personOf, projectGone, readJson, notText } from "@/lib/api";
+import { json, fail, guard, personOf, projectGone, readJson, notText, withBody } from "@/lib/api";
 import { readPrincipal } from "@/lib/auth/principal";
 import { withNames } from "@/lib/whoDidIt";
 
@@ -29,13 +29,14 @@ const canonicalActor = (a?: string) => {
  * The AI logs every small change it makes AND stamps its Claude `sessionId`, so
  * a later session can trace what a past one did and resume the context.
  */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => add(req, ctx));
+async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ action?: string; actor?: string; sessionId?: string }>(req);
   const wrong = notText(b, "action", "actor", "sessionId"); if (wrong) return wrong;
-  if (!b.action) return fail("action is required");
+  if (!b.action?.trim()) return fail("action is required");
   const actor = canonicalActor(b.actor);
   const sessionId = b.sessionId ? String(b.sessionId).slice(0, 120) : null;
   const entry = await (await getStore()).addLog({ projectId: id, actor, personId: personOf(req), action: b.action, sessionId });

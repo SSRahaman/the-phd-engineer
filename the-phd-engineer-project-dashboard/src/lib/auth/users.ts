@@ -1,6 +1,6 @@
 import "server-only";
 import { getDocStore } from "../store";
-import type { DocRow } from "../store/docs";
+import { isSafeDocKey, type DocRow } from "../store/docs";
 import { SETTINGS, USERS } from "../store/collections";
 import { sha256hex } from "./crypto";
 import type { Scope } from "./principal";
@@ -81,6 +81,7 @@ export function publicUser(u: User): PublicUser {
 }
 
 export async function getUser(id: string): Promise<User | null> {
+  if (!isSafeDocKey(id)) return null;   // it comes from an address too, and nobody has such an id (#card1720)
   return (await getDocStore()).get<UserDoc>(USERS, id);
 }
 

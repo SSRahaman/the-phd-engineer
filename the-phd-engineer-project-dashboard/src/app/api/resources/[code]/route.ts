@@ -1,6 +1,6 @@
 import { getDoc, saveDoc, resolveName, docTemplate, removeCustom, isValidCode, safeCode } from "@/lib/resources";
 import { GCP_ICON_BY_CODE } from "@/lib/icons/gcpIcons";
-import { json, fail, guard, readJson, actorOf, savedSince } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, savedSince, withBody } from "@/lib/api";
 import { tell } from "@/lib/live";
 
 type Ctx = { params: Promise<{ code: string }> };
@@ -13,7 +13,7 @@ type Ctx = { params: Promise<{ code: string }> };
  */
 export async function GET(req: Request, ctx: Ctx) {
   const { code: raw } = await ctx.params;
-  const code = safeCode(decodeURIComponent(raw));
+  const code = safeCode(raw);
   const name = await resolveName(code);
   if (!name) return fail("unknown product code", 404);
 
@@ -29,10 +29,11 @@ export async function GET(req: Request, ctx: Ctx) {
  * Save the notes. Body: { markdown, was? }. An empty body clears them. `was` is the text the edit began from: 409,
  * and nothing saved, when somebody saved another one since.
  */
-export async function PUT(req: Request, ctx: Ctx) {
+export const PUT = (req: Request, ctx: Ctx) => withBody(() => save(req, ctx));
+async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { code: raw } = await ctx.params;
-  const code = safeCode(decodeURIComponent(raw));
+  const code = safeCode(raw);
   if (!isValidCode(code)) return fail("bad product code");
   const name = await resolveName(code);
   if (!name) return fail("unknown product code", 404);
@@ -50,7 +51,7 @@ export async function PUT(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { code: raw } = await ctx.params;
-  const code = safeCode(decodeURIComponent(raw));
+  const code = safeCode(raw);
   if (GCP_ICON_BY_CODE.has(code)) return fail("built-in products can't be removed — clear their notes instead");
   await removeCustom(code);
   return json({ code, removed: true });

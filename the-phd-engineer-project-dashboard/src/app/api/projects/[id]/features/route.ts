@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { featuresView, saveFeatureDocs, type FeatureDoc } from "@/lib/featuresView";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -23,7 +23,8 @@ export async function GET(req: Request, ctx: Ctx) {
   return json({ features: await featuresView(p, app) });
 }
 
-export async function PUT(req: Request, ctx: Ctx) {
+export const PUT = (req: Request, ctx: Ctx) => withBody(() => save(req, ctx));
+async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const app = new URL(req.url).searchParams.get("app");

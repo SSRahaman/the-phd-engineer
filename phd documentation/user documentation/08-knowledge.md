@@ -119,6 +119,8 @@ See [Guest Portal](10-access.md) to check what a reader sees or to stop sharing.
 2. Leave the goal **Planned** until work begins, then select **In progress**.
 3. Break the goal into small tasks on the board. When you have checked the result, change the roadmap item to **Done**.
 
+Claude can add goals too. Leave the page for another tab or app for more than half a minute, and they are there when you come back.
+
 Keep passwords, access tokens and setup codes out of project notes and instructions.
 
 ## See what each computer has received

@@ -2,7 +2,7 @@ import { getStore, getObjectStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { assetFolder } from "@/lib/assetKey";
 import { fileHeaders } from "@/lib/contentType";
-import { doneBy, json, fail, guard, readJson, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 /** The page shows this as it is. */
@@ -26,7 +26,8 @@ export async function GET(_req: Request, ctx: Ctx) {
 /**
  * Update an asset: set `tags` (searchable), OR `folder` to move it. Its bytes stay where they are. Body: { tags?, folder? }.
  */
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();

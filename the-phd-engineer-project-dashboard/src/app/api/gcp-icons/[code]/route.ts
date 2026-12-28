@@ -17,7 +17,7 @@ type Ctx = { params: Promise<{ code: string }> };
  */
 export async function GET(_req: Request, ctx: Ctx) {
   const { code } = await ctx.params;
-  const icon = GCP_ICON_BY_CODE.get(decodeURIComponent(code));
+  const icon = GCP_ICON_BY_CODE.get(code);
   if (!icon) return fail("unknown icon code", 404);
 
   const headers = fileHeaders(SVG, { name: `${icon.code.replace(/[^a-z0-9_-]/gi, "_")}.svg`, cache: "private, max-age=60" });

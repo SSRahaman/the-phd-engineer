@@ -1,7 +1,7 @@
 import { frameworkInput, hasFramework } from "@/lib/frameworks";
 import { assignmentError } from "@/lib/forgeAuth";
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody } from "@/lib/api";
 import { freeName } from "@/lib/fileName";
 import { seedStandardSop } from "@/lib/sopSeed";
 import { servedProject } from "@/lib/projectIndex";
@@ -34,7 +34,8 @@ export async function GET(req: Request) {
  * the code — its index, its git state — is pushed by that device. A project created from a phone
  * simply has no path until a device links one.
  */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withBody(() => add(req));
+async function add(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ name?: string; rootPath?: string; framework?: string | string[]; frameworks?: string[]; frappeApp?: string; benchPath?: string; repoUrl?: string; forgeCredentialId?: string; description?: string }>(req);
   const wrong = notText(b, "name", "rootPath", "repoUrl", "forgeCredentialId", "description", "benchPath", "frappeApp"); if (wrong) return wrong;
@@ -55,7 +56,7 @@ export async function POST(req: Request) {
     // >>> WHY the names of now: a project keeps the short form of its first name. After a rename nobody could take that name again,
     // and the refusal spoke of a project that no list shows (#card1610).
     const title = name.slice(0, 200), own = slugify(title), all = await store.listProjects();
-    if (all.some((p) => slugify(p.name) === own)) return taken(name);
+    if (all.some((p) => slugify(p.name ?? "") === own)) return taken(name);   // an older script could take a project its name (#card1720)
     const slug = await freeName(own, async (tries) => all.map((p) => p.slug).filter((s) => tries.includes(s)), "-");
     let project = await store.createProject({ repoUrl, forgeCredentialId, name: title, slug, rootPath: (b.rootPath ?? "").trim().slice(0, 1000) || null });
     // >>> RULE: a Frappe project's `rootPath` is the BENCH; which app is "the project" is chosen

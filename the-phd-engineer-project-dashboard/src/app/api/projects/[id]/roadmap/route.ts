@@ -1,6 +1,6 @@
 import { entriesOf, scopeOf } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
-import { json, fail, guard, projectGone, notText, readJson } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const STATUS = ["planned", "in_progress", "done"] as const;
@@ -13,13 +13,14 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 /** Add a roadmap item. Body: { title, detail?, status? }. */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => add(req, ctx));
+async function add(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ title?: string; detail?: string; status?: string; app?: string }>(req);
   const wrong = notText(b, "title", "detail", "app"); if (wrong) return wrong;
-  if (!b.title) return fail("title is required");
+  if (!b.title?.trim()) return fail("title is required");
   const status = STATUS.includes(b.status as typeof STATUS[number]) ? b.status as typeof STATUS[number] : "planned";
   const r = await (await getStore()).addRoadmapItem({ projectId: id, title: b.title.slice(0, 300), detail: b.detail ?? null, status, appRef: b.app ?? null });
   return json(r, 201);

@@ -370,7 +370,9 @@ export class FirestoreRows implements RowDriver {
    * person to save a text, and the row from the older copy undid it without a word (#card1411).
    * An ordinary update carries no condition: it sends the fields it names and no others.
    */
-  private async pack(ops: RowOp[]): Promise<Prim[]> {
+  private async pack(all: RowOp[]): Promise<Prim[]> {
+    // Nothing is stored under a key that cannot be, so there is nothing to delete either, as on the other databases (#card1720).
+    const ops = all.filter((op) => op.op !== "delete" || canBeKey(op.id));
     // What is already stored as blobs matters for an update or a delete of a row that may have any, and a condition
     // is held against the row as it is.
     const touched = new Map<string, DocumentReference>();

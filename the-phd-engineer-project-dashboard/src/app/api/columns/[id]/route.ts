@@ -1,15 +1,16 @@
 import { getStore } from "@/lib/store";
-import { doneBy, json, fail, guard, readJson, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /** Rename a column. Body: { title }. */
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const body = await readJson<{ title?: string }>(req);
   const wrong = notText(body, "title"); if (wrong) return wrong;
-  if (!body.title) return fail("title is required");
+  if (!body.title?.trim()) return fail("title is required");
   const lane = await (await getStore()).renameColumn(id, body.title.slice(0, 120));
   return lane ? json({ ok: true }) : fail("lane not found", 404);
 }

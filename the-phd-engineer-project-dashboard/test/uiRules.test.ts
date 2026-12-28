@@ -221,9 +221,18 @@ test("what goes away as it is pressed hands the keyboard on: a form in the page,
   assert.equal(read("src/components/Unsaved.tsx").match(/onClick=\{goes\(on(Keep|Use)\)\}/g)?.length, 2);
 });
 
+test("a button with nothing left to save is dimmed and not switched off, so it keeps the keyboard (#card1721)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8"), help = "use aria-disabled, and let the save itself do nothing then";
+  for (const f of FILES) assert.doesNotMatch(read(f), /\sdisabled=\{[^}]*(draft === null|!edit\.now|!key\.trim|!passphrase|!email\.trim|!newPr)/, `${f}: ${help}`);
+  // Only here: a window that closes, or keeps what is left ticked, may switch its button off while nothing is ticked.
+  assert.doesNotMatch(read("src/components/skills/SkillSelection.tsx"), /\sdisabled=\{[^}]*!chosen/, help);
+});
+
 test("what Claude writes to a project comes into the open list by itself (#card1675)", () => {
-  for (const [tab, area] of [["ActivityTab", "log"], ["MemoryTab", "memory"]]) {
-    const code = readFileSync(new URL(`../src/components/project/${tab}.tsx`, import.meta.url), "utf8");
-    assert.ok(code.includes(`useLive({ areas: ["${area}"], projectId }, reload)`), tab);
-  }
+  const code = (tab: string) => readFileSync(new URL(`../src/components/project/${tab}.tsx`, import.meta.url), "utf8");
+  for (const [tab, area] of [["ActivityTab", "log"], ["MemoryTab", "memory"], ["RoadmapTab", "roadmap"]]) assert.ok(code(tab).includes(`useLive({ areas: ["${area}"], projectId }, reload)`), tab);
+  // A step can be edited in the list itself. It stays as it is until its editor closes, also when Claude has deleted it (#card1721).
+  assert.ok(code("SopTab").includes('useLive({ areas: ["sop"], projectId }, () => setOwed(true))'));
+  assert.match(code("SopTab"), /onceFree\(\(\) => \{ setOwed\(false\); reload\(\); reloadShared\(\); \}, \(\) => !!list\.current\?\.querySelector\("\[data-editing\]"\)\)/);
+  assert.match(code("SopTab"), /open \|\| edit\.now \? \( .*\n\s+<div className="row-main" data-editing>/);
 });

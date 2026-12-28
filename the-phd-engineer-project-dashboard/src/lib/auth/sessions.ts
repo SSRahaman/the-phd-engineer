@@ -1,7 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { getDocStore } from "../store";
-import type { DocRow } from "../store/docs";
+import { isSafeDocKey, type DocRow } from "../store/docs";
 import { SESSIONS } from "../store/collections";
 import { publicId, sha256hex } from "./crypto";
 import { clearCookieHeader, clientIp, cookieHeader, throttleAddress, userAgent } from "./http";
@@ -209,6 +209,7 @@ export async function signedInFrom(userId: string, ip: string | null): Promise<b
 
 /** End one session of `userId` by its public id. */
 export async function endSessionBySid(userId: string, sid: string): Promise<boolean> {
+  if (!isSafeDocKey(sid)) return false;
   const docs = await getDocStore();
   const rows = await docs.query<SessionDoc>(SESSIONS, { where: [["userId", "==", userId], ["sid", "==", sid]], limit: 1 });
   if (!rows[0]) return false;

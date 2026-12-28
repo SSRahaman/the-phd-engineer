@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { cleanText } from "@/lib/sanitize";
-import { doneBy, json, fail, guard, readJson, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
 import { MAX_APP_NOTE } from "@/lib/connections";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -11,7 +11,8 @@ type Ctx = { params: Promise<{ id: string }> };
  * `was` holds the words the edit started from: 409, and nothing saved, when one is another by now (#card1673).
  * `inbound`, as the list says it of the row: the edit is made on the page of the connected project, and the role is the app's.
  */
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ role?: unknown; note?: unknown; inbound?: unknown; was?: { role?: unknown; note?: unknown } | null }>(req);

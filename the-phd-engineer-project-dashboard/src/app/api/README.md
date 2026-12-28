@@ -10,6 +10,10 @@ what it takes and what it answers.
 A change of one thing by its id answers 404 when that thing is gone, also when somebody deletes it while the change is
 on its way. `test/lateEdits.test.ts` holds the routes to it.
 
+An address can name anything. Under an id that cannot exist (`__x__`, `a/b`) nothing is found, and a delete has nothing to do:
+never an error of the server. Next has decoded a parameter before a route gets it. Do not decode it again, a `%` in it fails
+then. `test/strangeIds.test.ts` asks every address that has a parameter (#card1720).
+
 What is saved under a name (an icon, a cheatsheet, an abbreviation) is found by that name. Gone before, it is stored as
 new. Deleted in that very moment, the answer is 404 with a sentence that says to try again (`unlessDeleted` in
 `src/lib/api.ts`).
@@ -22,9 +26,14 @@ new. Deleted in that very moment, the answer is 404 with a sentence that says to
 open on a project that was deleted for good, and nobody would ever see or remove what it stores (#card1576).
 `test/binSuite.ts` lists every address under `projects/[id]`, and a new one fails until it has a line there.
 
+**RULE: a route reads JSON with `readJson`, inside `withBody`** (`src/lib/api.ts`). What cannot be read, is no object or is too
+large is then a 400 or a 413 with a sentence. Without `withBody` the caller got an empty error 500 for a typing mistake
+(#card1720). `test/unreadableBody.test.ts` sends such bodies to every route that reads JSON, a new one included.
+
 **RULE: a route that stores a text of the body asks `notText` first** (`src/lib/api.ts`). JSON carries any type. A list as the
 text of a memory entry was stored, and the page of that project did not open any more (#card1675). The answer is a 400 that
 names the field. `test/listForText.test.ts` sends a list for every text, and a new route without the check fails there.
+Where a text has to be there, one of only spaces is none, and gets the same words as an empty one (#card1720).
 
 **RULE: never answer with the message of an error you did not write.** It can name files and tables of the server. Throw it
 on: Next puts it into the log and answers 500 without a body, and the page has its own words for that (#card1567).

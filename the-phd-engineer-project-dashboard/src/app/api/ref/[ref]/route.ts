@@ -11,7 +11,7 @@ type Ctx = { params: Promise<{ ref: string }> };
  */
 export async function GET(req: Request, ctx: Ctx) {
   const { ref } = await ctx.params;
-  const hit = await (await getStore()).resolveRef(decodeURIComponent(ref));
+  const hit = await (await getStore()).resolveRef(ref);
   if (!hit) return fail(`no entity with ref #${ref.replace(/^#/, "")}`, 404);
   return json(hit.type === "project" ? { ...hit, entity: servedProject(hit.entity, !(await guard(req, "admin"))) } : hit);
 }

@@ -55,8 +55,8 @@ export function SkillSelection({ names, children }: { names: string[]; children:
           Select all shown ({names.length})
         </label>
         <span className="meta" role="status">{busy ? "Saving…" : `${chosen.length} selected`}</span>
-        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !chosen.length} onClick={() => change(true)}>Enable auto-sync</button>
-        <button type="button" className="btn btn-sm" disabled={busy || !chosen.length} onClick={() => change(false)}>Disable auto-sync</button>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy} aria-disabled={!chosen.length || undefined} onClick={() => change(true)}>Enable auto-sync</button>
+        <button type="button" className="btn btn-sm" disabled={busy} aria-disabled={!chosen.length || undefined} onClick={() => change(false)}>Disable auto-sync</button>
         {!!chosen.length && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setSelected(new Set())}>Clear</button>}
       </div>
       {children}

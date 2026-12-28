@@ -145,6 +145,7 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
   const pulls = useFetched<PrAnswer>(`/api/projects/${projectId}/git/prs${q}`);
   const [newPr, setNewPr] = useState({ title: "", base: "main" });
   const [busy, setBusy] = useState(false);
+  const noPr = !newPr.title.trim() || !newPr.base.trim();
   // A credential choice waiting for the admin to confirm the repository it will be used on.
   const [pin, setPin] = useState<{ id: string; label: string; repo: string } | null>(null);
   useLive({ areas: ["git", "index"], projectId }, () => { git.reload(); pulls.reload(); });
@@ -281,10 +282,10 @@ export function GitTab({ projectId, app }: { projectId: string; app?: string | n
             </ul>
           )}
           {canAct && forge && (
-            <form className="toolbar" onSubmit={(e) => { e.preventDefault(); void act({ action: "pr-create", title: newPr.title, base: newPr.base }, "Pull request opened.", "The pull request was not opened."); }}>
+            <form className="toolbar" onSubmit={(e) => { e.preventDefault(); if (!noPr) void act({ action: "pr-create", title: newPr.title, base: newPr.base }, "Pull request opened.", "The pull request was not opened."); }}>
               <input className="input grow" aria-label="Pull request title" placeholder={`Title, from ${forge.currentBranch ?? "the current branch"}`} value={newPr.title} onChange={(e) => setNewPr({ ...newPr, title: e.target.value })} />
               <input className="input w-short" aria-label="Base branch" value={newPr.base} onChange={(e) => setNewPr({ ...newPr, base: e.target.value })} />
-              <button className="btn btn-primary" type="submit" disabled={busy || !newPr.title.trim() || !newPr.base.trim()}>Open pull request</button>
+              <button className="btn btn-primary" type="submit" disabled={busy} aria-disabled={noPr || undefined}>Open pull request</button>
             </form>
           )}
         </div>

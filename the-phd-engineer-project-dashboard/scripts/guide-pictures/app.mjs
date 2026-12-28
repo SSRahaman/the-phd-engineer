@@ -19,6 +19,10 @@ const freePort = () => new Promise((resolve, reject) => {
   s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
 
+/** What ends each app that still runs. The groups of pictures run at once, and Node warns about more than ten listeners, so one ends them all (#card1721). */
+const running = new Set();
+process.once("exit", () => { for (const stop of running) stop(); });
+
 /** `claimed: false` leaves it without an owner, as on its first day. `env` changes a setting for some pictures. */
 export async function startApp({ claimed = true, env = {} } = {}) {
   if (!existsSync(path.join(DASHBOARD, ".next", "BUILD_ID"))) throw new Error("There is no build to photograph. Make one first: PHD_MODE=local npx next build");
@@ -41,8 +45,8 @@ export async function startApp({ claimed = true, env = {} } = {}) {
   });
   let said = "";
   for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { said = (said + d).slice(-2000); });
-  const stop = () => { child.kill(); rmSync(data, { recursive: true, force: true }); };
-  process.once("exit", stop);
+  const stop = () => { running.delete(stop); child.kill(); rmSync(data, { recursive: true, force: true }); };
+  running.add(stop);
   for (let i = 0; i < 100; i++) {
     if (child.exitCode !== null) throw new Error(`The app ended: ${said}`);
     if (await fetch(`${base}/login`).then((r) => r.ok, () => false)) break;

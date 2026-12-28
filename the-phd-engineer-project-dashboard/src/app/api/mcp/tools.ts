@@ -337,7 +337,7 @@ export function buildTools(via: Via): McpTool[] {
       inputSchema: schema({ ref: s.str("the ref, with or without the #") }, ["ref"]),
       run: async (a) => {
         const ref = need(a, "ref");
-        const hit = await call(resolveRef, "GET", `/api/ref/${encodeURIComponent(ref)}`, { params: { ref: encodeURIComponent(ref) } }).catch((e) => {
+        const hit = await call(resolveRef, "GET", `/api/ref/${encodeURIComponent(ref)}`, { params: { ref } }).catch((e) => {
           throw e instanceof ToolError && e.status === 404 ? new ToolError(`Nothing has the ref "${ref}".`) : e;
         }) as ResolvedRef;
         return hit.type === "card" ? { ...hit, entity: leanCard(hit.entity) } : hit;

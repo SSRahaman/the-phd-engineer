@@ -56,6 +56,7 @@ A dashboard without sign-in never shows this line. It answers 401 too, when a pa
 - No editor opens before the stored text is known. Until 27 December 2026 the notes of a product opened empty after a request that failed, and saving them replaced what was there.
 - Nothing is read again under words that somebody may be typing (`mayBeWriting`). The read is owed, and made as soon as the editor or the window is closed and the field is left (`onceFree`). A page of the server follows the same rule.
 - Memory and the SOP always have an empty text field on the page. Their form sets `data-empty` while nothing is typed in it. Without that they would never be read again by themselves.
+- A list may ask for its own editors only, with the second argument of `onceFree`. The SOP waits for a change by Claude to show while one of its steps is open (`data-editing`), and not for words in the form below it (#card1721).
 - A page of the server is never asked for before the server has answered: when that request fails, Next loads the whole page and typed words are gone. The **Try again** of such a page and **Sign in again** ask first too (`useAskAgain` and `useAskFirst` in `src/lib/useRefresh.ts`). A proxy that answers 502 counts as nobody.
 - A page that is read again comes without the frame around it, which says who is signed in. `src/components/ui/LiveRefresh.tsx` brings that along.
 

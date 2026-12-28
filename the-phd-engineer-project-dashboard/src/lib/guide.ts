@@ -252,6 +252,8 @@ Then open the card, choose **Add description**, write what should happen when it
 
 ![The list of rules, with a pencil and a bin at the right end of each rule](/guide/sop-edit-step.webp)
 
+Claude can add and change rules too. They show when you come back to this page from another tab or app after more than half a minute. A rule that you are changing stays as you are writing it until you choose **Save step** or **Cancel**.
+
 Above the list, open **Always included in Claude's instructions** to see the rules that every project has, such as keeping the documentation up to date.
 
 ### When Claude gets the rules

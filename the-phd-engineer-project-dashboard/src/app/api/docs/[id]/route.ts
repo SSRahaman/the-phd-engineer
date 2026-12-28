@@ -22,7 +22,10 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
     if (doc.imageHash) return fail("Replace the screenshot from your Git checkout.");
     const b = await readJson<{base?: string; title?: string; content?: string}>(req);
     const patch: { title?: string; content?: string } = {};
-    if (typeof b.title === "string") patch.title = b.title.slice(0,200);
+    if (typeof b.title === "string") {
+      if (!b.title.trim()) return fail("title cannot be empty");
+      patch.title = b.title.slice(0,200);
+    }
     if (typeof b.content === "string") {
       if (b.content.length > 100000) return fail("Split the page into shorter sections.",413);
       patch.content = b.content;

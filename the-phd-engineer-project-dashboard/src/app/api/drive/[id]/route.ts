@@ -1,5 +1,5 @@
 import { getStore, getObjectStore } from "@/lib/store";
-import { doneBy, json, fail, guard, intoFolder, readJson, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, intoFolder, readJson, notText, withBody } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
 import { asSeen, short } from "@/lib/fileName";
 import { readDriveFile } from "@/lib/storeFile";
@@ -27,7 +27,8 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 /** Rename / recolour / move. Body: { name?, color?, parentId? }. */
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ name?: string; color?: string | null; parentId?: string | null }>(req);

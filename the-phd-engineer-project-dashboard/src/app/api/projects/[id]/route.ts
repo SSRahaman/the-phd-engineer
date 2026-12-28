@@ -8,7 +8,7 @@ import { benchRoot } from "@/lib/projectPaths";
 import { withoutEndSlashes } from "@/lib/longText";
 import { repoSlug, withoutSecrets } from "@/lib/repoUrl";
 import { servedProject } from "@/lib/projectIndex";
-import { doneBy, json, fail, guard, principalOf, readJson, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, principalOf, readJson, notText, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -36,7 +36,8 @@ const wordsOf = (p: Partial<Project>, fields: string[]): Record<string, string> 
  * `was` holds what those fields were when the edit began: 409 with the code "changed", and nothing saved, when one is another by
  * now. `now` then holds its present words. A caller that sends no `was` is an older open tab, and is served as before.
  */
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<Record<string, string> & { was?: unknown }>(req);

@@ -180,7 +180,7 @@ function ResourceDoc({ entry, onBack }: { entry: Entry; onBack: () => void }) {
           {entry.origin === "gcp" && <IconArtwork code={entry.code} name={entry.name} />}
           {entry.origin === "custom" && <ConfirmButton className="btn btn-sm btn-danger" question={`Remove ${entry.name} and its notes?`} confirmLabel="Remove" onConfirm={() => void removeProduct()}><Trash2 size={14} aria-hidden /> Remove</ConfirmButton>}
           {!edit.changed && <Unsaved waiting={edit.waiting} kept={edit.kept} onDiscard={edit.discard} />}
-          <button type="button" className="btn btn-sm btn-primary" disabled={busy || !edit.now || edit.changed || !data} onClick={() => void save()}>{edit.now ? "Save" : "Saved"}</button>
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy || edit.changed || !data} aria-disabled={!edit.now || undefined} onClick={() => void save()}>{edit.now ? "Save" : "Saved"}</button>
         </span>
       </div>
       {edit.changed && <OtherText what="the notes" onKeep={edit.keep} onUse={edit.discard}><MarkdownViewer value={data?.markdown ?? ""} /></OtherText>}

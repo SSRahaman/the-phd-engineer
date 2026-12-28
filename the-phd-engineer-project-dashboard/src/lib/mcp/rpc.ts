@@ -281,8 +281,9 @@ export async function handleMessage(msg: unknown, deps: McpDeps): Promise<RpcRes
       if (!tool) return err(id, -32602, `Unknown tool: ${name || "(none)"}`);
       const fail = (text: string) => ok(id, { content: [{ type: "text", text }], isError: true });
       if (tool.scope === "write" && !deps.canWrite) return fail(`${name} changes data, and this connection is read-only. Reconnect with a token that has the write permission.`);
-      const args = (params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {}) as Record<string, unknown>;
+      const given = (params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {}) as Record<string, unknown>;
       try {
+        const args = withTexts(tool.inputSchema, given);
         const answer: ToolAnswer = tool.adds && deps.once ? await deps.once(tool, args) : { text: toolText(await tool.run(args)) };
         const content = [{ type: "text", text: answer.text }];
         // Beside the result and not in it: what reads the result as JSON still can.
@@ -390,6 +391,20 @@ export const s = {
 
 export function schema(properties: Record<string, Prop> = {}, required: string[] = []): Record<string, unknown> {
   return { type: "object", properties, ...(required.length ? { required } : {}), additionalProperties: false };
+}
+
+/**
+ * The arguments with a text wherever the schema says one. A model writes 19 for the version "19", and the tool dropped it without
+ * a word (#card1720). A list is no text, and neither is a number with a point: 3.10 reaches us as 3.1. Both are said back.
+ */
+function withTexts(inputSchema: Record<string, unknown>, args: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...args };
+  for (const [key, prop] of Object.entries((inputSchema.properties ?? {}) as Record<string, Prop>)) {
+    if (prop.type !== "string" || out[key] == null || typeof out[key] === "string") continue;
+    if (!Number.isSafeInteger(out[key])) throw new ToolError(`\`${key}\` must be a text, in quotes.`);
+    out[key] = String(out[key]);
+  }
+  return out;
 }
 
 /** Read a required string argument, or fail in words the model can act on. */

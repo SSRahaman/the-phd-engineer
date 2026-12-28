@@ -4,7 +4,7 @@ import { accountsInUse } from "@/lib/appAccounts";
 import { getStore } from "@/lib/store";
 import { tokenTail } from "@/lib/secret";
 import { validateForgeToken, envToken, bindingOrigin, sealForgeToken, credentialsWithOrigin } from "@/lib/forgeAuth";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, readJson, withBody } from "@/lib/api";
 
 /*
   >>> RULE: the vault is an admin's. The proxy already holds /api/settings to admin when sign-in is
@@ -33,7 +33,8 @@ export async function GET(req: Request) {
  * origin — the only place it will ever be sent. The raw token is never returned.
  * `tokenType` = fine-grained | classic (GitHub) | pat (GitLab).
  */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withBody(() => add(req));
+async function add(req: Request) {
   const denied = await guard(req, "admin"); if (denied) return denied;
   const b = await readJson<{ label?: string; host?: string; tokenType?: string; token?: string; action?: string; serverUrl?: string }>(req);
   const host = b.host === "gitlab" ? "gitlab" : b.host === "github" ? "github" : null;

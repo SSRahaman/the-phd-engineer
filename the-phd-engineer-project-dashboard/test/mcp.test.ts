@@ -272,6 +272,20 @@ test("the working loop over MCP: project → SOP → card (a bug) → move with 
   assert.equal((await tool("phd_add_card", { title: "no project" })).isError, true);
 });
 
+test("a number where a text belongs is stored as that text, and what cannot be one is said back (#card1720)", async () => {
+  const sheet = { projectId, library: "react", content: "Hooks" }, version = async () => (await (await getStore()).listCheatsheets(projectId))[0]?.version;
+  // 3.10 reaches the server as 3.1, so a number with a point is no text that can be trusted.
+  for (const odd of [["19"], { major: 19 }, true, 3.1]) {
+    const said = await tool("phd_set_cheatsheet", { ...sheet, version: odd });
+    assert.deepEqual([said.isError, said.text, await version()], [true, "`version` must be a text, in quotes.", undefined]);
+  }
+  assert.equal((await tool("phd_set_cheatsheet", { ...sheet, version: 19 })).isError, false);
+  assert.equal(await version(), "19");
+  // null is a field that is left out, as before
+  const card = await tool("phd_update_card", { card: cardRef, title: 2027, app: null });
+  assert.equal(card.data.title, "2027", card.text);
+});
+
 test("the remaining read tools answer on a fresh workspace instead of failing", async () => {
   const skip = new Set(["phd_resolve_ref", "phd_get_card", "phd_card_history", "phd_get_session", "phd_resource_doc", "phd_search_drive", "phd_get_board", "phd_get_skill", "phd_read_skill_file", "phd_search_skill", "phd_search"]); // the three skill tools need a skill: test/skillsMcp.test.ts
   const tools = buildTools({ origin: ORIGIN, headers: {} }).filter((t) => t.scope === "read" && !skip.has(t.name));

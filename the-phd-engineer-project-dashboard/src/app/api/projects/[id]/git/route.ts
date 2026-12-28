@@ -5,7 +5,7 @@ import { ENV_TOKEN_NEEDS_ADMIN, mayChangePrs, tokenForProject } from "@/lib/forg
 import { listGitSnapshots, repoIn } from "@/lib/deviceData";
 import { needsApp, repoOf } from "@/lib/services";
 import { tell } from "@/lib/live";
-import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, readJson, actorOf, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -47,7 +47,8 @@ export async function GET(req: Request, ctx: Ctx) {
  * With the project's assigned credential any write caller may act; with the server's own token
  * (GITHUB_TOKEN / GITLAB_TOKEN) only an admin may (`mayChangePrs`).
  */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => act(req, ctx));
+async function act(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const p = await (await getStore()).getProjectInfo(id);

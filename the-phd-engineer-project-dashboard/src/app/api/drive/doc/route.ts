@@ -2,7 +2,7 @@ import { getStore, getObjectStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { driveName } from "@/lib/fileName";
 import { driveKey, readDriveFile, storeFile } from "@/lib/storeFile";
-import { doneBy, json, fail, guard, readJson, intoFolder, savedSince, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, intoFolder, savedSince, notText, withBody } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
 import type { DriveNode } from "@/lib/store/types";
 import { readPrincipal } from "@/lib/auth/principal";
@@ -28,7 +28,8 @@ const tooLong = () => fail("A document in the Drive holds at most 500,000 charac
  * >>> RULE: only a caller that names neither replaces a file by its name, as `phd_add_drive_doc` says. An edit of a
  * deleted file came here with a name too, and wrote over the file somebody had made in its place.
  */
-export async function POST(req: Request) {
+export const POST = (req: Request) => withBody(() => save(req));
+async function save(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ parentId?: string | null; name?: string; content?: string; id?: string; was?: string }>(req);
   const wrong = notText(b, "name", "content", "parentId", "id"); if (wrong) return wrong;

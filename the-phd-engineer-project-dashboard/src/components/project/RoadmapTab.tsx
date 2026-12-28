@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { RoadmapItem } from "@/lib/store/types";
+import { useLive } from "@/lib/useLive";
 import { AppScopePicker, useBenchApps } from "../AppScope";
 import { ConfirmButton } from "../ConfirmButton";
 import { Dropdown } from "../Dropdown";
@@ -37,6 +38,8 @@ export function RoadmapTab({ projectId, defaultApp }: { projectId: string; defau
   const words = useDraft<{ text: string }>(`project/${projectId}/roadmap${app && `?${app}`}`);
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
+
+  useLive({ areas: ["roadmap"], projectId }, reload);   // what Claude planned or finished meanwhile, as in Memory (#card1721)
 
   async function send(url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<boolean> {
     setBusy(true);

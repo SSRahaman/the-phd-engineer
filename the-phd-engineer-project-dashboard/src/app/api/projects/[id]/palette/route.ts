@@ -1,11 +1,12 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, readJson, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 
 /** Replace a project's colour palette. Body: { palette: [{name, color}] }. */
-export async function POST(req: Request, ctx: Ctx) {
+export const POST = (req: Request, ctx: Ctx) => withBody(() => save(req, ctx));
+async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ palette?: { name?: string; color?: string }[] }>(req);

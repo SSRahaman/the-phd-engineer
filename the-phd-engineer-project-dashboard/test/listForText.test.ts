@@ -1,6 +1,7 @@
 /**
  * A script sends a list where a text belongs. The list was stored in some places and the page that shows the text did not open;
  * in others it became "a,b", or the server failed (#card1675). Every route that stores a text says now what is wrong, and stores nothing.
+ * A text of only spaces is no text either: it made a memory entry, a page or a lane that looks empty (#card1720).
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -115,4 +116,19 @@ test("a project keeps its name and a card its title, and null for the app of a c
   await store.updateCard(card, { appRef: "shop" });
   assert.deepEqual(await edit("cards/[id]", card, { app: null }), [200, undefined]);
   assert.equal((await store.getCard(card))?.appRef, null);
+});
+
+test("where an empty text is refused, one of only spaces is not taken", async () => {
+  const doc = await (await getStore()).createDoc({ projectId: project, kind: "dev", title: "A page", content: "Words" }), said: Record<string, string[]> = {};
+  for (const [method, route, id, body, fields] of [...rows, ["PATCH", "docs/[id]", doc.id, { title: "A page" }, ["title"]] as Row]) for (const field of fields) {
+    const handler = ((await import(`../src/app/api/${route}/route`)) as Record<string, Handler>)[method];
+    said[`${route} ${field}`] = await Promise.all(["", " \n\t "].map(async (text) => {
+      const req = new Request(`http://localhost:4300/api/${route.replace("[id]", id)}`, { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify({ ...body, [field]: text }) });
+      const r = await handler(req, { params: Promise.resolve({ id }) });
+      return r.ok ? "taken" : `${r.status} ${((await r.json()) as { error: string }).error}`;
+    }));
+  }
+  assert.deepEqual(Object.entries(said).filter(([, [none, spaces]]) => none !== "taken" && spaces === "taken"), []);
+  for (const [one, words] of Object.entries({ "projects/[id]/memory content": "content is required", "projects/[id]/log action": "action is required", "projects/[id]/roadmap title": "title is required", "projects/[id]/docs title": "title is required",
+    "docs/[id] title": "title cannot be empty", "boards title": "title is required", "columns title": "boardId and title are required", "columns/[id] title": "title is required" })) assert.deepEqual(said[one], [`400 ${words}`, `400 ${words}`], one);
 });

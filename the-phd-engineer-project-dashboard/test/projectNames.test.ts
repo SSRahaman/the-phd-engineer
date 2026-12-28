@@ -14,7 +14,7 @@ process.env.PHD_MODE = "hosted";
 process.env.PHD_PUBLIC_URL = "https://phd.example.com";
 
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
-const { resetStores } = await import("../src/lib/store");
+const { getStore, resetStores } = await import("../src/lib/store");
 const projects = await import("../src/app/api/projects/route");
 const project = await import("../src/app/api/projects/[id]/route");
 after(() => resetStores());
@@ -50,4 +50,13 @@ test("a name is taken by the project that has it now, not by one that had it bef
   assert.equal((await rename(second.id, "Shop site")).status, 200);
   assert.equal((await create("backend")).slug, "backend-3");
   assert.equal((await create("backend 2")).slug, "backend-2-2", "a short form that another project got is no name");
+});
+
+test("a project that lost its name through an older script stops nobody from adding one (#card1720)", async () => {
+  const store = await getStore(), lost = await create("Lost");
+  await store.updateProject(lost.id, { name: null } as never);
+  assert.equal((await store.getProject(lost.id))?.name, null);
+  const made = await create("Found");
+  assert.equal(made.status, 201, made.error);
+  assert.equal((await rename(lost.id, "Lost again")).status, 200, "and it can get a name again");
 });

@@ -98,7 +98,7 @@ function Credentials() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !passphrase) return;
     if (passphrase !== again) { setProblem({ field: "again", text: "The two are not the same." }); return; }
     setBusy(true); setProblem(null); setSaved(null);
     const r = await request<Made>("POST", "/api/settings/backup/credentials", { passphrase });
@@ -133,7 +133,7 @@ function Credentials() {
           </Field>
           {problem?.field === "form" && <p className="error-text" role="alert">{problem.text}</p>}
           <div className="cluster">
-            <button type="submit" className="btn" disabled={busy || !ready || !passphrase}>{busy ? "Making the file" : "Download credentials file"}</button>
+            <button type="submit" className="btn" disabled={busy || !ready} aria-disabled={!passphrase || undefined}>{busy ? "Making the file" : "Download credentials file"}</button>
           </div>
         </form>
         {saved && (

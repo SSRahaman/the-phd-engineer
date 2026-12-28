@@ -2,7 +2,7 @@ import { getTemplate, saveTemplate, resetTemplate, composePrompt } from "@/lib/p
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { textWords } from "@/lib/sanitize";
-import { json, fail, guard, notText, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, notText, readJson, actorOf, withBody } from "@/lib/api";
 import { tell } from "@/lib/live";
 import { withStandingRules } from "@/lib/standingRules";
 import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
@@ -66,7 +66,8 @@ export async function GET(req: Request, ctx: Ctx) {
  * the latest standard. `beforeWas` is the `beforeSaved` the edit began from: 409, and nothing saved, when
  * somebody saved another text since.
  */
-export async function PUT(req: Request, ctx: Ctx) {
+export const PUT = (req: Request, ctx: Ctx) => withBody(() => save(req, ctx));
+async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ before?: string; after?: string; beforeWas?: string; afterWas?: string; app?: string }>(req);

@@ -284,7 +284,8 @@ test("a tool called with nothing, or with the wrong kind of value, is a result t
   assert.ok(withRequired.length >= 40);
   for (const t of withRequired) {
     const required = (t.inputSchema as { required: string[] }).required;
-    const wrongKind = Object.fromEntries(required.map((k) => [k, 42]));
+    const properties = (t.inputSchema as { properties: Record<string, { type: string }> }).properties;
+    const wrongKind = Object.fromEntries(required.map((k) => [k, properties[k].type === "object" ? 42 : { odd: true }]));   // 42 for a text is that text
     for (const args of [{}, wrongKind, undefined, "not an object", [1, 2]]) {
       const res = (await handleMessage(rpc("tools/call", { name: t.name, arguments: args }), deps))!;
       assert.equal(res.error, undefined, `${t.name}: bad arguments are not a protocol error`);
@@ -294,6 +295,11 @@ test("a tool called with nothing, or with the wrong kind of value, is a result t
       assert.ok(result.content[0].text.includes(required[0]), `${t.name}: the answer names the missing argument, got ${JSON.stringify(result.content[0].text)}`);
       assert.ok(!/failed on the server/.test(result.content[0].text), `${t.name}: refused in words, not crashed`);
     }
+  }
+  // a list for any text of any tool is said back with its name, before the tool runs (#card1720)
+  for (const t of tools) for (const [key, { type }] of Object.entries((t.inputSchema as { properties: Record<string, { type: string }> }).properties)) if (type === "string") {
+    const { result } = (await handleMessage(rpc("tools/call", { name: t.name, arguments: { [key]: ["a"] } }), deps))! as { result: { isError?: boolean; content: { text: string }[] } };
+    assert.deepEqual([result.isError, result.content[0].text], [true, `\`${key}\` must be a text, in quotes.`], t.name);
   }
   // nothing was made by any of those calls
   const projects = (await handleMessage(rpc("tools/call", { name: "phd_list_projects", arguments: {} }), deps))!.result as { content: { text: string }[] };

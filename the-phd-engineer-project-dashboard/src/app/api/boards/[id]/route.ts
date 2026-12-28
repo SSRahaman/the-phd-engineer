@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { getBoardView } from "@/lib/boardWork";
-import { doneBy, json, fail, guard, readJson, notText } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -28,7 +28,8 @@ export async function GET(req: Request, ctx: Ctx) {
  * now carries its title along (#bug20). Without a rename of its own, a title that drifted (or
  * that someone simply wants different) could only be corrected in the database.
  */
-export async function PATCH(req: Request, ctx: Ctx) {
+export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
+async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ title?: string }>(req);

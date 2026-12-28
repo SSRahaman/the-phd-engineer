@@ -406,6 +406,8 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
 - Targets ≥ 32px (≥ 40px on touch widths).
 - A button is switched off with `disabled` while its request runs, and the shell keeps the place of the keyboard: the button
   has the focus again afterwards, or the next control of its row or list when it is gone (`ui/keepFocus.ts`).
+- After a refused save the question **Someone changed … after you began** has the focus, unless the person is elsewhere by then.
+- A button that is off because there is nothing to save is `aria-disabled`, so that it keeps the focus after a save (#card1721).
 - A question that is answered gives the focus back to its button (`ConfirmButton`), and **All notes** to the note that was open.
   An editor that closes gives it back to the button that opened it (`ui/useFocusBack.ts`): the texts of a card, the pages in Docs,
   the text of a group, the words of a connection and the form **Connect a project** (**Connected projects**). The choice between two
