@@ -46,6 +46,7 @@ export async function DELETE(req: Request) {
     if (body.ids.length > MOST_FILES) return fail(`These are ${body.ids.length.toLocaleString("en")} files, and ${MOST_FILES.toLocaleString("en")} is the most in one call. Nothing was deleted.`, 413);
     const wrong = body.ids.findIndex((f) => typeof f?.id !== "string" || !f.id || !KINDS.includes(f.kind as FileKind));
     if (wrong >= 0) return fail(`File ${wrong + 1} of the list needs an id and a kind: ${KINDS.join(", ")}. Nothing was deleted.`);
+    if (body.force !== undefined && typeof body.force !== "boolean") return fail("force must be true or false. Nothing was deleted.");
     let r;
     try { r = await deleteFiles(body.ids, body.force === true, doneBy(req)); } catch (e) {
       if (e instanceof UsageUnknown) return fail(e.message, 503);

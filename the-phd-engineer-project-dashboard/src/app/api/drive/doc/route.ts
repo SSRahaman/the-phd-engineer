@@ -32,8 +32,10 @@ export const POST = (req: Request) => withBody(() => save(req));
 async function save(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ parentId?: string | null; name?: string; content?: string; id?: string; was?: string }>(req, { parentId: 1, name: 1, content: 1, id: 1, was: 1 });
-  const wrong = notText(b, "name", "content", "parentId", "id"); if (wrong) return wrong;
-  const asked = b.name?.trim() || "note", full = /\.md$/i.test(asked) ? asked : `${asked}.md`, long = tooLong("The name", full, 160); if (long) return long;
+  // A `was` that is no text passed for none, and the words that somebody else had saved were replaced (#card1797).
+  const wrong = notText(b, "name", "content", "parentId", "id", "was"); if (wrong) return wrong;
+  const asked = b.name?.trim(); if (!asked) return fail("The name is empty. Nothing was saved.");
+  const full = /\.md$/i.test(asked) ? asked : `${asked}.md`, long = b.id ? null : tooLong("The name", full, 160, "Its ending .md counts too."); if (long) return long;      // an edit: Keep both puts a number on top of the 160
   let name = driveName(full);
   const content = String(b.content ?? "");
   const more = longText(content); if (more) return more;

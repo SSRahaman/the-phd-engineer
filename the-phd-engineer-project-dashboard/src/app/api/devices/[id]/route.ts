@@ -1,4 +1,4 @@
-import { caller, fail, json, readJson, withBody, notText, tooLong } from "@/lib/api";
+import { caller, fail, json, notSwitch, readJson, withBody, notText, tooLong } from "@/lib/api";
 import { DEVICE_PAUSES } from "@/lib/store/collections";
 import { getDocStore } from "@/lib/store";
 import { publish } from "@/lib/live";
@@ -7,6 +7,7 @@ import { deviceRefusal, getDevice, keyThatStays, patchDevice, removeDevice, sign
 import { listClaudeFiles } from "@/lib/claude/sync";
 
 type Ctx = { params: Promise<{ id: string }> };
+const GONE = "This computer was removed already. Load the page again.";
 
 /** One device, with the `.claude` memory files and skills it last reported. */
 export async function GET(req: Request, ctx: Ctx) {
@@ -29,8 +30,8 @@ export async function PATCH(req: Request, ctx: Ctx) {
   if (refused) return fail(refused, 403);
   return withBody(async () => {
     const body = await readJson<{ name?: string; paths?: unknown; offline?: unknown }>(req, { name: 1, paths: 1, offline: 1 });
-    const odd = wrongPaths(body.paths), wrong = notText(body, "name") ?? tooLong("The name", body.name?.trim(), 80) ?? (odd ? fail(odd) : null)
-      ?? (body.offline === undefined || typeof body.offline === "boolean" ? null : fail("offline must be true or false. Nothing was saved."));
+    const wrong = notText(body, "name") ?? tooLong("The name", body.name?.trim(), 80) ?? (body.name === undefined || body.name?.trim() ? null : fail("The name is empty. Nothing was saved."))
+      ?? notSwitch("offline", body.offline) ?? await wrongPaths(body.paths, existing.paths);
     if (wrong) return wrong;
     if (typeof body.offline === "boolean") {
       if (p.kind === "token") return fail("Manage online status from the dashboard",403);
@@ -57,12 +58,12 @@ export async function DELETE(req: Request, ctx: Ctx) {
   if (p instanceof Response) return p;
   const { id } = await ctx.params;
   const d = await getDevice(id);
-  if (!d) return fail("no such device", 404);
+  if (!d) return fail(GONE, 404);
   const refused = deviceRefusal(p, d);
   if (refused) return fail(refused, 403);
   // Asked first: after the removal an error here would say that nothing was removed.
   const [openKey, alsoOut] = await Promise.all([keyThatStays(d), signedOutWith(id)]);
-  if (!(await removeDevice(id))) return fail("no such device", 404);
+  if (!(await removeDevice(id))) return fail(GONE, 404);
   audit("device.remove", { actor: p.name, userId: p.userId, detail: d.name });
   publish({ area: "devices", action: "delete", projectId: null, entityId: id, by: p.name });
   return json({ ok: true, openKey, alsoOut });

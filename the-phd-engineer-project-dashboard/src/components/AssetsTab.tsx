@@ -57,9 +57,9 @@ export function AssetsTab({ projectId, logoAssetId, features, palette, defaultAp
   const { upload: sendFiles, question, busy } = useUpload();
 
   async function send(url: string, method: Parameters<typeof request>[0], body?: unknown): Promise<boolean> {
-    const reply = await request(method, url, body);
-    if (!reply.ok) toast(refusal("That was not saved.", reply), "error");
-    return reply.ok;
+    const reply = await request(method, url, body), gone = method === "DELETE" && reply.status === 404;      // deleted before: as this person wanted
+    if (!reply.ok && !gone) toast(refusal("That was not saved.", reply), "error");
+    return reply.ok || gone;
   }
   async function upload(files: File[]) {
     const place = `${base}/assets?folder=${encodeURIComponent(folder)}${app ? `&app=${encodeURIComponent(app)}` : ""}`;

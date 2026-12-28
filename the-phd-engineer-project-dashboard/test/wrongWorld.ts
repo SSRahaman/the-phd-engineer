@@ -35,7 +35,7 @@ export async function ask(method: string, route: string, id: string, sent: unkno
   const handler = (await import(`../src/app/api/${route}/route`))[method] as (r: Request, c: unknown) => Promise<Response>;
   const req = new Request(`http://localhost:4300/api/${route.replace(/\[\w+\]/, encodeURIComponent(id))}${query}`,
     { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", [PRINCIPAL_HEADER]: signed }, body: typeof sent === "string" ? sent : JSON.stringify(sent) });
-  const r = await handler(req, { params: Promise.resolve({ id, name: id, clientId: id }) });
+  const r = await handler(req, { params: Promise.resolve({ id, name: id, code: id, clientId: id }) });
   const body = await r.json() as Record<string, unknown>;
   return { status: r.status, error: String(body.error ?? (body.message ?? "")), body };
 }

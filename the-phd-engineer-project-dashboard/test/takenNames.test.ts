@@ -334,7 +334,8 @@ test("a file that is renamed is one name with the file that is uploaded later (#
   // The box for the new name begins with the old one. Emoji count twice in JavaScript, and an upload counts letters.
   const long = `${"👩".repeat(100)}.pdf`, photo = await read(await drive.send(long, "three"));
   assert.equal((await read(await node.PATCH(request("/x", "PATCH", JSON.stringify({ name: long })), ctx(photo.id)))).name, long, "the ending is still there");
-  assert.equal((await read(await node.PATCH(request("/x", "PATCH", JSON.stringify({ name: "\u200b" })), ctx(photo.id)))).name, long, "a name that nobody sees is none");
+  // It is refused, because the answer "ok" said that the file had it (#card1797).
+  assert.equal((await node.PATCH(request("/x", "PATCH", JSON.stringify({ name: "\u200b" })), ctx(photo.id))).status, 400, "a name that nobody sees is none");
   assert.equal((await newFolder.POST(request("/api/drive/folder", "POST", JSON.stringify({ name: "\u200b" })))).status, 400, "of a folder too");
   await clear();
 });

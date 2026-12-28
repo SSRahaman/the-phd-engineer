@@ -1,7 +1,8 @@
 import "server-only";
+import { fail, tooLong, tooMany } from "./api";
 import { getDocStore, getStore } from "./store";
 import { forgetDeviceInstalls } from "./skills/sync";
-import { changeDoc, type DocRow } from "./store/docs";
+import { changeDoc, isSafeDocKey, type DocRow } from "./store/docs";
 import { DEVICES, TOKENS, DEVICE_PAUSES } from "./store/collections";
 import { evictCredential } from "./auth/credentialCache";
 import { DEVICE_ID } from "./auth/policy";
@@ -53,10 +54,19 @@ const clean = (v: unknown, max: number): string | null => {
   return s || null;
 };
 
-/** A filesystem path as a device reported it: trimmed, bounded, no control characters. Never opened by the server. */
+const MAX_FOLDER = 4_096;      // as for the folder of a project (projectTexts.ts)
+const longFolder = (path: unknown) => tooLong("The folder", typeof path === "string" ? path.trim() : null, MAX_FOLDER);
+/** What `phd link` prints of a folder that `cleanPath` does not take because of its length. Null for any other. */
+export const folderLeftOut = (path: unknown): string | null => longFolder(path)
+  && "The path of this folder has more than 4,096 characters. So it is not in Devices, and its pages do not sync. Move the folder to a shorter path, then run phd link again.";
+
+/**
+ * A filesystem path as a device reported it: trimmed, no control characters. Never opened by the server.
+ * >>> RULE: null when it is too long, and never its beginning: that is another folder (#card1797).
+ */
 export function cleanPath(v: unknown): string | null {
-  const s = clean(v, 1000);
-  return s && (s.startsWith("/") || /^[A-Za-z]:[\\/]/.test(s) || s.startsWith("\\\\")) ? s.replace(/[\\/]+$/, "") || "/" : null;
+  const s = clean(v, Infinity);
+  return s && !longFolder(s) && (s.startsWith("/") || /^[A-Za-z]:[\\/]/.test(s) || s.startsWith("\\\\")) ? withoutEndSlashes(s) || "/" : null;
 }
 
 export async function getDevice(id: string): Promise<Device | null> {
@@ -172,24 +182,32 @@ export function touchDevice(id: string | null | undefined): void {
 }
 
 /**
- * What is wrong with the folders somebody sends for a computer, or null.
- * >>> WHY: they take the place of all that are there. One that was left out, like "~/work/shop", unlinked its project without a word (#card1797).
+ * The answer to folders that somebody sends for a computer and that it cannot keep, or null. `now`: the ones it has.
+ * >>> WHY: they take the place of all that are there. One that was left out, like "~/work/shop", unlinked its project without a
+ * word, and "proj1" in the place of an id did the same (#card1797). An id that is there passes: its project can be in the Bin.
  */
-export function wrongPaths(paths: unknown): string | null {
+export async function wrongPaths(paths: unknown, now: Record<string, string>): Promise<Response | null> {
   if (paths === undefined) return null;
-  if (!paths || typeof paths !== "object" || Array.isArray(paths)) return "paths must be { projectId: folder }. Nothing was saved.";
-  const all = Object.entries(paths);
-  if (all.length > 500) return `These are ${all.length} folders, and 500 is the most. Nothing was saved.`;
-  const wrong = all.find(([pid, at]) => !cleanPath(at) || !/^[A-Za-z0-9._-]{1,200}$/.test(pid));
-  return wrong ? `The folder of the project ${wrong[0].slice(0, 60)} must be its whole path, like /Users/ada/work/shop. Nothing was saved.` : null;
+  if (!paths || typeof paths !== "object" || Array.isArray(paths)) return fail("paths must be { projectId: folder }. Nothing was saved.");
+  const all = Object.entries(paths), many = tooMany("folders", all.length, 500);
+  if (many) return many;
+  for (const [id, at] of all) {
+    if (!isSafeDocKey(id)) return fail("Each folder in paths stands under the id of its project, and one of these is no id. Nothing was saved.");
+    const name = `The folder of the project ${id.slice(0, 60)}`, long = longFolder(at) && tooLong(name, String(at).trim(), MAX_FOLDER);
+    if (long) return long;
+    if (!cleanPath(at)) return fail(`${name} must be its whole path, like /Users/ada/work/shop. Nothing was saved.`);
+    if (/[\u0000-\u001f\u007f]/.test(String(at).trim())) return fail(`${name} has a line break or a tab in it. Nothing was saved.`);
+    if (!Object.hasOwn(now, id) && !(await (await getStore()).getProjectInfo(id))) return fail(`There is no project with the id ${id.slice(0, 60)}. Nothing was saved.`, 404);
+  }
+  return null;
 }
 
-/** `paths`: see `wrongPaths`. */
+/** `paths`: see `wrongPaths`. The route has refused a name that is too long, so nothing of it is cut here. */
 export async function patchDevice(id: string, patch: { name?: unknown; paths?: unknown }): Promise<Device | null> {
   const d = await getDevice(id);
   if (!d) return null;
   const next: Partial<DeviceDoc> = {};
-  const name = clean(patch.name, 80);
+  const name = clean(patch.name, Infinity);
   if (name) next.name = name;
   if (patch.paths !== undefined) next.paths = Object.fromEntries(Object.entries(patch.paths as Record<string, unknown>).map(([pid, at]) => [pid, cleanPath(at)!]));
   if (!Object.keys(next).length) return d;

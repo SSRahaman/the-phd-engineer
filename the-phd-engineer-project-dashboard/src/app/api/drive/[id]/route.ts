@@ -37,6 +37,7 @@ async function edit(req: Request, ctx: Ctx) {
   // Every sign may stand in it, but in the form that an upload stores (#card1606). Under a name that only looks the same, the
   // next upload of that file would be a second one, and nobody is asked.
   const name = asSeen(b.name ?? ""), long = tooLong("The name", name, 160); if (long) return long;
+  if (b.name !== undefined && !name) return fail("The name is empty. Nothing was saved.");
   if (name) patch.name = name;
   if (b.color && !HEX.test(b.color)) return fail("color must be written like #2f6fed. Nothing was saved.");
   if (b.color !== undefined) patch.color = b.color || null;
@@ -58,6 +59,7 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const subtree = await store.driveSubtree(id);
+  if (!subtree.length) return fail("This was deleted already. Load the page again.", 404);
   // >>> Bytes stay until the bin entry is purged, so a restored file still resolves. The store
   // snapshots the whole subtree (root first) before removing the rows.
   await store.deleteDriveNode(id, doneBy(req)); // FK ON DELETE CASCADE removes descendant rows

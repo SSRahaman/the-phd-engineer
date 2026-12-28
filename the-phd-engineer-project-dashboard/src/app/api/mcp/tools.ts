@@ -901,7 +901,7 @@ export function buildTools(via: Via): McpTool[] {
       destructive: false,
       adds: { kind: "drive", look: "phd_list_drive" },
       description: "Create a folder in the workspace Drive (leave parentId out for the top).",
-      inputSchema: schema({ name: s.text("the folder's name", 120), parentId: s.str("the id of the folder to create it in") }, ["name"]),
+      inputSchema: schema({ name: s.text("the folder's name", 160), parentId: s.str("the id of the folder to create it in") }, ["name"]),
       run: (a) => call(driveFolder, "POST", "/api/drive/folder", { body: { name: need(a, "name"), parentId: opt(a, "parentId") ?? null } }),
     },
     {

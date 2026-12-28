@@ -192,8 +192,9 @@ export function FilesList({ projectId }: { projectId?: string }) {
     // A use this list did not know about: ask once more, naming it.
     const stillUsed = others.filter((f) => held.get(keyOf(f))?.startsWith("still shown"));
     setAsking(stillUsed.length > 0 ? { files: stillUsed, reasons: Object.fromEntries(stillUsed.map((f) => [keyOf(f), held.get(keyOf(f)) ?? ""])) } : null);
-    const other = skipped.length - stillUsed.length;
-    if (other > 0) toast(`${plural(other, "file")} could not be deleted: ${skipped.find((s) => !s.reason.startsWith("still shown"))?.reason ?? "unknown reason"}.`, "warning");
+    // One that somebody else deleted before is gone, as this person wanted.
+    const kept = skipped.filter((s) => !s.reason.startsWith("still shown") && s.reason !== "already gone");
+    if (kept.length > 0) toast(`${plural(kept.length, "file")} could not be deleted: ${kept[0].reason}.`, "warning");
     // Looking up again reads everything: only when this page is out of date. It said "Not used" of a file that is used, or a Drive file is gone that may have shown pictures.
     void feed.read(stillUsed.some((f) => f.usedIn) || ask.files.some((f) => f.kind === "drive"));
   }

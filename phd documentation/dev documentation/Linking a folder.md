@@ -45,6 +45,7 @@ The dashboard keeps one folder of each computer for a project. `POST /api/agent/
 - In a bench that is not linked yet, inside a linked master folder, and in each app of it, the answer names `phd link --all` in the master folder, which takes the bench along (#card1669). A bench that it does not take, such as one that lies deeper than three folders, is named itself (`whereToLink` in `lib/services.mjs`).
 - The question sends people to that command with Ctrl+C, and ends with “Nothing was changed.”, like [every question of `phd`](CLI%20output.md#a-run-that-could-not-finish).
 - `phd link --project` with the project of the folder around stops and writes nothing (`keepAround` in `link.mjs`).
+- A folder whose path has more than 4,096 characters is not in **Devices** (`cleanPath` in `src/lib/devices.ts`, #card1797). The beginning of a path is another folder. The answer is no refusal, or the hooks would not send its conversations either: `phd link` prints it.
 - `phd link --all` gives a service that was linked that way a project of its own, and the master folder its place back (`astray` in `planFolders`). A copy of the master folder's own repository stays what it is.
 - `phd link --unlink` in such a folder gives the place back to the folder around it, as in an app of a bench.
 
