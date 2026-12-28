@@ -1706,6 +1706,20 @@ Change the words between \`<\` and \`>\` and leave the signs out. If Terminal sa
 
 The person opens the link, types a name and a password and chooses **Join workspace**. Then they see every project in this workspace. To let someone read one thing without joining, see [Read, download and share documents](/guide?section=sharing).
 
+### Change a name
+
+Everybody can change their own name:
+
+1. Choose your name at the bottom left. On a phone, open the menu at the top left first.
+2. Choose **Change name**.
+3. Type the name and choose **Save**.
+
+![The menu of an account at the bottom left, with Change name and Sign out](/guide/change-name.webp)
+
+An owner can change the name of everybody. Open **Access → People** and choose **Change name** beside the person.
+
+**You should see** the new name at once where you changed it, and after a minute on the cards, in the log and in the Bin. Nobody can be called **Claude** or **You**, because the dashboard uses these two names itself.
+
 ### Choose how people sign in
 
 Under **Access → Sign-in** the owner can turn on email and password, Google and GitHub. You also choose how many browsers one person may use at once and after how many days they sign in again. Then choose **Save**.

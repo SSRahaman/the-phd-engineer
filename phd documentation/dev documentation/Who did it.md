@@ -37,9 +37,19 @@ Each entry has a word: `you` for every person, `ai` for Claude. Beside it stands
 
 ## Never an account, never an address
 
-An account id is made of the e-mail address (`userIdFor`). Whoever has a list of addresses could find the person. So it never leaves the server: `withPerson` in `rowMap.ts` puts it on the entry as a hidden property. It is in no answer, in no copy of the entry (`{ ...entry }`) and in no fingerprint. Somebody can type an address as their name. Then only the part before the @ is shown.
+An account id is made of the e-mail address (`userIdFor`). Whoever has a list of addresses could find the person. So it never leaves the server: `withPerson` in `rowMap.ts` puts it on the entry as a hidden property. It is in no answer, in no copy of the entry (`{ ...entry }`) and in no fingerprint.
 
 `test/whoDidIt.test.ts` looks through every answer it got for an account or an address.
+
+## The name of a person
+
+- **Who changes it.** An owner everybody’s, under **Access → People**. Each person their own, in the menu of their account at the bottom left, because only owners see **People** (`NameDialog.tsx` in `src/components/access`). `PATCH /api/access/users/ID` takes `{ name }` from the person of that account, and everything else from an owner only. **Access → Audit** has a line for each change.
+- **It shows everywhere within a minute**, also beside what the person did before: an entry keeps the account, not the name (`KEPT_MS`).
+- **Nobody is called Claude or You.** The pages use these words, so nobody could tell such a person from them. `nameTaken` in `src/lib/auth/users.ts` refuses them for the first owner, for somebody who is invited, and when a name is changed, in any letters and with spaces or signs around them. A longer name, such as Claude Monet, is somebody’s. Google and GitHub bring a name that nobody typed here. In place of one of these two, `createUser` takes the part before the @ of the address, or “New person”.
+- **No address stays in a name.** `cleanName` makes “Mia” of “Mia (mia@example.com)” and “mia” of “mia@example.com”. A name from before release 5 is stored as it was typed, and is cut when it is read (`readName`).
+- **Somebody who has one of the two names already** keeps it until it is changed.
+
+`test/personNames.test.ts` holds all of it.
 
 ## Somebody who was removed
 

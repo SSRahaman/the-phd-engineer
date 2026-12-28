@@ -71,8 +71,8 @@ export function SidebarNav({ pathname, onNavigate, onSearch, brand = true }: { p
         <LiveIndicator />
         <span className="grow" />
         <ThemeToggle />
-        {/* A menu whose only item is "Sign out" has no use when nobody signs in. */}
-        {authRequired && user && <UserMenu name={user.name} email={user.email} />}
+        {/* The menu is about an account, and without sign-in nobody has one. */}
+        {authRequired && user && <UserMenu id={user.id} name={user.name} email={user.email} />}
       </div>
     </div>
   );

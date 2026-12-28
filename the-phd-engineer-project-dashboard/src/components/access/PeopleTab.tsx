@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import { fmtDate } from "@/lib/fmt";
+import { useRefresh } from "@/lib/useRefresh";
 import { ConfirmButton } from "../ConfirmButton";
 import { Dropdown } from "../Dropdown";
 import { toast } from "../Toaster";
@@ -11,6 +12,7 @@ import { Dialog } from "../ui/Dialog";
 import { Field } from "../ui/Field";
 import { RelativeTime } from "../ui/RelativeTime";
 import { explain, request } from "../auth/api";
+import { NameDialog } from "./NameDialog";
 import { PersonSignIns } from "./PersonSignIns";
 import { Section } from "./Section";
 import type { Invitation, Person, Role } from "./types";
@@ -46,6 +48,8 @@ export function PeopleTab({ meId }: { meId: string | null }) {
   const [inviteFailure, setInviteFailure] = useState("");
   const [busy, setBusy] = useState("");
   const [viewing, setViewing] = useState<Person | null>(null);
+  const [naming, setNaming] = useState<Person | null>(null);
+  const refresh = useRefresh();   // the own name stands in the frame around the page too
   const users = people.data?.users ?? [];
   const pending = invites.data?.invites ?? [];
 
@@ -113,6 +117,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
                 </span>
               </span>
               <span className="row-end">
+                <button type="button" className="btn btn-sm" aria-label={`Change the name of ${u.name}`} onClick={() => setNaming(u)}>Change name</button>
                 <button type="button" className="btn btn-sm" onClick={() => setViewing(u)}>Sign-ins</button>
                 <Dropdown size="sm" width={112} align="right" ariaLabel={`Role of ${u.name}`} value={u.role} options={ROLES} disabled={busy === u.id} onChange={(role) => void setRole(u, role)} />
                 {u.id !== meId && (u.disabled
@@ -147,6 +152,7 @@ export function PeopleTab({ meId }: { meId: string | null }) {
       </Section>
 
       <PersonSignIns person={viewing} self={viewing?.id === meId} onClose={() => setViewing(null)} />
+      <NameDialog person={naming} self={naming?.id === meId} onClose={() => setNaming(null)} onSaved={() => { people.reload(); if (naming?.id === meId) refresh(); }} />
       <Invite open={inviting} onClose={() => setInviting(false)} onInvited={invites.reload} />
     </div>
   );

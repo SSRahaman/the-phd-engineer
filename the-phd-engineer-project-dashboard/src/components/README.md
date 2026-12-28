@@ -59,7 +59,7 @@ data; these are the parts that need the browser.
 | `shell/SidebarNav.tsx` | The navigation's markup, with the Search button on top. |
 | `shell/CommandPalette.tsx` | The command palette (Ctrl K, Cmd K on a Mac): draws the box and the rows, asks `GET /api/search`, keeps the recent list in this browser. Also `useMac()` and `clearRecents()`. |
 | `shell/paletteModel.ts` | Every decision of the palette, pure: rows and their order, key moves, the opening key, what may be a link, how a match is marked, how the server's answer is read, what a screen reader is told. Held by `test/paletteModel.test.ts`. |
-| `shell/UserMenu.tsx`, `LiveIndicator.tsx`, `BrandMark.tsx` | Who is signed in and the way out (which also clears the palette's recent list); the live dot (only with live updates on); the mark. |
+| `shell/UserMenu.tsx`, `LiveIndicator.tsx`, `BrandMark.tsx` | Who is signed in, their name to change (`access/NameDialog.tsx`, the same window as in **Access → People**) and the way out (which also clears the palette's recent list); the live dot (only with live updates on); the mark. |
 | `shell/ServerAway.tsx` | One line at the top of the page while the server cannot be reached. |
 | `shell/SignedOut.tsx` | The same place when the sign-in has ended, with the way to sign in again. |
 

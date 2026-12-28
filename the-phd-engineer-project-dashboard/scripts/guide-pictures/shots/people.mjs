@@ -58,6 +58,12 @@ const people = {
       crop: { of: { window: true }, by: 20 },
     },
     {
+      name: "change-name", open: "/", size: [1040, 560],
+      act: async (s) => { await s.click({ css: ".user-btn" }); await s.until("Change name"); },
+      marks: [{ target: { css: ".user-btn" }, number: 1, side: "right" }, { target: "Change name", number: 2, side: "right" }],
+      crop: { of: [{ css: ".sidenav-bottom" }, { css: ".sidenav-foot" }, { css: "[role=menu]" }], by: 16 },
+    },
+    {
       name: "access-people", open: "/access?tab=people", size: [560, 620], rewrite: SIGNED_IN,
       marks: [{ target: { control: "Sign-ins", nth: 1 } }, { target: "Turn off" }, { target: { control: "Remove", nth: 1 } }],
       crop: { of: [{ css: "main h1" }, { css: "main [role=tablist]" }, { css: "main ul.list" }], by: 16 },

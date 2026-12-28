@@ -4,11 +4,11 @@ import { audit } from "@/lib/auth/audit";
 import { evictAllCredentials } from "@/lib/auth/credentialCache";
 import { endAllSessions } from "@/lib/auth/sessions";
 import { revokeTokensWhere } from "@/lib/auth/tokens";
-import { activeOwnerCount, cleanName, deleteUser, getUser, patchUser, publicUser, type UserDoc } from "@/lib/auth/users";
+import { activeOwnerCount, cleanName, deleteUser, getUser, NAME_TAKEN, nameTaken, patchUser, publicUser, type UserDoc } from "@/lib/auth/users";
 import { keepName } from "@/lib/whoDidIt";
 
 /**
- * Change or remove a person (admin).
+ * Change or remove a person (admin). A person without that permission changes one thing: the name of their own account.
  *
  * >>> RULE: the last active owner cannot be demoted, disabled or removed. Without an owner nobody
  * could invite, promote or repair access again — and there is no way in from outside the app.
@@ -21,17 +21,24 @@ async function lastOwner(id: string): Promise<boolean> {
 }
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const p = await person(req, "admin");
+  const p = await person(req);
   if (p instanceof Response) return p;
   const { id } = await ctx.params;
-  const user = await getUser(id);
-  if (!user) return fail("no such person", 404);
   try {
     const body = await readJson<{ role?: unknown; disabled?: unknown; name?: unknown }>(req);
+    // >>> RULE: with anything else beside the name it is an owner's to decide, and nobody hears here who has an account.
+    const denied = p.userId === id && Object.keys(body ?? {}).join() === "name" ? null : await person(req, "admin");
+    if (denied instanceof Response) return denied;
+    const user = await getUser(id);
+    if (!user) return fail("no such person", 404);
     const patch: Partial<UserDoc> = {};
     if (body.role === "owner" || body.role === "member") patch.role = body.role;
     if (typeof body.disabled === "boolean") patch.disabled = body.disabled;
-    if (typeof body.name === "string" && cleanName(body.name)) patch.name = cleanName(body.name);
+    if (typeof body.name === "string") {
+      patch.name = cleanName(body.name);
+      if (!patch.name) return fail("Enter a name.");
+      if (nameTaken(patch.name)) return fail(NAME_TAKEN);
+    }
     if (!Object.keys(patch).length) return fail("nothing to change");
 
     const losesOwner = (patch.role === "member" && user.role === "owner") || (patch.disabled === true && !user.disabled);

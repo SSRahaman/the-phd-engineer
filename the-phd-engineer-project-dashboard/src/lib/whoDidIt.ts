@@ -1,6 +1,6 @@
 import "server-only";
 import type { Principal } from "./auth/principal";
-import { getUser, userIdFor, type User, type UserDoc } from "./auth/users";
+import { cleanName, getUser, userIdFor, type User, type UserDoc } from "./auth/users";
 import { authRequired } from "./runtime";
 import { getDocStore } from "./store";
 import { AUDIT, SETTINGS, USERS } from "./store/collections";
@@ -61,7 +61,7 @@ async function nameOf(id: string): Promise<string | null> {
 
 async function readName(docs: DocStore, id: string): Promise<string | null> {
   const name = (await getUser(id))?.name ?? (await docs.get<Former>(SETTINGS, FORMER))?.people[id]?.name;
-  return name?.split("@")[0].trim() || null;
+  return cleanName(name) || null;   // one from before release 5 can have an address in it
 }
 
 const FORMER = "formerPeople";
