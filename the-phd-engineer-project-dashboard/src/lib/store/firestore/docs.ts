@@ -2,7 +2,7 @@ import "server-only";
 import { FieldPath, Timestamp, type CollectionReference, type DocumentData, type DocumentReference, type Query } from "@google-cloud/firestore";
 import { loadConfig } from "../../config";
 import {
-  MAX_QUERYABLE_STRING, applyDocQuery, assertDocId, checkQuery, cleanDoc, compareDocValues, compareStrings, effectiveOrder, parseColl,
+  MAX_QUERYABLE_STRING, applyDocQuery, assertDocId, checkQuery, cleanDoc, compareDocValues, compareStrings, effectiveOrder, holding, parseColl,
   type DocData, type DocQuery, type DocRow, type DocStore, type DocValue,
 } from "../docs";
 import { collectionPrefix, docCollection, firestore } from "./client";
@@ -404,6 +404,18 @@ export class FirestoreDocStore implements DocStore {
     // recorded only once the fallback has ANSWERED — a status 9 that is not about an index fails there too, and is thrown
     recordMissingIndex(c, q, refused);
     return rows as DocRow<T>[];
+  }
+
+  /** Equal values only, so no index can be missing (`query` says when one is). */
+  async count(coll: string, values: Record<string, DocValue>): Promise<number> {
+    const q = holding(values);
+    checkQuery(q);
+    const c = this.coll(coll);
+    // Such a field is not in the document under its own name: only a look inside tells.
+    if (!Object.keys(values).every(isNativeName)) return (await this.query(coll, q)).length;
+    let query: Query = c.ref;
+    for (const [field, value] of Object.entries(values)) query = query.where(field, "==", Object.is(value, -0) ? 0 : value);
+    return this.guard(`count ${c.label}`, async () => (await query.count().get()).data().count);
   }
 
   async increment(coll: string, id: string, field: string, by = 1): Promise<number> {

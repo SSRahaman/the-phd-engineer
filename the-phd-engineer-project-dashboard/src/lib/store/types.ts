@@ -605,6 +605,25 @@ export interface TrashEntry extends Signed {
 /** What a call of Claude's can add (`McpTool.adds`). "feedback" is a note on a card, "drive" a folder there. */
 export type AddedKind = "project" | "board" | "card" | "feedback" | "log" | "sop" | "memory" | "roadmap" | "doc" | "folder" | "drive" | "connection";
 
+/** How much is in a project that a person or Claude put there. A project that was just created has none of it. */
+export interface ContentCounts {
+  /** On all its boards, the finished ones too. */
+  cards: number;
+  notes: number;
+  /** Steps of the SOP that are not standard ones. */
+  steps: number;
+  /** Notes of the memory. A removed one does not count. */
+  memory: number;
+  roadmap: number;
+  files: number;
+  /** Pages of the documentation, without the pictures. */
+  pages: number;
+  /** Those that were last saved in the dashboard. No repository may have them. */
+  ownPages: number;
+  /** What was written about the project itself: description, setup guide, both philosophies, cheat sheets. */
+  texts: number;
+}
+
 /*
   >>> RULE: a method that changes one row by its id answers null when that row is not there, also when somebody
   deleted it while the change was on its way. The route then answers 404 (#card1435). Deleting what is gone is no error.
@@ -640,6 +659,8 @@ export interface DataStore {
   setAppAccount(projectId: string, app: string, pair: AppAccount | null): Promise<Project | null>;
   /** Persist what the indexer computed (size, tech, dir tree, features, dep graph) — automation, not hand-edits. */
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
+  /** How much is in a project, in every app of it. Null when it is not there. `standardSteps` are the steps of a SOP that nobody wrote. */
+  countContents(id: string, standardSteps: ReadonlySet<string>): Promise<ContentCounts | null>;
   deleteProject(id: string, who?: DoneBy): Promise<void>;
 
   // project groups — a product/system of related projects that share services

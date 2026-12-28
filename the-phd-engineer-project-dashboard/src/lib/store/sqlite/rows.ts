@@ -1,6 +1,6 @@
 import { MissingRow, StaleDoc } from "../rows";
 import "server-only";
-import { assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
+import { assertTable, assertWhere, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 import { assertRowKey, colExpr, rowForStorage, uniqueFailed } from "../sqlShared";
 import { createRowTable, rowTableName, type SqliteDb, type SqlValue } from "./db";
 
@@ -69,10 +69,8 @@ export class SqliteRows implements RowDriver {
     return r ? SqliteRows.parse(r) : null;
   }
 
-  async find(table: string, where?: RowWhere, opts?: FindOpts) {
-    const db = await this.db();
-    if (where && Object.values(where).filter(Array.isArray).length > 1) throw new Error("find: at most one list filter per query");
-    if (!this.has(table)) return [];
+  /** The filter as the end of a statement, with the values that go into it. */
+  private static filter(table: string, where: RowWhere | undefined): { sql: string; params: SqlValue[] } {
     const conds: string[] = [];
     const params: SqlValue[] = [];
     for (const [column, want] of Object.entries(where ?? {}) as Array<[string, unknown]>) {
@@ -97,8 +95,15 @@ export class SqliteRows implements RowDriver {
         conds.push("0");                 // undefined, a boolean, an object: no stored value is ever equal to it
       }
     }
-    let sql = `SELECT data FROM ${rowTableName(table)}`;
-    if (conds.length) sql += ` WHERE ${conds.join(" AND ")}`;
+    return { sql: conds.length ? ` WHERE ${conds.join(" AND ")}` : "", params };
+  }
+
+  async find(table: string, where?: RowWhere, opts?: FindOpts) {
+    const db = await this.db();
+    assertWhere(where);
+    if (!this.has(table)) return [];
+    const { sql: filter, params } = SqliteRows.filter(table, where);
+    let sql = `SELECT data FROM ${rowTableName(table)}${filter}`;
     if (opts?.orderBy) sql += ` ORDER BY ${colExpr(opts.orderBy[0])} ${opts.orderBy[1] === "desc" ? "DESC" : "ASC"}, id ASC`;
     if (opts?.limit != null && opts.limit !== Infinity) {
       const n = Math.floor(Math.max(0, opts.limit));
@@ -186,9 +191,11 @@ export class SqliteRows implements RowDriver {
       }
     });
   }
-  async count(table: string) {
+  async count(table: string, where?: RowWhere) {
     const db = await this.db();
+    assertWhere(where);
     if (!this.has(table)) return 0;
-    return Number(db.get<{ n: number }>(`SELECT count(*) AS n FROM ${rowTableName(table)}`)?.n ?? 0);
+    const { sql, params } = SqliteRows.filter(table, where);
+    return Number(db.get<{ n: number }>(`SELECT count(*) AS n FROM ${rowTableName(table)}${sql}`, ...params)?.n ?? 0);
   }
 }

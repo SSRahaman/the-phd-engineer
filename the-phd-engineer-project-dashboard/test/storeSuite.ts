@@ -1117,6 +1117,46 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual((await store.listMemory(p.id)).map((m) => m.id), [own.id]);
   });
 
+  t("count says how many rows find gives, for every filter (#card1716)", async (_store, driver) => {
+    const lanes = Array.from({ length: 35 }, (_, i) => `lane${i}`);
+    await driver.write(lanes.flatMap((column_id, i) => [null, "sales_app"].map((app_ref, n): RowOp => ({ op: "insert", table: "cards", row: { id: `c${i}-${n}`, column_id, title: "A card", app_ref, position: i } }))));
+    const filters: Array<RowWhere | undefined> = [undefined, {}, { column_id: "lane3" }, { column_id: "gone" }, { column_id: "lane3", app_ref: "sales_app" }, { column_id: "lane3", app_ref: null },
+      { column_id: lanes }, { column_id: [...lanes, "lane1", "gone"], app_ref: "sales_app" }, { column_id: lanes, app_ref: null }, { column_id: [] }, { position: 2 }, { position: "2" }];
+    for (const where of filters) assert.equal(await driver.count("cards", where), (await driver.find("cards", where)).length, JSON.stringify(where));
+    assert.equal(await driver.count("cards", { column_id: lanes }), 70, "more lanes than one query of Firestore takes");
+    assert.equal(await driver.count("never_written", { a: 1 }), 0);
+    await assert.rejects(driver.count("cards", { column_id: ["lane1"], position: [1] }), /at most one list filter/);
+  });
+
+  t("the numbers of what a project holds: all its boards and apps, and only what somebody wrote (#card1716)", async (store, driver) => {
+    const p = await store.createProject({ name: "Bench", slug: "bench" }), other = await store.createProject({ name: "Other", slug: "other" });
+    const standard = new Set(["Read before you touch code."]), counts = () => store.countContents(p.id, standard);
+    for (const projectId of [p.id, other.id]) await store.addSopStep({ projectId, text: "Read before you touch code." });
+    assert.deepEqual(await counts(), { cards: 0, notes: 0, steps: 0, memory: 0, roadmap: 0, files: 0, pages: 0, ownPages: 0, texts: 0 }, "a new project has a board, its lanes and the standard steps");
+
+    const boards = [(await store.listBoards(p.id))[0], await store.createBoard({ projectId: p.id, title: "Second" })];
+    for (const [i, b] of boards.entries()) for (const lane of await store.listColumns(b.id)) await store.createCard({ columnId: lane.id, title: "A card", ...(i && { appRef: "sales_app" }) });
+    await store.createCard({ columnId: (await store.listColumns((await store.listBoards(other.id))[0].id))[0].id, title: "Not ours" });
+    await store.createNote({ projectId: p.id, title: "Plan", content: "x" });
+    await store.addSopStep({ projectId: p.id, text: "Ask before a migration.", appRef: "sales_app" });
+    const [, removed] = await Promise.all(["one", "two"].map((content) => store.addMemory({ projectId: p.id, content, author: "ai" })));
+    await store.deleteMemory(removed.id);
+    await store.addRoadmapItem({ projectId: p.id, title: "Later" });
+    await store.setCheatsheet({ projectId: p.id, library: "serde", content: "# serde" });
+    await store.updateProject(p.id, { aiPhilosophy: "Small steps.", setupGuide: "" });
+    await driver.writeAll("project_assets", ["a", "b"].map((id) => ({ id, project_id: p.id, name: `${id}.png`, folder: "Images", app_ref: null })));
+    const page = (title: string, more = {}) => store.createDoc({ projectId: p.id, title, kind: "user", content: "text", ...more });
+    await page("From the repository", { syncPath: "user documentation/one.md", sourceTime: ISO });
+    await page("Its picture", { syncPath: "user documentation/screen shots/one.png", imageHash: "a".repeat(64), sourceTime: ISO });
+    await page("Written here", { appRef: "sales_app" });
+    // As the releases of the first week stored a page: without the columns that came later.
+    await driver.writeAll("project_docs", [{ id: "old", project_id: p.id, kind: "dev", title: "Old", content: "text", app_ref: null, updated_at: ISO }]);
+    assert.deepEqual(await counts(), { cards: 10, notes: 1, steps: 1, memory: 1, roadmap: 1, files: 2, pages: 3, ownPages: 2, texts: 2 });
+    await store.reviveMemory(removed.id);
+    assert.equal((await counts())?.memory, 2, "a note that came back counts again");
+    assert.equal(await store.countContents("nope", standard), null, "no such project");
+  });
+
   t("a list of pages holds everything but their text, in the order of the full list", async (store) => {
     const p = await store.createProject({ name: "Book", slug: "book" });
     const add = (title: string, kind: "dev" | "user", more = {}) => store.createDoc({ projectId: p.id, title, kind, content: `text of ${title}`, ...more });

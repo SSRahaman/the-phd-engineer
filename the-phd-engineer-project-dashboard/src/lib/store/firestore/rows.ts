@@ -4,7 +4,7 @@ import { FieldPath, FieldValue, Timestamp, type CollectionReference, type Docume
 import { loadConfig } from "../../config";
 import { firestore, collectionPrefix, tableCollection } from "./client";
 import { KeptRows } from "./kept";
-import { applyFindOpts, assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
+import { applyFindOpts, assertTable, assertWhere, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 
 /**
  * Firestore row driver — one collection per table (`<prefix>_<table>`), one document per row,
@@ -112,6 +112,9 @@ const cell = (v: unknown): string | number | null => {
   if (typeof v === "number" || typeof v === "string") return v;
   return JSON.stringify(v);
 };
+/** `q` for the rows whose `column` is any of `values`: one query for each 30, because Firestore takes no more in one. */
+const anyOf = (q: Query, column: string, values: readonly (string | number)[]): Query[] =>
+  Array.from({ length: Math.ceil(values.length / IN_LIMIT) }, (_, i) => q.where(column, "in", values.slice(i * IN_LIMIT, (i + 1) * IN_LIMIT)));
 const sizeOf = (data: DocumentData): number =>
   Object.entries(data).reduce((n, [k, v]) => n + Buffer.byteLength(k) + 2 + (typeof v === "string" ? Buffer.byteLength(v) : Buffer.isBuffer(v) ? v.length : 9), 32);
 
@@ -214,9 +217,8 @@ export class FirestoreRows implements RowDriver {
   async find(table: string, where?: RowWhere, opts?: FindOpts) {
     const coll = this.coll(table);
     const entries = Object.entries(where ?? {});
-    const lists = entries.filter(([, v]) => Array.isArray(v)) as Array<[string, readonly (string | number)[]]>;
-    if (lists.length > 1) throw new Error("find: at most one list filter per query");
-    const list = lists[0];
+    assertWhere(where);
+    const list = entries.find((e): e is [string, readonly (string | number)[]] => Array.isArray(e[1]));
     if (list && !list[1].length) return [];
     if (opts?.keep && opts.only && list && entries.length === 1 && list[0] === KEPT[table]) {
       try { return pickColumns(await this.keptRows(table, opts.only).find(list[1].map(String)), opts); }
@@ -253,10 +255,7 @@ export class FirestoreRows implements RowDriver {
           for (const s of await this.db.getAll(...keys.slice(i, i + 200).map((k) => coll.doc(k)))) if (s.exists) docs.push({ ref: s.ref, data: s.data()! });
         }
       } else if (list) {
-        const values = [...new Set(list[1])];
-        const chunks: Query[] = [];
-        for (let i = 0; i < values.length; i += IN_LIMIT) chunks.push(base().where(list[0], "in", values.slice(i, i + IN_LIMIT)));
-        docs = (await Promise.all(chunks.map((q) => q.get()))).flatMap((s) => s.docs.map((d) => ({ ref: d.ref, data: d.data() })));
+        docs = (await Promise.all(anyOf(base(), list[0], [...new Set(list[1])]).map((q) => q.get()))).flatMap((s) => s.docs.map((d) => ({ ref: d.ref, data: d.data() })));
       } else {
         docs = await this.runOrdered(table, base, scalars.map(([c]) => c), nullsOnServer || !nulls.length ? opts : undefined);
       }
@@ -273,7 +272,7 @@ export class FirestoreRows implements RowDriver {
   private keptRows(table: string, only: readonly string[]): KeptRows {
     const key = `${table}:${only.join()}`, column = KEPT[table];
     const columns = [...new Set([...only, "id", column, "_blobs"])];
-    const inGroups = (groups: string[]) => Array.from({ length: Math.ceil(groups.length / IN_LIMIT) }, (_, i) => this.coll(table).where(column, "in", groups.slice(i * IN_LIMIT, (i + 1) * IN_LIMIT)));
+    const inGroups = (groups: string[]) => anyOf(this.coll(table), column, groups);
     // A read-only transaction is what makes several queries see one moment. It locks nothing.
     const atOneMoment = <T>(ask: (tx: Transaction) => Promise<T>) => this.db.runTransaction(ask, { readOnly: true });
     const answer = async (snaps: QuerySnapshot[]) => ({
@@ -507,8 +506,13 @@ export class FirestoreRows implements RowDriver {
     }
     try { await this.commit(prims); } catch (e) { throw explain(e, table); }
   }
-  async count(table: string) {
-    try { return (await this.coll(table).count().get()).data().count; }
+  async count(table: string, where?: RowWhere) {
+    assertWhere(where);
+    const entries = Object.entries(where ?? {}), list = entries.find((e): e is [string, readonly (string | number)[]] => Array.isArray(e[1]));
+    let q: Query = this.coll(table);
+    for (const [col, v] of entries) if (!Array.isArray(v)) q = q.where(col, "==", v);
+    const queries = list ? anyOf(q, list[0], [...new Set(list[1])]) : [q];
+    try { return (await Promise.all(queries.map((x) => x.count().get()))).reduce((n, c) => n + c.data().count, 0); }
     catch (e) { throw explain(e, table); }
   }
 }
