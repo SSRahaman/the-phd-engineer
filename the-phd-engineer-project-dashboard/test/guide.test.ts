@@ -13,6 +13,7 @@ const { renderMarkdown } = await import("../src/lib/markdown");
 const { buildTools } = await import("../src/app/api/mcp/tools");
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const files = (dir: string, ending: RegExp) => readdirSync(new URL(dir, import.meta.url), { recursive: true, encoding: "utf8" }).filter((f) => ending.test(f)).map((f) => dir + f);
 const all = guideMarkdown();
 
 test("every section has its own address and belongs to one unbroken group", () => {
@@ -44,7 +45,6 @@ test("every phd command in the Guide is one the agent has", () => {
 
 test("every button and tab that a guide says to choose or open is on a screen", () => {
   // GUIDE.md told people to tick "Install on every linked device" long after that box was gone.
-  const files = (dir: string, ending: RegExp) => readdirSync(new URL(dir, import.meta.url), { recursive: true, encoding: "utf8" }).filter((f) => ending.test(f)).map((f) => dir + f);
   const plain = (text: string) => text.replaceAll("&amp;", "&").replace(/&apos;|&rsquo;|’/g, "'").replace(/\s+/g, " ");
   const screens = plain(files("../src/", /\.tsx?$/).filter((f) => !f.endsWith("lib/guide.ts")).concat(files("../deploy/", /\.(sh|html|mjs|command)$/)).map(read).concat(GUIDE.map((s) => s.title)).join(" "));
   const elsewhere = new Set([
@@ -102,6 +102,13 @@ test("a section and the user page beside it have the same steps and the same com
     assert.ok(both.length > 3, `${file}: the lists are found`);
     for (const [heading, here] of both) assert.deepEqual(onPage.get(heading)!.slice(0, here.length), here, `${file}, ${heading}: each list has as many steps`);
   }
+});
+
+test("whoever types phd git account reads what three steps in place of the check mark mean", () => {
+  // In a folder that is not on GitHub yet the line shows how to get it there, and no check mark. A text that promises only the check mark leaves its reader there.
+  const pages = files("../../phd documentation/user documentation/", /^[^/]+\.md$/), texts = [...GUIDE.map((s) => [s.title, s.body]), ...pages.map((f) => [f, read(f)])].filter(([, text]) => /^ *phd git account \S+$/m.test(text));
+  assert.ok(texts.length > 5, "the texts are found");
+  for (const [name, text] of texts) assert.match(text, /three steps/, name);
 });
 
 test("the lines that give a service its own repository keep its passwords out of Git", () => {

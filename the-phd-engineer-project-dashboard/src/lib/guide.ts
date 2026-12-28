@@ -1317,7 +1317,7 @@ Only an owner can do this. The dashboard uses the account to show pull requests.
 
 **You should see** both login names in the table. The folder around the two, here **my-shop**, can stay without an address and without an account.
 
-Git sends the code from this computer, so tell it too.
+Git sends the code from this computer, so tell it too. Does Terminal also show a line with \`credential.helper\`? Type that line in the same folder. Then Git remembers the token, and Claude can send code too.
 
 1. Go into the folder of the Frappe app.
 
@@ -1343,7 +1343,9 @@ Git sends the code from this computer, so tell it too.
    phd git account demo-shop
    \`\`\`
 
-**You should see** a check mark and the name of the account, both times.
+**You should see** a check mark and the name of the account, both times. Does Terminal show three steps in place of the check mark? Then this folder is not on GitHub yet. Do them first.
+
+Linking has put new files into the folder of the mobile app, such as \`.phd.json\`. They tell your other computers which project the folder belongs to. [Several services in one folder](/guide?section=services) shows how to save and send them, under **The GitHub account on this computer**.
 
 ### 3. See what the Frappe app offers
 
