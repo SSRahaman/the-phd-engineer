@@ -50,7 +50,7 @@ const MOST: Record<string, number> = {
   "cards title": 300, "cards body": 40_000, "cards/[id] title": 300, "cards/[id] body": 40_000, "cards/[id] note": 40_000, "cards/[id]/feedback note": 40_000,
   "boards title": 200, "boards/[id] title": 200, "columns title": 120, "columns color": 40, "columns/[id] title": 120,
   "abbreviations key": 40, "abbreviations value": 2000, "projects/[id]/folders path": 120,
-  "drive/folder name": 120, "drive/[id] name": 160, "drive/doc name": 160 /* with its ".md" */, "drive/doc content": 500_000, "resources name": 80,
+  "drive/folder name": 160, "drive/[id] name": 160, "drive/doc name": 160 /* with its ".md" */, "drive/doc content": 500_000, "resources name": 80,
 };
 const NAMES = new Set(["app", "columnId", "boardId", "projectId", "lane", "toColumnId", "connectedId", "connectedApp", "forgeCredentialId", "frappeApp", "benchPath", "groupId", "groupAppRef", "brandColor", "assetId", "parentId", "id", "color", "vendor"]);
 /** Left out by the route with the body of the list: a card goes to its `columnId`, a note is no rework, and a document that is gone comes back as a new one. */

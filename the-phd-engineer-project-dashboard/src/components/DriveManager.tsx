@@ -73,7 +73,7 @@ function NodeIcon({ n, size }: { n: Node; size: number }) {
   if (isText(n)) return <FileText size={size} aria-hidden />;
   return <FileIcon size={size} aria-hidden />;
 }
-/** The longest name in the Drive, with its ending: the same for a new folder, a new file and another name. */
+/** The longest name in the Drive, with its ending: the same for a new folder, a new file and another name. One that is there can be longer (Keep both). */
 const NAME = 160;
 /** Its time is in the address: the browser keeps a file for a while, and gave the older one after a new version. */
 const address = (n: Node) => `/api/drive/${n.id}/raw?v=${encodeURIComponent(n.updatedAt)}`;
@@ -191,7 +191,7 @@ export function DriveManager() {
   }
 
   const nameOf = (n: Node) => renaming?.id === n.id ? (
-    <input autoFocus className="input input-sm" aria-label={`New name for ${n.name}`} value={renaming.name} maxLength={NAME} readOnly={renaming.busy}
+    <input autoFocus className="input input-sm" aria-label={`New name for ${n.name}`} value={renaming.name} maxLength={Math.max(NAME, n.name.length)} readOnly={renaming.busy}
       onChange={(e) => setRenaming({ id: n.id, name: e.target.value })} onBlur={() => void rename(n)}
       onKeyDown={(e) => { if (e.key === "Enter") void rename(n); if (e.key === "Escape") setRenaming(null); }} />
   ) : null;
