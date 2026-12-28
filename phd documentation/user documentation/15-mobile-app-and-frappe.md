@@ -351,6 +351,7 @@ Claude follows this rule in the Frappe app, and tells you before something must 
 | `Invalid client_id parameter value` | The person does not have the role under **Allowed Roles** of the OAuth Client, or the Client ID in the app is another one |
 | `Mismatching redirect URI` | The address in the app and the one under **Redirect URIs** must be the same, letter for letter. The field is empty, or it has two addresses. Write one |
 | `You are not permitted to access this resource` | The app asked without a token. Tell Claude: "Send the token of the person with every call" |
+| `Insufficient Permission`, although the person has signed in | Their role may not make or see this kind of record yet. Tell Claude in the folder of the Frappe app, with your role: "People with the role Customer Shop make orders in the mobile app, and each of them sees only their own. Give the role the rights for that" |
 | It works for an hour, and then every call is refused with `401` | The token has ended. Tell Claude: "Get a new token with the refresh token when the old one has ended" |
 | An error with the word `CORS`, only in the browser | The site does not allow the address of that page yet. See the end of [step 4](#4-let-a-phone-reach-the-bench) |
 | **Functions and DocTypes** says that no computer has sent this list yet | Type `phd index` in the folder of the bench |

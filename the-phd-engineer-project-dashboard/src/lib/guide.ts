@@ -1457,6 +1457,8 @@ Now let Claude build the sign-in. Copy this into Claude Code in the folder of th
 
 **Does the page say "Invalid client_id parameter value"?** Then the person does not have the role under **Allowed Roles**. If you leave that field empty, only people who may open the desk of Frappe can sign in.
 
+**Does the sign-in work, but the app cannot make or show an order?** Then the role may not do that yet. Tell Claude in the folder of the Frappe app, with your role: "People with the role Customer Shop make orders in the mobile app, and each of them sees only their own. Give the role the rights for that."
+
 ### 6. One wish, a card on each side
 
 "The customer chooses the day of the delivery" needs a change in both apps. Write one card for each, because each side has its own board and goes live on its own day.
