@@ -317,7 +317,7 @@ test("a refusal because the dashboard has another folder for the project, or non
     const r = await runCli(["docs", "sync"], { env: box.env, cwd: repo });
     refusal.times = 0;
     assert.equal(r.code, 1, r.stdout);
-    assert.match(r.stdout + r.stderr, /the dashboard does not know this folder for the project — run `phd link` in it\n/);
+    assert.ok((r.stdout + r.stderr).includes(`the dashboard does not know the folder ${repo} for the project — run \`phd link\` in it\n`), r.stderr);
     assert.doesNotMatch(r.stdout + r.stderr, /phd login|sign in/);
   }
 });

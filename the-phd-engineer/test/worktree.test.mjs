@@ -388,6 +388,18 @@ test("a session in a worktree that lies beside its app in apps works on that app
   }
 });
 
+test("on a computer that never linked the project phd docs sync names the folder where phd link helps, from a worktree and from an app of a bench too (#card1717)", async () => {
+  const pc = await computer([{ id: "p_shop", ref: "proj1", name: "Shop" }, { id: "p_bench", ref: "proj2", name: "Shop bench", framework: "frappe" }]), { env, fake } = pc;
+  const own = makeRepo(path.join(pc.box.root, "shop"), env, { "README.md": "# Shop\n", ".phd.json": pc.linkFile("p_shop") }), tree = pc.worktree(own, "fix");
+  const bench = makeRepo(path.join(pc.box.root, "shop-bench"), env, { ".gitignore": "/apps/\n", ".phd.json": pc.linkFile("p_bench"), "sites/apps.txt": "frappe\nhr_tools\n" }), hr = app(bench, env, "hr_tools");
+  const said = async (cwd) => { const r = await runCli(["docs", "sync"], { env, cwd }); assert.equal(r.code, 1, r.stdout); return r.stdout + r.stderr; };
+  // the answer of the dashboard while it has no folder of this computer for the project (docs/sync/route.ts there)
+  fake.failNext.push({ match: /docs\/sync/, status: 403, times: 99, body: { error: "Link the project on this device." } });
+  assert.ok((await said(own)).includes(`the dashboard does not know the folder ${own} for the project — run \`phd link\` in it`));
+  assert.ok((await said(hr)).includes(`the dashboard does not know the folder ${bench} for the project — run \`phd link\` in it`), "phd link in the app has nothing to do");
+  assert.ok((await said(tree)).includes(`This is a second working copy (git worktree) of ${own}, and the pages of the project come from there.`));
+});
+
 test("a folder with several services: a worktree of a service, of a submodule and of the folder itself", async () => {
   const pc = await computer([["p_shop", "Shop"], ["p_site", "Website"], ["p_back", "Backend"]].map(([id, name], i) => ({ id, ref: `proj${i + 1}`, name }))), { env } = pc;
   const files = (project) => ({ "README.md": "# Made up\n", ".phd.json": pc.linkFile(project) });
