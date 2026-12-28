@@ -1,0 +1,70 @@
+/**
+ * How a folder lets go of its project: the way back from `tieFolder` (lib/commands/link.mjs), for `phd unlink` and `phd link --unlink` (#card1716).
+ *
+ * >>> RULE: nothing of the person's own is touched: no code, no page with a text in it, no line of theirs in CLAUDE.md, no Git repository, also
+ * not one that phd made. `.gitignore` and `.ignore` stay as well, because in a bench they keep passwords out of Git. Never through a link.
+ *
+ * >>> RULE: first the dashboard (`leaveDevices`), then the disk (`clearFolder`), and there `.phd.json` goes last. By it the next run finds a
+ * folder where this one was cut off.
+ */
+import { accessSync, constants } from "node:fs";
+import path from "node:path";
+import { ApiError, isGone } from "./api.mjs";
+import { betweenSyncs, forgetContext, removeEmptyDocs } from "./documentation.mjs";
+import { isWorktreeOf } from "./git.mjs";
+import { sameFolder } from "./masterRepo.mjs";
+import { activeLink, knownLinks, LINK_FILE, ownKeys, removeLink } from "./project.mjs";
+import { fileState, whyNot } from "./safeFiles.mjs";
+import { hasSop, importedIn, removeImport, removeSop, SOP_REL } from "./sop.mjs";
+import { readState, updateState } from "./state.mjs";
+
+/** What phd wrote into this folder and takes out again, in the words of the plan. Only reads. */
+export const written = (root) => [
+  ownKeys(root) ? `the project in ${LINK_FILE}` : LINK_FILE,
+  hasSop(root) && SOP_REL,
+  ...importedIn(root).map(({ rel, rest }) => (rest ? `the lines of phd in ${rel}` : rel)),
+  removeEmptyDocs(root, { look: true }) && "the empty folders of phd documentation",
+].filter(Boolean);
+
+/** Why phd cannot take the link out of this folder, or null. Asked before the dashboard hears anything, or only half of it would be done. */
+export function whyLocked(root) {
+  const file = path.join(root, LINK_FILE), state = fileState(file, root);
+  if (state !== "file" && state !== "absent") return `its ${LINK_FILE} ${whyNot(file, root)}, and phd never changes one. Delete it by hand`;
+  try { accessSync(root, constants.W_OK); return null; } catch { return "phd may not change anything in this folder. It belongs to another user of this computer, or it is locked"; }
+}
+
+/**
+ * The other folder on this computer that has the same project: the one around it, or a second clone. It has the place in Devices then.
+ * A second working copy (`git worktree`) never gets it from its own repository. `leaving`: the folders that go in the same run.
+ */
+export async function heirOf({ cfg, env, root, projectId }, leaving = []) {
+  const above = activeLink(path.dirname(root), cfg).link;
+  if (above?.project === projectId) return above.root;
+  for (const l of knownLinks(readState(env), cfg)) {
+    if (l.projectId === projectId && ![root, ...leaving].some((dir) => sameFolder(dir, l.root)) && !await isWorktreeOf(l.root, root)) return l.root;
+  }
+  return null;
+}
+
+/** The folder leaves Devices, or gives its place to `heir`. Nothing is there to leave when the dashboard does not know this computer, or has no such project any more. */
+export async function leaveDevices({ api, cfg, env, root, projectId, heir }) {
+  if (cfg.deviceId) {
+    try { await api.post("/api/agent/link", { deviceId: cfg.deviceId, projectId, path: heir }, { repeat: true }); }
+    catch (e) { if (!isGone(e) && !(e instanceof ApiError && e.status === 404 && /unknown device/i.test(e.body?.error ?? ""))) throw e; }
+  }
+  // Cut off here, the folder is still linked. So the next session or `phd link --all` tells the dashboard of it again.
+  updateState((s) => { if (s.links?.[root]) s.links[root].posted = false; }, env);
+}
+
+/** Everything of `written` goes, and what this computer remembers of the folder. */
+export async function clearFolder({ cfg, env, root, projectId, heir }) {
+  await betweenSyncs({ cfg, env, root, projectId }, () => { removeSop(root); removeImport(root); removeEmptyDocs(root); removeLink(root); });
+  forgetContext(cfg, projectId, root, env);
+  updateState((s) => {
+    if (s.links) delete s.links[root];
+    const known = s.projects[projectId];
+    if (!heir || !known) { delete s.projects[projectId]; return; }
+    delete known.sop?.[root];
+    for (const sent of ["gitPushedAt", "indexedAt", "told"]) delete known[sent];      // it was about this folder, and the other one sends its own
+  }, env);
+}

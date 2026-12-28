@@ -77,9 +77,9 @@ export async function linkAll({ check, yes }, ctx) {
  * >>> RULE: one run at a time on this computer. Two windows at once made half of the projects each, and a group each: the product stayed
  * divided, and the next run called that done. What a run leaves that was killed is taken over at once (lib/lock.mjs).
  */
-async function alone(env, work) {
+async function alone(env, work, command = "phd link --all") {
   const lock = tryLock(path.join(lockDir(env), "link-all.lock"));
-  if (!lock) throw new Fail("phd link --all is at work in another window already. Nothing was changed here", { fix: "wait until it is done, then run phd link --all again. It does what is left" });
+  if (!lock) throw new Fail("phd link --all or phd unlink is at work in another window already. Nothing was changed here", { fix: `wait until it is done, then run ${command} again. It does what is left` });
   const beat = setInterval(() => lock.touch(), 30_000);
   beat.unref();
   try { await work(); } finally { clearInterval(beat); lock.release(); }
@@ -507,3 +507,6 @@ function finish(seen, plan, { order, done, troubles, ended, cfg, env }) {
   for (const [what, how] of next.filter(Boolean)) say(`    ${what.padEnd(wide)}   ${how}`);
   say("");
 }
+
+// `phd unlink` shows the same list, with the same words (lib/commands/unlink.mjs).
+export { alone, listed, nameOf, said, shown, table, terminalWidth, wrapped };

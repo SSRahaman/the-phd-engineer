@@ -55,10 +55,13 @@ export function writeSop(root, markdown) {
   return true;
 }
 
-/** Take the file away again, and `.phd` when nothing else is in it. For an app that got the rules of its bench by mistake: `bench update` stops at a file that is not committed (#card1657). */
+/** Is `.phd/SOP.md` here the one that phd wrote? Not a link, and not a text that somebody put in its place: the first line tells. */
+export const hasSop = (root) => fileState(path.join(root, SOP_REL), root) === "file" && /^<!-- Managed by the PhD Engineer dashboard\b/.test(read(path.join(root, SOP_REL)) ?? "");
+
+/** Take the file away again, and `.phd` when nothing else is in it: for a folder that is unlinked, and for an app that got the rules of its bench by mistake (#card1657). */
 export function removeSop(root) {
   const file = path.join(root, SOP_REL);
-  if (fileState(file, root) !== "file") return;      // never through a link
+  if (!hasSop(root)) return;
   rmSync(file, { force: true });
   try { rmdirSync(path.dirname(file)); } catch { /* something of the person's is in it */ }
 }
@@ -130,19 +133,26 @@ export function ensureImport(root) {
   return { file, changed: true };
 }
 
-/** Take the managed block out of the project's memory file(s); delete a CLAUDE.md that held nothing else. */
-export function removeImport(root) {
-  let removed = false;
-  for (const file of [path.join(root, "CLAUDE.md"), path.join(root, ".claude", "CLAUDE.md")]) {
+/** The memory files with the managed block, and `rest`: what is left of each without it. "" when phd made the file alone. */
+export function importedIn(root) {
+  const found = [];
+  for (const rel of ["CLAUDE.md", path.join(".claude", "CLAUDE.md")]) {
+    const file = path.join(root, rel);
     if (fileState(file, root) !== "file") continue;     // never rewrite or delete through a link
     const cur = read(file);
     const m = cur === null ? null : BLOCK_RE.exec(cur);
     if (!m) continue;
-    const next = (cur.slice(0, m.index).replace(/\n+$/, "\n") + cur.slice(m.index + m[0].length)).replace(/^\n+$/, "");
-    if (next.trim() === "") rmSync(file, { force: true }); else writeAtomic(file, next);
-    removed = true;
+    const rest = cur.slice(0, m.index).replace(/\n+$/, "\n") + cur.slice(m.index + m[0].length);
+    found.push({ file, rel, rest: rest.trim() === "" ? "" : rest });
   }
-  return removed;
+  return found;
+}
+
+/** Take the managed block out of the project's memory file(s); delete a CLAUDE.md that held nothing else. */
+export function removeImport(root) {
+  const found = importedIn(root);
+  for (const { file, rest } of found) if (rest) writeAtomic(file, rest); else rmSync(file, { force: true });
+  return found.length > 0;
 }
 
 /**

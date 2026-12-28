@@ -1315,7 +1315,7 @@ test("two windows at the same time, or a plan that has grown old, make no second
   assert.equal((await run(["--all", "--check"], top)).code, 0);
   let r = await run(["--all", "--yes"], top);
   assert.equal(r.code, 1, r.stdout);
-  assert.match(r.stderr, /phd link --all is at work in another window already\. Nothing was changed here\n +fix: wait until it is done, then run phd link --all again\. It does what is left/);
+  assert.match(r.stderr, /phd link --all or phd unlink is at work in another window already\. Nothing was changed here\n +fix: wait until it is done, then run phd link --all again\. It does what is left/);
   assert.deepEqual(writes(fake), []);
   assert.deepEqual(photo(top), before);
   first.release();

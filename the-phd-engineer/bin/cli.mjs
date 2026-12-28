@@ -104,6 +104,9 @@ async function main() {
                                       tie this folder to a project (writes .phd.json — commit it)
     phd link --all [--check] [--yes]  the same for a folder with several services, or a Frappe bench,
                                       in one go. It shows the plan and asks first (--check only shows it)
+    phd unlink ["<folder>" …] [--check]
+                                      take out what was linked by mistake. It asks what happens with the project,
+                                      and your files stay as they are
     phd index [--app <frappe app>]    send the code index (+ Rust / Frappe facets, and what your own
                                       Frappe apps offer: their functions and DocTypes)
     phd context show [--json]          read the last project context, even offline
@@ -157,6 +160,7 @@ async function main() {
       case "status": return await (await import("../lib/commands/status.mjs")).status(rest, ctx);
       case "doctor": return await (await import("../lib/commands/status.mjs")).doctor(rest, ctx);
       case "link": return await (await import("../lib/commands/link.mjs")).link(rest, ctx);
+      case "unlink": return await (await import("../lib/commands/unlink.mjs")).unlink(rest, ctx);
       case "index": return await (await import("../lib/commands/push.mjs")).index(rest, ctx);
       case "context": case "docs": return await (await import("../lib/commands/docs.mjs")).docs(rest, ctx);
       case "git":

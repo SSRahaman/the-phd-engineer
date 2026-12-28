@@ -81,8 +81,17 @@ export function writeLink(root, { project, url }) {
   return { file, written: true };
 }
 
+/** What a person added to `.phd.json` beside the two keys of phd. Null: nothing. */
+export function ownKeys(root) {
+  const { project: _p, url: _u, ...rest } = parseJson(readOwnFile(path.join(root, LINK_FILE), root) ?? "") ?? {};
+  return Object.keys(rest).length ? rest : null;
+}
+
+/** Take the link away. Keys that a person added stay, in a file that links nothing. Never through a link: `whyLocked` (lib/unlink.mjs) says that first. */
 export function removeLink(root) {
-  try { unlinkSync(path.join(root, LINK_FILE)); return true; } catch { return false; }
+  const file = path.join(root, LINK_FILE), rest = ownKeys(root);
+  if (fileState(file, root) !== "file") return;
+  if (rest) writeFileSync(file, JSON.stringify(rest, null, 2) + "\n"); else unlinkSync(file);
 }
 
 /**
