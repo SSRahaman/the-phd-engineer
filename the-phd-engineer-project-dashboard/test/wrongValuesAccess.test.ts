@@ -5,7 +5,7 @@
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-const { ask, at, documents, DONE, everything, refuses, SAVED, store } = await import("./wrongWorld");
+const { ask, at, DONE, everything, refuses, SAVED, store } = await import("./wrongWorld");
 const { createInvite, listInvites } = await import("../src/lib/auth/invites");
 const { startSession } = await import("../src/lib/auth/sessions");
 const { findTokenByRaw, mintToken } = await import("../src/lib/auth/tokens");
@@ -35,6 +35,16 @@ globalThis.fetch = (async (url: string | URL | Request) => {
 }) as typeof fetch;
 after(() => { globalThis.fetch = realFetch; });
 
+/** Everything that is stored, as soon as it rests: the audit trail is written after the answer, and a real database takes a moment. */
+async function atRest(): Promise<string> {
+  for (let was = await everything(); ;) {
+    await new Promise((r) => setTimeout(r, 25));
+    const now = await everything();
+    if (now === was) return now;
+    was = now;
+  }
+}
+
 /** The code that a computer shows in the terminal, and the secret one that it asks with. */
 const waiting = async (scope: unknown = "read write") => (await oauth.startDeviceFlow({ clientName: "phd on laptop", scope, origin: "https://phd.example.com", ip: null })) as { user_code: string; device_code: string };
 before(async () => {
@@ -44,6 +54,7 @@ before(async () => {
   for (let i = 0; i < 2; i++) await startSession(at.bob, new Request("https://phd.example.com/login"));
   await mintToken({ kind: "oauth_refresh", name: "An app", userId: at.bob, scopes: ["read"], clientId: app.client.id, family: "fam_bob" });
   Object.assign(at, { client: app.client.id, invitation: code, invite: invite.id, account: account.id, code: (await waiting()).user_code });
+  await atRest();
 });
 
 const LONG = "n".repeat(81), TOO_LONG = /^The name is too long: 81 characters, and 80 is the most\. Nothing was saved\.$/;
@@ -107,23 +118,23 @@ test("what is not there is not deleted: an invitation and a Git account answer 4
     ["access/invites/[id]", invite.id, ["mia@example.com", "0".repeat(40)], "This invitation is not there any more. It was used or revoked. Nothing was deleted."],
     ["settings/forge/[id]", other, ["no-such-account"], "This account is not saved any more. Nothing was deleted."],
   ] as const) {
-    const was = await everything();
+    const was = await atRest();
     for (const no of wrong) assert.deepEqual(say(await ask("DELETE", route, no, undefined)), [404, gone]);
-    assert.equal(await everything(), was);
+    assert.equal(await atRest(), was);
     assert.deepEqual(say(await ask("DELETE", route, id, undefined)), [200, ""]);
-    const without = await everything();
+    const without = await atRest();
     assert.deepEqual(say(await ask("DELETE", route, id, undefined)), [404, gone]);
-    assert.equal(await everything(), without);
+    assert.equal(await atRest(), without);
   }
   assert.deepEqual((await listInvites()).map((i) => i.email), ["eve@example.com"], "the other invitation still waits");
 });
 
 test("a member who ends an app for everybody is refused, and it is not ended for the member alone", async () => {
-  const { DELETE } = await import("../src/app/api/access/clients/[clientId]/route"), was = await everything();
+  const { DELETE } = await import("../src/app/api/access/clients/[clientId]/route"), was = await atRest();
   const bob = signPrincipal({ kind: "user", userId: at.bob, name: "Bob", email: "bob@example.com", role: "member", scopes: scopesForRole("member"), tokenId: null, deviceId: null });
   const r = await DELETE(new Request(`https://phd.example.com/api/access/clients/${at.client}?all=1`, { method: "DELETE", headers: { [PRINCIPAL_HEADER]: bob } }), { params: Promise.resolve({ clientId: at.client }) });
   assert.equal(r.status, 403);
-  assert.equal(await everything(), was);
+  assert.equal(await atRest(), was);
 });
 
 test("a name of 80 characters is kept whole everywhere, also one of pictures, and a refused one before it is no try", async () => {
@@ -160,7 +171,7 @@ test("a permission that nobody knows is no permission, and what programs send by
 });
 
 test("a program that asks for a permission nobody knows is refused where it asks: consent, its answer, a new computer", async () => {
-  const query = { ...CONSENT, client_id: at.client, scope: "readonly", approve: undefined }, was = JSON.stringify(await documents());
+  const query = { ...CONSENT, client_id: at.client, scope: "readonly", approve: undefined }, was = await atRest();
   const shown = await oauth.readAuthorizeRequest(query);
   assert.ok(!shown.ok);
   assert.equal(shown.message, "The app asked for a permission that this dashboard does not have. It can ask for read or write.");
@@ -177,7 +188,7 @@ test("a program that asks for a permission nobody knows is refused where it asks
     const r = await raw(body);
     assert.deepEqual([r.status, await r.json()], [400, { error: "invalid_request", error_description: "The request cannot be read. Nothing was done." }]);
   }
-  assert.equal(JSON.stringify(await documents()), was);
+  assert.equal(await atRest(), was);
   for (const body of ["", "{}"]) assert.equal((await oauth.describeDeviceRequest((await (await raw(body)).json()).user_code))!.scope.join(), "read,write");
 });
 
