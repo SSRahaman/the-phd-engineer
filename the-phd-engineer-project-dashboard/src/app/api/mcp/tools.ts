@@ -869,7 +869,7 @@ export function buildTools(via: Via): McpTool[] {
       description: "Write the project's cheatsheet for one library: the methods that matter, for the exact version in use. Replaces the cheatsheet for that library, so pass the `textVersion` of the one you began with: if it has changed since, nothing is saved and you get the present text to put your change into.",
       destructive: true,
       inputSchema: schema({
-        projectId: PROJECT, library: s.text("the library's name", 120), content: s.text("the cheatsheet (markdown)", 40_000), version: s.text("the version of the library it is written for; leave out to keep the one that is there", 120),
+        projectId: PROJECT, library: s.text("the library's name", 214), content: s.text("the cheatsheet (markdown)", 40_000), version: s.text("the version of the library it is written for; leave out to keep the one that is there", 120),
         textVersion: s.str("needed when that library has a cheatsheet already: the textVersion that came with it (phd_list_cheatsheets)"),
       }, ["projectId", "library", "content"]),
       run: async (a) => {
