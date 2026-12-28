@@ -1,6 +1,7 @@
 /** What `phd` tells of the functions and DocTypes that a Frappe app offers (#card1670). */
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
+import { symlinkSync } from "node:fs";
 import path from "node:path";
 import { loneApp } from "../lib/index/frappe.mjs";
 import { readFrappeApi } from "../lib/index/frappeApi.mjs";
@@ -220,6 +221,15 @@ test("the commits that go along show that the work of another computer was pulle
   writeTree(dir, { "not_in_git/shop_api/api.py": FN("two") });
   const none = await readFrappeApi(path.join(dir, "not_in_git"), "shop_api");
   assert.deepEqual([none.commits, none.commitAt], [[], null], "the commits of the repository around it are not its own");
+});
+
+test("two copies of an app on one computer can be told apart, and nothing says where they are", async () => {
+  const box = sandbox(), [one, two] = ["frappe-bench", "second-bench"].map((name) => makeRepo(path.join(box.root, name, "shop_api"), box.env, HOOKS)), link = path.join(box.root, "link");
+  symlinkSync(one, link);
+  const [a, b, c] = await Promise.all([one, two, link].map(async (dir) => (await readFrappeApi(dir, "shop_api")).folder));
+  assert.match(a, /^[0-9a-f]{12}$/);
+  assert.notEqual(b, a);
+  assert.equal(c, a, "one folder, however it is reached");
 });
 
 test("phd index sends the list of an app that is linked without a bench", async () => {

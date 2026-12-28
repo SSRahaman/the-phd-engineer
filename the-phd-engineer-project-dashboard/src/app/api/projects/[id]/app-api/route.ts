@@ -20,7 +20,7 @@ export async function GET(req: Request, ctx: Ctx) {
 }
 
 /**
- * A computer sends what one app offers. Body: `{ deviceId?, data: { app, branch, commitAt, commits, functions, docTypes, left } }`, as
+ * A computer sends what one app offers. Body: `{ deviceId?, data: { app, branch, commitAt, commits, folder, functions, docTypes, left } }`, as
  * the agent's `lib/index/frappeApi.mjs` makes it. The projects that are connected to the app hear what changed.
  * Or `{ app, apart: true }`: the app has a project of its own now, and its lists leave this one.
  * → `{ ok, kept?, from? }`: `kept` when the list of the computer `from` stays, because it has something that is not here yet.
@@ -38,7 +38,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     if (b.data?.apart === true) await dropAppApi(project, sent.app);
     else {
       const newer = await saveAppApi(project, sent, device);
-      if (newer) return json({ ok: true, kept: true, from: newer.deviceName });
+      if (newer) return json({ ok: true, kept: true, from: newer.deviceId === device.deviceId ? "another folder on this computer" : newer.deviceName });
     }
     publish({ area: "index", projectId: id, entityId: "app-api", action: "sync", by: device.deviceName });
     return json({ ok: true });

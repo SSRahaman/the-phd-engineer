@@ -299,6 +299,15 @@ test("a commit of a computer whose clock runs years ahead does not hold the list
   finally { mock.timers.reset(); }
 });
 
+test("two copies of an app on one computer do not call each other's work gone, and the person reads that it is the other folder", async () => {
+  const folder = "aaaaaaaaaaaa", second = "bbbbbbbbbbbb";
+  await put(bench, list([fn("a"), fn("b")], [], { ...on(9, "c2", "c1"), folder }));
+  const behind = await put(bench, list([fn("a")], [], { ...on(8, "c1"), folder: second }));
+  assert.deepEqual([behind.kept, behind.from, await log(phone)], [true, "another folder on this computer", []]);
+  assert.equal((await put(bench, list([fn("a")], [], { ...on(9, "c2", "c1"), folder }))).kept, undefined, "where it was, it may go");
+  assert.match((await log(phone))[0], /`shop_api\.api\.b` is gone/);
+});
+
 test("a computer that has not pulled, where the list is the same, is not told to pull and does not count as the newest", async () => {
   await put(bench, list([fn("a")], [], on(9, "c2", "c1")), { device: OFFICE });
   assert.equal((await put(bench, list([fn("a")], [], on(8, "c1")))).kept, undefined);

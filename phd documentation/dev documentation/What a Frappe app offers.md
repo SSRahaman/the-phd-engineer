@@ -41,12 +41,14 @@ On one branch, two computers can have different code. `phd` sends its last 50 co
 
 | The computer that sends | What happens |
 | --- | --- |
-| Is the one that sent the last list | Its list is taken |
+| Is the one that sent the last list, from the same folder | Its list is taken |
 | Has the last commit of the other computer, and newer ones | Its list is taken. What is missing in it was removed |
 | Is on the same commit, or has newer ones without that of the other computer | Its list is taken when nothing is missing in it. Else the other one stays, for a day at most |
 | Has an older commit | The other one stays |
 
 Without this rule each commit of one person told the phone app that the new function of the other one is gone. The day is there for work that was never pushed from a computer that nobody uses any more. A commit from the future counts as one of now (`notAfterNow`), or a computer with a wrong clock would hold its list until that day comes. When a list is not taken, `phd index` says which computer has more, and what to do.
+
+A second copy of the app on one computer, for example in another bench, counts like another computer. `folder` tells the two apart: a short hash of the path, and never the path. Without it the phone app heard after each answer of Claude in one bench that a function is gone, and after each answer in the other one that it is new.
 
 The page, and Claude when it names no app, start with the project's own app. When that one offers nothing yet, they start with an app of the bench that does, and Claude reads which other apps there are.
 

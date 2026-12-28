@@ -51,7 +51,7 @@ const text = (v: unknown, max: number): string => { const s = typeof v === "stri
 /** Only what looks like a name in Python or in Frappe. Without a space at its ends, a sign of Markdown or a second line. */
 const named = (v: unknown, form: RegExp): string => (typeof v === "string" && form.test(v) ? v : "");
 const APP = /^[a-z][a-z0-9_]{0,99}$/i, ADDRESS = /^[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*){1,30}$/u, ARG = /^(?:\*\*)?[\p{L}_][\p{L}\p{N}_]{0,99}$/u;
-const DOCTYPE = /^[\p{L}][\p{L}\p{N}_ .&()/-]{0,139}$/u, FIELD = /^[A-Za-z_]\w{0,139}$/, METHOD = /^[A-Za-z_][\w.]{0,59}$/, COMMIT = /^[0-9a-f]{7,64}$/;
+const DOCTYPE = /^[\p{L}][\p{L}\p{N}_ .&()/-]{0,139}$/u, FIELD = /^[A-Za-z_]\w{0,139}$/, METHOD = /^[A-Za-z_][\w.]{0,59}$/, HASH = /^[0-9a-f]{7,64}$/;
 
 /** `"sk_live_1"` → `"…"`, `""` stays. The agent did this already; a text that did not come from it is taken out here. */
 const defaultOf = (v: unknown): string => cut(text(typeof v === "string" ? v.slice(0, 2000).replace(/(["'])(?:\\[^]|(?!\1)[^\\])*(?:\1|\\?$)/g, (t) => (t === '""' || t === "''" ? '""' : '"…"')) : v, 200), 60);
@@ -106,7 +106,7 @@ function fitted(list: List): List {
 }
 
 /** What a computer sent, cleaned. Null when it names no app, or one that is Frappe's own. */
-export function cleanAppApi(data: unknown): (List & { commitAt: string | null; commits: string[] }) | null {
+export function cleanAppApi(data: unknown): (List & Pick<Listed, "commitAt" | "folder"> & { commits: string[] }) | null {
   const d = rec(data), app = named(d.app, APP), left = rec(d.left);
   if (!app || isCoreApp(app)) return null;
   const list = fitted({
@@ -114,11 +114,11 @@ export function cleanAppApi(data: unknown): (List & { commitAt: string | null; c
     functions: inOrder(arr(d.functions).slice(0, MAX.functions).map(functionOf)), docTypes: inOrder(arr(d.docTypes).slice(0, MAX.docTypes).map(docTypeOf)),
     left: { functions: count(left.functions), docTypes: count(left.docTypes) },
   });
-  return { ...list, commitAt: notAfterNow(isoOrNull(d.commitAt)), commits: arr(d.commits).slice(0, MAX.commits).map((c) => named(c, COMMIT)).filter(Boolean) };
+  return { ...list, commitAt: notAfterNow(isoOrNull(d.commitAt)), commits: arr(d.commits).slice(0, MAX.commits).map((c) => named(c, HASH)).filter(Boolean), folder: named(d.folder, HASH) || null };
 }
 
-/** `id`: where the list is. `hash`: of what is in it. `commit`: the last one on the computer that sent it. */
-type Listed = ApiEntry & { id: string; hash: string; commit: string | null };
+/** `id`: where the list is. `hash`: of what is in it. `commit`: the last one on the computer that sent it. `folder`: which copy of the app it read there. */
+type Listed = ApiEntry & { id: string; hash: string; commit: string | null; folder: string | null };
 interface Lists { lists: Listed[]; revision?: string }
 
 const same = (a: { app: string; branch: string | null }) => (b: { app: string; branch: string | null }) => a.app === b.app && a.branch === b.branch;
@@ -132,15 +132,17 @@ const same = (a: { app: string; branch: string | null }) => (b: { app: string; b
  * (`pulled`). Else it has not run `git pull`, or the work here is not committed yet, and the others would hear that functions are
  * gone which are all there. From an older commit it is not taken at all. A newer one is, a day after the last news from here
  * (`HOLD_MS`): the work can have stayed on a computer that nobody uses any more.
+ * >>> WHY the folder counts as well: with two copies of an app on one computer, each answer of Claude in one of them told the
+ * others that a function is gone, and each answer in the other one that it is new.
  */
 export async function saveAppApi(project: Project, sent: NonNullable<ReturnType<typeof cleanAppApi>>, by: Omit<FacetStamp, "at">): Promise<ApiEntry | null> {
-  const docs = await getDocStore(), coll = projectFacets(project.id), { commitAt, commits, ...list } = sent;
+  const docs = await getDocStore(), coll = projectFacets(project.id), { commitAt, commits, folder, ...list } = sent;
   const hash = createHash("sha256").update(JSON.stringify(list)).digest("hex"), id = `api.${randomUUID()}`, of = same(list);
   const entry: Listed = {
     app: list.app, branch: list.branch, functions: list.functions.length, docTypes: list.docTypes.length, left: list.left,
-    commitAt, deviceId: by.deviceId, deviceName: by.deviceName, at: new Date().toISOString(), id, hash, commit: commits[0] ?? null,
+    commitAt, deviceId: by.deviceId, deviceName: by.deviceName, at: new Date().toISOString(), id, hash, commit: commits[0] ?? null, folder,
   };
-  const pulled = (l: Listed) => l.deviceId === by.deviceId || !l.commit || !commits.length || commits.slice(1).includes(l.commit);
+  const pulled = (l: Listed) => (l.deviceId === by.deviceId && l.folder === folder) || !l.commit || !commits.length || commits.slice(1).includes(l.commit);
   const older = (l: Listed) => !pulled(l) && !!commitAt && !!l.commitAt && commitAt < l.commitAt;
   // The same list again, as after most answers: only who sent it last, and from which commit.
   const row = await changeDoc<Lists>(docs, coll, LISTS, (now) => {

@@ -12,6 +12,7 @@
  * >>> `lib/push.mjs` loads this file only where there is an app to read: the map's engine is not needed for any other project.
  */
 import { createHash } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import { listFiles, readBytes } from "../codemap/files.mjs";
 import { cut, looksTokenShaped, scrubLiterals } from "../codemap/engine/index.mjs";
 import { doctypeOf } from "../codemap/extract/doctype.mjs";
@@ -30,6 +31,7 @@ const VERBS = new Set(["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS
 /** What Frappe takes as the name of a DocType, and the signs that some older apps have in one. The dashboard has the same rule. */
 const DOCTYPE_NAME = /^\p{L}[\p{L}\p{N}_ .&()/-]{0,139}$/u;
 
+const shortHash = (s, length) => createHash("sha256").update(s).digest("hex").slice(0, length);
 const byName = (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 const oneLine = (s) => s.replace(/\s+/g, " ").trim();
 
@@ -142,11 +144,12 @@ async function lastCommits(dir) {
  * `mark` stands for the files as they are now (their names, sizes and times) and for the last commit. Null when it is the one in
  * `seen`: then no file was opened, and that is all that an answer of Claude costs where nobody touched the app.
  * >>> WHY the commit: it changes no file. The dashboard would go on thinking that another computer has the newer code.
+ * `folder` stands for this copy of the app, without its path: the dashboard tells two copies on one computer apart by it.
  */
 export async function readFrappeApi(dir, name, { branch = null, seen = null } = {}) {
   const [{ files }, { commits, commitAt }] = await Promise.all([listFiles(dir), lastCommits(dir)]), functions = [], docTypes = new Map();
   const read = files.filter((f) => f.rel.startsWith(`${name}/`) && (f.lang === "python" || f.lang === "json"));
-  const mark = createHash("sha256").update(JSON.stringify([VERSION, branch, commits[0] ?? null, read.map((f) => [f.rel, f.size, f.mtimeMs])])).digest("hex").slice(0, 24);
+  const mark = shortHash(JSON.stringify([VERSION, branch, commits[0] ?? null, read.map((f) => [f.rel, f.size, f.mtimeMs])]), 24);
   if (mark === seen) return null;
   for (const f of read) {
     const bytes = readBytes(f.abs);
@@ -156,7 +159,7 @@ export async function readFrappeApi(dir, name, { branch = null, seen = null } = 
   }
   const all = { functions: functions.sort(byName), docTypes: [...docTypes.values()].sort(byName) };
   return {
-    mark, branch, commitAt, commits, functions: all.functions.slice(0, API_LIMITS.functions), docTypes: all.docTypes.slice(0, API_LIMITS.docTypes),
+    mark, branch, commitAt, commits, folder: shortHash(await realpath(dir), 12), functions: all.functions.slice(0, API_LIMITS.functions), docTypes: all.docTypes.slice(0, API_LIMITS.docTypes),
     left: { functions: Math.max(0, all.functions.length - API_LIMITS.functions), docTypes: Math.max(0, all.docTypes.length - API_LIMITS.docTypes) },
   };
 }
