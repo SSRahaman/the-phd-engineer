@@ -9,7 +9,7 @@ import { reportClaudeFiles } from "../claudeFiles.mjs";
 import { b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, knownLinks, rememberLink } from "../project.mjs";
 import { liveLine, plural } from "../progress.mjs";
-import { pushGit, pushIndex } from "../push.mjs";
+import { linkedApp, pushGit, pushIndex } from "../push.mjs";
 import { findTranscript, syncSession, transcriptsForRoot, waitingSessions } from "../sessions.mjs";
 import { readState } from "../state.mjs";
 import { linked, signedIn, withDevice } from "./context.mjs";
@@ -29,7 +29,7 @@ export async function index(argv, ctx) {
   say(`    ${plural(i.features.length, "feature")} · ${i.libraries.length} libraries · ${i.depGraph.edges.length} dependency edges from ${i.depGraph.sourceFiles} source files`);
   if (r.rust) say(`    Rust: ${r.rust.crates.length} crate${r.rust.crates.length === 1 ? "" : "s"}${r.rust.toolchain ? ` · toolchain ${r.rust.toolchain}` : ""}${r.rust.edition ? ` · edition ${r.rust.edition}` : ""} · ${r.rust.dependencies.length} dependencies`);
   if (r.frappe) say(`    Frappe bench: ${plural(r.frappe.apps.length, "app")} (${r.frappe.apps.filter((a) => a.core).length} core, read-only) · ${plural(r.frappe.sites.length, "site")}${r.app ? ` · indexed app: ${r.app}` : ""}`);
-  for (const name of r.linked) say(warn(`    ${name}: a link to a folder somewhere else, so it is not in the index. Move the folder itself into apps, then run phd index again`));
+  for (const name of r.linked) say(warn(`    ${linkedApp(name)}`));
   for (const a of r.apis) {
     if (a.failed) { say(warn(`    ${a.app}: what it offers was not sent (${printable(a.failed)})${a.refused ? "" : ". The next answer of Claude in this folder sends it, or run phd index again"}`)); continue; }
     if (a.kept) { say(warn(`    ${a.app}: the dashboard keeps the list from ${printable(a.from ?? "another computer")}, which has something that is missing here. Get the newest code (git pull) or commit your change, then run phd index again`)); continue; }

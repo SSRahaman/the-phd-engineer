@@ -6,7 +6,7 @@
  * shows about the code — tree, tech, crates, branch, changed files — was computed HERE and sent
  * with the device's id and name, so it can say "as of 3 min ago, from Work laptop".
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -19,6 +19,7 @@ import { benchContext, isAppName, isCoreApp, loneApp, scanBench } from "./index/
 import { cacheDir } from "./paths.mjs";
 import { Fail, printable } from "./log.mjs";
 import { findLink, LINK_FILE, placeOf } from "./project.mjs";
+import { listed } from "./services.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
 const who = (cfg) => ({ deviceId: cfg.deviceId, deviceName: cfg.deviceName });
@@ -80,6 +81,25 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   if (bench && own) repos.sort((a, b) => Number(b.app === own) - Number(a.app === own));
   stamp(env, projectId, "gitPushedAt");
   return { at, repos, kept: answer?.kept ? `The dashboard keeps its report of the whole bench. Run phd git in ${ctx?.bench ?? "the folder of the bench"}` : null };
+}
+
+const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
+/** An app that `bench get-app --soft-link` put into `apps/`: the walk follows no link. */
+export const linkedApp = (name) => `${name}: a link to a folder somewhere else, so it is not in the index. Move the folder itself into apps, then run phd index again`;
+
+/**
+ * Why the app that a person or Claude named cannot be indexed, or null.
+ * >>> RULE (#card1797): a name that is no app is refused before anything is sent. "shpo" indexed the whole bench, and that took the
+ * place of the index of the shop. Only a name that was given now: the project app that this computer remembers can be gone, and then
+ * the index falls back (`indexTarget`), or the hooks would stop.
+ */
+async function notAnApp(app, root, facet) {
+  const name = printable(app);
+  if (!facet) return (await loneApp(root))?.name === app ? null : `${printable(root)} is not a Frappe bench, so it has no app "${name}". Nothing was sent. Leave the app out to index the whole folder`;
+  if (facet.apps.some((a) => a.name === app)) return null;
+  if (isAppName(app) && isLink(path.join(root, "apps", app))) return linkedApp(name);
+  const names = [...ownApps(facet), ...facet.apps.filter((a) => a.core).map((a) => a.name)];
+  return `There is no app "${name}" in this bench, so nothing was sent. ${names.length ? `Its apps are ${listed(names, 12)}` : "It has no app yet"}`;
 }
 
 /** Which folder `phd index` walks: the project folder, or — in a bench (`facet`) — the app that IS the project. */
@@ -172,6 +192,8 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   if (place !== root) throw new Fail(`This is a second working copy (git worktree) of ${printable(place)}, and the code index of the project comes from there. Merge this branch, then run phd index there.`);
   const id = encodeURIComponent(projectId), sent = [];
   const facet = await scanBench(root);
+  const wrong = app ? await notAnApp(app, root, facet) : null;
+  if (wrong) throw new Fail(wrong);
   if (facet) {
     // The bench goes first: the answer names the project app of now, and that app is what is walked.
     await pushBench({ api, cfg, env, root, projectId, facet, timeoutMs });
