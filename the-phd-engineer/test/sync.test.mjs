@@ -358,6 +358,30 @@ for (const [k, name] of ["Café", "দোকান"].entries()) test(`a folder w
   assert.match(await phd("status"), /sessions    3 on this machine, 3 fully uploaded/);
 });
 
+test("a session by its id: the copy that lies where Claude Code looks, not the one that an older phd pull left under the other name", { skip: process.platform !== "darwin" && "only the disk of a Mac opens one folder under both spellings" }, async () => {
+  const root = path.join(box.root, "দোকান".normalize("NFD"), "shop"), given = root.normalize("NFC"), away = "/Users/alex/elsewhere/shop";
+  makeRepo(root, box.env, { ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
+  const older = path.join(box.claudeDir, "projects", root.replace(/[^A-Za-z0-9]/g, "-")), left = (id, cwd) => writeFileSync(path.join(older, `${id}.jsonl`), line(0, { cwd, sessionId: id }));
+  mkdirSync(older, { recursive: true });
+  assert.ok(path.basename(older) < encodeCwd(root), "the old copy is the first one that the disk names");
+  // one began here. The other came from another computer: with an older phd, then again with this one, and it went on
+  const { file } = writeTranscript(box.claudeDir, { cwd: given, count: 3 }), pulled = localTranscriptPath(box.env, root, SESSION_B);
+  left(SESSION_A, given); left(SESSION_B, away);
+  writeFileSync(pulled, [0, 1, 2].map((i) => line(i, { cwd: away, sessionId: SESSION_B })).join(""));
+  updateState((s) => { s.sessions[SESSION_B] = { file: pulled, pulledCwd: root }; }, box.env);
+  assert.deepEqual([SESSION_A, SESSION_B].map((id) => findTranscript(box.env, id).file), [file, pulled]);
+
+  const phd = (...args) => runCli(["sync", ...args], { env: { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }, cwd: root });
+  await phd();
+  assert.deepEqual((await Promise.all([SESSION_A, SESSION_B].map((id) => phd("--session", id)))).map((r) => [r.code, /up to date/.test(r.stdout)]), [[0, true], [0, true]]);
+  assert.match((await phd()).stdout, /2 sessions checked · 0 B uploaded\n/, "and phd sync keeps to that copy");
+
+  // copies in two folders are another thing, and no name says which one goes on: the first, as before
+  const id = "99999999-0000-4000-8000-000000000003", first = path.join(path.dirname(writeTranscript(box.claudeDir, { cwd: "/work/app", count: 1 }).file), `${id}.jsonl`);
+  writeTranscript(box.claudeDir, { cwd: "/work/shop", sessionId: id }); writeFileSync(first, line(0, { cwd: "/work/shop", sessionId: id }));
+  assert.equal(findTranscript(box.env, id).file, first);
+});
+
 test("a folder without such a letter: the disk is not asked how it spells the name", () => {
   const { native } = fs.realpathSync;
   let asked = 0;
