@@ -15,6 +15,7 @@ import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
 import { startHere } from "./ui/startHere";
+import { useFocusBack } from "./ui/useFocusBack";
 import { anyFailed, getJson, useFetched } from "./ui/useFetched";
 
 /*
@@ -59,6 +60,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
   const appConns = useFetched<{ connections: AppConn[] }>(`/api/projects/${project.id}/connections`);
   const services = useServices(project.id, project.groupId ? "group" : null);
   const [form, setForm] = useState<typeof EMPTY | null>(null);
+  const [panel, openButton, closing] = useFocusBack();
   const [busy, setBusy] = useState(false);
 
   const picked = projects.data?.find((p) => p.id === form?.pick) ?? null;
@@ -71,6 +73,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
     .map((p) => ({ value: p.id, label: p.framework ? `${p.name} (${frameworkLabel(p.framework)})` : p.name }));
 
   function reloadAll() { groups.reload(); appConns.reload(); services.reload(); }
+  function close() { closing(); setForm(null); }
 
   async function connect() {
     if (!form || !picked) return;
@@ -98,7 +101,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
     const lost = more.find((reply) => !reply.ok);
     if (lost) toast(refusal(form.apps.length ? "The projects are connected, but not every app of the bench." : "The projects are connected, but what they share was not saved.", lost), "error");
     setBusy(false);
-    setForm(null);
+    close();
     reloadAll();
   }
   async function disconnect(m: ServiceRow) {
@@ -126,12 +129,12 @@ export function ConnectionsPanel({ project, onUpdate }: {
   // Nothing can be connected before all three are here: the form offers the projects that are not connected yet.
   const known = !!(groups.data && projects.data && appConns.data);
   return (
-    <section className="panel" aria-labelledby="connections-title">
+    <section ref={panel} className="panel" aria-labelledby="connections-title">
       <header className="panel-header">
         <h2 id="connections-title" className="section-title">Connected projects</h2>
         <span className="cluster">
           {current && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void leave()}>Leave group</button>}
-          {!form && known && <button type="button" className="btn btn-sm" onClick={() => setForm(EMPTY)}><Plus size={13} aria-hidden /> Connect a project</button>}
+          {!form && known && <button ref={openButton} type="button" className="btn btn-sm" onClick={() => setForm(EMPTY)}><Plus size={13} aria-hidden /> Connect a project</button>}
         </span>
       </header>
       <div className="stack">
@@ -187,7 +190,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
             </Field>
             <div className="cluster">
               <button type="submit" className="btn btn-primary" disabled={busy || !form.pick || !!appsFailed}>Connect</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
+              <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
             </div>
           </form>
         )}

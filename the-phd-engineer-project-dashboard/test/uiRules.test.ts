@@ -209,6 +209,13 @@ test("a screen asks the server through the helpers, which notice that the sign-i
   assert.equal(said(500), failure("The project was not deleted.", { ok: false, status: 500, data: null, error: null }));
 });
 
+test("what goes away as it is pressed hands the keyboard on: a form in the page, the choice between two texts (#card1677)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, f), "utf8"), forms = FILES.filter((f) => read(f).includes("ref={startHere}"));
+  assert.ok(forms.length >= 2, "the forms that connect a project");
+  for (const f of forms) assert.match(read(f), /= useFocusBack\(\);/, `${f}: its button has the focus again when the form closes`);
+  assert.equal(read("src/components/Unsaved.tsx").match(/onClick=\{goes\(on(Keep|Use)\)\}/g)?.length, 2);
+});
+
 test("what Claude writes to a project comes into the open list by itself (#card1675)", () => {
   for (const [tab, area] of [["ActivityTab", "log"], ["MemoryTab", "memory"]]) {
     const code = readFileSync(new URL(`../src/components/project/${tab}.tsx`, import.meta.url), "utf8");

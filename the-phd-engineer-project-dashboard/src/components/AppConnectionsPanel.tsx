@@ -12,6 +12,7 @@ import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
 import { startHere } from "./ui/startHere";
+import { useFocusBack } from "./ui/useFocusBack";
 import { anyFailed, useFetched } from "./ui/useFetched";
 
 /*
@@ -40,6 +41,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
   const conns = useFetched<{ connections: Conn[] }>(`/api/projects/${projectId}/connections?app=${encodeURIComponent(app)}`);
   const projects = useFetched<Proj[]>("/api/projects");
   const [form, setForm] = useState<typeof EMPTY | null>(null);
+  const [panel, openButton, closing] = useFocusBack();
   const [busy, setBusy] = useState(false);
 
   const picked = projects.data?.find((p) => p.id === form?.pick) ?? null;
@@ -48,6 +50,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
   // An app cannot connect to itself, so this bench's own app is never on offer.
   const offered = (farApps ?? []).filter((a) => !(picked?.id === projectId && a === app));
 
+  function close() { closing(); setForm(null); }
   async function connect() {
     if (!form || !picked) return;
     if (toBench && offered.length > 0 && form.apps.length === 0) { toast(`Choose which apps of ${picked.name} this connects to.`, "warning"); return; }
@@ -64,7 +67,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
     setBusy(false);
     if (failed.length > 0) toast(failed.join(" "), failed.length === targets.length ? "error" : "warning");
     if (failed.length === targets.length) return;
-    setForm(null);
+    close();
     conns.reload();
   }
   async function remove(c: Conn) {
@@ -84,10 +87,10 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
   const failed = anyFailed(conns, projects);
 
   return (
-    <section className="panel" aria-labelledby="app-connections-title">
+    <section ref={panel} className="panel" aria-labelledby="app-connections-title">
       <header className="panel-header">
         <h2 id="app-connections-title" className="section-title">Connections of {app}</h2>
-        {!form && <button type="button" className="btn btn-sm" disabled={!projects.data} onClick={() => setForm(EMPTY)}><Plus size={13} aria-hidden /> Connect a project</button>}
+        {!form && <button ref={openButton} type="button" className="btn btn-sm" disabled={!projects.data} onClick={() => setForm(EMPTY)}><Plus size={13} aria-hidden /> Connect a project</button>}
       </header>
       <div className="stack">
         {conns.data === undefined && <Spinner label="Loading connections" />}
@@ -132,7 +135,7 @@ export function AppConnectionsPanel({ projectId, app }: { projectId: string; app
             </Field>
             <div className="cluster">
               <button type="submit" className="btn btn-primary" disabled={busy || !form.pick || !!appsFailed}>Connect</button>
-              <button type="button" className="btn" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
+              <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>
             </div>
           </form>
         )}

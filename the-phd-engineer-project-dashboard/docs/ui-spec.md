@@ -408,7 +408,8 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   has the focus again afterwards, or the next control of its row or list when it is gone (`ui/keepFocus.ts`).
 - A question that is answered gives the focus back to its button (`ConfirmButton`), and **All notes** to the note that was open.
   An editor that closes gives it back to the button that opened it (`ui/useFocusBack.ts`): the texts of a card, the pages in Docs,
-  the text of a group and the words of a connection (**Connected projects**).
+  the text of a group, the words of a connection and the form **Connect a project** (**Connected projects**). The choice between two
+  texts (`OtherText`) hands on to the field below it.
 - Overlays trap focus and restore it on close; Esc closes. An element with `tabindex="-1"` (a listbox
   option, an unselected tab) is not a Tab stop and is not counted as one by the trap.
 - Loading inside a page that is open: keep the previous content and show a small `Spinner` in the
