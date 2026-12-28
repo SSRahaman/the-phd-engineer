@@ -3,6 +3,69 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
+## 28 Dec 2026 — the open cards, fourth release: services, Git accounts, pictures in every guide, agent 0.3.7 (live since 05:37)
+
+**Live:** commit `b52ad444`, revision `phd-engineer-00061-xub`, agent **0.3.7**. To go back: `phd-engineer-00059-yaz`, and reload open tabs. The release before reads all that this one writes: over one set of data it answered 791 requests, and this one 819 over data of the older one, also after edits, a restore from the Bin and a backup. It shows no account for a single app of a bench, and keeps it.
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card1610 | `phd link --all` links every service of a master folder, or a whole Frappe bench. It shows its plan and asks once. What it leaves out has a name and a reason | `Linking a folder.md`, `docs/designs/services.md`, `../the-phd-engineer/lib/services.mjs`, `../the-phd-engineer/test/linkAll.test.mjs` |
+| #card1611 | One table of the services of a product and of the apps of a bench: folder, repository, GitHub account, branch, open cards. Each app can have an account of its own, saved together with its repository | `Table of services.md`, `src/lib/services.ts`, `src/lib/appAccounts.ts`, `forgeRepo` in `src/lib/forgeAuth.ts` |
+| #card1612 | `phd git account` shows and sets which account Git uses in one folder. A hook tells Claude, and asks the person, before a push that would go out as another one | `Git accounts.md`, `../the-phd-engineer/lib/gitAccount.mjs` |
+| #card1607, #card1608 | Every section of the Guide and every user page shows its screens. `npm run pictures` takes them all from the build, with made-up data. A test fails when a section or page has none | `Guide.md`, `scripts/guide-pictures/`, `test/guidePictures.test.ts` |
+| #card1609 | A guide for a Frappe bench with all its apps, and one for a master folder with several services, each tried on a real bench | Guide sections `frappe`, `services` and `code`, user pages 13 and 14 |
+| #card1656 | The passwords of a bench stay out of Git: `sites`, `archived` and every other folder of its own. A bench that has a repository already is checked, and the way to close it is shown | `Linking a folder.md`, `../the-phd-engineer/lib/masterRepo.mjs` |
+| #card1657 | One app of a bench never takes the place of the bench: not its folder on **Devices**, not its code index, not its Git state. The same for a clone or a worktree of an app, also with an older `phd` | `src/lib/benchReports.ts`, `Linking a folder.md`, `test/benchReports.test.ts` |
+| #card1666 | A project that is one Frappe app is one place: SOP, Memory, Notes, Roadmap and Prompt show what Claude gets. Until now a rule that Claude had written did not show on the page, and one that a person wrote there could stay unread | `src/lib/appScope.ts`, `Frappe app memory.md`, `test/oneApp.test.ts` |
+| #card1667 | A Django project with a folder `apps` is no longer taken for a bench. Three things say what a bench is, and every command asks in one place | `isBench` in `../the-phd-engineer/lib/index/frappe.mjs`, `Linking a folder.md` |
+| #card1658, #card1659 | In an app of a bench Claude gets the memory of that app and hears of every open card. The page of a bench shows its real sites and its own apps | `Frappe app memory.md`, `src/lib/boardWork.ts` |
+| #card1660 | The editor of a card reads Markdown as the page does, so a card that Claude wrote keeps its lists, tables and check boxes | `Markdown.md`, `editorHtml` in `src/lib/markdown.ts`, `test/editorHtml.test.ts` |
+| #card1663 | A click on a picture opens it large, in Docs, shared pages, notes and cards | `withLarge` in `src/components/MarkdownViewer.tsx` |
+| #card1664 | What is deleted for good takes its files along, also after a stop in the middle. While a large deletion goes on, **Restore** is refused with a sentence. An entry whose deletion or restore stopped in the middle is not deleted for good for 24 hours, because it alone holds the rest | `Deleting for good.md`, `purge` in `src/lib/store/rowStore.ts`, `test/binSuite.ts` |
+| #card1655, #card1661, #card1662, #card1665 | About fifty small faults: a move of a card without a connection, the Bin that says **Emptying**, uploads above 32 MB, two people who change one stored file at once, the names of technologies, lists that opened under a resting mouse, words for each event in **Audit**, one word for one thing (*account*, *owner*, *token*) | `docs/ui-spec.md`, `Lost connection.md`, `src/lib/jsonObject.ts`, `test/auditWords.test.ts` |
+| #card1672 | Faults that show only when all parts are used together. A removed computer that can still come in with a token is named, with the way to revoke it, and an owner sees and revokes the tokens of every person under **Access → People → Sign-ins**. The Guide has five steps for a lost computer, because **Remove** signs out `phd` and not the browser there. A service keeps its sessions, its code index and its Git account apart from the folder around it. A renamed project gives its first name free. Words in angle brackets stay on a card | `keyThatStays` in `src/lib/devices.ts`, `isApart` in `../the-phd-engineer/lib/push.mjs`, `transcriptsForRoot` in `../the-phd-engineer/lib/sessions.mjs`, `src/lib/sanitize.ts`, `test/angleBrackets.test.ts` |
+
+One repository is one project, and a bench is one project too, with an account for each of its apps: **ADR-024** in `ARCHITECTURE.md`.
+
+**Rules that hold from now on**
+
+- `textScope` (`src/lib/appScope.ts`) alone says where the rules, notes and prompts of a project or an app lie. No route and no tool compares app names beside it.
+- `isBench` in the agent alone says what a bench is.
+- A choice made in the dashboard counts for the folder it was made for. A repository inside a linked folder is a new service until it has a project of its own (`ofProject` in `../the-phd-engineer/lib/commands/gitAccount.mjs`).
+- A screen asks the server through `send`, `sendFile`, `getJson` or `request`, never with its own `fetch` (rule `own-fetch`): only these know that the sign-in has ended or that the line is dead.
+- `forgeRepo` alone says which repository and which account a call is about. Nobody reads `forgeCredentialId` from a project beside it.
+- A JSON file in the bucket that several people write is changed with `changeJsonObject` (`src/lib/jsonObject.ts`), never read and written in two steps.
+- A new screen comes with its picture: name it in the text, describe it in `scripts/guide-pictures/shots/`, run `npm run pictures`, look at it.
+- A folder belongs to one project on one computer (`linkDevicePath`).
+- The `.phd.json` on the disk says which project a folder belongs to, not what a computer remembers: the memory knows nothing of a fresh clone or of another dashboard.
+- A text of a card, a note or a rule is stored as it was typed when it is Markdown, and cleaned when it is HTML. It is shown only through `renderRich` or `editorHtml`, which escape it.
+- A project leaves the server only through `servedProject`, also behind a short name such as `#proj7`.
+- The folder in which a person ran `phd link` keeps the place of the project on that computer. The folder of a session does not take it from the repository's own folder (`takesBack` in `../the-phd-engineer/lib/documentation.mjs`).
+
+**Checked before the release**
+
+- The whole suite at that commit: agent 924 pass; dashboard 2,265 pass in memory and on SQLite, 2,380 on PostgreSQL 19 with one failure. That test took for granted that two calls look at a third one within ten turns of the event loop, and a database on a busy computer was slower.
+  It waits for the event now (`ade88e1e`, only the test) and passes on all three, also with a database that is slowed down on purpose. Types clean, lint 0 errors.
+- Four fresh readers looked for faults that show only when all parts are used together. Four others tried to refute each finding and each repair, and all four said: safe to join.
+- Every section of the Guide at 1,200 pixels in light and at 390 in dark: 54 pictures, 265 steps, nothing too wide, no broken picture. All 189 picture files were taken again from the build of that commit, and none changed.
+- A real Frappe bench in Docker: linking, accounts, passwords, a new app, a removed site, an update of `phd` from 0.3.6.
+- The candidate on the real data: the pages signed out, the tables of all projects, two made-up services and a made-up bench, a walk through a test project, the kept lists after each change against the plain ones, uploads with the release before and this one on one database, two computers with one skill, the packed `phd`
+  byte for byte. It answers as fast as the release before. After the traffic moved: the same on the live address, an update of `phd` with the command on **Connect** on an older and on a new computer, and no error in the log.
+
+**Known and not fixed.** A second name of GitHub in the settings of SSH without a domain (`git@work:…`) and `url.insteadOf` do not find their project in `phd link --all`; the person types the number. Apps that are links
+(`bench get-app --soft-link`) are missing on the Frappe page, in Git and in the index. Pull requests of a bench's own repository, when it has another name than its folder, go to the project app. When the newest report of an app comes from a copy, the
+row shows the address of the copy. **Set as project app** moves no account. A `phd` before 0.3.7 empties the bench's folder on **Devices** with `phd link --unlink` in an app, and needs `phd link` once after another project app was chosen. The code index of a
+bench has no links between its apps. In a project that is one app, **Docs** keeps its App menu. *What they share* can be written only when projects are connected by hand. Behind a move that hung for 30 seconds the next moves get 10 seconds.
+A Claude session in a Git worktree stands for the project while it runs: its folder is on **Devices**, and pages it writes go up before the merge. If `git merge` then stops at such a page, `git stash`, the merge and `git stash pop` help (a question for the owner). A
+worktree that a person linked by hand with 0.3.6 loses its place once after the update; `phd link` there then holds. A change that is saved in the second in which somebody else deletes the project is missing after a restore. A guest with two shares reads
+**All documentation** twice, without the names of the projects. In 116 places a button that waits loses the place of the keyboard (#card1677). With several people in a workspace, the history of a card signs each change of a person with **You**; only **Audit** has the names (#card1676).
+With live updates on, Memory does not show a new entry by itself. A card title that begins with a bare HTML tag such as `<table>` loses that word in Claude's brief. On Firestore an address with an odd project id (`a/b`) answers with an error of the server instead of "not found"; no page and no program of ours sends one.
+Not tried: Safari, Firefox, a real phone, Windows, real accounts of GitHub and GitLab, a real bucket for the newest repairs of the Bin.
+
+**Being built since then:** release 5, #card1668 to #card1671 and #card1673 to #card1677: a linked Frappe project stays up to date by itself after every update, a mobile app knows what the Frappe app behind it offers, and what the last readers left open. The plan is in `docs/designs/frappe-product.md` on the local branch `part-5-join`, which joins `part-5-upkeep`, `part-5-api`, `part-5-guide`, `part-5-worktree`, `part-5-pages` and `part-5-who`.
+
+**To resume after a stop:** briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`, `review-24dec/`).
+
 ## 27 Dec 2026 — the open cards, third release: taken names, the ended sign-in, a backup on the Mac mini (live since 18:29)
 
 **Live:** commit `aa8f32b`, revision `phd-engineer-00059-yaz`, agent 0.3.6 as before. To go back: `phd-engineer-00057-xeg`, and reload open tabs: that revision does not
@@ -49,10 +112,6 @@ good, loses that file. A file that is restored while the look for used pictures 
 file was. On a phone a message can cover the buttons of a window for some seconds (older).
 On a Mac two names that the disk takes for one are found only after the install, and `replaced-…` data is never deleted by itself.
 Not tested: Safari, Firefox, a real phone, a real screen reader, Windows, Linux, the Firestore emulator, a real Mac mini, and a real bucket as the target of a restore.
-
-**Being built since then:** release 4, #card1607 to #card1612: a picture for each section of the Guide and each user page, one command that links a folder with several services, a table of the services, a GitHub account for each app
-of a bench, and a guide for a Frappe bench. The plan is `docs/designs/services.md` on the local branch `part-s-base`. To resume after a stop: briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`,
-`review-24dec/`). `scripts/bin/pick.py` joins a branch commit by commit, `scripts/pictures.mjs` makes the documentation's pictures.
 
 ## 27 Dec 2026 — the open cards, second release: typed words, a lost connection, the backup file, agent 0.3.6 (live since 15:02)
 
