@@ -90,7 +90,7 @@ test("the words say how many there are, and what is in one", () => {
 });
 
 test("the line for the terminal holds the folder as one word, whatever it is called", () => {
-  assert.equal(unlinkCommand("/Users/alex/My product/website"), "cd '/Users/alex/My product/website' && phd unlink");
-  assert.equal(unlinkCommand("/Users/alex/it's $(whoami) `id`"), "cd '/Users/alex/it'\\''s $(whoami) `id`' && phd unlink");
+  assert.equal(unlinkCommand("/Users/alex/My product/website"), "cd '/Users/alex/My product/website' && phd unlink --here", "what happens with the project was answered on the page");
+  assert.equal(unlinkCommand("/Users/alex/it's $(whoami) `id`"), "cd '/Users/alex/it'\\''s $(whoami) `id`' && phd unlink --here");
   for (const path of ["C:\\Users\\alex", "relative", "", "/a\nrm", "/a\u202eb", "/a\u200bb"]) assert.equal(unlinkCommand(path), null, JSON.stringify(path));
 });

@@ -71,6 +71,19 @@ Below the table of a group stands one text for all its projects (`GroupText.tsx`
 | The brief at a session start | 600 characters, on one line |
 | `phd_project_context` | 6,000 characters, in `group.description`. A longer text would cost Claude the list of the projects |
 
+## Disconnecting projects
+
+**Disconnect projects** above the table and the broken chain in a row open one dialog (`project/DisconnectDialog.tsx`, #card1716). It takes one project or several out of the group and asks what happens to them: they stay in **Projects**, or they move to the Bin. In a terminal `phd unlink` asks the same, and unlinks the folder too ([Linking a folder](Linking%20a%20folder.md#taking-out-what-was-linked-by-mistake-phd-unlink)).
+
+- **What is in a project stands there before the answer.** `GET /api/projects/ID/contents` counts it (`src/lib/projectContents.ts`), once for each project that is ticked. The button that deletes waits for these numbers. The one that only disconnects does not.
+- **Every request says which group the person saw** (`was: { groupId }`). A project that somebody connected elsewhere meanwhile stays there.
+- **A deletion is one request,** with no disconnection before it. The project goes to the Bin as it was, so it is connected again, with its role, when somebody restores it.
+- **One that is refused does not stop the others.** When nobody answers, or the person may not do it, the rest is not tried (`takeOut` in `project/disconnect.ts`).
+- **The page cannot reach a computer.** A folder stays linked until somebody runs `phd unlink` in it. So the dialog names those folders at the end, each with a line to paste into a terminal there. The line has `--here`, because the question about the project was answered on the page.
+- **Another computer sent that path.** It is quoted whole. With a character in it that nobody sees, or on Windows, there is no line to copy (`unlinkCommand`).
+- **Closed while it works,** it goes on, and a message says how it ended.
+- **The row with the button is gone afterwards.** The keyboard goes on from the next row (`ui/keepFocus.ts`).
+
 ## On a small screen
 
 The table turns into one block for each service when it has less than 860px. It goes by its own width and not by that of the window, because the sidebar takes 240px, 64px or nothing. It does not scroll inside itself, as other tables do: the list of accounts opens in it and would be cut off.
@@ -82,4 +95,5 @@ An address and a folder break behind a slash (`Place`). The columns may break an
 - `test/appAccounts.test.ts` tries the ways around the rules: a report with another address, another app's name, a computer without the app, a member, a key, a guest, an account of another server, a deleted account, a project from before.
 - `test/services.test.ts` holds what the rows say, `test/pageReads.test.ts` what they read.
 - `test/staleSaves.test.ts` saves the text and a note from an older page, `test/connections.test.ts` holds what Claude is told of them.
+- `test/disconnect.test.ts` sends what the dialog sends to the real routes: one is refused, nobody answers, another group meanwhile, into the Bin and back.
 - `test/storeSuite.ts` saves, changes and deletes accounts of apps on all databases, also while the release before saves the same project. `test/backupRestore.test.ts` takes them through a backup.

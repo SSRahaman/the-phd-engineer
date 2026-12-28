@@ -154,7 +154,7 @@ Somebody puts a new folder into a product that is linked. `phd link --all` links
 
 **A linked service that gets another name or another place** keeps its project, because `.phd.json` goes with the folder. The next session in it tells the dashboard the new place, and so does `phd link --all` in the master folder, which also adds the new name to `.gitignore`. The name of the project and its role in the table stay as they are.
 
-**A service that is deleted from the disk** keeps its project, and its row in the table. `phd` cannot tell a folder that somebody deleted from one that is only on another computer. A person chooses **Disconnect** beside it in the table, or deletes the project.
+**A service that is deleted from the disk** keeps its project, and its row in the table. `phd` cannot tell a folder that somebody deleted from one that is only on another computer. A person takes it out in the table, where the project can also be deleted ([Table of services](Table%20of%20services.md#disconnecting-projects)).
 
 ### What else follows from it
 
@@ -212,7 +212,7 @@ A worker of a session that ended a moment ago can come after it. It looks at `.p
 
 While its project is in the Bin, the number would make a second one with the same name. Only the day is kept, not the project, so `phd` cannot name it. The list says before the question what to do: answer `n`, press **Restore** in the **Bin**, run the command again.
 
-A project can also be disconnected on the page. `connected` beside `leftOut` holds the projects that were connected after the last run. One that is in no group now was taken out by somebody. The list says so, and `phd link --all` connects it again only when its number is typed. A computer that never ran the command does not know it and says "joins the group" in its plan.
+A project can also be disconnected on the page ([Table of services](Table%20of%20services.md#disconnecting-projects)). `connected` beside `leftOut` holds the projects that were connected after the last run. One that is in no group now was taken out by somebody. The list says so, and `phd link --all` connects it again only when its number is typed. A computer that never ran the command does not know it and says "joins the group" in its plan.
 
 ## A bench reports itself
 

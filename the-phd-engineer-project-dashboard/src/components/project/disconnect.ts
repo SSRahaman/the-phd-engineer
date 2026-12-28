@@ -40,9 +40,10 @@ export function result(projects: Member[], fate: Fate): string {
 
 /**
  * The line that unlinks this folder, to paste into a terminal there. Null for a folder of a Windows computer, whose terminals differ.
+ * `--here`: the person has said on the page what happens with the project. Without it the terminal asks that again, with the Bin as its first answer.
  * >>> RESTRICTION: another computer sent the path, and a person runs this line. It is quoted whole, and never offered with a character that nobody sees.
  */
-export const unlinkCommand = (path: string): string | null => (/^\/\P{C}*$/u.test(path) ? `cd '${path.replaceAll("'", "'\\''")}' && phd unlink` : null);
+export const unlinkCommand = (path: string): string | null => (/^\/\P{C}*$/u.test(path) ? `cd '${path.replaceAll("'", "'\\''")}' && phd unlink --here` : null);
 
 /** `again`: still in the group, and worth another try. `why`: one sentence for each reason why a project is not in `out`. */
 export interface Tried<M> { out: M[]; again: M[]; why: string[] }
