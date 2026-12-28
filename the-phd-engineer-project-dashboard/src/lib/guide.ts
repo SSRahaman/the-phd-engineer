@@ -292,7 +292,7 @@ You can close or clear a conversation at any time. The next one, on any computer
 
 ![The Sessions page, with the search box above the list of conversations](/guide/sessions-find.webp)
 
-**You should see** what you wrote and what Claude answered. In a long conversation, **Go to the latest turn** takes you to its end. Pictures that you pasted into Claude Code are there too, and in **Files**.
+**You should see** what you wrote and what Claude answered. What you wrote while Claude was still working stands there too. A conversation from before 28 December 2026 can lack such a message. In a long conversation, **Go to the latest turn** takes you to its end. Pictures that you pasted into Claude Code are there too, and in **Files**.
 
 **Not in Projects** beside a conversation means that its folder has no project, or that the project was deleted. You can read the conversation as before.
 

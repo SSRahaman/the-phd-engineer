@@ -23,6 +23,9 @@ const LEFT_EMPTY = /^_\((?:describe the request, or paste a card|nothing specifi
 /** For the log, in place of words: a whole prompt was sent, and nobody had written a request in it. */
 export const NOTHING_ASKED = "(the whole prompt of the project, with nothing under 2. Request)";
 
+/** `/compact`, `/model opus`: an instruction to Claude Code and no request. A path at the beginning of a question is none. */
+export const isCommand = (prompt: string): boolean => /^\/[\w:.-]+(?:\s|$)/.test(prompt);
+
 interface Part { text: string; pasted: boolean }
 
 /** The prompt in its parts. A mark without its partner is a word like any other. */

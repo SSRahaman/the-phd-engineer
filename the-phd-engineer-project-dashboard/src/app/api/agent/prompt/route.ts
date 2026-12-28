@@ -1,5 +1,5 @@
 import { caller, fail, json, personOf, readJson, withBody } from "@/lib/api";
-import { askedIn, NOTHING_ASKED } from "@/lib/asked";
+import { askedIn, isCommand, NOTHING_ASKED } from "@/lib/asked";
 import { getStore } from "@/lib/store";
 import { briefedAs, promptDigest } from "@/lib/agentBriefing";
 import { touchDevice } from "@/lib/devices";
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
     // not fail because of the bookkeeping around it. The next prompt tries the hold again.
     const held = sessionId ? await claimSession(sessionId, p).then(() => true, () => false) : false;
     const prompt = (typeof body.prompt === "string" ? body.prompt : "").trim();
-    if (prompt && !prompt.startsWith("/")) {
+    if (prompt && !isCommand(prompt)) {
       const words = (askedIn(prompt, LOGGED) || NOTHING_ASKED).trim(), text = `${storable(words, LOGGED)}${words.length > LOGGED ? "…" : ""}`;
       await (await getStore()).addLog({ projectId, actor: "you", personId: personOf(req), action: `Asked Claude: ${text}`, sessionId: held ? sessionId : null }).catch(() => {});
     }

@@ -58,6 +58,24 @@ test("what the person did not type is left out: reminders, meta notes, sub-agent
   assert.equal(p.title, "Login fix and tests", "Claude's own summary wins over the first prompt");
 });
 
+test("a message that was sent while Claude worked stands at its place (#card1800)", () => {
+  // As Claude Code 2.1.355 writes them: the message of the person, one with a picture, the report of a helper, the end of a background task.
+  const waiting = (uuid: string, prompt: unknown, kind = "human", commandMode = "prompt") =>
+    line({ ...base, type: "attachment", uuid, timestamp: "2026-12-28T10:00:05Z", attachment: { type: "queued_command", prompt, commandMode, origin: { kind }, ...(kind === "peer" && { isMeta: true }) }, renderedRole: "system" });
+  const says = (text: string) => line({ ...base, type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } });
+  const p = parseChunk(
+    line({ ...base, type: "user", message: { role: "user", content: "Fix the login" } }) + says("Looking.") + says("Found it.") +
+    waiting("q1", "also the sign-out") + says("Both, then.") +
+    waiting("q2", [{ type: "text", text: "as in this picture" }, { type: "image", source: { type: "base64", media_type: "image/png", data: PNG } }]) +
+    waiting("q3", "<agent-message>done</agent-message>", "peer") + waiting("q4", "<task-notification>done</task-notification>", "task-notification", "task-notification") +
+    line({ ...base, type: "attachment", attachment: { type: "task_status", status: "completed" } }) + line({ ...base, type: "attachment", attachment: null }) + says("Done."));
+  assert.deepEqual(p.turns.map((t) => [t.role, t.text]), [
+    ["user", "Fix the login"], ["assistant", "Looking.\n\nFound it."], ["user", "also the sign-out"], ["assistant", "Both, then."], ["user", "as in this picture"], ["assistant", "Done."],
+  ]);
+  assert.deepEqual([p.turns[2].uuid, p.turns[2].ts, p.turns[4].images], ["q1", "2026-12-28T10:00:05.000Z", [{ mediaType: "image/png", data: PNG }]]);
+  assert.deepEqual([p.title, p.badLines], ["Fix the login", 0]);
+});
+
 test("a notice of Claude Code is no turn and does not name the session", () => {
   const notice = "<task-notification>\n<task-id>b1x2</task-id>\n<summary>Background command completed</summary>\n</task-notification>";
   const p = parseChunk(

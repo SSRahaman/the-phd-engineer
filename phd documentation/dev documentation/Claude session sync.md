@@ -74,10 +74,19 @@ The prompt hook sends what the person asked (`question` in `lib/hooks.mjs`, and 
 - **Pasted text** goes without the two lines around it, `<pasted_content id="…">` and its end. They are removed only when both are there with the same id.
 - **A question with a long paste** gives the words that the person wrote first, then the paste. Before 0.3.9 a long error in front of a question filled the entry, and the question was not in it.
 - **The whole prompt of a project** counts as the request in it, together with the words written around it. If nobody wrote a request, the entry says so.
+- **A command of Claude Code** (`/compact`, `/model opus`) is not logged and does not name a conversation. A question that begins with a path is none.
 
 The dashboard has the same rule in `src/lib/asked.ts`: for an older `phd`, and for the title of a conversation. `test/asked.test.ts` runs both on the same prompts, so change both. Everything that writes a whole prompt takes its part 2 from `requestPart` there: otherwise its request is not found.
 
 **What an older `phd` cannot give.** It sends the first 8,000 characters without the two lines. Words below a long paste are lost, and so is a request that begins later than that.
+
+## What a stored conversation shows
+
+The raw transcript is stored whole. `parseChunk` in `src/lib/claude/transcript.ts` makes the readable turns out of it: what the person said and what Claude answered.
+
+- **A message that was sent while Claude worked** is no `user` line. Claude Code writes it as an `attachment` of the type `queued_command`, at the place where it handed the message over. With `origin.kind` = `human` it is a turn of the person. The report of a helper (`peer`) and the end of a background task are none.
+- **Conversations stored before 28 December 2026** lack those messages in the readable view (#card1800). Nothing is lost: the raw copy has them, and `phd pull` brings it back.
+- **Pasted text** is shown without the two lines around it.
 
 ## Diagnose a gap
 

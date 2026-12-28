@@ -89,7 +89,8 @@ test("the log shows the request also when an older phd sends the first 8,000 cha
   assert.equal(await log(paste("1", whole(""))), `Asked Claude: ${NOTHING_ASKED}`);
   assert.equal(await log(whole("x".repeat(3000))), `Asked Claude: ${"x".repeat(2000)}…`);
   assert.equal(await log(paste("1", "/work/shop/a.txt")), "Asked Claude: /work/shop/a.txt", "a pasted path is not a command");
-  assert.equal(await log("/compact"), "Asked Claude: /work/shop/a.txt", "a command is not logged");
+  assert.equal(await log("/work/shop/a.txt is empty. Why?"), "Asked Claude: /work/shop/a.txt is empty. Why?");
+  for (const command of ["/compact", "/model opus", "/shop:deploy now"]) assert.equal(await log(command), "Asked Claude: /work/shop/a.txt is empty. Why?", `${command} is not logged`);
 });
 
 test("a conversation is called by what was asked, and shows no marks", () => {
@@ -99,6 +100,7 @@ test("a conversation is called by what was asked, and shows no marks", () => {
   assert.equal(read(`${paste("1", error)}\nWhy does this fail?`).title?.slice(0, 26), "Why does this fail? Error:");
   assert.equal(read(paste("1", whole("")), "Fix the login").title, "Fix the login", "a prompt without a request does not name it");
   assert.equal(read(paste("1", whole(""))).title, null);
+  assert.equal(read("<command-name>/model</command-name>\n<command-args>opus</command-args>", "Fix the login").title, "Fix the login", "nor does a command");
   const { turns } = read(`Why?\n${paste("1", "exit 1")}`, paste("2", whole("Add a button")));
   assert.deepEqual(turns.map((t) => t.text), ["Why?\nexit 1", whole("Add a button").trim()], "the conversation itself keeps every word");
 });

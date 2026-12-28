@@ -1,4 +1,4 @@
-import { askedIn, withoutPasteMarks } from "../asked";
+import { askedIn, isCommand, withoutPasteMarks } from "../asked";
 import { replaceElements } from "../longText";
 import { storable } from "../search/text";
 import { checkSkillName } from "../skills/contract";
@@ -114,6 +114,15 @@ function readUser(content: unknown): { text: string; sent: string; images: Parse
   return { text, sent, images, toolResultOnly: results > 0 && !text && !images.length };
 }
 
+/**
+ * What a person sent while Claude was still working (#card1800). It is no "user" line: Claude Code writes it as an attachment, where it
+ * handed the message over. undefined for every other line, such as the report of a helper (`origin` "peer") or of a background task.
+ */
+function sentMeanwhile(e: Record<string, unknown>): unknown {
+  const sent = e.type === "attachment" ? e.attachment as { type?: unknown; commandMode?: unknown; origin?: { kind?: unknown } | null; prompt?: unknown } | null | undefined : null;
+  return sent?.type === "queued_command" && sent.commandMode === "prompt" && sent.origin?.kind === "human" ? sent.prompt : undefined;
+}
+
 function readAssistant(content: unknown): { text: string; tools: string[] } {
   if (typeof content === "string") return { text: content.trim(), tools: [] };
   if (!Array.isArray(content)) return { text: "", tools: [] };
@@ -184,16 +193,16 @@ export function parseChunk(chunk: string): ParsedChunk {
     else if (e.type === "user") for (const call of failedCalls(message?.content)) failed.add(call);
     if (e.isSidechain === true || e.isMeta === true) continue;
 
-    if (!message || typeof message !== "object") continue;
     const uuid = storable(str(e.uuid), 80) || null;
+    const said = e.type === "user" ? message?.content : sentMeanwhile(e);
 
-    if (e.type === "user") {
-      const u = readUser(message.content);
+    if (said !== undefined) {
+      const u = readUser(said);
       if (u.toolResultOnly || (!u.text && !u.images.length)) continue;
-      // A whole prompt of the project without a request says nothing: the next prompt names the conversation.
-      firstPrompt ??= storable(askedIn(u.sent, MAX_TITLE).trim().replace(/\s+/g, " "), MAX_TITLE) || null;
+      // `/model`, and a whole prompt of the project without a request, say nothing: the next prompt names the conversation.
+      if (!isCommand(u.sent)) firstPrompt ??= storable(askedIn(u.sent, MAX_TITLE).trim().replace(/\s+/g, " "), MAX_TITLE) || null;
       out.turns.push({ role: "user", text: clamp(u.text), tools: [], ts, uuid, images: u.images });
-    } else if (e.type === "assistant") {
+    } else if (e.type === "assistant" && message) {
       const model = str(message.model);
       if (model && model !== "<synthetic>") out.model = storable(model, 80);
       const a = readAssistant(message.content);

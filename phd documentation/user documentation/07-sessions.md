@@ -12,7 +12,7 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 
 ![The Sessions page, with the search box above the list of conversations](screen%20shots/sessions-find.webp)
 
-**You should see** what you wrote and what Claude answered. In a long conversation, **Go to the latest turn** takes you to its end. For the conversations of one project only, open **Projects → My website → Sessions**.
+**You should see** what you wrote and what Claude answered. What you wrote while Claude was still working stands there too. A conversation from before 28 December 2026 can lack such a message. In a long conversation, **Go to the latest turn** takes you to its end. For the conversations of one project only, open **Projects → My website → Sessions**.
 
 **Not in Projects** beside a conversation means that its folder has no project, or that the project was deleted. You can read the conversation as before.
 
