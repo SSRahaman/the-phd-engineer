@@ -262,6 +262,25 @@ test("a folder with several services: a worktree of a service, of a submodule an
   }
 });
 
+test("the code index of the own folder holds nothing of a worktree in it, and an app that is a worktree of a repository elsewhere stays", async () => {
+  const pc = await computer([{ id: "p_bench", ref: "proj1", name: "Shop bench", framework: "frappe" }]), { env, fake } = pc;
+  const own = await pc.linked("shop", { "src/index.js": "export const a = 1;\n" }), { id } = pc.project("shop");
+  const files = async (dir, project) => { await pc.phd(dir, "index"); return fake.index.get(project).index; };
+  const before = await files(own, id);
+  for (const at of [undefined, path.join(own, "beside")]) writeTree(pc.worktree(own, at ? "beside" : "inside", at), { "server/main.py": "import flask\n", "requirements.txt": "flask==3.0.0\n" });
+  const after = await files(own, id);
+  assert.deepEqual([after.fileCount, after.techStack, after.libraries], [before.fileCount, before.techStack, before.libraries]);
+  assert.doesNotMatch(JSON.stringify(after), /flask|main\.py|worktrees\/inside/);
+
+  const bench = makeRepo(path.join(pc.box.root, "bench"), env, { ".gitignore": "/apps/\n", ".phd.json": pc.linkFile("p_bench"), "sites/apps.txt": "frappe\nsales_app\n", "sites/shop.localhost/site_config.json": "{}" });
+  for (const name of ["frappe", "hr_tools"]) app(bench, env, name);
+  pc.worktree(app(path.join(pc.box.root, "sources"), env, "sales_app"), "shop", path.join(bench, "apps/sales_app"));
+  pc.worktree(path.join(bench, "apps/sales_app"), "fix", path.join(bench, "apps/sales_app/.claude/worktrees/fix"));
+  const tree = JSON.stringify((await files(bench, "p_bench")).dirTree);
+  assert.match(tree, /"apps\/sales_app\/sales_app"/);
+  assert.doesNotMatch(tree, /worktrees\/fix/);
+});
+
 test("which folder is the repository's own", async () => {
   const { root, env } = sandbox(), at = (...rel) => path.join(root, ...rel);
   const own = makeRepo(at("own"), env, { "src/a.js": "" });

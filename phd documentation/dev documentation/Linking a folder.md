@@ -143,7 +143,7 @@ A bench somewhere else on the computer is connected in the dashboard, with **Ove
 
 ### What else follows from it
 
-- The code index of the master folder leaves out each folder that is linked to a project of its own (`isApart` in `pushIndex`). Else every service would be there twice. The `.phd.json` on the disk decides, so this holds for a fresh clone too, and for a service that is linked to another dashboard: nothing of it goes to this one. Until 28 Dec 2026 `phd` left out only the folders that this computer had linked to this dashboard.
+- The code index of the master folder leaves out each folder that is linked to a project of its own (`isApart` in `pushIndex`). Else every service would be there twice. The `.phd.json` on the disk decides, so this holds for a fresh clone too, and for a service that is linked to another dashboard: nothing of it goes to this one. Until 28 Dec 2026 `phd` left out only the folders that this computer had linked to this dashboard. A second working copy (Git worktree) of what is in the folder is left out too: [Documentation sync](Documentation%20sync.md#work-in-a-worktree-reaches-the-dashboard-after-the-merge).
 - A bench stays one project. If it has one app of its own, that becomes the project app. With several, the person is asked. An app that has a project of its own keeps it, and is not connected with the bench.
 - `bench update` writes an app without an address into `sites/excluded_apps.txt` and skips it from then on, also when it has an address. The plan names such an app, with `bench include-app`.
 - The name of a project keeps the letters of every script (`slugify` in `src/app/api/projects/route.ts`). Before, two names in Bengali letters both had an empty short form, and the second one was refused as taken.

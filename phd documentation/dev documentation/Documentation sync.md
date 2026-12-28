@@ -71,6 +71,7 @@ Claude Code makes a second working copy (`git worktree`) by itself, for one bran
 - **Claude reads it once**, in one sentence behind the brief, also behind the copy of it when the dashboard does not answer. In a worktree of an app that is a part of a bench the sentence is left out: the pages of a bench are written in the bench.
 - **On a new computer** Devices hears of the repository's own folder, also when the first session runs in a worktree. A worktree is not kept in `links` of `state.json`, so its `.claude` files do not count as those of the project.
 - **The own folder is found without Git** wherever `.git` is a folder (`ownFolder` in `lib/git.mjs`). In a worktree Git is asked three times, beside the request for the brief and never before it: a slow Git costs a session the sentence, not the brief. A submodule has its Git folder in the repository around it, so its own folder is read from there.
+- **The code index of the own folder holds nothing of a worktree in it** (`isSecondCopy` in `lib/index/walk.mjs`). `claude --worktree` makes them in `.claude/worktrees`, so each one was in the index as well, with files and libraries of a branch that nobody had merged. A worktree of a repository somewhere else stays in it: an app of a bench can be one.
 - **A worktree stands for itself, as before,** when its repository has no folder of its own (a bare one), or when that folder is not linked to the same project.
 
 ### Who gets the place back

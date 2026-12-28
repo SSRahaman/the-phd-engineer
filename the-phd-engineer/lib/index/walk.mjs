@@ -15,8 +15,10 @@
  * >>> RULE: symlinks are never followed (`Dirent.isDirectory()` is false for a link), so a link
  * cycle cannot trap the walk and nothing outside the project folder is ever read.
  */
+import { realpathSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { gitDirs } from "./frappe.mjs";
 import { countLanguage } from "./languages.mjs";
 import { readerFor } from "./manifests.mjs";
 
@@ -75,6 +77,7 @@ export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart =
     languages: new Map(), incomplete: false,
     files: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs), from, isApart, apart: [],
     want: typeof wantManifest === "function" ? wantManifest : anyManifest,
+    top: real(rootAbs), git: real((await gitDirs(rootAbs)).shared),
     /*
       >>> WHY one list per depth: the walk goes depth first, so a single list would be filled by
       whichever sub-tree happens to be read first, and a manifest in the next top-level folder
@@ -93,6 +96,20 @@ export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart =
   return { dirTree, fullTree: root, sourceFiles: ctx.src, docs: ctx.docs, cargoManifests: ctx.cargo, manifests, apart: ctx.apart, sizeBytes: root.size, fileCount: root.files };
 }
 
+const real = (dir) => { try { return realpathSync.native(dir); } catch { return dir; } };
+
+/**
+ * Is this folder a second working copy (git worktree) of what is in this project already? `claude --worktree` makes them in
+ * `.claude/worktrees`.
+ * >>> RULE (#card1674): what is in one belongs to a branch that nobody merged, and it is no part of this project's index. A worktree of a
+ * repository somewhere else stays, as an app of a bench can be one: here it is the only copy. So does a submodule.
+ */
+async function isSecondCopy(abs, entries, ctx) {
+  if (!entries.some((e) => e.name === ".git" && e.isFile())) return false;
+  const { own, shared } = await gitDirs(abs), git = real(shared);
+  return own !== shared && (git === ctx.git || git.startsWith(ctx.top + path.sep));
+}
+
 /** Keep `rel` for stack detection when the rule wants it and its depth still has room. */
 function noteManifest(ctx, name, rel, isDir, depth) {
   if (depth > MANIFEST_DEPTH) return;
@@ -109,6 +126,7 @@ async function walk(abs, name, rel, depth, ctx) {
   let entries;
   try { entries = await readdir(abs, { withFileTypes: true }); }
   catch { ctx.incomplete = true; return node; }
+  if (rel !== ctx.from && await isSecondCopy(abs, entries, ctx)) return null;
   if (rel !== ctx.from && ctx.isApart?.(abs, entries)) { ctx.apart.push(rel); return null; }
   let hasReadme = false, hasCode = false;  // >>> flag dirs with code but no README
   for (const e of entries) {
