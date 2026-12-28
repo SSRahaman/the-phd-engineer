@@ -28,8 +28,11 @@ and `scanBench`) and said by `phd index`, `phd link --all` and `phd_index_projec
 | folders inside one folder of the tree | the 60 largest |
 | levels, files | 12 below the top folder, and no new folder after 200,000 files |
 | a bench | 80 apps, 80 folders of each, 100 sites |
+| manifests | 400, and 400 `Cargo.toml` with 300 crates |
+| libraries | 600, those of the top folder first. One that stands in three manifests counts three times |
 
-The lists that come from manifests have limits of their own that nobody hears of yet: 400 `Cargo.toml`, 300 crates, 400 other manifests, 600 libraries, 80 technologies.
+Nobody hears of these, because no project comes near them: 80 technologies, 400 dependencies in one manifest, a manifest over 512 KB,
+and in the dependency graph 300 boxes and 4,000 lines.
 
 Everything here READS the disk and returns data; nothing is sent from this folder (`../push.mjs` does that).
 The walk never follows a symbolic link. A file read by a fixed name (`package.json`,

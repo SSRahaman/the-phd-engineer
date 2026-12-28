@@ -141,6 +141,19 @@ test("every other limit of the walk is in that line too, and a project below all
     ["The index names 180 of 196 folders in the top folder, docs and src/ui"]);
 });
 
+test("so are the limits of what the manifests say: libraries, the manifests themselves and crates (#card1797)", async () => {
+  const left = async (files) => (await buildProjectIndex(writeTree(tempDir("phd-manifests-"), files))).leftOut;
+  const pkg = (k, n) => JSON.stringify({ name: `p${k}`, dependencies: Object.fromEntries(Array.from({ length: n }, (_, i) => [`lib-${k}-${i}`, "1.0.0"])) });
+  assert.deepEqual(await left({ "a/package.json": pkg("a", 300), "b/package.json": pkg("b", 300) }), []);
+  assert.deepEqual(await left({ "a/package.json": pkg("a", 300), "b/package.json": pkg("b", 301) }), ["The index names 600 of 601 libraries"]);
+  const many = Object.fromEntries(Array.from({ length: 402 }, (_, i) => [`packages/g${i % 7}/m${i}/package.json`, "{}"]));
+  assert.deepEqual(await left(many), ["The index names 400 of 402 files that say what a part of the project is built with"]);
+  const crate = (i) => `[package]\nname = "c${i}"\nversion = "0.1.0"\n`;
+  const crates = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`crates/g${i % 9}/c${i}/Cargo.toml`, crate(i)]));
+  assert.deepEqual(await left(crates(302)), ["The index names 80 of 300 features and 300 of 302 crates"]);
+  assert.deepEqual(await left(crates(402)), ["The index names 80 of 300 features, 400 of 402 files that say what a part of the project is built with, 400 of 402 Cargo.toml files and 300 of 400 crates"]);
+});
+
 test("a folder that phd may not read is said too (#card1797)", { skip: process.getuid?.() === 0 && "root may read everything" }, async () => {
   const root = writeTree(tempDir("phd-shut-"), { "src/a.js": "x\n", "data/db/x": "x" });
   chmodSync(path.join(root, "data/db"), 0o000);

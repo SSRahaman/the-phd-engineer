@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { INDEX_REL, memoryNote, missingMemory } from "../lib/benchMemory.mjs";
 import { saveConfig } from "../lib/config.mjs";
-import { projectState, updateState } from "../lib/state.mjs";
-import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
+import { projectState, readState, updateState } from "../lib/state.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, until, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
 import { SESSION_A } from "./helpers/transcripts.mjs";
 
@@ -126,7 +126,9 @@ test("an app that holds a link file for the project of its bench is still one ap
   saveConfig({ url: fake.url, token: TEST_TOKEN, deviceId: "dev_0123456789abcdef01234567", deviceName: "test box" }, box.env);
   const told = async () => {
     fake.reset();
+    const before = readState(box.env).lastWorker?.at;
     for (const [event, more] of [["SessionStart", { source: "startup" }], ["UserPromptSubmit", { prompt: "add a field" }]]) await runCli(["hook", event], { env: { ...box.env, CLAUDE_PROJECT_DIR: app }, cwd: app, input: JSON.stringify({ session_id: SESSION_A, cwd: app, hook_event_name: event, ...more }) });
+    await until(() => (readState(box.env).lastWorker?.at ?? before) !== before);      // it keeps the app that the dashboard names, and must not come after the line below
     return [fake.calls("/api/agent/briefing")[0].query.app, fake.calls("/api/agent/prompt")[0].body.app];
   };
   // the brief narrows the cards to an app; the prompt only names its memory, which lies in this folder whatever the project is

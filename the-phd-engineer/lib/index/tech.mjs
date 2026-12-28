@@ -204,12 +204,13 @@ function shownSource(rel) {
  * @param {object[]} cargoLibs libraries already read from the Cargo workspace (lib/index/rust.mjs)
  * @param {string[]} [manifests] see `readStacks`
  * @param {object} [stacks] a `readStacks` result to reuse
+ * @param {{ libraries?: number }} [found] gets how many there are, with those that have no room
  * @returns {Promise<{ name: string, version: string, kind: string, url: string | null, source: string, dev: boolean }[]>}
  *   at most MAX_LIBRARIES: the project folder's manifests first, then one folder down, and so on;
  *   within a depth what ships before what is only for development, then by name. `source` is the
  *   manifest's path in the project.
  */
-export async function detectLibraries(root, cargoLibs = [], manifests = undefined, stacks = null) {
+export async function detectLibraries(root, cargoLibs = [], manifests = undefined, stacks = null, found = {}) {
   const r = stacks ?? await readStacks(root, manifests);
   const { frameworkDeps } = fromRegistry();
   const libs = [];
@@ -229,6 +230,7 @@ export async function detectLibraries(root, cargoLibs = [], manifests = undefine
     push({ name, version: d.version, kind: kindOf(d.ecosystem, name, frameworkDeps), url, source: shownSource(d.source), dev: d.dev === true }, d.source);
   }
   for (const l of Array.isArray(cargoLibs) ? cargoLibs : []) push({ name: l.name, version: l.version, kind: l.kind, url: l.url, source: "Cargo.toml", dev: l.dev === true }, "Cargo.toml");
+  found.libraries = libs.length;
   return libs
     .sort((a, b) => a.depth - b.depth || (a.lib.dev === b.lib.dev ? 0 : a.lib.dev ? 1 : -1) || byText(a.lib.name, b.lib.name) || byText(a.lib.source, b.lib.source))
     .slice(0, MAX_LIBRARIES)

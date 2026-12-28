@@ -211,7 +211,8 @@ const mostCommon = (values) => {
 /**
  * @param {string} rootAbs         the folder that was walked
  * @param {string[]} manifestRels  every `Cargo.toml` the walk found (repo-relative)
- * @returns {null | { facet: object, crates: object[], libraries: object[], tech: string[] }}
+ * @returns {null | { facet: object, crates: object[], libraries: object[], tech: string[], found: number }}  `found`: how many crates
+ *   there are. `crates` holds MAX_CRATES of them
  */
 export function scanRust(rootAbs, manifestRels) {
   const manifests = loadManifests(rootAbs, manifestRels ?? []);
@@ -220,13 +221,14 @@ export function scanRust(rootAbs, manifestRels) {
 
   // 1. every crate, with what it inherits from its workspace
   const crates = [];
+  let found = 0;
   for (const g of groups) {
     const ws = isTable(g.root.doc.workspace) ? g.root.doc.workspace : {};
     const wsPkg = isTable(ws.package) ? ws.package : {};
     for (const m of g.members) {
       const pkg = m.doc.package;
       const name = str(pkg.name);
-      if (!name || crates.length >= MAX_CRATES) continue;
+      if (!name || ++found > MAX_CRATES) continue;
       const deps = [];
       for (const [kind, table] of depTables(m.doc)) {
         for (const [key, raw] of Object.entries(table)) deps.push({ kind, ...depSpec(key, raw, m.abs, ws.dependencies, g.root.abs) });
@@ -296,7 +298,7 @@ export function scanRust(rootAbs, manifestRels) {
   }));
 
   const tech = ["Rust", ...new Set([...external.keys()].map((n) => CRATE_TECH[n]).filter(Boolean))];
-  return { facet, crates, libraries, tech };
+  return { facet, crates, libraries, tech, found };
 }
 
 /**

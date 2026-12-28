@@ -82,11 +82,9 @@ test("450 package.json files cannot starve the Rust scan, or a manifest in the f
   assert.equal(r.manifests.filter((m) => m.startsWith("packages/")).length, MAX_STACK_MANIFESTS - 1);
   assert.deepEqual(r.cargoManifests, ["a/b/c/d/e/f/Cargo.toml"], "Cargo.toml has its own counter and its own depth");
 
-  // the room is bounded while the walk runs, not only at the end: once a depth holds 400 the rule is not asked again
-  let asked = 0;
-  const all = await walkProject(root, { wantManifest: () => { asked++; return true; } });
-  assert.equal(all.manifests.length, MAX_STACK_MANIFESTS);
-  assert.equal(asked, 3 + 400 + 400 + 1 + 1, "3 top folders, 400 of the 452 entries one folder down, 400 of the 451 two down, then a/b/c/d and a/b/c/d/e");
+  // what has no room is counted, so that phd can say it
+  const all = await walkProject(root, { wantManifest: () => true });
+  assert.deepEqual([all.manifests.length, all.found.manifests], [MAX_STACK_MANIFESTS, 3 + 452 + 451 + 1 + 1]);
 
   // and the other way round: 450 crates that each also have a package.json fill BOTH lists to their own 400
   const both = {};
@@ -420,7 +418,7 @@ test("build.mjs reads the manifests once and hands the reading to both lists", (
   assert.equal(source.match(/readStacks\(/g)?.length, 1);
   assert.match(source, /walkProject\(rootAbs, \{ skipDirs, from, isApart, wantManifest: manifestWanted\(\), maxFiles, maxParseFiles \}\)/);
   assert.match(source, /detectTech\(rootAbs, rust\?\.tech \?\? \[\], manifests, stacks\)/);
-  assert.match(source, /detectLibraries\(rootAbs, rust\?\.libraries \?\? \[\], manifests, stacks\)/);
+  assert.match(source, /detectLibraries\(rootAbs, rust\?\.libraries \?\? \[\], manifests, stacks, found\)/);
   const tech = readFileSync(path.join(PACKAGE_ROOT, "lib", "index", "tech.mjs"), "utf8");
   assert.doesNotMatch(tech, /readFile|readOwnFile|package\.json/, "tech.mjs reads no manifest itself");
 });

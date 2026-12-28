@@ -69,18 +69,19 @@ export const LANG_EXT = {
  *   `wantManifest` says which entries stack detection wants to hear about; the index hands in the
  *   registry's rule (`manifestWanted()` in lib/stacks.mjs), so a marker a new row asks for is kept
  *   with no change here.
- * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, found: { documents: number, undocumented: number, sources: number, wide: { path: string, folders: number }[], deep: number, late: number, shut: number }, cargoManifests: string[], manifests: string[], apart: string[], sizeBytes: number, fileCount: number }>}
+ * @returns {Promise<{ dirTree: object, fullTree: object, sourceFiles: object[], docs: { files: string[], undocumentedDirs: string[] }, found: { documents: number, manifests: number, cargos: number, undocumented: number, sources: number, wide: { path: string, folders: number }[], deep: number, late: number, shut: number }, cargoManifests: string[], manifests: string[], apart: string[], sizeBytes: number, fileCount: number }>}
  *   `dirTree` is pruned for storage; `fullTree` is the complete one (feature derivation needs
  *   the real children, not the 60 biggest). Paths are repo-relative with forward slashes.
  *   `manifests` holds at most MAX_STACK_MANIFESTS paths, the shallowest first.
- *   `found` counts all there is, so a person hears what has no room: documents, folders without a README, source files. `wide`:
+ *   `found` counts all there is, so a person hears what has no room: documents, folders without a README, source files, manifests
+ *   down to MANIFEST_DEPTH, `Cargo.toml` files (`cargos`). `wide`:
  *   the folders with more than MAX_CHILDREN inside. Not read at all: folders too `deep`, those after `maxFiles` (`late`), and those
  *   that phd may not read (`shut`).
  */
 export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart = null, wantManifest = anyManifest, maxFiles = MAX_FILES, maxParseFiles = MAX_PARSE_FILES } = {}) {
   const ctx = {
     languages: new Map(), incomplete: false, maxFiles, maxParseFiles, sources: 0, deep: 0, late: 0, shut: 0,
-    files: 0, documents: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs), from, isApart, apart: [],
+    files: 0, documents: 0, manifests: 0, cargos: 0, src: [], docs: { files: [], undocumentedDirs: [] }, cargo: [], skip: new Set(skipDirs), from, isApart, apart: [],
     want: typeof wantManifest === "function" ? wantManifest : anyManifest,
     top: real(rootAbs), git: real((await gitDirs(rootAbs)).shared),
     /*
@@ -92,7 +93,7 @@ export async function walkProject(rootAbs, { skipDirs = [], from = "", isApart =
     stack: Array.from({ length: MANIFEST_DEPTH + 1 }, () => []),
   };
   const root = await walk(path.join(rootAbs, from), path.basename(rootAbs) || rootAbs, from, 0, ctx);
-  const found = { documents: ctx.documents, undocumented: ctx.docs.undocumentedDirs.length, sources: ctx.sources, wide: [], deep: ctx.deep, late: ctx.late, shut: ctx.shut };
+  const found = { documents: ctx.documents, manifests: ctx.manifests, cargos: ctx.cargos, undocumented: ctx.docs.undocumentedDirs.length, sources: ctx.sources, wide: [], deep: ctx.deep, late: ctx.late, shut: ctx.shut };
   ctx.docs.files = ctx.docs.files.slice(0, MAX_DOC_FILES).sort();
   ctx.docs.undocumentedDirs = ctx.docs.undocumentedDirs.slice(0, MAX_UNDOCUMENTED);
   const manifests = ctx.stack.flat().slice(0, MAX_STACK_MANIFESTS);
@@ -120,10 +121,10 @@ async function isSecondCopy(abs, entries, ctx) {
 function noteManifest(ctx, name, rel, isDir, depth) {
   if (depth > MANIFEST_DEPTH) return;
   const kept = ctx.stack[depth];
-  if (kept.length >= MAX_STACK_MANIFESTS) return;
   let wanted = false;
   try { wanted = ctx.want(name, rel, isDir) === true; } catch { /* a rule that throws wants nothing */ }
-  if (wanted) kept.push(rel);
+  if (wanted) ctx.manifests++;
+  if (wanted && kept.length < MAX_STACK_MANIFESTS) kept.push(rel);
 }
 
 async function walk(abs, name, rel, depth, ctx) {
@@ -151,7 +152,7 @@ async function walk(abs, name, rel, depth, ctx) {
       const fileRel = rel ? `${rel}/${e.name}` : e.name;
       if (lower === "readme.md") hasReadme = true;
       if (lower.endsWith(".md") && ++ctx.documents <= MAX_DOC_FILES) ctx.docs.files.push(fileRel);
-      if (e.name === "Cargo.toml" && ctx.cargo.length < MAX_MANIFESTS) ctx.cargo.push(fileRel);
+      if (e.name === "Cargo.toml" && ++ctx.cargos <= MAX_MANIFESTS) ctx.cargo.push(fileRel);
       noteManifest(ctx, e.name, fileRel, false, depth);
       const fileAbs = path.join(abs, e.name);
       let sz = 0, mtimeMs = 0;
