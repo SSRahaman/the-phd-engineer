@@ -61,6 +61,8 @@ The first eight are in `src/lib/api.ts`. The store cuts nothing, and it refuses 
 
 What a computer sends by itself is shortened as before: the code index, the state of Git, the report of a conversation, the apps of a bench, the name of a computer, the request in **Activity** (2,000 characters, then “…”) and the title of a page in the documentation sync. Nobody would read a refusal there, and one long name would stop everything else. `phd` says in the terminal what it left out.
 
+A name that becomes part of an address gets the form of one, and the answer shows it: the folder of an asset, the file name of an upload, the vendor of a cloud product. The page says it when the name is another one than what was typed.
+
 ## A new route or tool
 
 1. Give `readJson` the names of the fields, and ask the functions above for every one of them, after `guard` and before the first write. Ask `wrongQuery` when the address says what is deleted or replaced.
