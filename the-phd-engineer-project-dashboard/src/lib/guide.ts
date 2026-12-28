@@ -642,7 +642,7 @@ You do not need to copy the PhD Engineer repository to the computer. **Install f
 
 **Took the wrong project?** In the list in Terminal, each project has a short name behind it, such as **#proj1**. In the same folder, run \`phd link --project proj1\` with the short name of the right one.
 
-**Linked a folder by mistake?** In that folder, run \`phd unlink\`. It asks what happens with the project, and your files stay as they are. [Several services in one folder](/guide?section=services) explains the answers.
+**Linked a folder by mistake?** In that folder, run \`phd unlink\`. It asks what happens with the project, and your files stay as they are. [Several services in one folder](/guide?section=services) explains the answers, under **Take out a project that was linked by mistake**.
 
 If the project's files are not on this computer yet, get them with Git first. You can link the same project on several computers. A backend, a website and apps side by side in one folder? Read [Several services in one folder](/guide?section=services) first. For Frappe, read [A Frappe bench and all its apps](/guide?section=frappe).
 
@@ -1142,7 +1142,7 @@ One command links the whole bench. It shows what it will do, and changes nothing
 
 **Never type \`git init\` or \`git add\` in the folder of the bench yourself.** The folder \`sites\` holds your passwords, and \`phd link --all\` keeps it out of Git. The folders \`sites\` and \`archived\` never leave your computer.
 
-**Linked the wrong bench?** Type \`phd unlink\` in its folder. It asks what happens with the project, and your apps and sites stay as they are. [Several services in one folder](/guide?section=services) explains the answers.
+**Linked the wrong bench?** Type \`phd unlink\` in its folder. It asks what happens with the project, and your apps and sites stay as they are. [Several services in one folder](/guide?section=services) explains the answers, under **Take out a project that was linked by mistake**.
 
 ### 5. Choose the account of each app
 
@@ -1943,7 +1943,7 @@ Something else? Look for the words you see.
 | **The dashboard did not accept this machine's token**, or **unauthorized** | The sign-in of this computer has ended. Run \`phd login\` with the address shown on [Connect](/connect) |
 | **Device is offline** in Claude or Terminal | Someone chose **Mark offline** for this computer. Open [Devices](/devices) and choose **Resume device**. Signing in again does not help |
 | Claude does not know the project | Run \`phd status\` in its folder. If it is not linked, run \`phd link\` and choose the existing project |
-| You linked the wrong folder | Run \`phd unlink\` in it. It asks what happens with the project, and your files stay. [Several services in one folder](/guide?section=services) explains the answers |
+| You linked the wrong folder | Run \`phd unlink\` in it. It asks what happens with the project, and your files stay. [Several services in one folder](/guide?section=services) explains the answers, under **Take out a project that was linked by mistake** |
 | Claude does not know the PhD Engineer skill | Run \`phd setup\` once on that computer |
 | [Devices](/devices) still shows an old version | Run the first command from [Connect](/connect) on that computer, then restart Claude Code |
 | **unknown option** or **unknown command** in Terminal | \`phd\` on this computer is older than the instructions. Update it with the first command from [Connect](/connect), then try again |
