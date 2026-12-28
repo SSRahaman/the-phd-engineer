@@ -32,6 +32,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `agentBriefing.ts` | the standing brief (session start, resume, after compaction), the per-prompt digest, `.phd/SOP.md`, feedback-seen state |
 | `standingRules.ts` (shared) | the rules every project carries without an SOP step: documentation, how a new computer gets the skill, and where memory lives on a Frappe bench. The brief, the digest, `.phd/SOP.md`, the standing prompt and the project context all read them here |
 | `briefing.ts` | the briefing attached to a card when Claude picks it up |
+| `asked.ts` (pure, shared) | what a person asked, out of a prompt they sent, for the log and the title of a conversation; and part 2 of a whole prompt, which everything that composes one takes from here. `phd` has the same rule in `lib/asked.mjs` |
 | `appInfo.ts` | what the app is, in one sentence: the browser tab, the home-screen manifest and the MCP server's card all read it from here |
 | `mcp/rpc.ts` | the MCP protocol, pure: the revisions spoken, the version header, what an older client is sent (the tool table is `app/api/mcp/tools.ts`) |
 | `mcp/once.ts` | a call of Claude's that adds something counts once for ten minutes, on every server (`mcpCalls` in the DocStore) |

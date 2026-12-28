@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { DOC_RULE } from "./docs/rules";
 import { withStandingRules } from "./standingRules";
 import { textScope, type TextScope } from "@/lib/appScope";
+import { requestPart } from "@/lib/asked";
 import { changeJsonObject, readJsonObject } from "@/lib/jsonObject";
 import { getObjectStore, getStore } from "@/lib/store";
 import { recommendSkills, STACK_SKILLS } from "@/lib/stackSkills";
@@ -474,12 +475,7 @@ export async function composePrompt(projectId: string, requirement: string, app?
     t.before,
     load ? `\n${load}` : null,
     ``,
-    `_____`,
-    `## 2 — Requirements / Query / Fix`,
-    ``,
-    requirement.trim() || "_(nothing specified yet)_",
-    ``,
-    `_____`,
+    requestPart(requirement),
     withSkillUpdate(withStandingRules(t.after, p, t.app), load),
     t.connected || null,
   ].filter((l) => l !== null).join("\n");

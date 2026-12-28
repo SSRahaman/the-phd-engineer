@@ -1,3 +1,4 @@
+import { askedIn, withoutPasteMarks } from "../asked";
 import { replaceElements } from "../longText";
 import { storable } from "../search/text";
 import { checkSkillName } from "../skills/contract";
@@ -59,6 +60,7 @@ export const MAX_TURN_TEXT = 16_000;
 const MAX_TOOLS = 40;
 /** The most skill names read from one piece, and kept for one session (sync.ts). */
 export const MAX_SESSION_SKILLS = 50;
+const MAX_TITLE = 200;
 const MAX_IMAGES_PER_TURN = 8;
 /** ~10 MB of image once decoded */
 const MAX_IMAGE_B64 = 14_000_000;
@@ -90,9 +92,11 @@ function clamp(text: string): string {
 
 interface Block { type?: unknown; text?: unknown; id?: unknown; name?: unknown; input?: unknown; tool_use_id?: unknown; is_error?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
 
-function readUser(content: unknown): { text: string; images: ParsedImage[]; toolResultOnly: boolean } {
-  if (typeof content === "string") return { text: cleanPrompt(content), images: [], toolResultOnly: false };
-  if (!Array.isArray(content)) return { text: "", images: [], toolResultOnly: false };
+/** `sent` still has the lines around a pasted text: they tell what the person wrote themselves (lib/asked.ts). `text` is what they see. */
+function readUser(content: unknown): { text: string; sent: string; images: ParsedImage[]; toolResultOnly: boolean } {
+  const seen = (sent: string) => ({ text: withoutPasteMarks(sent).trim(), sent });
+  if (typeof content === "string") return { ...seen(cleanPrompt(content)), images: [], toolResultOnly: false };
+  if (!Array.isArray(content)) return { ...seen(""), images: [], toolResultOnly: false };
   const texts: string[] = [];
   const images: ParsedImage[] = [];
   let results = 0;
@@ -106,8 +110,8 @@ function readUser(content: unknown): { text: string; images: ParsedImage[]; tool
       if (IMAGE_TYPES.has(mediaType) && data && data.length <= MAX_IMAGE_B64 && images.length < MAX_IMAGES_PER_TURN) images.push({ mediaType, data });
     }
   }
-  const text = cleanPrompt(texts.join("\n"));
-  return { text, images, toolResultOnly: results > 0 && !text && !images.length };
+  const { text, sent } = seen(cleanPrompt(texts.join("\n")));
+  return { text, sent, images, toolResultOnly: results > 0 && !text && !images.length };
 }
 
 function readAssistant(content: unknown): { text: string; tools: string[] } {
@@ -173,7 +177,7 @@ export function parseChunk(chunk: string): ParsedChunk {
     if (ts) { out.firstTs ??= ts; out.lastTs = ts; }
     if (str(e.cwd)) out.cwd = storable(str(e.cwd), 1000);
     if (str(e.gitBranch)) out.gitBranch = storable(str(e.gitBranch), 200);
-    if (e.type === "summary" && str(e.summary)) { summary = storable(str(e.summary), 200); continue; }
+    if (e.type === "summary" && str(e.summary)) { summary = storable(str(e.summary), MAX_TITLE); continue; }
     const message = e.message as { role?: unknown; content?: unknown; model?: unknown } | undefined;
     // Before the side-chain check: a skill a sub-agent loaded was used in this project all the same.
     if (e.type === "assistant") asked.push(...skillCalls(message?.content));
@@ -186,7 +190,8 @@ export function parseChunk(chunk: string): ParsedChunk {
     if (e.type === "user") {
       const u = readUser(message.content);
       if (u.toolResultOnly || (!u.text && !u.images.length)) continue;
-      firstPrompt ??= u.text ? storable(u.text.replace(/\s+/g, " "), 200) : null;
+      // A whole prompt of the project without a request says nothing: the next prompt names the conversation.
+      firstPrompt ??= storable(askedIn(u.sent, MAX_TITLE).trim().replace(/\s+/g, " "), MAX_TITLE) || null;
       out.turns.push({ role: "user", text: clamp(u.text), tools: [], ts, uuid, images: u.images });
     } else if (e.type === "assistant") {
       const model = str(message.model);

@@ -185,7 +185,7 @@ The project's SOP (its read-before-touching-code checklist) is **pushed into you
 
 Follow every step, every time; the digest is a reminder, not the full text. **What the hooks cannot do is still yours:**
 
-- **The request.** The prompt hook logs what the person typed, verbatim. You are still responsible for the log reading *request → work*: if a prompt arrives with **no** `[PhD Engineer]` digest, the hook did not run — log the ask yourself (`phd_log`, `actor: "you"`, their words). Do the same for a request that reached you another way (a card comment, a refinement mid-conversation).
+- **The request.** The prompt hook logs what the person asked, in their own words: the first 2,000 characters, and of a copied whole prompt the request in it. You are still responsible for the log reading *request → work*: if a prompt arrives with **no** `[PhD Engineer]` digest, the hook did not run — log the ask yourself (`phd_log`, `actor: "you"`, their words). Do the same for a request that reached you another way (a card comment, a refinement mid-conversation).
 - **The work.** After each meaningful step, `phd_log` *what you did and why*, with your Claude `sessionId` (the `<uuid>` of your transcript) so one thread of work can be traced. Not a summary at the end — the end may not come.
 - **Memory.** When you learn or decide something the code will not reveal (a constraint, a carve-out, a why), `phd_add_memory` immediately. A wrong one can be removed (`phd_delete_memory`) and a removed one revived (`phd_revive_memory`), so record now and correct later. This is the project's shared memory — separate from your own `~/.claude` memory files.
 - **The card.** Nobody moves it for you (next section).

@@ -3,6 +3,7 @@ import { standingRules, withStandingRules } from "@/lib/standingRules";
 import { useEffect, useState } from "react";
 import { Pencil, RotateCcw } from "lucide-react";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
+import { requestPart } from "@/lib/asked";
 import { clearDrafts } from "@/lib/drafts";
 import { skillsToLoad, withSkillUpdate, type PromptSkills } from "@/lib/skills/refs";
 import { AppScopePicker, useBenchApps } from "./AppScope";
@@ -98,7 +99,7 @@ function PromptScope({ projectId, app, owner, picker }: { projectId: string; app
   // One list of skills for Claude to load: named in the prompt (`skill:<name>`, inserted with //), used here, or fitting the stack.
   const text = `${t.before}\n${request}\n${t.after}`, load = skillsToLoad(text, t.skills);
   const done = withSkillUpdate(withStandingRules(t.after, t.project, app), load);
-  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n_____\n## 2. Request\n\n${request.trim() || "_(describe the request, or paste a card)_"}\n\n_____\n${done}\n${conn}`;
+  const whole = `# ${t.project.name} - standing prompt\n${path ? `# Path: ${path}\n` : ""}\n${t.before}\n${load ? `\n${load}\n` : ""}\n${requestPart(request)}\n${done}\n${conn}`;
 
   const part = { t, projectId, app, reload, onSaved: (answer: Partial<TemplateState>) => { setData({ ...t, ...answer }); reload(); } };
 

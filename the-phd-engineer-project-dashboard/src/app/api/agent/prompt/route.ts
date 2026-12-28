@@ -1,14 +1,19 @@
 import { caller, fail, json, personOf, readJson, withBody } from "@/lib/api";
+import { askedIn, NOTHING_ASKED } from "@/lib/asked";
 import { getStore } from "@/lib/store";
 import { briefedAs, promptDigest } from "@/lib/agentBriefing";
 import { touchDevice } from "@/lib/devices";
 import { claimSession } from "@/lib/claude/sync";
 import { storable } from "@/lib/search/text";
 
+/** An entry of the log holds this many characters of a question. `phd` knows the number too (`LOGGED` in its lib/hooks.mjs). */
+const LOGGED = 2000;
+
 /**
  * The person just sent Claude Code a prompt. `{ projectId, sessionId, prompt, deviceId?, app? }`
  *   - the request is logged in the project's log, in their own words (actor "you") — so what was
- *     asked is on record even if the model never logs it; the session id is first held for the
+ *     asked is on record even if the model never logs it. Of the project's whole prompt it is the
+ *     request in it (lib/asked.ts); the session id is first held for the
  *     asking person, because the log shows it to every reader before the session is synced;
  *   - the reply carries the SOP `digest` to re-inject, including anything the person wrote on a
  *     card since this session's last prompt.
@@ -36,7 +41,7 @@ export async function POST(req: Request) {
     const held = sessionId ? await claimSession(sessionId, p).then(() => true, () => false) : false;
     const prompt = (typeof body.prompt === "string" ? body.prompt : "").trim();
     if (prompt && !prompt.startsWith("/")) {
-      const text = `${storable(prompt, 2000)}${prompt.length > 2000 ? "…" : ""}`;
+      const words = (askedIn(prompt, LOGGED) || NOTHING_ASKED).trim(), text = `${storable(words, LOGGED)}${words.length > LOGGED ? "…" : ""}`;
       await (await getStore()).addLog({ projectId, actor: "you", personId: personOf(req), action: `Asked Claude: ${text}`, sessionId: held ? sessionId : null }).catch(() => {});
     }
     return json({ ok: true, digest });

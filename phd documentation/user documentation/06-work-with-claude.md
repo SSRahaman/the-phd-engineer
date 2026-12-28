@@ -37,7 +37,7 @@ Here is a request that you can adapt.
 
 If the project is connected to others, the prompt names them too. You see them under **Connected projects**.
 
-Copying by itself does not start a job. Claude begins when you send the prompt. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
+Copying by itself does not start a job. Claude begins when you send the prompt. **Activity** in the project then shows the request you wrote, without the instructions around it. After reviewing the plan, tell Claude which changes you approve. Ask for a list of checks and what you still need to try. Review the result on the [board](02-board.md).
 
 ## Change a card while Claude works on it
 

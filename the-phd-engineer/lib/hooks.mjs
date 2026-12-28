@@ -62,6 +62,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { ApiError, explain, GONE, hopeless, isGone, isPaused } from "./api.mjs";
+import { askedIn, NOTHING_ASKED } from "./asked.mjs";
 import { reportClaudeFiles } from "./claudeFiles.mjs";
 import { clientFor } from "./client.mjs";
 import { ensureDeviceIdentity, loadConfig } from "./config.mjs";
@@ -146,18 +147,17 @@ const within = (promise, ms) => new Promise((resolve) => {
 });
 
 const NOTICE = /^\s*(?:\[SYSTEM NOTIFICATION - NOT USER INPUT\]\n(?:.+\n)+\n)?<task-notification>/;
-const PASTE_MARK = /^<(\/?)pasted_content id="([^"\n]*)">(?:\n|$)/gm;
+/** The dashboard logs this many characters of a question (`LOGGED` in its agent/prompt/route.ts), and gets a little more of it. */
+const LOGGED = 2000, SENT = 8000;
 /**
- * What the person typed of a prompt, for the project's log. "" for a notice of Claude Code itself: it sends those
- * ("a background task ended") as prompts too. It puts a pasted text between two lines of its own, and they go.
+ * What the person asked, for the project's log (lib/asked.mjs). "" for a notice of Claude Code itself: it sends those
+ * ("a background task ended") as prompts too.
  */
-function typed(prompt) {
-  if (NOTICE.test(prompt)) return "";
-  const marks = { "": new Set(), "/": new Set() };
-  for (const [, slash, id] of prompt.matchAll(PASTE_MARK)) marks[slash].add(id);
-  const words = prompt.replace(PASTE_MARK, (line, _, id) => (marks[""].has(id) && marks["/"].has(id) ? "" : line));
-  // the dashboard takes words that begin with "/" for a command and logs none: better with the two lines than not at all
-  return words.trimStart().startsWith("/") ? prompt : words;
+function question(prompt) {
+  if (NOTICE.test(prompt) || !prompt.trim()) return "";
+  const words = askedIn(prompt, LOGGED) || NOTHING_ASKED;
+  // the dashboard takes words that begin with "/" for a command and logs none: better with the two lines of a paste than not at all
+  return wholeLetters(words.trimStart().startsWith("/") ? prompt : words, SENT);
 }
 
 /**
@@ -304,7 +304,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   }
 
   if (event === "UserPromptSubmit") {
-    const prompt = typeof input?.prompt === "string" ? typed(input.prompt).slice(0, 8000) : "";
+    const prompt = typeof input?.prompt === "string" ? question(input.prompt) : "";
     const { bench, app, folder } = await benchScope(root, cwd), own = readState(env).projects[projectId]?.frappeApp;
     // The app whose memory the digest names (#card1658). null: the project app, in the bench folder and where the project is that one app.
     // Outside a bench it is left out: a clone there can be of any app.

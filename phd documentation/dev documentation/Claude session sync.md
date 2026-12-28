@@ -68,10 +68,16 @@ A refusal that does not name the call (it was too large for the dashboard) reach
 
 ## What the log gets from a prompt
 
-The prompt hook sends what the person typed (`typed` in `lib/hooks.mjs`):
+The prompt hook sends what the person asked (`question` in `lib/hooks.mjs`, and `askedIn` in `lib/asked.mjs`). An entry holds its first 2,000 characters.
 
 - **A notice of Claude Code** (`<task-notification>`) is not logged and names no session. Claude still gets its digest.
 - **Pasted text** goes without the two lines around it, `<pasted_content id="…">` and its end. They are removed only when both are there with the same id.
+- **A question with a long paste** gives the words that the person wrote first, then the paste. Before 0.3.9 a long error in front of a question filled the entry, and the question was not in it.
+- **The whole prompt of a project** counts as the request in it, together with the words written around it. If nobody wrote a request, the entry says so.
+
+The dashboard has the same rule in `src/lib/asked.ts`: for an older `phd`, and for the title of a conversation. `test/asked.test.ts` runs both on the same prompts, so change both. Everything that writes a whole prompt takes its part 2 from `requestPart` there: otherwise its request is not found.
+
+**What an older `phd` cannot give.** It sends the first 8,000 characters without the two lines. Words below a long paste are lost, and so is a request that begins later than that.
 
 ## Diagnose a gap
 

@@ -2035,7 +2035,7 @@ Something else? Look for the words you see.
 
 If this session ended now, the next one should be able to continue from the board, the log and the memory alone.
 
-A person reads the log in the **Activity** tab of the project, the newest entry first. A good entry says what was done and why, or how to check it.
+A person reads the log in the **Activity** tab of the project, the newest entry first. What they ask Claude in a linked folder stands there by itself, in their own words. A good entry of yours says what was done and why, or how to check it.
 
 ![The Activity tab of a project, with a request and what Claude wrote about its work](/guide/claude-log.webp)
 

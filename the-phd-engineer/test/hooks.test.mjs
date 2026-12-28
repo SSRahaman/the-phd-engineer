@@ -144,7 +144,12 @@ test("UserPromptSubmit: the log gets what the person typed, not the notices and 
   const paste = (id, text) => `<pasted_content id="${id}">\n${text}\n</pasted_content id="${id}">`;
   assert.deepEqual(await logged(`Why does this fail?\n${paste("1", "Error: no such file\n  at line 3")}\nand this\n${paste("2", "exit 1")}`), ["Why does this fail?\nError: no such file\n  at line 3\nand this\nexit 1"]);
   assert.deepEqual(await logged(paste("1", "only pasted")), ["only pasted"]);
-  assert.deepEqual(await logged(`${paste("1", "x".repeat(9000))}\ntyped`), ["x".repeat(8000)], "the lines are gone before the text is cut");
+  assert.deepEqual(await logged(paste("1", "x".repeat(9000))), ["x".repeat(8000)], "the lines are gone before the text is cut");
+  assert.deepEqual(await logged(`${paste("1", "x".repeat(9000))}\nWhy does this fail?`), [`Why does this fail?\n\n${"x".repeat(7979)}`], "what the person wrote comes first (#card1799)");
+  const whole = (request) => `# Shop - standing prompt\n\n${"Read the code first. ".repeat(500)}\n\n_____\n## 2. Request\n\n${request}\n\n_____\n## 3 — Standard Instruction WHEN Work Is Done\n\nSay what is left.`;
+  assert.deepEqual(await logged(paste("1", whole("Add a Print button"))), ["Add a Print button"], "of a project's whole prompt it is the request in it");
+  assert.deepEqual(await logged(paste("1", whole("_(describe the request, or paste a card)_"))), ["(the whole prompt of the project, with nothing under 2. Request)"]);
+  assert.deepEqual(await logged("   "), [], "blanks are no question");
   // the dashboard takes words that begin with "/" for a command, and keeps none of those
   assert.deepEqual(await logged(paste("1", "/work/shop/a.txt")), [paste("1", "/work/shop/a.txt")], "a pasted path is not lost");
 

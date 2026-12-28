@@ -341,7 +341,7 @@ test("a skill named in the project prompt as skill:<name> is listed for Claude t
   assert.equal(block[1], "- `alpha`\n- `demo`\n", "rust-errors is not published, so Claude is not sent to it");
   assert.equal(composed.split("## Load these skills").length, 2, "one list, once");
   assert.ok(composed.indexOf("update that skill with a note") > composed.indexOf("When Work Is Done"), "said after part 3");
-  assert.ok(composed.indexOf("## Load these skills before you start") < composed.indexOf("## 2 — Requirements"), "said before the ask, with part 1");
+  assert.ok(composed.indexOf("## Load these skills before you start") < composed.indexOf("## 2. Request"), "said before the ask, with part 1");
   // A prompt that names none gets no such block.
   assert.doesNotMatch((await tool("phd_work_prompt", { projectId: atlas.id, requirement: "Nothing named." })).text, /Load these skills/);
 });
