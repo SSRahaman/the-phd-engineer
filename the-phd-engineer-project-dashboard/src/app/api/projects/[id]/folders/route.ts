@@ -20,6 +20,6 @@ async function add(req: Request, ctx: Ctx) {
   const wrong = notText(b, "path"); if (wrong) return wrong;
   const long = tooLong("The folder name", b.path, 120); if (long) return long;
   const path = assetFolder(b.path || "");
-  if (!path) return fail("a folder name is required (letters, numbers, - _ /)");
+  if (!path) return fail("Give the folder a name with letters or digits. Nothing was saved.");
   return json(await (await getStore()).createFolder({ projectId: id, path }), 201);
 }

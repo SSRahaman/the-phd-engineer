@@ -141,7 +141,7 @@ function CardDetail({ card: listed, lanes, apps, projectId, onClose, onChanged, 
   async function saveTags(value: string, was: string): Promise<string | null> {
     const next = tagsIn(value);
     if (next.join("\n") === tagsIn(was).join("\n")) return allTags;
-    return (await patch({ tags: next, tagsWas: was === allTags ? card.tags : tagsIn(was) }, "The tags"))?.tags.join(", ") ?? null;
+    return (await patch({ tags: next, tagsWas: was === allTags ? card.tags : tagsIn(was) }, "The list of tags"))?.tags.join(", ") ?? null;
   }
   async function move(toLaneId: string) {
     if (!toLaneId || toLaneId === card.columnId) return;

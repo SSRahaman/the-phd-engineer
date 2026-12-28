@@ -56,6 +56,8 @@ async function addToText(groupId: string, line: string, tries = 5): Promise<Repl
   const group = await getJson<Group>(`/api/groups/${groupId}`);
   if (!group.data) return { ok: false, status: group.status, data: null, error: group.error };
   const was = group.data.description ?? "", text = was.trimEnd();
+  // The server has the line, and only the answer to the last try was lost. It stood there twice.
+  if (text === line || text.endsWith(`\n${line}`)) return { ok: true, status: 200, data: group.data, error: null };
   const reply = await send("PATCH", `/api/groups/${groupId}`, { description: text ? `${text}\n${line}` : line, was: { description: was } });
   return reply.status === 409 && tries > 1 ? addToText(groupId, line, tries - 1) : reply;
 }

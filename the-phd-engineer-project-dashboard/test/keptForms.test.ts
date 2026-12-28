@@ -171,6 +171,26 @@ test("connecting projects: what they share was refused, and is sent again withou
   await leave();
 });
 
+test("connecting projects: what they share is written once, also when only the answer was lost", async () => {
+  const group = { id: "g1", ref: "group1", name: "Shop", description: "Old words", members: [] };
+  server.lists["/api/projects"] = [{ id: "p1", name: "Shop", framework: null }, { id: "p2", name: "Phone app", framework: null }];
+  server.lists["/api/projects/p1/connections"] = { connections: [] };
+  server.lists["/api/projects/p1/services?of=group"] = { rows: [] };
+  server.lists["/api/groups/g1"] = group;
+  const { find, get, go, leave } = await shown(ui.ConnectionsPanel, { project: { id: "p1", name: "Shop", groupId: "g1", groupRole: null }, onUpdate() {} });
+  await go(() => get(saying("Connect a project"), "Connect a project").props.onClick());
+  await go(() => get((el) => el.props.placeholder === "Choose a project", "the choice").props.onChange("p2"));
+  await go(() => get((el) => el.props.maxLength === 4000, "the note").props.onChange(typing("One sign-in for both.")));
+  let lost = true;
+  server.answer = (_, url, body) => { if (url === "/api/groups/g1") group.description = String(body.description); return url === "/api/groups/g1" && lost ? null : Response.json({ ok: true }); };
+  await go(() => get(FORM, "the form").props.onSubmit(submit));
+  assert.ok(find(FORM), "the page does not know that it is saved");
+  lost = false;
+  await go(() => get(FORM, "the form").props.onSubmit(submit));
+  assert.deepEqual([group.description, find(FORM)], ["Old words\n- **Phone app**: One sign-in for both.", undefined]);
+  await leave();
+});
+
 test("connecting a bench: the apps that were refused stay chosen, the others are not sent again", async () => {
   server.lists["/api/projects"] = [{ id: "p1", name: "Shop", framework: null }, { id: "p2", name: "Bench", framework: "frappe" }];
   server.lists["/api/projects/p1/connections"] = { connections: [] };
