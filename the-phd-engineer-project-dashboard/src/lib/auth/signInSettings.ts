@@ -138,40 +138,44 @@ export function lockoutProblem(next: SignInSettings, actor: SignInFacts, configu
 /**
  * A change from the Access page, checked field by field. A value out of bounds is refused with
  * words, never quietly clamped — the owner must see what was saved.
+ * >>> RULE: a setting that does not exist is refused too, and not left out beside one that does: `multiSessions: false` was to
+ * keep each person to one browser, and there was no limit (#card1797).
  */
 export function applyPatch(cur: SignInSettings, body: unknown, configured: Configured = configuredNow): { next: SignInSettings } | { error: string } {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "send the settings to change as a JSON object" };
+  const no = (why: string) => ({ error: `${why} Nothing was saved.` });
+  if (!body || typeof body !== "object" || Array.isArray(body)) return no("Send the settings to change as a JSON object.");
   const b = body as Record<string, unknown>;
   const next: SignInSettings = { ...cur, methods: { ...cur.methods } };
   let changed = false;
 
+  if (Object.keys(b).some((k) => b[k] != null && !Object.hasOwn(DEFAULT_SIGN_IN, k))) return no(`One of these settings does not exist. There are ${Object.keys(DEFAULT_SIGN_IN).join(", ")}.`);
   if (b.methods !== undefined) {
-    if (!b.methods || typeof b.methods !== "object" || Array.isArray(b.methods)) return { error: "methods must be an object of switches" };
+    if (!b.methods || typeof b.methods !== "object" || Array.isArray(b.methods)) return no("methods must be an object of switches.");
     for (const [k, v] of Object.entries(b.methods as Record<string, unknown>)) {
-      if (!(SIGN_IN_METHODS as readonly string[]).includes(k)) return { error: `there is no sign-in method called "${k}"` };
-      if (typeof v !== "boolean") return { error: `the switch for ${k} must be true or false` };
+      if (!(SIGN_IN_METHODS as readonly string[]).includes(k)) return no(`One of these ways to sign in does not exist. There are ${SIGN_IN_METHODS.join(", ")}.`);
+      if (typeof v !== "boolean") return no(`methods.${k} must be true or false.`);
       const m = k as SignInMethod;
       // >>> A provider can be switched ON only once it is set up: a switch that does nothing would
       // tell the owner it works. Switching one OFF ahead of time is allowed.
-      if (v && !cur.methods[m] && !configured(m)) return { error: `${METHOD_LABEL[m]} sign-in is not set up yet. Add its client id and secret first.` };
+      if (v && !cur.methods[m] && !configured(m)) return no(`${METHOD_LABEL[m]} sign-in is not set up yet. Add its client id and secret first.`);
       next.methods[m] = v;
       changed = true;
     }
   }
   if (b.multipleSessions !== undefined) {
-    if (typeof b.multipleSessions !== "boolean") return { error: "multipleSessions must be true or false" };
+    if (typeof b.multipleSessions !== "boolean") return no("multipleSessions must be true or false.");
     next.multipleSessions = b.multipleSessions;
     changed = true;
   }
   if (b.maxSessions !== undefined) {
     const n = whole(b.maxSessions);
-    if (b.maxSessions !== null && !within(n, SESSION_LIMIT)) return { error: `the limit must be a whole number from ${SESSION_LIMIT.min} to ${SESSION_LIMIT.max}, or none` };
+    if (b.maxSessions !== null && !within(n, SESSION_LIMIT)) return no(`maxSessions must be a whole number from ${SESSION_LIMIT.min} to ${SESSION_LIMIT.max}, or null for no limit.`);
     next.maxSessions = b.maxSessions === null ? null : n;
     changed = true;
   }
   if (b.sessionDays !== undefined) {
     const n = whole(b.sessionDays);
-    if (!within(n, SESSION_DAYS)) return { error: `a sign-in must last a whole number of days from ${SESSION_DAYS.min} to ${SESSION_DAYS.max}` };
+    if (!within(n, SESSION_DAYS)) return no(`sessionDays must be a whole number from ${SESSION_DAYS.min} to ${SESSION_DAYS.max}.`);
     next.sessionDays = n;
     changed = true;
   }

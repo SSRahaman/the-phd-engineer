@@ -129,7 +129,8 @@ test("a change is checked field by field: bounds, unknown methods, a provider th
   const bad = (body: unknown) => { const r = applyPatch(DEFAULT_SIGN_IN, body, configured); assert.ok("error" in r, JSON.stringify(body)); return r.error; };
   assert.match(bad({}), /nothing to change/);
   assert.match(bad([]), /JSON object/);
-  assert.match(bad({ methods: { passkey: true } }), /no sign-in method called "passkey"/);
+  assert.match(bad({ methods: { passkey: true } }), /ways to sign in does not exist\. There are password, google, github\. Nothing was saved\.$/);
+  for (const strange of [{ multiSessions: false }, { maxSession: 3 }, { methods: { google: false }, days: 7 }]) assert.match(bad({ sessionDays: 7, ...strange }), /settings does not exist\. There are methods, multipleSessions, maxSessions, sessionDays\. Nothing was saved\.$/);
   assert.match(bad({ methods: { google: "off" } }), /true or false/);
   assert.match(bad({ sessionDays: 0 }), /from 1 to 90/);
   assert.match(bad({ sessionDays: 91 }), /from 1 to 90/);
