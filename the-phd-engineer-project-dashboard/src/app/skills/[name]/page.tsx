@@ -5,10 +5,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Check, Download, TriangleAlert } from "lucide-react";
 import { currentPrincipal } from "@/lib/auth/current";
-import { SKILL_FLAGS, SkillError, standardChecks } from "@/lib/skills/contract";
+import { SKILL_FLAGS, standardChecks } from "@/lib/skills/contract";
 import { viewerOf } from "@/lib/skills/http";
 import { skillDiff } from "@/lib/skills/read";
-import { skillDetail } from "@/lib/skills/service";
+import { findSkill } from "@/lib/skills/service";
 import { humanBytes, plural } from "@/lib/fmt";
 import { AddSkill } from "@/components/skills/AddSkill";
 import { FileBrowser, type Compare } from "@/components/skills/FileBrowser";
@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   >>> RULE: the page shows ONE version at a time — the published one, or the one named by `?v=`.
   A waiting version is read here BEFORE it is published: its SKILL.md, its files, its flags. That
   is the whole point of "waiting": nothing follows a version until the owner has seen it.
-  >>> RULE: same functions as the API (`skillDetail` with this viewer's rights). A read-only viewer
+  >>> RULE: same functions as the API (`findSkill` is `skillDetail` with this viewer's rights). A read-only viewer
   is shown the published version and nothing about what waits.
   >>> A file is offered as a download and is never run by the page: the file route serves it as an
   attachment with `nosniff` and a sandbox policy (src/app/api/skills/[name]/file/route.ts).
@@ -45,8 +45,7 @@ export default async function SkillPage({ params, searchParams }: Params) {
   const wanted = Number((await searchParams).v);
   const p = await currentPrincipal();
   const viewer = p ? viewerOf(p) : { canWrite: false, canPublish: false };
-  const detail = await skillDetail(decodeURIComponent(name), Number.isInteger(wanted) && wanted > 0 ? wanted : undefined, viewer)
-    .catch((e: unknown) => { if (e instanceof SkillError && e.status === 404) return null; throw e; });
+  const detail = await findSkill(decodeURIComponent(name), Number.isInteger(wanted) && wanted > 0 ? wanted : undefined, viewer);
   if (!detail || !detail.shown) notFound();
 
   const { skill, shown, versions, files, installs } = detail;

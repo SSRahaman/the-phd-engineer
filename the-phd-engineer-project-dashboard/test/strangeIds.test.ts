@@ -14,6 +14,8 @@ const { getStore, resetStores } = await import("../src/lib/store");
 const { resetConfigCache } = await import("../src/lib/config");
 const { createUser, scopesForRole } = await import("../src/lib/auth/users");
 const { PRINCIPAL_HEADER, localPrincipal, signPrincipal } = await import("../src/lib/auth/principal");
+const { getFrappeFacet, getIndexStamp, getRustFacet } = await import("../src/lib/deviceData");
+const { findSkill } = await import("../src/lib/skills/service");
 
 const API = path.resolve(import.meta.dirname, "../src/app/api"), STRANGE = ["a/b", ".", "..", "__x__", "%zz", "x".repeat(1_600)];
 /** One body that every route takes: each reads the fields it knows. So it gets as far as looking for the id. */
@@ -56,4 +58,19 @@ test("an id that cannot exist is not found, on Firestore as in memory", async ()
   const wrong = Object.entries({ ...memory, ...firestore }).filter(([, status]) => typeof status !== "number" || status >= 500);
   assert.deepEqual(wrong, [], "no route answers with an error of the server");
   assert.deepEqual(firestore, memory);
+});
+
+/* The page of a project reads these together, before it knows whether there is such a project. One that failed made it a page
+   "Something went wrong" with 500 (#card1720). The other pages with an id in their address read one thing first. */
+test("the page of a project or a skill is not found under an address that cannot exist", async () => {
+  for (const backend of ["memory", "firestore"] as const) {
+    process.env.PHD_DB_BACKEND = backend;
+    await resetStores();
+    if (backend === "firestore") standInForFirestore();
+    const store = await getStore();
+    for (const id of [...STRANGE, "%25zz", "a%2Fb"]) {
+      assert.deepEqual(await Promise.all([store.getProject(id), store.listBoards(id), getIndexStamp(id), getRustFacet(id), getFrappeFacet(id)]), [null, [], null, null, null], `${backend}, ${id.slice(0, 5)}`);
+    }
+    for (const name of [...STRANGE, "Field-Notes", "none", "uploads", "the-phd-engineer", ""]) assert.equal(await findSkill(name, undefined, { canWrite: true, canPublish: true }), null, `${backend}, ${name.slice(0, 12)}`);
+  }
 });

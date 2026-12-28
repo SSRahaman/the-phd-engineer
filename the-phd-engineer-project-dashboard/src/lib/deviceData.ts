@@ -1,6 +1,7 @@
 import "server-only";
 import { getDocStore } from "./store";
 import { gitSnapshots, projectFacets, documentationReports } from "./store/collections";
+import { isSafeDocKey } from "./store/docs";
 import { normalizeRepoUrl, repoSlug, type RepoHost } from "./repoUrl";
 import { getDevice, touchDevice } from "./devices";
 import { notYourDevice, speaksFor } from "./claude/sync";
@@ -353,15 +354,18 @@ export async function saveFacet(projectId: string, name: FacetName, input: { dev
   return clean;
 }
 
+/** What was reported under `name`. The page of a project asks for whatever id its address has, and the store refuses one that cannot be a key (#card1720). */
+const reported = async <T>(projectId: string, name: string) => (isSafeDocKey(projectId) ? (await getDocStore()).get<T>(projectFacets(projectId), name) : null);
+
 export async function getFrappeFacet(projectId: string): Promise<FrappeFacet | null> {
-  const row = await (await getDocStore()).get<FrappeFacet>(projectFacets(projectId), "frappe");
+  const row = await reported<FrappeFacet>(projectId, "frappe");
   if (!row) return null;
   const { id: _id, ...facet } = row;
   return facet;
 }
 
 export async function getRustFacet(projectId: string): Promise<RustFacet | null> {
-  const row = await (await getDocStore()).get<RustFacet>(projectFacets(projectId), "rust");
+  const row = await reported<RustFacet>(projectId, "rust");
   if (!row) return null;
   const { id: _id, ...facet } = row;
   // A facet stored before `versionOnly` existed is cleaned on the way out.
@@ -387,7 +391,7 @@ export async function saveIndexStamp(projectId: string, input: { deviceId?: stri
 }
 
 export async function getIndexStamp(projectId: string): Promise<IndexStamp | null> {
-  const row = await (await getDocStore()).get<IndexStamp>(projectFacets(projectId), "index");
+  const row = await reported<IndexStamp>(projectId, "index");
   if (!row) return null;
   const { id: _id, ...stamp } = row;
   return stamp;
