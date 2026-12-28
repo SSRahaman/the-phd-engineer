@@ -56,7 +56,7 @@ Do this within 30 days. After that, Claude Code deletes its own conversation fil
 
 1. Wait for Claude to finish. Save the files you edited.
 2. Open Terminal in the project folder and run `phd status`. Check the project beside **this folder**.
-3. Run `phd sync`.
+3. Run `phd sync`. A yellow line names a memory file that was too long to send whole, or says how many files were left out. That is about the notes of Claude, and not about your conversation.
 
 ![Terminal after phd status, which names the project, and phd sync, which sends one conversation](screen%20shots/phd-sync.webp)
 

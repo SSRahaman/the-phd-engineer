@@ -118,6 +118,7 @@ export async function sync(argv, ctx) {
   if (!args.noFiles) {
     const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });
     say(dim(`  .claude files reported: ${f.memory} memory file${f.memory === 1 ? "" : "s"} (with content), ${f.skills} skill${f.skills === 1 ? "" : "s"} (name + description only)`));
+    for (const line of f.leftOut) say(warn(`    ${line}`));
   }
   if (problems) process.exitCode = 1;
 }

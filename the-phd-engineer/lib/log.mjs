@@ -67,6 +67,21 @@ export function terminalJson(value) {
 /** How many columns of a terminal a text takes: a sign that sits on the one before it takes none, Chinese and emoji take two. */
 export const shownWidth = (s) => [...String(s)].reduce((n, ch) => n + (/[\p{Mn}\p{Me}\p{Cf}]/u.test(ch) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|\p{Emoji_Presentation}/u.test(ch) ? 2 : 1), 0);
 
+/**
+ * The first `most` characters of a text, without half a letter at the end: an emoji and a letter with its accent are several characters.
+ * >>> WHY only the end is looked at: the text can be a file of any size.
+ */
+export function wholeLetters(text, most) {
+  if (text.length <= most) return text;
+  const from = Math.max(0, most - 60);
+  let end = from;
+  for (const { index, segment } of new Intl.Segmenter().segment(text.slice(from, most + 60))) {
+    if (from + index + segment.length > most) break;
+    end = from + index + segment.length;
+  }
+  return text.slice(0, end);
+}
+
 export const say = (...a) => { process.stdout.write(a.join(" ") + "\n"); };
 export const err = (...a) => { process.stderr.write(a.map(redact).join(" ") + "\n"); };
 

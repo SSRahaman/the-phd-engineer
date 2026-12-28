@@ -30,14 +30,18 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { printable, wholeLetters } from "./log.mjs";
 import { claudeDir, claudeProjectsDir, home as homeDir } from "./paths.mjs";
+import { plural } from "./progress.mjs";
 import { readOwn, readOwnFile } from "./safeFiles.mjs";
+import { listed } from "./services.mjs";
 import { encodeCwd } from "./sessions.mjs";
 
 const MAX_FILES = 400;          // the server keeps at most this many
 const MAX_CONTENT = 200_000;    // …and at most this much of each memory file
 const MAX_TOTAL = 6_000_000;    // the request body limit is 8 MB; leave room for JSON escaping
 
+const number = (n) => n.toLocaleString("en-US");
 const readText = (file) => { try { return statSync(file).isFile() ? readFileSync(file, "utf8") : null; } catch { return null; } };
 const listDir = (dir) => { try { return readdirSync(dir, { withFileTypes: true }); } catch { return []; } };
 
@@ -77,18 +81,19 @@ function skillsIn(dir, relBase, project, within = null) {
 /**
  * @param {string | string[]} within   a checkout (one folder: the file must really be in it), or the
  *                                     person's own folders (a list: `ownFile`'s roots)
+ * `file` is for the person here (`report`), and never sent.
  */
 function memory(file, rel, project, within, name = path.basename(file)) {
   const text = Array.isArray(within) ? readOwn(file, within) : readOwnFile(file, within);
-  return text === null ? [] : [{ kind: "memory", project, name, rel, content: text }];
+  return text === null ? [] : [{ kind: "memory", project, name, rel, content: text, file }];
 }
 
 /**
- * @param {NodeJS.ProcessEnv} env
- * @param {{ root: string, projectId: string }[]} links   every linked checkout on this machine
- * @returns {object[]} the `files` array
+ * What goes to the dashboard (`files`), and what the limits took away from it (`leftOut`, a sentence each).
+ * >>> RULE (#card1797): a file that is not whole says so itself, in its `description`, because a person reads it in the dashboard. And
+ * `phd sync` says it here. The hooks say nothing.
  */
-export function collectClaudeFiles(env, links) {
+function report(env, links) {
   const home = claudeDir(env);
   const own = [homeDir(env), home, claudeProjectsDir(env)];
   const files = [
@@ -107,27 +112,43 @@ export function collectClaudeFiles(env, links) {
   }
 
   // one entry per (project, rel) — two links to the same project (a second clone) report the first
-  const seen = new Set();
+  const seen = new Set(), missing = [], cut = [], empty = [];
   let total = 0;
   const out = [];
-  for (const f of files) {
+  for (const { file, ...f } of files) {
     const key = `${f.kind}|${f.project ?? ""}|${f.rel}`;
-    if (seen.has(key) || out.length >= MAX_FILES) continue;
+    if (seen.has(key)) continue;
     seen.add(key);
+    if (out.length >= MAX_FILES) { missing.push(f.kind); continue; }
     if (typeof f.content === "string") {
-      if (f.content.length > MAX_CONTENT) f.content = f.content.slice(0, MAX_CONTENT);
+      const { length } = f.content;
+      if (length > MAX_CONTENT) { f.content = wholeLetters(f.content, MAX_CONTENT); f.description = `Only the first ${number(MAX_CONTENT)} of ${number(length)} characters are here. The whole file is on the computer.`; }
       const size = Buffer.byteLength(f.content);
-      if (total + size > MAX_TOTAL) { f.content = ""; f.description = "content not sent: this machine's memory files are over the report's size budget"; }
-      else total += size;
+      if (total + size > MAX_TOTAL) { f.content = ""; f.description = "content not sent: this machine's memory files are over the report's size budget"; empty.push(printable(file)); }
+      else { total += size; if (length > MAX_CONTENT) cut.push(printable(file)); }
     }
     out.push(f);
   }
-  return out;
+  const leftOut = [];
+  if (cut.length) leftOut.push(`Sent without the end, because a file may have ${number(MAX_CONTENT)} characters: ${listed(cut, 5)}`);
+  if (empty.length) leftOut.push(`Sent without the text, because all memory files together may have ${MAX_TOTAL / 1_000_000} MB: ${listed(empty, 5)}`);
+  if (missing.length) {
+    const memories = missing.filter((kind) => kind === "memory").length, skills = missing.length - memories;
+    leftOut.push(`${out.length} of ${out.length + missing.length} files were sent, the most that the dashboard keeps of one computer. Not sent: ${listed([memories && plural(memories, "memory file"), skills && plural(skills, "skill")].filter(Boolean))}`);
+  }
+  return { files: out, leftOut };
 }
 
-/** Send the report. → number of files the server saved. */
+/**
+ * @param {NodeJS.ProcessEnv} env
+ * @param {{ root: string, projectId: string }[]} links   every linked checkout on this machine
+ * @returns {object[]} the `files` array
+ */
+export const collectClaudeFiles = (env, links) => report(env, links).files;
+
+/** Send the report. → number of files the server saved, and what is not in it (`leftOut`). */
 export async function reportClaudeFiles({ api, env = process.env, deviceId, links, timeoutMs = 30_000 }) {
-  const files = collectClaudeFiles(env, links);
+  const { files, leftOut } = report(env, links);
   const res = await api.put("/api/claude/files", { deviceId, files }, { timeoutMs });
-  return { sent: files.length, saved: res?.saved ?? files.length, memory: files.filter((f) => f.kind === "memory").length, skills: files.filter((f) => f.kind === "skill").length };
+  return { leftOut, sent: files.length, saved: res?.saved ?? files.length, memory: files.filter((f) => f.kind === "memory").length, skills: files.filter((f) => f.kind === "skill").length };
 }

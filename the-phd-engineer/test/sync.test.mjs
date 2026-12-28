@@ -427,3 +427,29 @@ test(".claude files report: memory with content, skills by name and description 
   assert.equal(fake.claudeFiles.get(DEVICE).length, 7);
   assert.deepEqual(skillDescriptor("no front matter"), { name: null, description: null });
 });
+
+test("what the report of the .claude files cuts or leaves out is said by phd sync, and in the file itself (#card1797)", async () => {
+  const root = path.join(box.root, "shop"), rows = Object.fromEntries(Array.from({ length: 402 }, (_, i) => [`.claude/skills/s${String(i).padStart(3, "0")}/SKILL.md`, `---\nname: s${i}\n---\n`]));
+  makeRepo(root, box.env, { ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }), "CLAUDE.md": `${"x".repeat(199_999)}😀${"y".repeat(50_000)}` });
+  writeTree(box.claudeDir, { "CLAUDE.md": "# mine\n" });
+  fake.claudeFiles.clear();
+  const phd = async () => { const r = await runCli(["sync"], { env: { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }, cwd: root }); assert.equal(r.code, 0, r.stderr); return r.stdout; };
+  const said = await phd(), sent = () => fake.claudeFiles.values().next().value, cut = sent().find((f) => f.project && f.rel === "CLAUDE.md");
+  assert.match(said, new RegExp(`\\.claude files reported: 2 memory files \\(with content\\), 0 skills .*\\n    Sent without the end, because a file may have 200,000 characters: ${path.join(root, "CLAUDE.md")}\\n`));
+  assert.equal(cut.content, "x".repeat(199_999), "and no half emoji at the end");
+  assert.equal(cut.description, "Only the first 200,000 of 250,001 characters are here. The whole file is on the computer.");
+  assert.equal(sent().find((f) => !f.project).description, undefined);
+
+  writeTree(root, rows);
+  assert.match(await phd(), /\n {4}400 of 404 files were sent, the most that the dashboard keeps of one computer\. Not sent: 4 skills\n/);
+  assert.equal(sent().length, 400);
+
+  // 6 MB for all of them together: that was in the file already, and now a person reads it too
+  fake.claudeFiles.clear();
+  const many = path.join(box.root, "many");
+  writeTree(many, { "CLAUDE.md": "z" });
+  writeTree(path.join(box.claudeDir, "projects", encodeCwd(many), "memory"), Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`m${String(i).padStart(2, "0")}.md`, "é".repeat(100_000)])));
+  const r = await reportClaudeFiles({ api, env: box.env, deviceId: DEVICE, links: [{ root: many, projectId: "p_many" }] });
+  assert.deepEqual(r.leftOut, [`Sent without the text, because all memory files together may have 6 MB: ${["29", "30"].map((n) => path.join(box.claudeDir, "projects", encodeCwd(many), "memory", `m${n}.md`)).join(" and ")}`]);
+  assert.equal(JSON.stringify(sent()).includes(box.root), false, "where a file lies on this computer is for the person here");
+});
