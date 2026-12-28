@@ -132,3 +132,20 @@ test("where an empty text is refused, one of only spaces is not taken", async ()
   for (const [one, words] of Object.entries({ "projects/[id]/memory content": "content is required", "projects/[id]/log action": "action is required", "projects/[id]/roadmap title": "title is required", "projects/[id]/docs title": "title is required",
     "docs/[id] title": "title cannot be empty", "boards title": "title is required", "columns title": "boardId and title are required", "columns/[id] title": "title is required" })) assert.deepEqual(said[one], [`400 ${words}`, `400 ${words}`], one);
 });
+
+test("a name of only spaces counts as left out, like an empty one", async () => {
+  const send = async (method: "POST" | "PATCH", route: string, body: Record<string, unknown>) => {
+    const handler = ((await import(`../src/app/api/${route}/route`)) as Record<string, Handler>)[method];
+    const r = await handler(new Request(`http://localhost:4300/api/${route.replace("[id]", project)}`, { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify(body) }), { params: Promise.resolve({ id: project }) });
+    return (await r.json()) as Record<string, unknown>;
+  };
+  for (const none of ["", " \n\t "]) {
+    assert.equal((await send("POST", "projects/[id]/log", { action: "Did it", actor: none })).actor, "ai", JSON.stringify(none));
+    assert.equal((await send("POST", "projects/[id]/memory", { content: "A fact", author: none })).author, "you", JSON.stringify(none));
+  }
+  // A project that is in no product, and not in one without a name. The same for every other text that a project can be without.
+  const store = await getStore(), without = rows.find((r) => r[1] === "projects/[id]" && r[0] === "PATCH")![4].filter((k) => k !== "name");
+  await store.updateProject(project, { groupId: rows.find((r) => r[1] === "groups/[id]")![2] });
+  for (const field of without) assert.equal((await send("PATCH", "projects/[id]", { [field]: " \n\t " }))[field] ?? null, null, field);
+  assert.equal((await store.getProject(project))?.groupId, null);
+});

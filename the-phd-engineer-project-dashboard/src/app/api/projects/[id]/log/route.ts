@@ -20,7 +20,7 @@ export async function GET(req: Request, ctx: Ctx) {
  * entries as if a human wrote them. A real person's name (or "you") is passed through.
  */
 const canonicalActor = (a?: string) => {
-  const v = (a || "ai").trim();
+  const v = a?.trim() || "ai";
   return /^(ai|claude|assistant|bot)$/i.test(v) ? "ai" : v.slice(0, 80);
 };
 
