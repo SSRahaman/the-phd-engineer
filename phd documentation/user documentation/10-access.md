@@ -51,6 +51,8 @@ A parent folder also covers its subfolders. Existing workspace membership gives 
 
 ![Access with the tab Browser sessions, two browsers and Sign out everywhere else](screen%20shots/browser-sessions.webp)
 
+Does the dashboard say **This request cannot be approved** when you connect an app? Then the app asked for something that the dashboard does not have, and nothing was shared. Update the app, and start the connection again from there.
+
 Signing out browsers, disconnecting an app and revoking a device are separate actions. If you lose a computer, follow [Remove a lost computer](#remove-a-lost-computer). Review **Audit** for unfamiliar activity if that tab is available.
 
 ## See who did something
