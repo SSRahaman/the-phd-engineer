@@ -5,7 +5,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isWorktreeOf, ownFolder } from "../lib/git.mjs";
 import { rememberLink } from "../lib/project.mjs";
@@ -102,6 +102,19 @@ test("a session that goes into a worktree later still speaks for the folder it w
   assert.match((await pc.claude("SessionStart", tree, { source: "compact" }, own)).says, NOTE);
   await pc.claude("Stop", tree, {}, own);
   assert.deepEqual([pc.device().paths[id], pc.pages(), pc.reported(id)], [own, [], [own]]);
+});
+
+test("a slow Git costs a session in a worktree that sentence, and never the brief", async () => {
+  const pc = await computer(), own = await pc.linked("shop"), tree = pc.worktree(own, "fix"), { id } = pc.project("shop");
+  const bin = path.join(pc.box.root, "slow"), real = process.env.PATH.split(path.delimiter).map((p) => path.join(p, "git")).find(existsSync);
+  // as on a computer that is busy, or a folder on a network disk. The work that the hook leaves behind has time
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "git"), `#!/bin/sh\n[ -n "$PHD_HOOK_PAYLOAD" ] || case "$*" in *git-common-dir*) sleep 2;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  Object.assign(pc.env, { PATH: `${bin}${path.delimiter}${pc.env.PATH}`, PHD_HOOK_BUDGET_MS: "1500" });
+  const { says } = await pc.claude("SessionStart", tree, { source: "startup" });
+  assert.match(says, /standing brief \(start\)/);
+  assert.doesNotMatch(says, NOTE);
+  assert.deepEqual([pc.device().paths[id], Object.keys(readState(pc.env).links)], [own, [own]], "nobody took the worktree for a folder of the project");
 });
 
 test("a page that is new in the dashboard comes to the repository's own folder, and into no worktree", async () => {

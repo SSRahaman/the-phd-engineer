@@ -70,7 +70,7 @@ Claude Code makes a second working copy (`git worktree`) by itself, for one bran
 - **No page comes down into a worktree either.** It would be a change that nobody made there, and the merge could stop at it. New pages come to the repository's own folder, and Git brings them to the branches.
 - **Claude reads it once**, in one sentence behind the brief, also behind the copy of it when the dashboard does not answer. In a worktree of an app that is a part of a bench the sentence is left out: the pages of a bench are written in the bench.
 - **On a new computer** Devices hears of the repository's own folder, also when the first session runs in a worktree. A worktree is not kept in `links` of `state.json`, so its `.claude` files do not count as those of the project.
-- **The own folder is found without Git** wherever `.git` is a folder (`ownFolder` in `lib/git.mjs`). In a worktree Git is asked three times. A submodule has its Git folder in the repository around it, so its own folder is read from there.
+- **The own folder is found without Git** wherever `.git` is a folder (`ownFolder` in `lib/git.mjs`). In a worktree Git is asked three times, beside the request for the brief and never before it: a slow Git costs a session the sentence, not the brief. A submodule has its Git folder in the repository around it, so its own folder is read from there.
 - **A worktree stands for itself, as before,** when its repository has no folder of its own (a bare one), or when that folder is not linked to the same project.
 
 ### Who gets the place back
