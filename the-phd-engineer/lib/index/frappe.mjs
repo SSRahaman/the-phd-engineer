@@ -73,15 +73,30 @@ export async function gitDirs(appDir) {
   return { own, shared };
 }
 
+/** `gitDirs` of the folders `names` in `apps/`, by their real ways: over a symbolic link two of them would not be the same. */
+const reposOf = (bench, names) => Promise.all(names.map(async (name) => {
+  const real = (dir) => realpath(dir).catch(() => dir), { own, shared } = await gitDirs(path.join(bench, "apps", name));
+  return { name, own: await real(own), shared: await real(shared) };
+}));
+
 /**
  * Which of the folders `names` in `apps/` are apps of the bench: not a second working copy (`git worktree`) of another one there. What is in
  * that belongs to a branch that nobody merged (#card1717). A worktree of a repository somewhere else stays: here it is the only copy.
  */
 export async function appsAmong(bench, names) {
-  const real = (dir) => realpath(dir).catch(() => dir);
-  const at = await Promise.all(names.map(async (name) => { const { own, shared } = await gitDirs(path.join(bench, "apps", name)); return { name, own: await real(own), shared: await real(shared) }; }));
-  const apps = new Set(at.filter((a) => a.own === a.shared).map((a) => a.own));
+  const at = await reposOf(bench, names), apps = new Set(at.filter((a) => a.own === a.shared).map((a) => a.own));
   return at.filter((a) => a.own === a.shared || !apps.has(a.shared)).map((a) => a.name);
+}
+
+/**
+ * The app that the folder `name` in `apps/` belongs to: `name`, or the app beside it whose second working copy it is (`appsAmong`).
+ * >>> RULE: it reads files and asks Git nothing. A hook waits for the answer before it asks for the brief.
+ */
+export async function appOf(bench, name) {
+  const [{ own, shared }] = await reposOf(bench, [name]);
+  if (own === shared) return name;
+  const beside = await readdir(path.join(bench, "apps")).catch(() => []);
+  return (await reposOf(bench, beside.filter(isAppName))).find((a) => a.own === shared)?.name ?? name;
 }
 
 /** Current branch from an app's `HEAD` (`ref: refs/heads/<branch>`). */

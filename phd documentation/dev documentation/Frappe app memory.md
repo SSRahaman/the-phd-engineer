@@ -17,7 +17,7 @@ On a Frappe bench, `apps/<app>/.claude` holds in-depth memory of one app and the
 
 | Where the session is | What Claude is told |
 | --- | --- |
-| In `apps/hr_tools`, also when an older `phd link` left a `.phd.json` there that names the project of the bench (`benchScope` in `lib/project.mjs`) | The memory of `hr_tools` |
+| In `apps/hr_tools`, also when an older `phd link` left a `.phd.json` there that names the project of the bench, and in a second working copy of it (`git worktree`) in `apps/hr_fix` (`benchScope` in `lib/project.mjs`) | The memory of `hr_tools` |
 | In the bench folder, with a project app | The memory of the project app |
 | In the bench folder, without one | `apps/<app>/.claude`, and no name |
 | In an app that is a project of its own | The memory of that app |

@@ -374,6 +374,19 @@ test("a worktree of an app that lies beside it in apps is not one more app of th
   assert.equal(existsSync(tree), true);
 });
 
+test("a session in a worktree that lies beside its app in apps works on that app, and hears its rules, its cards and its notes (#card1717)", async () => {
+  const pc = await computer([{ id: "p_bench", ref: "proj1", name: "Shop bench", framework: "frappe" }]), { env, fake } = pc;
+  const bench = makeRepo(path.join(pc.box.root, "shop-bench"), env, { ".gitignore": "/apps/\n", ".phd.json": pc.linkFile("p_bench"), "sites/apps.txt": "frappe\nhr_tools\n" });
+  app(bench, env, "frappe");
+  const hr = app(bench, env, "hr_tools"), sales = path.join(bench, "apps/sales_app");
+  const trees = { hr_tools: hr, hr_fix: pc.worktree(hr, "fix", path.join(bench, "apps/hr_fix")), sales_app: pc.worktree(app(path.join(pc.box.root, "sources"), env, "sales_app"), "shop", sales) };
+  for (const [folder, name] of [["hr_tools", "hr_tools"], ["hr_fix", "hr_tools"], ["sales_app", "sales_app"]]) {
+    await pc.claude("SessionStart", path.join(trees[folder], folder === "sales_app" ? folder : "hr_tools"), { source: "startup" }, trees[folder]);
+    await pc.claude("UserPromptSubmit", trees[folder], { prompt: "What is open?" });
+    assert.deepEqual([fake.calls("/api/agent/briefing").at(-1).query.app, fake.prompts.at(-1).app], [name, name], folder);
+  }
+});
+
 test("a folder with several services: a worktree of a service, of a submodule and of the folder itself", async () => {
   const pc = await computer([["p_shop", "Shop"], ["p_site", "Website"], ["p_back", "Backend"]].map(([id, name], i) => ({ id, ref: `proj${i + 1}`, name }))), { env } = pc;
   const files = (project) => ({ "README.md": "# Made up\n", ".phd.json": pc.linkFile(project) });

@@ -303,6 +303,14 @@ test("a link that phd up to 0.3.6 wrote into a new service or app says nothing a
   assert.match(await start(crm), /Git account: a push from apps\/crm_plus to github\.com\/demo-shop\/crm_plus goes out as demo-work, but crm_plus uses demo-shop/);
 });
 
+test("a second working copy (git worktree) that lies beside its app has the account of that app, and is no new one (#card1717)", async () => {
+  benchApp("sales_app"); link(bench, "p_bench"); known("p_bench");
+  const tree = path.join(bench, "apps", "crm_fix");
+  git(benchApp("crm_plus", ["upstream", "https://demo-work@github.com/demo-shop/crm_plus.git"]), box.env, "worktree", "add", "-q", "-b", "fix", tree);
+  assert.match((await phd(tree, "git", "account")).stdout, /project +demo-shop, another account than this folder uses/);
+  assert.match(word(await push(tree, "git push"))?.permissionDecisionReason ?? "", /go out as demo-work, but crm_plus uses demo-shop\./);
+});
+
 test("a bench itself, and a folder in it that is no app, is led to the apps: no repository for it, and no git init (#card1609)", async () => {
   // what `phd link --all` makes: a repository for the few files of phd. The dashboard has the address of the project app for it.
   repo(bench, null, "p_bench"); writeFileSync(path.join(bench, ".gitignore"), "/*\n!/.gitignore\n!/.phd.json\n");

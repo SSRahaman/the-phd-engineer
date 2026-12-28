@@ -104,7 +104,7 @@ async function ofProject({ env, cwd }, dir, asked = { answers: new Map() }) {
   const accounts = await asked.answers.get(id), { bench, app: at } = await benchScope(link.root, dir);
   line.clear();
   if (!accounts?.answered) return null;
-  const app = at && sameFolder(path.join(bench, "apps", at), dir) ? at : null, above = activeLink(path.dirname(link.root), cfg).link;
+  const app = at && sameFolder(path.join(bench, "apps"), path.dirname(dir)) ? at : null, above = activeLink(path.dirname(link.root), cfg).link;
   // a second working copy inside the project has the same link rightly
   const astray = !app && above?.project === id && await commonGitDir(link.root) !== await commonGitDir(above.root), linked = !astray && sameFolder(link.root, dir);
   const apart = !app && bench && bench !== link.root && holds(link.root, bench) ? await whereToLink(link.root, bench, env) : null;      // a bench in a master folder that is not linked yet
