@@ -131,7 +131,8 @@ async function walk(root, command, most = Infinity) {
         if (repositories.length > MOST) throw new Fail(`More than ${MOST} repositories are in this folder. ${ONE_PRODUCT}`, { fix: runThere(command) });
         continue;
       }
-      if (await isBench(dir)) { (far ? deepBenches : benches).push(rel); continue; }
+      // every bench has `apps`. Asked about each of a thousand folders with pictures, the disk made every session start wait (#card1715)
+      if (entries.some((e) => e.name === "apps") && await isBench(dir)) { (far ? deepBenches : benches).push(rel); continue; }
       if (!far && !here && entries.some((e) => isProgram(e, rel))) { programs.push(rel); here = true; }
     }
     // `vendor` or `build` is not looked through. With a repository of its own it is no output of a program, but a service that is called so.
@@ -193,8 +194,8 @@ export async function newServices(root, { cfg, env, links = knownLinks(readState
   if (!leftOut && !links.some((l) => holds(root, l.root) && !sameFolder(l.root, root))) return [];
   if (await isBench(root) || wholeHome(root, env)) return [];
   const command = "phd link --all", isNew = (rel) => !leftOut?.includes(rel) && !ownLink(path.join(root, rel), cfg);
-  const near = await walk(root, command, DEPTH), linked = new Set(links.map((l) => l.root));
-  const unseen = [...near.repositories, ...near.benches].filter((rel) => !linked.has(path.join(root, rel)) && isNew(rel));
+  const near = await walk(root, command, DEPTH);
+  const linked = new Set(links.map((l) => l.root)), unseen = [...near.repositories, ...near.benches].filter((rel) => !linked.has(path.join(root, rel)) && isNew(rel));
   if (!unseen.some((rel) => !forCwd || holds(path.join(root, rel), forCwd))) return [];
   const services = withBenches(await findServices({ root, repository: holdsRepository(root), command }, near), root);
   const folders = [{ rel: "", dir: root, address: await remoteOf(root) }, ...services].map((f) => ({ ...f, own: ownLink(f.dir, cfg) }));

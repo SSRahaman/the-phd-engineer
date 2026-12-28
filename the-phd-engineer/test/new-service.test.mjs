@@ -226,6 +226,10 @@ test("the start of a session reads each .phd.json below once, and asks Git about
     for (const rel of ["backend", "website", "two"]) assert.equal(read[at(rel, ".phd.json")], 1, `${rel}, from ${cwd}`);
     assert.ok(n < 120, `${n} questions from ${cwd}`);
   }
+  const { looked } = await look(at());
+  for (let i = 0; i < 60; i++) mkdirSync(at("pictures", `trip ${i}`), { recursive: true });
+  const more = (await look(at())).looked - looked;
+  assert.ok(more >= 60 && more < 80, `one look into each folder without a repository, and not ${more} for 61`);
   const panel = pc.service("admin panel");
   assert.deepEqual([(await look(at())).git, (await look(at())).git], [true, false], "the person hears it once a day");
   assert.match((await look(panel)).text, /admin panel is new/, "and Claude in the new folder at every start");
