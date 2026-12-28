@@ -39,11 +39,14 @@ The Guide's pictures are packed with the app. `MarkdownViewer` puts them in afte
 
 **A Frappe bench and all its apps** has the same steps and the same step numbers as user chapter 14, so one picture serves both. Follow them in a real bench before you change them: the words of `bench` are not ours, and `phd link --all` is what keeps the passwords of a bench out of Git.
 
-**A mobile app with a Frappe app behind it** has the same steps and step numbers as user chapter 15. The chapter adds the reasons, the official pages of Android and Apple, and a table for when something goes wrong. Each step was done on a practice bench with Frappe 16.68.0 on 28 December 2026, and three of its facts are easy to lose:
+**A mobile app with a Frappe app behind it** has the same steps and step numbers as user chapter 15. The chapter adds the reasons, the official pages of Android and Apple, and a table for when something goes wrong. The commands and the clicks were done on a practice bench with Frappe 16.68.0 on 28 December 2026, and another computer asked the site by its number, as a phone does. No phone, no simulator and no real Claude Code was there. Some of its facts are easy to lose:
 
 - A bench works only in the folder in which it was made. So the page has two ways to connect: one folder around both, or two places that are connected in the dashboard. It never says "move the bench".
 - `bench use` counts only after a new `bench start`. Before it, a phone that asks for the number of the computer gets the page **Not Found**.
+- `allow_cors` needs no new start, but a running site keeps its settings for up to a minute. With the browser open it came after 11 and 13 seconds, so the page says "within a minute".
+- An app that is built for Android 17 reaches nothing in its own network before it has asked for `ACCESS_LOCAL_NETWORK` and the person has allowed it, as on an iPhone. The call then waits and fails, with no word about the reason ([Android Developers](https://developer.android.com/privacy-and-security/local-network-permission)).
 - In an **OAuth Client**, the address must stand under **Redirect URIs** too, and alone. With an empty field Frappe refuses the sign-in at its beginning. With two addresses on two lines it refuses at the end, when the app asks for the token. With no role under **Allowed Roles**, Frappe writes **Desk User** there, and customers cannot sign in.
+- The OAuth Client says who may sign in, the DocType who may make and see a record. With **All** in the first and no right in the second, the sign-in works and every order is refused.
 
 Frappe also gives a token to an app that leaves PKCE out. So the sentence for Claude names PKCE, and it must stay in it.
 
