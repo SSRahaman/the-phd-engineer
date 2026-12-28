@@ -2,6 +2,7 @@ import "server-only";
 import { getDocStore } from "../store";
 import { AUDIT, RATE_LIMITS } from "../store/collections";
 import { publicId, sha256hex } from "./crypto";
+import { storable } from "../search/text";
 
 /**
  * Two small ledgers: the audit trail (who did what to access) and the throttle counters.
@@ -45,7 +46,7 @@ export function audit(event: string, e: { actor?: string | null; userId?: string
         event,
         actor: e.actor ?? null,
         userId: e.userId ?? null,
-        detail: e.detail ? String(e.detail).slice(0, 300) : null,
+        detail: e.detail ? storable(String(e.detail), 300) : null,
         ip: e.ip ?? null,
         expireAt: new Date(now + AUDIT_DAYS * 86_400_000).toISOString(),
       });

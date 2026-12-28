@@ -11,6 +11,7 @@ import { findTokenByTid, liveTokens, revokeTokensWhere, tokenUsable } from "./au
 import { authRequired } from "./runtime";
 import { repoSlug } from "./repoUrl";
 import { withoutEndSlashes } from "./longText";
+import { storable } from "./search/text";
 import type { Project } from "./store/types";
 
 /**
@@ -50,8 +51,8 @@ export type Device = DocRow<DeviceDoc> & { offline?: boolean };
 export { DEVICE_ID };
 
 const clean = (v: unknown, max: number): string | null => {
-  const s = (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
-  return s || null;
+  const s = (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  return storable(s, max) || null;
 };
 
 export const MAX_FOLDER = 4_096;      // as for the folder of a project (projectTexts.ts)

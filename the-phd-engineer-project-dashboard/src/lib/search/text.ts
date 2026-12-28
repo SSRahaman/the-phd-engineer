@@ -149,6 +149,13 @@ export function cut(s: string, max: number): string {
   return s.slice(0, c >= 0xd800 && c <= 0xdbff ? max - 1 : max);
 }
 
+/**
+ * What a computer sent, at most `max` units of it, as every database can keep it.
+ * >>> WHY: PostgreSQL holds neither a zero byte nor half an emoji. A cut of ours went through an emoji, and the whole
+ * conversation was refused, again at each try (#card1797).
+ */
+export const storable = (s: string, max = Infinity): string => cut(s.replace(/\u0000/g, " ").toWellFormed(), max);
+
 /*
   ── the query ──────────────────────────────────────────────────────────────────────────────────
 */

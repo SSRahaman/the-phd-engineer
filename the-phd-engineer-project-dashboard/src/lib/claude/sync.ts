@@ -11,6 +11,7 @@ import { DEVICE_PAUSED, pausedStatus } from "../auth/policy";
 import type { Principal } from "../auth/principal";
 import type { ClaudeSession } from "./sessions";
 import { noteUsedSkills } from "../skills/used";
+import { storable } from "../search/text";
 import { MAX_SESSION_SKILLS, endsOnLineBoundary, parseChunk } from "./transcript";
 
 /**
@@ -99,8 +100,8 @@ export type SessionDoc = Omit<ClaudeSession, "id"> & {
 
 const pad = (n: number, width: number) => String(n).padStart(width, "0");
 const str = (v: unknown, max: number): string | null => {
-  const s = (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
-  return s || null;
+  const s = (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  return storable(s, max) || null;
 };
 
 const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };

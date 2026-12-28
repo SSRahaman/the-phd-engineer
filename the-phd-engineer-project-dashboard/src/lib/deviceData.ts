@@ -7,6 +7,7 @@ import { getDevice, MAX_FOLDER, touchDevice } from "./devices";
 import { notYourDevice, speaksFor } from "./claude/sync";
 import { versionOnly } from "./projectIndex";
 import { appFolder } from "./projectPaths";
+import { storable } from "./search/text";
 import type { Principal } from "./auth/principal";
 import type { Project } from "./store/types";
 
@@ -78,7 +79,7 @@ const MAX_CHANGED = 200;
 const MAX_LOG = 60;
 const MAX_REPOS = 40;
 
-const clip = (v: unknown, n: number): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+const clip = (v: unknown, n: number): string | null => (typeof v === "string" && v.trim() ? storable(v.trim(), n) : null);
 /** The folder that a report speaks of. >>> RULE: none when it is too long, and never its beginning: that is another folder (#card1797). */
 const folder = (v: unknown): string | null => { const path = clip(v, Infinity); return path && path.length <= MAX_FOLDER ? path : null; };
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.min(Math.floor(v), 1_000_000) : 0);

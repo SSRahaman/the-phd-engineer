@@ -189,3 +189,16 @@ test("the name of a picture keeps its ending and whole signs when it is shortene
   const { name } = await saveAttachment({ bytes: Buffer.from("GIF89a"), ext: "gif", name: `${"🙂".repeat(200)}.gif`, uploadedBy: "you", source: "paste" });
   assert.equal(name, `${"🙂".repeat(156)}.gif`);
 });
+
+// PostgreSQL holds neither half an emoji nor a zero byte. Each of these was cut in the middle of one, and refused as a whole.
+test("what `phd` sends is saved in every database when an emoji stands where it is shortened", async () => {
+  const { applySync } = await import("../src/lib/claude/sync"), { localPrincipal } = await import("../src/lib/auth/principal");
+  const { saveFacet, saveGitSnapshot } = await import("../src/lib/deviceData"), { MAX_TURN_TEXT } = await import("../src/lib/claude/transcript");
+  const end = (letters: number) => `${"x".repeat(letters - 1)}🙂 and more`, line = (type: string, content: unknown) => `${JSON.stringify({ type, message: { role: type, content } })}\n`;
+  const chunk = line("user", end(200)) + line("assistant", [{ type: "text", text: end(MAX_TURN_TEXT) }]) + line("user", "A zero byte: a\u0000b");
+  const said = await applySync({ sessionId: "00000001-1111-4222-8333-444455556666", deviceId: at.mac, offset: 0, chunk, cwd: "/Users/ada/shop-bench" }, localPrincipal());
+  assert.deepEqual([said.ok, said.ok && said.added], [true, 3]);
+  const of = { deviceId: at.mac, deviceName: end(120) }, commit = { hash: "a".repeat(40), subject: end(300), author: end(120), date: "2026-12-28T10:00:00Z" };
+  assert.equal((await saveGitSnapshot(at.site, { ...of, repos: [{ root: "/s", branch: end(250), log: [commit] }] })).repos[0].branch, "x".repeat(249));
+  assert.equal((await saveFacet(at.site, "rust", { ...of, data: { workspaceRoot: "/s", toolchain: end(60), crates: [] } }) as { toolchain: string }).toolchain, "x".repeat(59));
+});

@@ -79,6 +79,8 @@ silently changed. So:
 - as a **lookup** value the same text simply matches nothing — what every other backend answers,
   so an email typed with a NUL at sign-in is "no such user", not a server error. An inequality
   against such a text is refused in a sentence: PostgreSQL cannot order it the contract's way.
+- what a **computer** sends by itself never holds either: `storable` (`lib/search/text.ts`) puts a blank for
+  U+0000 and shortens between two characters. A whole conversation was refused for one of them (#card1797).
 
 SQLite stores both characters; a workspace that needs them stays on SQLite.
 
