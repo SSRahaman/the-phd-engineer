@@ -171,7 +171,7 @@ test("a new machine: the first session start registers it, then installs what th
   assert.equal(r.code, 0);
   const w = await workerDone("start");
   assert.ok(w?.ok, JSON.stringify(w));
-  assert.deepEqual(w.did, ["device", "link", "accounts:1", "skills:1"]);
+  assert.deepEqual(w.did, ["device", "link", "git:1", "accounts:1", "skills:1"]);
   assert.equal(marker("house-rules").library, fake.url);
 });
 

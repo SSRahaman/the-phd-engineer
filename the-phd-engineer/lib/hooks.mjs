@@ -358,6 +358,12 @@ export async function runWorker(env = process.env) {
       rememberLink(env, { root: place, projectId: job.projectId, url: cfg.url });
       updateState((s) => { if (s.links?.[place]) s.links[place].posted = true; }, env);
       done.did.push("link");
+      // The table of the services takes the place of a folder from its state of Git. After a rename it showed the old name until Claude answered
+      // here, and phd link --all found nothing left to do (#card1715).
+      if (speaks && atStart) {
+        try { done.did.push(`git:${(await pushGit({ api, cfg, env, root: place, projectId: job.projectId })).repos.length}`); }
+        catch (e) { log("git", e.message); }
+      }
     }
     if (!speaks && readState(env).links?.[job.root]) forgetLink(env, job.root);      // up to 0.3.7 a session made it one of the folders of the project
 

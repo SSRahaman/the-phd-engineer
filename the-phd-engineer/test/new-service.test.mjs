@@ -10,7 +10,7 @@ import { CLI_PATH } from "../lib/paths.mjs";
 import { installHooks } from "../lib/settings.mjs";
 import { readState, updateState } from "../lib/state.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
-import { cleanup, git, makeRepo, runCli, sandbox, talkToCli, writeTree } from "./helpers/fixtures.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, talkToCli, until, writeTree } from "./helpers/fixtures.mjs";
 import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
 
 const fakes = [];
@@ -253,6 +253,17 @@ test("phd setup --update names a new service once, whichever folders of the prod
   const out = await pc.phd(pc.at(), "setup", "--update");
   assert.equal(out.split(NEW).length, 2, out);
   assert.ok(out.includes(`  ! ${NEW}.\n    Run ${way(pc)}. It shows what it would do first`), out);
+});
+
+test("a service that got another name: the start of a session in it tells the dashboard the new place, also for the table of the services", async () => {
+  const pc = await product(), { at, start, phd, fake } = pc, project = JSON.parse(readFileSync(at("website", ".phd.json"), "utf8")).project;
+  const place = () => fake.requests.filter((q) => q.path === `/api/projects/${project}/git/snapshot`).at(-1)?.body.repos[0].root;
+  assert.equal(place(), at("website"));
+  renameSync(at("website"), at("shop"));
+  await start(at("shop"));
+  await until(() => place() === at("shop"));
+  assert.match(await phd(at(), "link", "--all", "--yes"), /shop[\s\S]*gitignore leaves out shop too/);
+  assert.equal(place(), at("shop"));
 });
 
 test("without state.json nothing breaks, and a service that moved or got another name is no new one", async () => {
