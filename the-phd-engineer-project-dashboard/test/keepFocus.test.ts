@@ -1,7 +1,10 @@
 /** A button that waits for the server keeps the place of the keyboard (#card1677). A small made-up page stands in for the browser. */
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { CONTROL, EDGE, keepFocus, takeFocus, watchFocus } from "../src/components/ui/keepFocus";
+import { useFocusBack } from "../src/components/ui/useFocusBack";
 
 /** One element, with what `keepFocus.ts` asks of it. `kind` says whether it is a control, the heading of a list that opens, an edge or only a box. */
 class El {
@@ -15,6 +18,7 @@ class El {
   add(...children: El[]) { for (const c of children) { c.parentElement = this; this.children.push(c); } return this; }
   get isConnected(): boolean { return this === body || !!this.parentElement?.isConnected; }
   matches(what: string): boolean { return what === ":disabled" ? this.off : what === CONTROL ? this.kind === "control" || (this.kind === "summary" && CONTROL.includes("summary")) : what === EDGE && this.kind === "edge"; }
+  contains(el: El | null): boolean { return !!el && (el === this || this.children.some((c) => c.contains(el))); }
   querySelector(what: string): El | null { for (const c of this.children) { const hit = c.matches(what) ? c : c.querySelector(what); if (hit) return hit; } return null; }
   #next(step: number): El | null { return this.parentElement?.children[this.parentElement.children.indexOf(this) + step] ?? null; }
   get nextElementSibling(): El | null { return this.#next(1); }
@@ -139,6 +143,25 @@ test("the question has the keyboard also when it comes as the button is switched
   // The first one is answered: its button goes away with it, and the keyboard is on the next question.
   const keep = find("Keep first"); keepFocus(keep as unknown as HTMLElement); takeAway(first);
   assert.equal(active.name, "Keep second");
+});
+
+test("the button that opened an editor has the focus back as it comes, and later only from somebody who has not gone on (#card1721)", () => {
+  let back!: ReturnType<typeof useFocusBack>;
+  renderToStaticMarkup(createElement(() => { back = useFocusBack(); return null; }));
+  const [part, comes, closing] = back, list = find("Open 1").parentElement!.parentElement!, search = find("Add");
+  const closed = () => { const cancel = button("Cancel"); list.add(new El("editor", "box", cancel)); cancel.focus(); closing(); takeAway(cancel.parentElement!); assert.equal(active, body); };
+  const comesBack = () => { const el = button("Edit"); list.add(new El("row", "box", el)); comes(el as unknown as HTMLButtonElement); return el; };
+  closed(); const first = comesBack(); assert.equal(active, first);
+  takeAway(first.parentElement!); assert.equal(active.name, "Open 3", "its row went a moment later");
+  // A product that was just added is not in a list that is searched. It comes when the search is emptied.
+  closed(); search.focus(); comesBack(); assert.equal(active, search, "somebody types there");
+  comesBack(); assert.equal(active, search, "and it is not owed any more");
+  closed(); assert.equal(comesBack(), active, "the list was read again, and nobody has gone on");
+  // An editor in a dialog: the dialog has the focus while the save is under way, and holds the button.
+  (part as { current: unknown }).current = find("list"); list.parentElement!.focus(); closing(); assert.equal(comesBack(), active);
+  // Who is in another field of the same part as it closes is called back, as before.
+  find("Open 2").focus(); closing(); assert.equal(comesBack(), active);
+  search.focus(); closing(); comesBack(); assert.equal(active, search);
 });
 
 test("while nothing waits, only the attribute `disabled` is watched", () => {

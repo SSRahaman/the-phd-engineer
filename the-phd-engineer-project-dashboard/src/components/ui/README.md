@@ -51,7 +51,8 @@ A list with a request of its own uses `getJson()`, which has the server looked f
 listens with `useLive`.
 
 `useFocusBack()` `→ [section, button, closing]` gives the focus back to the button that opened an editor or a form. Both refs go on
-the elements, and `closing()` is called as it closes.
+the elements, and `closing()` is called as it closes. A button that comes later than that, such as a product that a search does
+not find, leaves the focus to whoever has gone on by then (`test/keepFocus.test.ts`, #card1721).
 
 **A button that waits for the server** needs `disabled={busy}` and nothing more. `test/uiRules.test.ts` finds the button of a
 form without it (#card1720). The browser forgets the focus of a button that is switched off, so the shell watches for it
