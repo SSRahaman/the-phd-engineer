@@ -1356,7 +1356,7 @@ Linking has put new files into the folder of the mobile app, such as \`.phd.json
 
 **You should see** every function that the mobile app can ask for. Below them are the **DocTypes**. A DocType is one kind of record, such as an order. Claude reads the same list when it works on the mobile app, so you do not have to explain the Frappe app to it.
 
-**Is the list empty?** Then your app has no function for other programs yet. Start Claude Code in the folder of the Frappe app and write: "Our mobile app must make an order and show the orders of the person who is signed in. Write a function for each, and say in one sentence what it does."
+**Is the list empty?** Then your app has no function for other programs yet. Start Claude Code in the folder of the Frappe app and write: "Our mobile app must make an order and show the orders of the person who is signed in. Write a function for each, and say in one sentence what it does." When Claude has finished, come back to this list. The functions are in it now.
 
 ### 4. Let a phone reach the bench
 

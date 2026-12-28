@@ -161,7 +161,7 @@ Linking has put new files into the folder of the mobile app, such as `.phd.json`
 | **POST** | It changes something, such as making an order |
 | **No sign-in needed** | Everybody can ask for it, also without an account on your site. That is right for opening hours, and wrong for orders |
 
-**Is the list empty?** Then your app has no function for other programs yet. Start Claude Code in the folder of the Frappe app and write: "Our mobile app must make an order and show the orders of the person who is signed in. Write a function for each, and say in one sentence what it does."
+**Is the list empty?** Then your app has no function for other programs yet. Start Claude Code in the folder of the Frappe app and write: "Our mobile app must make an order and show the orders of the person who is signed in. Write a function for each, and say in one sentence what it does." When Claude has finished, come back to this list. The functions are in it now.
 
 ## 4. Let a phone reach the bench
 
