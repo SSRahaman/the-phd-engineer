@@ -436,7 +436,8 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
   `~/.claude/CLAUDE.md` and memory files may be links into your home folder (a dotfiles folder);
   one that really lives outside your home folder is left out, and so is a project's file that is a
   link out of the project. At most 400 files of one computer, 200,000 characters of each and 6 MB of
-  text in all: `phd sync` names what is cut or left out.
+  text in all: `phd sync` names what is cut or left out. Memory goes first, then the skills of the
+  projects, then your own skills.
 - **Your prompts** in linked projects (so the log shows what was asked), and the absolute path of
   each linked checkout.
 

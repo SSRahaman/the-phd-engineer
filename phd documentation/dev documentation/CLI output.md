@@ -41,7 +41,7 @@ The dashboard refuses a text that is too long. What a computer reports by itself
 | Command | Says | Made in |
 | --- | --- | --- |
 | `phd docs sync`, `phd docs status` | The first five files that are never sent, and how many more: a page without `.md`, a picture in the wrong folder, a name with `?` ([more](Documentation%20sync.md#files-that-are-never-sent)) | `scan` in `lib/documentation.mjs`, `sayLeftOut` in `lib/commands/docs.mjs` |
-| `phd sync` | Which file of Claude was sent without its end (200,000 characters) or without its text (6 MB for all). “400 of 404 files were sent”, with how many memory files and skills are missing. A file that is not whole says so in its `description` too, for who reads it in the dashboard | `report` in `lib/claudeFiles.mjs` |
+| `phd sync` | Which file of Claude was sent without its end (200,000 characters) or without its text (6 MB for all). “400 of 404 files were sent”, with how many memory files and skills are missing: memory goes first, then the skills of the projects, then one’s own. A file that is not whole says so in its `description` too, for who reads it in the dashboard | `report` in `lib/claudeFiles.mjs` |
 | `phd index`, and `leftOut` in the answer of Claude’s tool `phd_index_project` | The entries of `.phd-features.json` that have no name or no list `dirs`. The line of a mistake, because one comma too many hides all features of that file | `declared` in `lib/index/features.mjs` |
 | | “The index names 500 of 812 documents and 200 of 345 folders without a README” | `walkProject` counts them, `lib/index/build.mjs` says it |
 | | An index over 7 MB keeps two levels of folders, because the dashboard reads 8 MB at once. An app that is a link is not walked | `fitting` and `linkedApp` in `lib/push.mjs` |
