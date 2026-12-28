@@ -159,13 +159,19 @@ test("UserPromptSubmit: the log gets what the person typed, not the notices and 
   assert.ok(ms < 15_000, `${ms} ms: a million characters of open marks do not hold Claude up`);
 });
 
-test("UserPromptSubmit: an over-long digest is clamped to the budget", async () => {
-  fake.sop.push("x".repeat(3000));
-  const r = await hook("UserPromptSubmit", { prompt: "hello" });
-  fake.sop.pop();
-  const text = JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+test("UserPromptSubmit: an over-long digest is clamped to the budget, and never through an emoji", async () => {
+  const digest = async (step) => {
+    fake.sop.push(step);
+    const r = await hook("UserPromptSubmit", { prompt: "hello" });
+    fake.sop.pop();
+    return JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+  };
+  const text = await digest("x".repeat(3000));
   assert.equal(text.length, 900);
   assert.ok(text.endsWith("…"));
+  // An emoji is two characters: with one letter more in front of them the cut falls inside one, before or after that letter.
+  const [even, odd] = [await digest("🙂".repeat(1500)), await digest(`x${"🙂".repeat(1500)}`)];
+  assert.deepEqual([even.endsWith("🙂…"), odd.endsWith("🙂…"), even.length + odd.length], [true, true, 1799], "one of the two is shorter by one character");
 });
 
 test("PreCompact: uploads the transcript and prints NOTHING (stdout would become compaction instructions)", async () => {

@@ -5,6 +5,7 @@ import { DEVICE_CODES, OAUTH_CLIENTS, OAUTH_CODES, TOKENS } from "../store/colle
 import { audit, countAttempt, retryAfter } from "./audit";
 import { newUserCode, normalizeUserCode, pkceChallenge, publicId, randomHex, safeEqual, sha256hex } from "./crypto";
 import { expandScopes, type Principal, type Scope } from "./principal";
+import { storable } from "../search/text";
 import {
   ACCESS_TOKEN_MS, DEVICE_TOKEN_MS, REFRESH_TOKEN_MS, capScopes, findTokenByRaw, liveTokens, mintToken, revokeToken, revokeTokensWhere, scopesOf,
   tokenUsable,
@@ -93,7 +94,7 @@ export async function registerClient(input: { name?: unknown; redirectUris?: unk
     const why = u.length > 2000 ? "too long" : redirectUriProblem(u);
     if (why) return { error: "invalid_redirect_uri", description: `${u.slice(0, 200)}: ${why}` };
   }
-  const name = (typeof input.name === "string" ? input.name : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || "Unnamed app";
+  const name = storable((typeof input.name === "string" ? input.name : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim(), 80) || "Unnamed app";
   const doc: OAuthClientDoc = { name, redirectUris: uris, createdAt: new Date().toISOString(), lastUsedAt: null, createdIp: input.ip };
   const id = publicId("phdc_", 20);
   await (await getDocStore()).set(OAUTH_CLIENTS, id, { ...doc });
@@ -352,7 +353,7 @@ export async function startDeviceFlow(input: { clientName?: unknown; scope?: unk
   const expires = new Date(now + DEVICE_TTL_SEC * 1000).toISOString();
   const doc: DeviceCodeDoc = {
     userCode,
-    clientName: (typeof input.clientName === "string" ? input.clientName : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || "phd CLI",
+    clientName: storable((typeof input.clientName === "string" ? input.clientName : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim(), 80) || "phd CLI",
     scope: scope.join(" "),
     status: "pending", userId: null, deviceName: null, approved: false,
     createdAt: new Date(now).toISOString(), expiresAt: expires, expireAt: new Date(now + 3_600_000).toISOString(), lastPollAt: null, ip: input.ip, redeemed: 0,

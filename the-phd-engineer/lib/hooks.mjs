@@ -67,7 +67,7 @@ import { clientFor } from "./client.mjs";
 import { ensureDeviceIdentity, loadConfig } from "./config.mjs";
 import { isRegistered, registerDevice } from "./device.mjs";
 import { accountNote, accountsDue, askAccounts, fewAtATime } from "./gitAccount.mjs";
-import { debug, debugOn, logTo, printable } from "./log.mjs";
+import { debug, debugOn, logTo, printable, wholeLetters } from "./log.mjs";
 import { waitLock } from "./lock.mjs";
 import { memoryNote, missingMemory } from "./benchMemory.mjs";
 import { asOnDisk, claudeProjectsDir, debugLogFile, lockDir } from "./paths.mjs";
@@ -101,7 +101,7 @@ export function budgetMs(env = process.env) {
   return Number.isFinite(n) && n >= 200 && n <= 30_000 ? n : BUDGET_MS;
 }
 
-const clamp = (s, max) => (s.length > max ? s.slice(0, max - 1).trimEnd() + "…" : s);
+const clamp = (s, max) => (s.length > max ? wholeLetters(s, max - 1).trimEnd() + "…" : s);
 /** The brief with the notes about this disk behind it. The brief gives way to them, never the other way round. */
 const withNotes = (text, notes) => (notes ? `${clamp(text, CONTEXT_CAP - notes.length - 2)}\n\n${notes}` : clamp(text, CONTEXT_CAP));
 /** What a hook prints: `text` for Claude, `line` for the person. */

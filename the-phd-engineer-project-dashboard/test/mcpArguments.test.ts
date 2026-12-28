@@ -246,3 +246,22 @@ test("how many sessions, turns or files there should be is a whole number too, a
   }
   assert.equal((await claude("phd_list_sessions", { limit: 0 })).failed, false, "nothing, as before, is the usual number");
 });
+
+// Each ended in an error of the server, and Claude was told that its call "may have been carried out or not".
+test("half an emoji and a zero byte break no tool: they are stored where the database can, and named where it cannot", async () => {
+  const { store, project, board, claude } = await dashboard("memory"), [lane] = await store.listColumns(board), { loadConfig } = await import("../src/lib/config");
+  const card = await store.createCard({ columnId: lane.id, title: "A card" }), good: Record<string, unknown> = { projectId: project.id, card: card.id, boardId: board };
+  const put = (p: Prop, text: string): unknown => (p.type === "array" ? [put(p.items!, text)] : p.type === "object" ? (p.properties ? Object.fromEntries(Object.entries(p.properties).map(([k, v]) => [k, k === "color" ? "#2f6fed" : put(v, text)])) : { till: { purpose: text } }) : text);
+  for (const bad of ["half \ud83d", "zero \u0000"]) for (const t of tools) {
+    const props = propsOf(t), needed = Object.fromEntries(((t.inputSchema.required ?? []) as string[]).map((k) => [k, good[k] ?? right(props[k], k)]));
+    for (const [key, p] of Object.entries(props)) if (!p.enum && p.type !== "number" && p.type !== "boolean") {
+      const said = await claude(t.name, { ...needed, [key]: put(p, bad) });
+      assert.doesNotMatch(said.text, /failed on the server|broke off/, `${t.name} ${key}`);
+      assert.ok(said.text.isWellFormed(), `${t.name} ${key}: a program in Python fails as soon as it writes half an emoji on`);
+    }
+  }
+  const { backend } = loadConfig().db, half = await claude("phd_add_memory", { projectId: project.id, content: "half \ud83d" });
+  if (backend !== "postgres") return assert.equal((await store.listMemory(project.id)).at(-1)?.content, "half \ud83d", "SQLite keeps what was sent");
+  assert.equal(half.text, "The text in `content` holds half an emoji, which cannot be stored. Take it out and send the text again. Nothing was saved.");
+  assert.match((await claude("phd_add_memory", { projectId: project.id, content: "zero \u0000" })).text, /^The text in `content` holds a zero byte, which cannot be stored\./);
+});

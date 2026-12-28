@@ -214,6 +214,22 @@ test("what `phd` sends is saved in every database when an emoji stands where it 
   assert.equal((await saveFacet(at.site, "rust", { ...of, data: { workspaceRoot: "/s", toolchain: end(60), crates: [] } }) as { toolchain: string }).toolchain, "x".repeat(59));
 });
 
+// The same where a person or an app wrote the text. A question to Claude was not in Activity, and nobody was told.
+test("a text that is shortened keeps whole signs: a question to Claude, the words a note is found by, a picture, a page, a skill and an app", async () => {
+  const end = (letters: number) => `${"x".repeat(letters - 1)}🙂 and more`;
+  const asked = await ask("POST", "agent/prompt", "", { projectId: at.site, prompt: end(2000) });
+  assert.equal(asked.status, 200, asked.error);
+  assert.equal((await store.listLog(at.site, 1))[0].action, `Asked Claude: ${"x".repeat(1999)}…`);
+  const { noteFields } = await import("../src/lib/noteFields"), { sanitizeHtml } = await import("../src/lib/sanitize"), { checkSkillMd } = await import("../src/lib/skills/content"), { registerClient } = await import("../src/lib/auth/oauthServer");
+  const page = { id: "p1", html: `<p>${end(200_000 - 3)}</p>` }, found = noteFields({ doc: { tabs: [{ id: "t1", title: "Long", pages: [page] }] } }, "doc") as { content: string };
+  assert.deepEqual([found.content.length, found.content.isWellFormed()], [199_999, true]);
+  assert.equal(sanitizeHtml(`<img src="/api/uploads/a.gif" alt="${end(200)}">`).match(/alt="(x*)"/)?.[1].length, 199);
+  const skill = checkSkillMd("till-rules", new TextEncoder().encode(`---\nname: till-rules\ndescription: How the till counts.\n---\n# ${end(120)}\n`));
+  assert.equal((skill as { title: string }).title, "x".repeat(119));
+  const app = await registerClient({ name: end(80), redirectUris: ["http://127.0.0.1:4000/back"], ip: null });
+  assert.equal("client" in app && app.client.name, "x".repeat(79));
+});
+
 test("PATCH assets/[id]: a folder of null says nothing, and the tags beside it are saved", async () => {
   const was = (await store.getAsset(at.logo))!, r = await ask("PATCH", "assets/[id]", at.logo, { folder: null, tags: ["mark"] });
   assert.deepEqual([r.status, r.body.folder, r.body.tags], [200, was.folder, ["mark"]], r.error);

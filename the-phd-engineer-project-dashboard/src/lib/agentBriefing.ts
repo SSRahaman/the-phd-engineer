@@ -21,6 +21,7 @@ import { chosenAccount } from "./services";
 import { listSessions } from "./claude/sessions";
 import { frameworkLabel } from "./frameworks";
 import { hasScope, signInKey, type Principal } from "./auth/principal";
+import { cut } from "./search/text";
 import type { HumanFeedback, Project, SopStep } from "./store/types";
 import { withNames } from "./whoDidIt";
 
@@ -73,7 +74,7 @@ export interface AgentBriefing {
 
 const oneLine = (s: string | null | undefined, max: number): string => {
   const t = textWords(s ?? "").replace(/\s+/g, " ").trim();
-  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+  return t.length > max ? `${cut(t, max - 1).trimEnd()}…` : t;
 };
 
 function ago(iso: string, now = Date.now()): string {
@@ -301,10 +302,10 @@ function digestOf(project: Project, app: string | null | undefined, steps: SopSt
     digestHead += `\n${reminder}`;
     sopRoom -= reminder.length + 1;
   }
-  return (steps.length
+  return cut(steps.length
     ? `${digestHead}\n${sopBlock(steps, Math.max(LEAST_SOP, sopRoom))}${digestTail}`
     : `[PhD Engineer] ${project.name} (#${project.ref}) — track work as board cards (phd_add_card / phd_move_card) and log what you do (phd_log).\n${DOC_RULE}${digestTail}`
-  ).slice(0, DIGEST_BUDGET);
+  , DIGEST_BUDGET).toWellFormed();
 }
 
 /**
@@ -446,11 +447,12 @@ export async function agentBriefing(projectId: string, opts: Briefed & { app?: s
   const skillsRoom = Math.min(SKILL_LIMITS.briefChars, TEXT_BUDGET - text.length - 2);
   const skillsBlock = skillsRoom > 0 ? skillsBriefBlock(skills, skillsRoom, usedHere) : "";
   if (skillsBlock) text += `\n\n${skillsBlock}`;
-  if (text.length > TEXT_BUDGET) text = `${text.slice(0, TEXT_BUDGET - CUT_NOTE_ROOM).trimEnd()}\n… (cut to fit — phd_project_context has the rest)`;
+  // Half an emoji in a stored text, which SQLite keeps, stops an older Claude Code: its whole conversation is refused from then on. So none leaves here (`toWellFormed`).
+  if (text.length > TEXT_BUDGET) text = `${cut(text, TEXT_BUDGET - CUT_NOTE_ROOM).trimEnd()}\n… (cut to fit — phd_project_context has the rest)`;
 
   return {
     project: { id: project.id, ref: project.ref, name: project.name, framework: project.framework, frappeApp: project.frappeApp, gitAccount: git.account, gitRepository: git.repository },
-    sopHash, text, digest, feedback: (news.notes.length ? news.notes : feedback).slice(0, BRIEF_NOTES),
+    sopHash, text: text.toWellFormed(), digest, feedback: (news.notes.length ? news.notes : feedback).slice(0, BRIEF_NOTES),
     sopMarkdown: sopFile(project, sop.shared),
   };
 }

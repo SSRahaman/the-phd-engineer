@@ -30,8 +30,10 @@ const CORS = {
 /** The largest JSON-RPC message taken, counted on the bytes read (the proxy's 8 MB is the outer bound). */
 const MAX_RPC_BODY = 4_000_000;
 
+/** >>> WHY: a text that was cut can end in half an emoji. A client in Python fails as soon as it writes that on, and the whole answer is lost. */
+const wholeSigns = (_name: string, value: unknown) => (typeof value === "string" ? value.toWellFormed() : value);
 const reply = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
-  new Response(body === null ? null : JSON.stringify(body), {
+  new Response(body === null ? null : JSON.stringify(body, wholeSigns), {
     status,
     headers: { ...(body === null ? {} : { "content-type": "application/json" }), "cache-control": "no-store", ...CORS, ...extra },
   });

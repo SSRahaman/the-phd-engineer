@@ -657,7 +657,7 @@ export async function saveClaudeFiles(deviceId: string, files: unknown): Promise
     const id = `${kind}-${createHash("sha256").update(`${str(f.project, 200) ?? ""}|${rel}`).digest("hex").slice(0, 40)}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    const content = kind === "memory" && typeof f.content === "string" ? f.content.slice(0, FILE_CAP) : null;
+    const content = kind === "memory" && typeof f.content === "string" ? storable(f.content, FILE_CAP) : null;
     rows.push({ id, data: { kind, project: str(f.project, 200), name: str(f.name, 200) ?? rel, rel, description: str(f.description, 600), content, size: content ? Buffer.byteLength(content) : 0, updatedAt: now } });
   }
   // Replace, not merge: a file deleted on the machine must disappear here too.

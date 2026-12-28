@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fold, foldWithMap, plain, cut, parseQuery, isWordUnit, QUERY_MAX, TOKENS_MAX, TOKEN_MAX } from "@/lib/search/text";
+import { fold, foldWithMap, plain, cut, unstorable, parseQuery, isWordUnit, QUERY_MAX, TOKENS_MAX, TOKEN_MAX } from "@/lib/search/text";
 import { prepare, rank, score, matchClass, isSearchKind, SEARCH_KINDS, WEIGHT, type SearchItem, type SearchKind } from "@/lib/search/rank";
 import { snippet, highlight, mergeRanges, SNIPPET_MAX, type Excerpt } from "@/lib/search/snippet";
 
@@ -118,6 +118,18 @@ test("plain: no control character and no direction override gets out; white spac
     assert.ok(!(code >= 0x202a && code <= 0x202e) && !(code >= 0x2066 && code <= 0x2069) && code !== 0x2028 && code !== 0x2029 && code !== 0xfeff);
   }
   assert.equal(plain(String.fromCodePoint(0x26, 0x23, 0x78, 0x32, 0x30, 0x32, 0x45, 0x3b) + "x"), "x", "an override written as an entity is removed too");
+});
+
+test("unstorable: half an emoji and a zero byte are found in a JSON text, a whole emoji is none, and SQLite keeps all of them", () => {
+  const half = JSON.stringify({ a: "half \ud83d" }), low = JSON.stringify(["\udc00 low"]), zero = JSON.stringify("zero \u0000"), python = '{"a":"\\uD83D\\uDE42 \\u00e9"}';
+  const typed = JSON.stringify({ a: "the letters \\ud83d and \\u0000, typed", [EMOJI]: EMOJI }), split = '"\\ud83d\\\\\\ude00"';   // a backslash between two halves
+  for (const [text, firestore, postgres] of [[half, "half an emoji", "half an emoji"], [low, "half an emoji", "half an emoji"], [split, "half an emoji", "half an emoji"], [zero, null, "a zero byte"], [python, null, null], [typed, null, null]] as const) {
+    JSON.parse(text);
+    assert.deepEqual(["firestore", "postgres", "sqlite", "memory"].map((backend) => unstorable(text, backend)), [firestore, postgres, null, null], text);
+  }
+  const long = JSON.stringify({ content: `${"word ".repeat(200_000)}${EMOJI}\\` }), t0 = Date.now();
+  assert.equal(unstorable(long, "firestore"), null);
+  assert.ok(Date.now() - t0 < 50, "a megabyte without such an escape is only looked through once");
 });
 
 test("plain: bounded, never half a character, and anything that is not a string is empty", () => {

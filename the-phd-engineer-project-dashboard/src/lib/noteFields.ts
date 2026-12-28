@@ -1,6 +1,7 @@
 import { fail, notSwitch, tooLong, tooMany, wrongTags, type Takes } from "./api";
 import { flattenDoc, headingOf, normalizeDoc, NOTE_LIMITS } from "./noteDoc";
 import { sanitizeHtml } from "./sanitize";
+import { cut } from "./search/text";
 
 /** What a caller sends of a note. */
 export interface NoteBody { title?: string; content?: string; pinned?: boolean; doc?: unknown; header?: string; footer?: string; tags?: string[]; pageNumbers?: boolean }
@@ -71,7 +72,7 @@ export function noteFields(b: NoteBody, format: "doc" | "md" | undefined) {
   };
   return {
     ...(b.title != null ? { title: b.title } : {}),
-    ...(doc && format !== "md" ? { content: flattenDoc(doc).slice(0, SEARCHED) } : b.content != null ? { content: format === "md" ? b.content : sanitizeHtml(b.content) } : {}),
+    ...(doc && format !== "md" ? { content: cut(flattenDoc(doc), SEARCHED) } : b.content != null ? { content: format === "md" ? b.content : sanitizeHtml(b.content) } : {}),
     ...(b.pinned !== undefined ? { pinned: b.pinned } : {}),
     ...(doc ? { doc } : {}),
     ...(b.header != null ? { header: b.header } : {}),
@@ -92,7 +93,7 @@ export function noteTooLong(note: ReturnType<typeof noteFields>): Response | nul
     ?? tooMany("tabs", tabs.length, NOTE_LIMITS.tabs)
     ?? firstWrong(tabs, (t, i) => tooLong(`The name of tab ${i + 1}`, t.title, 200) ?? tooMany(`pages in the tab "${t.title}"`, t.pages.length, NOTE_LIMITS.pages)
       ?? firstWrong(t.pages, (p, n) => tooLong(`The heading of page ${n + 1} in the tab "${t.title}"`, p.heading, 200)
-        ?? tooLong(`The page "${headingOf(p).slice(0, 60)}" in the tab "${t.title}"`, p.html, 200_000) ?? tooMany("lines in an index", p.index?.length ?? 0, 500)));
+        ?? tooLong(`The page "${cut(headingOf(p), 60)}" in the tab "${t.title}"`, p.html, 200_000) ?? tooMany("lines in an index", p.index?.length ?? 0, 500)));
 }
 function firstWrong<T>(list: T[], look: (one: T, at: number) => Response | null): Response | null {
   for (const [at, one] of list.entries()) { const wrong = look(one, at); if (wrong) return wrong; }

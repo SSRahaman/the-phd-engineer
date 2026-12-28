@@ -2,6 +2,7 @@ import {
   hasLoadCommand, isScriptPath, isTextPath, skillPathKey, SKILL_LIMITS, KB,
   type SkillFile, type SkillFlag,
 } from "./contract";
+import { cut } from "../search/text";
 
 /**
  * What a SKILL.md says, and what a person should look at before a version is published.
@@ -197,7 +198,7 @@ export function checkSkillMd(name: string, bytes: Uint8Array): SkillMdCheck {
   }
   if (reasons.length) return { ok: false, reasons };
 
-  const title = (firstTitle(fm.body) ?? name).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120) || name;
+  const title = cut((firstTitle(fm.body) ?? name).replace(/[\u0000-\u001f\u007f]/g, " ").trim(), 120) || name;
   const meta = f.metadata;
   const rawVersion = typeof f.version === "string" ? f.version
     : meta && typeof meta === "object" && typeof (meta as Record<string, unknown>).version === "string" ? String((meta as Record<string, unknown>).version)

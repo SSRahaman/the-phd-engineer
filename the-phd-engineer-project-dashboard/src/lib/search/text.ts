@@ -156,6 +156,17 @@ export function cut(s: string, max: number): string {
  */
 export const storable = (s: string, max = Infinity): string => cut(s.replace(/\u0000/g, " ").toWellFormed(), max);
 
+/**
+ * What in a JSON text the database in use cannot hold, or null. There each of the two stands as an escape, and a whole emoji as itself or as two.
+ * >>> WHY not for every database: SQLite holds both. Whoever has one in a text there sends it along as what they read before, and could not
+ * change that text any more.
+ */
+export function unstorable(json: string, backend: string): "half an emoji" | "a zero byte" | null {
+  if ((backend !== "firestore" && backend !== "postgres") || !/\\u(?:0000|d[89a-f])/i.test(json)) return null;
+  const alone = json.replace(/\\\\/g, ".").replace(/\\ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2}/gi, ".");
+  return /\\ud[89a-f]/i.test(alone) ? "half an emoji" : backend === "postgres" && alone.includes("\\u0000") ? "a zero byte" : null;
+}
+
 /*
   ── the query ──────────────────────────────────────────────────────────────────────────────────
 */

@@ -3,8 +3,10 @@ import { authRequired } from "./runtime";
 import { bearerOf, principalForToken } from "./auth/authenticate";
 import { hasScope, localPrincipal, readPrincipal, type Principal, type Scope } from "./auth/principal";
 import { DEVICE_HEADER, DEVICE_PAUSED, MAX_JSON_BODY, maxBodyFor, pausedStatus, sizeLabel } from "./auth/policy";
+import { loadConfig } from "./config";
 import { PROJECT_GONE } from "./projectGone";
 import { textWords } from "./sanitize";
+import { cut, unstorable } from "./search/text";
 import { getStore } from "./store";
 import { isMissingRow, isStaleDoc } from "./store/rows";
 import type { Card, DoneBy } from "./store/types";
@@ -229,20 +231,27 @@ const unknownName = (name: string, takes: string[]) =>
  * >>> RULE: another name is refused, and never left out without a word (#card1797). `projectId` in place of `project` deleted the
  * unused pictures of every project for good, and a key that was asked for with `scopes: ["read"]` could write. A field that is
  * null says nothing, so nothing is lost with it. `"any"` is for what only a computer's `phd` sends (`fromPhd`).
+ * >>> RULE: a sign that the database cannot hold is refused as well. It ended in an empty error 500. What `phd` sends is cleaned (`storable`).
  */
 export async function readJson<T extends object = Record<string, unknown>>(req: Request, takes: NoInfer<Takes<T>> | "any", max = bodyLimit(req)): Promise<T> {
   // >>> Reject an oversized body BEFORE buffering it — a multi-hundred-MB payload would otherwise be
   // read fully into memory before any per-field slice() cap applies. The limit is the path's (see
   // readText); the transcript sync passes its own, larger one.
-  let body: unknown;
-  try { body = JSON.parse(await readText(req, max)); } catch (e) {
+  let body: unknown, sent = "";
+  try { body = JSON.parse(sent = await readText(req, max)); } catch (e) {
     if (e instanceof BodyError) throw e;
     throw new BodyError(400, "The request is not valid JSON. Nothing was saved.");
   }
   // Every route reads fields. `null` has none, and to a list or a number they all look left out (#card1720).
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new BodyError(400, "The request must be a JSON object. Nothing was saved.");
-  const strange = takes === "any" || fromPhd(req) ? undefined : Object.entries(body).find(([name, value]) => value != null && !Object.hasOwn(takes, name));
+  if (takes === "any" || fromPhd(req)) return body as T;
+  const fields = Object.entries(body), strange = fields.find(([name, value]) => value != null && !Object.hasOwn(takes, name));
   if (strange) throw new BodyError(400, unknownName(strange[0], Object.keys(takes)));
+  const { backend } = loadConfig().db, sign = unstorable(sent, backend);
+  if (sign) {
+    const at = fields.find(([, value]) => typeof value === "string" && unstorable(JSON.stringify(value), backend))?.[0];
+    throw new BodyError(400, `The text ${at ? `in \`${at}\` ` : ""}holds ${sign}, which cannot be stored. Take it out and send the text again. Nothing was saved.`);
+  }
   return body as T;
 }
 

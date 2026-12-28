@@ -2,6 +2,7 @@ import { DOC_RULE } from "@/lib/docs/rules";
 import "server-only";
 import { getStore } from "@/lib/store";
 import { ToolError, need, needText, opt, optText, short, whole, s, schema, type McpTool, type ServerInfo } from "@/lib/mcp/rpc";
+import { inAddress } from "@/lib/mcp/uris";
 import { APP_DESCRIPTION } from "@/lib/appInfo";
 
 import { GET as health } from "@/app/api/health/route";
@@ -150,19 +151,19 @@ export async function projectIdOf(value: string): Promise<string> {
  */
 export async function skillFileForModel(call: Call, name: string, path: string, part: { startLine?: number; lines?: number; offset?: number } = {}): Promise<string> {
   if (!isTextPath(path)) {
-    const m = await call(skillManifest, "GET", `/api/skills/${encodeURIComponent(name)}/manifest`, { params: { name }, query: { published: true } }) as SkillManifestResponse;
+    const m = await call(skillManifest, "GET", `/api/skills/${inAddress(name)}/manifest`, { params: { name }, query: { published: true } }) as SkillManifestResponse;
     const file = m.manifest.files.find((f) => f.path === path);
     if (!file) throw new ToolError(`The skill "${name}" has no file "${short(path)}". phd_get_skill lists its files.`);
     return binaryFileForModel(name, file);
   }
-  return fileTextForModel(name, await call(readSkillText, "GET", `/api/skills/${encodeURIComponent(name)}/text`, {
+  return fileTextForModel(name, await call(readSkillText, "GET", `/api/skills/${inAddress(name)}/text`, {
     params: { name }, query: { path, startLine: part.startLine, lines: part.lines, offset: part.offset, published: true },
   }) as SkillTextRead);
 }
 
 /** A published skill as a model first meets it: what it is for, its files, then SKILL.md. */
 export async function skillTextForModel(call: Call, name: string): Promise<string> {
-  return skillForModel(await call(getSkill, "GET", `/api/skills/${encodeURIComponent(name)}`, { params: { name }, query: { published: true } }) as SkillDetail);
+  return skillForModel(await call(getSkill, "GET", `/api/skills/${inAddress(name)}`, { params: { name }, query: { published: true } }) as SkillDetail);
 }
 
 /** A project's standing brief as plain text, recording nothing unless a session id is given. */
@@ -347,7 +348,7 @@ export function buildTools(via: Via): McpTool[] {
       inputSchema: schema({ ref: s.str("the ref, with or without the #") }, ["ref"]),
       run: async (a) => {
         const ref = need(a, "ref");
-        const hit = await call(resolveRef, "GET", `/api/ref/${encodeURIComponent(ref)}`, { params: { ref } }).catch((e) => {
+        const hit = await call(resolveRef, "GET", `/api/ref/${inAddress(ref)}`, { params: { ref } }).catch((e) => {
           throw e instanceof ToolError && e.status === 404 ? new ToolError(`Nothing has the ref "${short(ref)}".`) : e;
         }) as ResolvedRef;
         return hit.type === "card" ? { ...hit, entity: leanCard(hit.entity) } : hit;
@@ -539,7 +540,7 @@ export function buildTools(via: Via): McpTool[] {
       inputSchema: schema({ name: SKILL, query: s.str("the text to look for (2 to 200 characters)"), glob: s.str("only files whose path matches, like \"reference/*.md\"") }, ["name", "query"]),
       run: (a) => {
         const name = need(a, "name");
-        return call(searchSkill, "GET", `/api/skills/${encodeURIComponent(name)}/search`, { params: { name }, query: { q: need(a, "query"), glob: opt(a, "glob"), published: true } });
+        return call(searchSkill, "GET", `/api/skills/${inAddress(name)}/search`, { params: { name }, query: { q: need(a, "query"), glob: opt(a, "glob"), published: true } });
       },
     },
     {
@@ -557,7 +558,7 @@ export function buildTools(via: Via): McpTool[] {
       description: "One cloud product's notes: what it is, when to use it, when NOT to, and how this team uses it. Read it before recommending or deploying that product. When there are notes, the first line gives their `textVersion`: phd_set_resource_doc asks for it.",
       inputSchema: schema({ code: s.str("the product code, like \"gcp:cloud_run\"") }, ["code"]),
       run: async (a) => {
-        const code = need(a, "code"), notes = await call(getResource, "GET", `/api/resources/${encodeURIComponent(code)}`, { params: { code } }) as ProductNotes;
+        const code = need(a, "code"), notes = await call(getResource, "GET", `/api/resources/${inAddress(code)}`, { params: { code } }) as ProductNotes;
         return (notes.hasDoc ? versionLine(notes.markdown, "these notes", "phd_set_resource_doc") : "") + notes.markdown;
       },
     },
@@ -573,7 +574,7 @@ export function buildTools(via: Via): McpTool[] {
       title: "Get a Claude Code session",
       description: "One Claude Code session with its most recent turns (what was asked, what was answered, which tools ran). Use it to pick up where another device or an earlier session stopped.",
       inputSchema: schema({ sessionId: s.str("the session id (from phd_list_sessions)"), turns: s.num("how many recent turns (default 20)") }, ["sessionId"]),
-      run: (a) => { const id = need(a, "sessionId"); return call(getSession, "GET", `/api/claude/sessions/${encodeURIComponent(id)}`, { params: { id }, query: { turns: whole(a, "turns") || 20 } }); },
+      run: (a) => { const id = need(a, "sessionId"); return call(getSession, "GET", `/api/claude/sessions/${inAddress(id)}`, { params: { id }, query: { turns: whole(a, "turns") || 20 } }); },
     },
     {
       name: "phd_list_files",
@@ -973,7 +974,7 @@ export function buildTools(via: Via): McpTool[] {
         const name = need(a, "name");
         if (!Array.isArray(a.files)) throw new ToolError("`files` must be a list of { path, content }. Nothing was done.");
         // `ai: true` — a skill sent by a model waits for the owner even on a local dashboard with no sign-in (`whoFor`).
-        return commitForModel(await call(putSkillText, "PUT", `/api/skills/${encodeURIComponent(name)}/text`, {
+        return commitForModel(await call(putSkillText, "PUT", `/api/skills/${inAddress(name)}/text`, {
           params: { name }, query: { ai: true },
           body: { files: a.files, remove: list(a, "remove"), note: opt(a, "note"), mode: opt(a, "mode") },
         }) as SkillCommitResult);
@@ -1037,7 +1038,7 @@ export function buildTools(via: Via): McpTool[] {
       destructive: true,
       inputSchema: schema({ code: s.str("the product code, like \"gcp:cloud_run\""), markdown: s.text("the notes", 200_000), textVersion: s.str("needed when the product has notes already: the textVersion in the first line of phd_resource_doc") }, ["code", "markdown"]),
       run: async (a) => {
-        const code = need(a, "code"), markdown = needText(a, "markdown"), path = `/api/resources/${encodeURIComponent(code)}`;
+        const code = need(a, "code"), markdown = needText(a, "markdown"), path = `/api/resources/${inAddress(code)}`;
         let now!: ProductNotes;
         return replaceText({
           what: "The text of the notes", field: "textVersion", version: opt(a, "textVersion"), next: markdown,

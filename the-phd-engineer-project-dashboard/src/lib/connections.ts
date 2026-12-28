@@ -5,6 +5,7 @@ import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { codeRoot, benchRoot } from "@/lib/projectPaths";
 import { textWords } from "@/lib/sanitize";
+import { cut } from "@/lib/search/text";
 import type { AppConnectionView, Project } from "@/lib/store/types";
 
 /** The longest text of a group, and the longest note of one app. A longer one is refused: cut to this length, its end would be gone without a word. */
@@ -176,7 +177,7 @@ export function connectedBlock({ refs, shared }: Pick<Connections, "refs" | "sha
     const p = r.path ? `\n  - path: \`${r.path}\`` : "";
     const b = r.benchPath && r.benchPath !== r.path ? `\n  - bench: \`${r.benchPath}\`` : "";
     const a = hasFramework(r.framework, "frappe") ? `\n  - functions and DocTypes: \`${askFor(r)}\`` : "";
-    const n = r.note ? `\n  - shares: ${textWords(r.note).replace(/\s+/g, " ").trim().slice(0, 300)}` : "";
+    const n = r.note ? `\n  - shares: ${cut(textWords(r.note).replace(/\s+/g, " ").trim(), 300)}` : "";
     return `-${arrow} ${who}${what}${fw}${theirApp}${ourApp}${p}${b}${a}${n}`;
   };
   return [
@@ -192,7 +193,7 @@ export function connectedBlock({ refs, shared }: Pick<Connections, "refs" | "sha
     // As a quote: a heading in the words of a person must not end this block.
     ...(text ? [
       `**What the projects of this group share:**`, ``,
-      ...(text.length > LONGEST_SHARED ? `${text.slice(0, LONGEST_SHARED).trimEnd()}… (phd_project_context has more)` : text).split("\n").map((l) => `> ${l}`.trimEnd()), ``,
+      ...(text.length > LONGEST_SHARED ? `${cut(text, LONGEST_SHARED).trimEnd()}… (phd_project_context has more)` : text).split("\n").map((l) => `> ${l}`.trimEnd()), ``,
     ] : []),
     `**If a change here needs a matching change there, say so** — name the connected project, the`,
     `file, and what would break without it. Do not edit a connected project without being asked;`,

@@ -13,6 +13,7 @@
 
 import { replaceElements, stripTags } from "./longText";
 import { unescapeHtml } from "./mdInline";
+import { cut } from "./search/text";
 
 /**
  * Which of the two kinds a text is: HTML, as the rich-text editor writes it, or Markdown, as Claude does.
@@ -86,7 +87,7 @@ export function sanitizeHtml(html: unknown): string {
       const src = (srcM?.[2] ?? srcM?.[3] ?? "").trim();
       if (!/^(https?:|\/)/i.test(src)) return "";
       const altM = /alt\s*=\s*("([^"]*)"|'([^']*)')/i.exec(attrs);
-      const alt = (altM?.[2] ?? altM?.[3] ?? "").replace(/[<>"]/g, "").slice(0, 200);
+      const alt = cut((altM?.[2] ?? altM?.[3] ?? "").replace(/[<>"]/g, ""), 200);
       return `<img src="${src.replace(/"/g, "&quot;")}"${alt ? ` alt="${alt}"` : ""}>`;
     }
     // >>> RESTRICTION: the ONLY <input> that survives is a DISABLED checkbox (the

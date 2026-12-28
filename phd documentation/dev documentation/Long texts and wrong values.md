@@ -18,6 +18,9 @@ What somebody sends is stored whole and as it was meant, or it is refused with a
 | `paths: { "proj1": … }` for a computer deleted its links to all other projects | “There is no project with the id proj1. Nothing was saved.” |
 | A rule for the app `Shop`, in a bench that has `shop`, was stored where no page and no session shows it | “The app "Shop" is not in this project. Nothing was saved. It has shop, frappe. …” |
 | `phd_sync_session` with the id of a conversation from another folder stored it under the project that was open, also when its own folder was not linked | “This session ran in … That folder is not linked to a project of this dashboard, so nothing was sent. …” |
+| A card went into a lane of another project. Its number, its app and its history stayed with the old one | “That lane is on another board. Nothing was saved.” |
+| A page or a note with an `id` of its own that has not the form of one got another id. Sent twice, it was there twice | “id must be "new-" and 24 characters of 0 to 9 and a to f. Leave it out, and one is made. Nothing was saved.” |
+| Half an emoji in a text ended in an empty answer of the server (500) | “The text in `content` holds half an emoji, which cannot be stored. Take it out and send the text again. Nothing was saved.” |
 
 ## The answer
 
@@ -57,7 +60,21 @@ The first eight are in `src/lib/api.ts`. `wrongApp` and `wrongPaths` read the da
 
 A call that can be sent again after a lost answer must not be refused the second time. So `putText` in `src/lib/skills/ingest.ts` refuses a file that is not there only when the newest version is not what the call makes.
 
-The store cuts nothing, and it refuses nothing: the prompt hook and other parts of the server write through it too.
+The store cuts nothing, and it refuses only what would break its own order, such as a lane of another board: the prompt hook and other parts of the server write through it too.
+
+## Half an emoji and a zero byte
+
+An emoji is two characters for a program. A text that was cut between the two ends with half of it, and not every database keeps that:
+
+| | Firestore | PostgreSQL | SQLite and memory |
+| --- | --- | --- | --- |
+| Half an emoji | refuses to store it | refuses to store it | keeps it |
+| A zero byte | keeps it | refuses to store it | keeps it |
+
+- **What somebody sends** is looked through by `readJson` before anything is written (`unstorable` in `src/lib/search/text.ts`). What the database in use cannot hold is refused with a sentence. SQLite refuses nothing here: whoever has such a text there sends it along as the one they began with (`was`), and could not change it any more.
+- **Our own cuts never make one.** Use `cut` or `storable`, never `slice`. `storable` also makes a blank of a zero byte that a computer sent, and the sign `�` of half an emoji. In `phd` it is `wholeLetters` (`lib/log.mjs`).
+- **What Claude reads has none.** The answers of the tools, the brief and the digest end with `toWellFormed()`: a program in Python fails as soon as it writes such a text on.
+- **A name goes into an address with `inAddress`** (`src/lib/mcp/uris.ts`). `encodeURIComponent` alone fails on half an emoji, and Claude read that its call “may have been carried out or not”.
 
 ## Claude’s tools
 
@@ -72,7 +89,7 @@ The store cuts nothing, and it refuses nothing: the prompt hook and other parts 
 
 ## What keeps its cut, on purpose
 
-What a computer sends by itself is shortened as before: the code index, the state of Git, the report of a conversation, the apps of a bench, the name of a computer that `phd` sends, the name that an app gives itself when it registers, the name of a person that Google or GitHub sends, the request in **Activity** (2,000 characters, then “…”) and the title of a page in the documentation sync. Nobody would read a refusal there, and one long name would stop everything else. `phd` says in the terminal what it left out.
+What a computer sends by itself is shortened as before: the code index, the state of Git, the report of a conversation, the apps of a bench, the name of a computer that `phd` sends, the name that an app gives itself when it registers, the name of a person that Google or GitHub sends, the request in **Activity** (2,000 characters, then “…”) and the title of a page in the documentation sync. Nobody would read a refusal there, and one long name would stop everything else. `phd` says in the terminal what it left out. All of it is shortened between two characters, never through one, so every database keeps it.
 
 A folder is the exception, because its beginning is another folder. One with more than 4,096 characters is left out of **Devices** and of every report, and `phd link` says so. Of a project with more than 12,000 folders the code index keeps the upper levels of every folder and leaves out the deepest.
 
@@ -92,6 +109,7 @@ A name that becomes part of an address gets the form of one, and the answer show
 | `test/tooLong.test.ts` | Every text of every route: one that fits is stored whole, one letter more is refused, and nothing of it is stored |
 | `test/listForText.test.ts` | A list instead of a text, for the same routes |
 | `test/wrongValues*.test.ts` | Every wrong value is refused, and the whole database and all files are as before. They share the workspace in `test/wrongWorld.ts` |
+| `test/searchRank.test.ts` | `unstorable`: half an emoji and a zero byte, as themselves and as somebody typed them, for each database |
 | `test/unreadableBody.test.ts` | Every route that reads JSON, found by its file: a body that cannot be read, and a field that it does not know |
 | `test/pageRequests.test.ts` | Every request of a page that writes something, read with the TypeScript compiler: its fields and the parts of its address are names that the route takes. A request that cannot be read this way fails too. Look at it, and then name its file in the list there |
-| `test/mcpArguments.test.ts` | Every tool and each of its fields: unknown names, wrong kinds, `null`, blanks, and the limits of the schema against the limits of the route in both directions. Also the tools and fields that the skill names |
+| `test/mcpArguments.test.ts` | Every tool and each of its fields: unknown names, wrong kinds, `null`, blanks, half an emoji, and the limits of the schema against the limits of the route in both directions. Also the tools and fields that the skill names |

@@ -3,6 +3,7 @@ import { getStore } from "@/lib/store";
 import { briefedAs, promptDigest } from "@/lib/agentBriefing";
 import { touchDevice } from "@/lib/devices";
 import { claimSession } from "@/lib/claude/sync";
+import { storable } from "@/lib/search/text";
 
 /**
  * The person just sent Claude Code a prompt. `{ projectId, sessionId, prompt, deviceId?, app? }`
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
     const held = sessionId ? await claimSession(sessionId, p).then(() => true, () => false) : false;
     const prompt = (typeof body.prompt === "string" ? body.prompt : "").trim();
     if (prompt && !prompt.startsWith("/")) {
-      const text = prompt.length > 2000 ? `${prompt.slice(0, 2000)}…` : prompt;
+      const text = `${storable(prompt, 2000)}${prompt.length > 2000 ? "…" : ""}`;
       await (await getStore()).addLog({ projectId, actor: "you", personId: personOf(req), action: `Asked Claude: ${text}`, sessionId: held ? sessionId : null }).catch(() => {});
     }
     return json({ ok: true, digest });

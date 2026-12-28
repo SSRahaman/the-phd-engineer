@@ -19,12 +19,13 @@
  */
 export const RESOURCE_SCHEME = "phd://";
 
-const part = (s: string) => encodeURIComponent(s);
+/** A name as one part of an address. >>> WHY `toWellFormed`: half an emoji throws here, and the tool broke off. With the sign for a broken letter nothing is found, and the answer says so. */
+export const inAddress = (s: string) => encodeURIComponent(s.toWellFormed());
 
 export const guideUri = (): string => `${RESOURCE_SCHEME}guide`;
-export const briefUri = (projectId: string): string => `${RESOURCE_SCHEME}projects/${part(projectId)}/brief`;
-export const skillUri = (name: string): string => `${RESOURCE_SCHEME}skills/${part(name)}`;
-export const skillFileUri = (name: string, path: string): string => `${skillUri(name)}/${path.split("/").map(part).join("/")}`;
+export const briefUri = (projectId: string): string => `${RESOURCE_SCHEME}projects/${inAddress(projectId)}/brief`;
+export const skillUri = (name: string): string => `${RESOURCE_SCHEME}skills/${inAddress(name)}`;
+export const skillFileUri = (name: string, path: string): string => `${skillUri(name)}/${path.split("/").map(inAddress).join("/")}`;
 
 /** What a client fills in itself (RFC 6570). `{+path}` may hold slashes. */
 export const BRIEF_URI_TEMPLATE = `${RESOURCE_SCHEME}projects/{id}/brief`;

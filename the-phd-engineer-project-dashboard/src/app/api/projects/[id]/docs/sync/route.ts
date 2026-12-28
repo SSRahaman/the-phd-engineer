@@ -5,11 +5,12 @@ import { isStaleDoc, isTaken } from "@/lib/store/rows";
 import { reportingDevice } from "@/lib/deviceData";
 import { deviceRefusal, getDevice, listDevices } from "@/lib/devices";
 import { publish } from "@/lib/live";
+import { cut } from "@/lib/search/text";
 import { deleted, digest, docPath, entry, fileId, imageKey, manifest, matchesImage, parseFile, pathTaken, removePage, reports } from "@/lib/docs/projectSync";
 
 type Ctx = { params: Promise<{ id: string }> };
 const validTime = (v: unknown): v is string => typeof v === "string" && Number.isFinite(Date.parse(v)) && Date.parse(v) <= Date.now() + 60000;
-const str = (v: unknown, size: number) => typeof v === "string" ? v.slice(0, size) : "";
+const str = (v: unknown, size: number) => typeof v === "string" ? cut(v, size) : "";
 const conflict = () => fail("The cloud copy changed or is newer. Review both copies before syncing.", 409);
 
 export async function GET(req: Request, ctx: Ctx) {
@@ -120,7 +121,7 @@ async function reportDevice(req: Request, ctx: Ctx, save: boolean) {
           return fail("Use UTF-8 Markdown up to 100,000 characters per page.", 413);
         title = content.match(/^#\s+([^\r\n]+)/m)?.[1]?.trim() || old?.title || title.replace(/\.md$/i,"");
       }
-      const fields = { title: title.slice(0,200), content, syncPath: path, sourceTime, imageHash };
+      const fields = { title: cut(title, 200), content, syncPath: path, sourceTime, imageHash };
       const saved = old ? await store.updateDoc(old.id, fields, old.updatedAt) :
         await store.createDoc({ ...fields, kind: info.kind, projectId: id, syncId });
       if (!saved || entry(saved).hash !== b.hash) return conflict();
