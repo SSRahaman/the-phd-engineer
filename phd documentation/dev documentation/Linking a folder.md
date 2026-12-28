@@ -192,7 +192,7 @@ The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every co
 - **A folder that never sent a code index** gets none by itself.
 - **On two computers the last change wins,** and a newer `phd` is no change. Before the index goes up only for that, the dashboard is asked once which computer sent the last one (`sentLater`, `GET /api/projects/ID/index`). When another one did after this one, nothing goes up. Else the update of a computer at home, with an old copy, took the place of the newest code from the office, and no answer in the office brought that back. What changes in a bench here still goes up, and so does what `phd index` sends.
 
-**What only a person decides is said, never done** (`openPoints`): passwords that are in the repository of the bench, a repository that would take them, and a `.phd.json` that is left over in an app. The line names `phd link --all`. It stands in `phd status`, in `phd doctor`, after `phd setup --update`, and once a day at a session start. That last look runs beside the brief and stops when the time of the hook is over, so it never holds up a session.
+**What only a person decides is said, never done** (`openPoints`): passwords that are in the repository of the bench, a repository that would take them, and a `.phd.json` that is left over in an app. The line names `phd link --all`. It stands in `phd status`, in `phd doctor`, after `phd setup --update`, and once a day at a session start. A session in the folder of a product says it for each bench in it (#card1715), and the bench itself does not repeat it that day. That last look runs beside the brief and stops when the time of the hook is over, so it never holds up a session.
 
 ## A Frappe project is a bench or one app
 

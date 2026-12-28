@@ -231,11 +231,12 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (skills && (await within(skills, Math.min(SKILLS_GRACE_MS, deadline - Date.now())))) detach({ ...job, kind: "skills", accounts }, env);
     else if (!unknown) detach({ ...job, kind: look ? "docs" : "accounts", accounts }, env);
     const inTime = (promise) => within(Promise.resolve(promise).catch((e) => debug("note:", e?.message)), deadline - Date.now());
-    const open = (async () => claimSlot(projectId, "openAt", OPEN_GAP_MS, env) && openPoints(root, projectId, cfg))();      // beside the notes, not after them
+    // Beside the notes, not after them. Each bench in the folder of a product has a day of its own, and a slow one does not hide the others.
+    const open = lookedAfter({ cfg, env, root, projectId }).then((folders) => Promise.all(folders.map((f) => inTime((async () => claimSlot(f.projectId, "openAt", OPEN_GAP_MS, env) && openPoints(f.root, f.projectId, cfg))()))));
     const forPerson = async () => {
       const [o, l] = await Promise.all([open, later].map(inTime));
       // the day is taken when it is said: a folder that comes at noon is named at the next start
-      return [line, o && `PhD Engineer: ${o.what}. Run phd link --all in ${printable(o.bench)}. It says what to do.`, l && claimSlot(l.projectId, "newAt", OPEN_GAP_MS, env) && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
+      return [line, ...(o || []).filter(Boolean).map((p) => `PhD Engineer: ${p.what}. Run phd link --all in ${printable(p.bench)}. It says what to do.`), l && claimSlot(l.projectId, "newAt", OPEN_GAP_MS, env) && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
     };
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return context(event, "", await forPerson());

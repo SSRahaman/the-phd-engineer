@@ -520,3 +520,17 @@ test("a session start tells the person once a day, and only when there is someth
   assert.ok(said.includes(`phd link --all in ${bench}`), said);
   assert.equal(await line(), "", "once a day");
 });
+
+test("a start in the folder of a product names what is open in the bench in it, once a day for each (#card1715)", async () => {
+  const shop = makeRepo(path.join(box.root, "Shop"), box.env, { "README.md": "Shop\n", ".phd.json": linkFile("p_shop") });
+  fake.projects.push({ id: "p_shop", ref: "proj4", name: "Shop", framework: "other", frappeApp: null, repoUrl: null });
+  linked(shop, "p_shop");
+  bench = makeBench("Shop/shop-bench");
+  neglect();
+  const line = async (cwd) => JSON.parse((await hook("SessionStart", cwd)).stdout).systemMessage ?? "";
+  const said = await line(shop);
+  assert.match(said, OPEN); assert.match(said, LEFT);
+  assert.ok(said.includes(`phd link --all in ${bench}`), said);
+  assert.equal(await line(shop), "", "once a day");
+  assert.equal(await line(bench), "", "and the bench itself does not say it again");
+});
