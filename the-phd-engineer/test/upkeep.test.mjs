@@ -343,6 +343,12 @@ test("a session in the folder of a product looks after the bench in it, and afte
   sent();
   await worker("SessionStart", shop);
   assert.deepEqual(sent().filter((p) => /index|facets/.test(p)), []);
+  // what the app offers now goes from there too, for the phone app beside it
+  writeTree(bench, { "apps/sales_app/sales_app/api.py": "import frappe\n\n@frappe.whitelist()\ndef create_order(customer):\n    return 1\n" });
+  fake.reset();
+  await worker("Stop", shop);
+  assert.deepEqual(fake.requests.filter((q) => q.path.endsWith("/app-api")).map((q) => q.path), ["/api/projects/p_bench/app-api"]);
+  sent();
   // one of them cannot be sent: the others are looked at all the same
   change("p_shop", (p) => { p.told = { root: shop, phd: OLD }; });
   git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "main");

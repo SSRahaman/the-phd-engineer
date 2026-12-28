@@ -354,10 +354,12 @@ export async function runWorker(env = process.env) {
       done.did.push(`git:${g.repos.length}`);
       // What a Frappe app offers, for the projects that build on it (#card1670). An app that nobody touched costs one look at the
       // times of its files, and no request.
-      try {
-        const lists = await pushAppApis({ api, cfg, env, root: job.root, projectId: job.projectId, changedOnly: true });
-        for (const a of lists) if (a.failed) log("app-api", a.failed); else done.did.push(`api:${a.app}`);
-      } catch (e) { log("app-api", e.message); }
+      for (const folder of await lookedAfter({ cfg, env, root: job.root, projectId: job.projectId })) {      // from the folder of a product, the bench in it too
+        try {
+          const lists = await pushAppApis({ api, cfg, env, ...folder, changedOnly: true });
+          for (const a of lists) if (a.failed) log("app-api", a.failed); else done.did.push(`api:${a.app}`);
+        } catch (e) { log("app-api", folder.root, e.message); }
+      }
     }
     if (atStart || job.kind === "stop" || job.kind === "end") {
       try {

@@ -28,6 +28,7 @@ The reader was compared with Python's own parser on Frappe 16 on 28 Dec 2026. Al
 
 - **Always** with `phd index`, `phd link --all` and the local tool `phd_index_project`. That tool tells Claude in `offers` what became of each list: sent, kept back for the one of another computer (`kept`, `from`), or not sent (`failed`).
 - **After an answer of Claude,** at most once a minute, when a file of the app changed or there is a new commit. `mark` in the agent's `state.json` stands for the names, sizes and times of the files and for the last commit. Where nobody touched the app, no file is opened and nothing is sent. For an app with 2,000 files this look takes about 40 milliseconds.
+- **From the folder of a product** as well. A session there looks at the apps of the benches in it (`lookedAfter` in `lib/upkeep.mjs`, #card1715): who works on the phone app and the bench together opens no session in the bench.
 
 An app of the bench with a project of its own, or with one on another dashboard, is not in the lists of the bench. Its code index is not there either (`hasOwnProject` in `lib/push.mjs`). When it got its project later, `phd` says so once with `apart: true`, and the dashboard takes the old lists of the app out of the project of the bench. The connected projects hear nothing of it, because nothing is gone.
 
