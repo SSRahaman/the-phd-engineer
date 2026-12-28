@@ -411,6 +411,17 @@ test("a bench that is linked already, with or without a group, keeps its project
   assert.deepEqual([other.named("shop-bench").groupId, other.named("shop-bench").groupRole, other.named("shop-bench").groupAppRef ?? null], ["g_own", "backend", null]);
 });
 
+test("the project app of a bench did not get through: the next run sets it, and the group names it too", async () => {
+  const { run, fake, named, shop } = await phoneAndBench();
+  fake.failNext.push({ match: /PATCH .*\/projects\//, status: 500, times: 1 });
+  let r = await run(["--all", "--yes"], shop);
+  assert.notEqual(r.code, 0);
+  assert.deepEqual([!!named("shop-bench").groupId, named("shop-bench").frappeApp ?? null, named("shop-bench").groupAppRef ?? null], [true, null, null]);
+  r = await run(["--all", "--yes"], shop);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual([named("shop-bench").frappeApp, named("shop-bench").groupAppRef], ["shop_api", "shop_api"]);
+});
+
 test("a bench with a repository made by hand is closed by the same run, before anything else happens to it", async () => {
   const { run, env, fake, top, shop } = await phoneAndBench(), mine = `${PAGE_13}# mine\n`;
   writeFileSync(path.join(top, ".gitignore"), mine);

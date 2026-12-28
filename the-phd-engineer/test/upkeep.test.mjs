@@ -451,7 +451,7 @@ test("phd setup --update says why a folder was not sent, and stops when nobody a
   await fake.close();
   const out = await update();
   assert.match(out, /Devices was not told/);
-  assert.doesNotMatch(out, /shop-bench/, "one sentence about the line is enough");
+  assert.doesNotMatch(out, /shop-bench|Your linked folders|The others were not looked at/, "one sentence about the line is enough");
   await fake.comeBack();
   assert.equal(fake.url, url);
 });
