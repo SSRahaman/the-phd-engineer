@@ -215,6 +215,8 @@ One command links the whole bench. It shows what it will do, and changes nothing
 
 **Link the bench, not each app.** In the folder of an app, `phd link` stops and says that the app belongs to the bench. Only [an app with a board of its own](#an-app-with-a-board-of-its-own) is linked there.
 
+**Linked the wrong bench?** Type `phd unlink` in its folder. It asks what happens with the project, and your apps and sites stay as they are. [Take out a project that was linked by mistake](13-several-services.md#take-out-a-project-that-was-linked-by-mistake) explains the answers.
+
 ### If you linked a bench with the older steps
 
 Until 27 December 2026 this took three commands, and they forgot the folder `archived`. A removed site goes there, with its password and a copy of its data.

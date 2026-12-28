@@ -1,4 +1,4 @@
-import { applyDocQuery, assertDocId, checkQuery, cleanDoc, parseColl, type DocData, type DocQuery, type DocRow, type DocStore } from "./docs";
+import { applyDocQuery, assertDocId, checkQuery, cleanDoc, holding, parseColl, type DocData, type DocQuery, type DocRow, type DocStore, type DocValue } from "./docs";
 
 /**
  * The DocStore contract, held in memory — the reference implementation (see docs.ts for the
@@ -43,11 +43,12 @@ export class MemoryDocStore implements DocStore {
     return true;
   }
   async delete(coll: string, id: string) { assertDocId(id); this.coll(coll).delete(id); }
-  async query<T = DocData>(coll: string, q?: DocQuery) {
+  private matching(coll: string, q: DocQuery | undefined): DocRow[] {
     checkQuery(q);
-    const all = [...this.coll(coll).entries()].map(([id, d]) => MemoryDocStore.row<DocData>(id, d));
-    return applyDocQuery(all, q) as DocRow<T>[];
+    return applyDocQuery([...this.coll(coll).entries()].map(([id, d]) => MemoryDocStore.row<DocData>(id, d)), q);
   }
+  async query<T = DocData>(coll: string, q?: DocQuery) { return this.matching(coll, q) as DocRow<T>[]; }
+  async count(coll: string, values: Record<string, DocValue>) { return this.matching(coll, holding(values)).length; }
   async increment(coll: string, id: string, field: string, by = 1) {
     assertDocId(id);
     const c = this.coll(coll);

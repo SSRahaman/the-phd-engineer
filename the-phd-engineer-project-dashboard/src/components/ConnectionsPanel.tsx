@@ -2,15 +2,15 @@
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { useState } from "react";
 import { Plus, Unlink } from "lucide-react";
-import type { ServiceRow } from "@/lib/services";
 import { refusal, send, type Reply } from "./board/api";
-import { ConfirmButton } from "./ConfirmButton";
 import { Dropdown } from "./Dropdown";
 import { GroupText } from "./GroupText";
 import { MultiSelect } from "./MultiSelect";
 import { toast } from "./Toaster";
 import { ConnectionRow, useProjectApps, withWords } from "./project/Connect";
+import { DisconnectDialog, type Connected } from "./project/DisconnectDialog";
 import { ServicesTable, useServices } from "./ServicesTable";
+import { Tooltip } from "./Tooltip";
 import { Field } from "./ui/Field";
 import { LoadFailed } from "./ui/LoadFailed";
 import { Spinner } from "./ui/Spinner";
@@ -29,9 +29,12 @@ import { anyFailed, getJson, useFetched } from "./ui/useFetched";
   >>> A bench can take part as SEVERAL of its apps and a group cannot say that (membership is one
   row per project), so each chosen app is also recorded as an app-wise connection from the bench.
   Those are listed here as well: the far end is entitled to see, and to end, what points at it.
+
+  >>> Other projects are taken out in one dialog, with or without their work (project/DisconnectDialog.tsx, #card1716). This
+  project leaves with "Leave group", and a single app with the button in its row.
 */
 
-type Group = { id: string; ref: string; name: string; description: string | null; members: { id: string }[] };
+type Group = { id: string; ref: string; name: string; description: string | null; members: Connected[] };
 type Proj = { id: string; name: string; framework: string | null };
 type AppConn = { id: string; appRef: string; connectedApp: string | null; role: string | null; note: string | null; inbound: boolean; otherName: string; otherRootPath: string | null };
 
@@ -62,11 +65,15 @@ export function ConnectionsPanel({ project, onUpdate }: {
   const [form, setForm] = useState<typeof EMPTY | null>(null);
   const [panel, openButton, closing] = useFocusBack();
   const [busy, setBusy] = useState(false);
+  /** The project whose button opened the dialog, or "" for the one above the table. Null: it is closed. */
+  const [taking, setTaking] = useState<string | null>(null);
 
   const picked = projects.data?.find((p) => p.id === form?.pick) ?? null;
   const { apps: pickApps = [], failed: appsFailed } = useProjectApps(picked && hasFramework(picked.framework, "frappe") ? picked.id : null);
   const current = groups.data?.find((g) => g.id === project.groupId) ?? null;
   const siblings = current ? current.members.filter((m) => m.id !== project.id) : [];
+  // The table is read again while the page is open, so it knows them best.
+  const others = services.data?.rows.filter((r) => !r.own).map((r): Connected => ({ id: r.projectId, name: r.name, ref: r.ref, role: r.role })) ?? siblings;
   const connections = appConns.data?.connections ?? [];
   const connectable = (projects.data ?? [])
     .filter((p) => p.id !== project.id && !siblings.some((m) => m.id === p.id))
@@ -104,13 +111,6 @@ export function ConnectionsPanel({ project, onUpdate }: {
     close();
     reloadAll();
   }
-  async function disconnect(m: ServiceRow) {
-    setBusy(true);
-    const reply = await send("PATCH", `/api/projects/${m.projectId}`, { groupId: "", groupRole: "", groupAppRef: "" });
-    setBusy(false);
-    if (!reply.ok) { toast(refusal("That project was not disconnected.", reply), "error"); return; }
-    reloadAll();
-  }
   async function disconnectApp(c: AppConn) {
     const reply = await send("DELETE", `/api/connections/${c.id}`);
     if (!reply.ok) { toast(refusal("That app was not disconnected.", reply), "error"); return; }
@@ -134,6 +134,7 @@ export function ConnectionsPanel({ project, onUpdate }: {
         <h2 id="connections-title" className="section-title">Connected projects</h2>
         <span className="cluster">
           {current && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void leave()}>Leave group</button>}
+          {project.groupId && others.length > 0 && <button type="button" className="btn btn-sm" onClick={() => setTaking("")}><Unlink size={13} aria-hidden /> Disconnect projects</button>}
           {!form && known && <button ref={openButton} type="button" className="btn btn-sm" onClick={() => setForm(EMPTY)}><Plus size={13} aria-hidden /> Connect a project</button>}
         </span>
       </header>
@@ -145,10 +146,14 @@ export function ConnectionsPanel({ project, onUpdate }: {
 
         {project.groupId && (
           <ServicesTable services={services} action={(m) => !m.own && (
-            <ConfirmButton className="icon-btn" aria-label={`Disconnect ${m.name}`} question={`Disconnect ${m.name}? The other connections stay.`} confirmLabel="Disconnect" onConfirm={() => void disconnect(m)}>
-              <Unlink size={14} />
-            </ConfirmButton>
+            <Tooltip label={`Disconnect ${m.name}`}>
+              <button type="button" className="icon-btn" aria-label={`Disconnect ${m.name}`} onClick={() => setTaking(m.projectId)}><Unlink size={14} aria-hidden /></button>
+            </Tooltip>
           )} />
+        )}
+        {project.groupId && taking !== null && (
+          <DisconnectDialog groupId={project.groupId} projects={others} first={taking || null} onClose={() => setTaking(null)}
+            onChanged={(deleted) => { reloadAll(); if (deleted) projects.reload(); }} />
         )}
 
         {current && (

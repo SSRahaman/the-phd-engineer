@@ -46,24 +46,27 @@ export async function linkAll({ check, yes }, ctx) {
   const { cfg, api } = signedIn(ctx);
   const seen = await look(ctx, cfg, api), choices = new Map();
   let plan = planOf(seen, choices);
-  show(seen, plan);
-  if (!plan.work) {
+  const asks = !check && !yes && interactive();
+  show(seen, plan, asks);
+  const taken = plan.folders.some((f) => f.why === "takenOut" || f.apart);
+  if (!plan.work && !(taken && asks)) {
     if (!check) noteOut(ctx.env, plan);
     const some = plan.folders.some((f) => f.does !== "out");
     return say(`  ${some ? `Everything ${leftOutOf(seen, plan).length ? "else " : ""}is linked already` : "None of these folders is linked to this dashboard"}. Nothing was changed.\n`);
   }
   if (check) return say("  This was only a look. Nothing was changed. To do it: phd link --all\n");
   if (!yes) {
-    if (!interactive()) throw new Fail("Nothing was changed, because nobody can answer here", { fix: "phd link --all --yes     does what is shown above\n       To choose a name or a project, run phd link --all in a terminal" });
+    if (!asks) throw new Fail("Nothing was changed, because nobody can answer here", { fix: "phd link --all --yes     does what is shown above\n       To choose a name or a project, run phd link --all in a terminal" });
     for (;;) {
-      const answer = await ask("  Go on? y for yes, n for no, or a number to change one: ");
-      if (/^y(es)?$/i.test(answer)) break;
-      if (/^no?$/i.test(answer)) { noteOut(ctx.env, plan, true); return say("\n  Nothing was changed.\n"); }
+      const { work } = plan, answer = await ask(work ? "  Go on? y for yes, n for no, or a number to change one: " : "  A number, or Return to change nothing: ");
+      if (work && /^y(es)?$/i.test(answer)) break;
+      if (/^no?$/i.test(answer) || (!work && !answer)) { noteOut(ctx.env, plan, true); return say("\n  Nothing was changed.\n"); }
       const folder = /^\d+$/.test(answer) ? plan.folders[Number(answer)] : null;
-      if (!folder) { say("  Type y, n or one of the numbers in the list."); continue; }
-      if (!await change(folder, seen, plan, choices)) continue;
+      if (!folder) { say(`  Type ${work ? "y, n or one of the numbers in the list" : "one of the numbers in the list, or press Return"}.`); continue; }
+      if (folder.why === "takenOut" || folder.apart) choices.set(folder.dir, { back: true });      // its number alone takes it back
+      else if (!await change(folder, seen, plan, choices)) continue;
       plan = planOf(seen, choices);
-      show(seen, plan);
+      show(seen, plan, asks);
     }
   }
   for (const f of yes ? [] : plan.folders.filter((f) => f.askApp.length)) f.app = await chooseApp(f);
@@ -71,10 +74,12 @@ export async function linkAll({ check, yes }, ctx) {
 }
 
 /**
- * What this run showed and left without a project: no session calls it new (#card1715). `all`: nothing was carried out.
+ * What this run showed and left without a project: no session calls it new (#card1715). And which projects are connected now, or were until
+ * somebody took them out in the dashboard (#card1716). `all`: nothing was carried out.
  * >>> RULE: only after an answer, or when there is nothing to ask. A look with --check is as often Claude's as a person's.
  */
-const noteOut = (env, { folders }, all = false) => noteLeftOut(env, folders[0].dir, folders.filter((f) => f.rel && !f.own && (all || f.does === "out")).map((f) => f.rel));
+const noteOut = (env, { folders, group }, all = false) => noteLeftOut(env, folders[0].dir, folders.filter((f) => !f.own && (all || f.does === "out")).map((f) => f.rel),
+  folders.filter((f) => f.apart || (f.project?.groupId && f.project.groupId === group?.id)).map((f) => f.project.id));
 
 /**
  * >>> RULE: one run at a time on this computer. Two windows at once made half of the projects each, and a group each: the product stayed
@@ -101,13 +106,16 @@ async function look({ env, cwd }, cfg, api) {
     const state = readState(env), links = knownLinks(state, cfg);
     const folders = [{ rel: "", dir: master.root, address: master.repository ? await remoteOf(master.root) : null, loose: master.repository && await hasNoBranch(master.root), none: !master.repository }, ...services];
     for (const f of folders) { f.own = ownLink(f.dir, cfg); f.bench = await benchIn(f, cfg); }
+    // Where nothing is linked any more, the person begins anew.
+    const { leftOut, connected } = (folders.some((f) => f.own) && state.links?.[master.root]) || {};
+    for (const f of folders) f.takenOut = leftOut?.[f.rel];
     const left = [...found.left.filter((l) => l.why !== "bench"), ...folders.flatMap((f) => (f.bench?.links ?? []).map((l) => ({ ...l, rel: path.posix.join(f.rel, l.rel) })))];
     // Folders with a repository of their own are never a part of this one. A folder without one is, unless this repository is new or leaves it out.
     const without = left.filter((l) => l.why === "none"), out = master.repository ? await leftOutAmong(master.root, without.map((l) => l.rel)) : null;
     for (const l of without) l.part = master.repository && !out?.includes(l.rel);
     const inside = [...services, ...left.filter((l) => !l.part && !["link", "appLink", "unread"].includes(l.why))].map((s) => s.rel);      // to Git a link is no folder, and of a folder nobody can read it takes nothing
     return {
-      env, cfg, master, left, projects, groups, state, inside, folders,
+      env, cfg, master, left, projects, groups, state, inside, folders, connected: connected ?? [],
       open: master.repository && !master.bench ? await notLeftOut(master.root, inside) : [],
       hidden: master.repository && !master.bench ? await notSearched(master.root, services.map((s) => s.rel)) : [],
       elsewhere: elsewhereIn(state, links),
@@ -160,6 +168,8 @@ const ruled = (state, f) => state.projects[f.project.id]?.sop?.[f.dir] !== undef
 
 function planOf(seen, choices) {
   const { product, folders } = planFolders({ ...seen, choices }), [master] = folders, here = master.does !== "out";
+  // Connected after the last run, and now in no group: a person disconnected it in the dashboard, so it stays by itself (#card1716).
+  for (const f of folders) f.apart = f.does === "linked" && !f.project.groupId && seen.connected.includes(f.project.id) && !choices.has(f.dir);
   const group = master.bench ? null : planGroup({ product, folders, groups: seen.groups });
   const astray = here ? folders.filter((f) => f.astray && f.does !== "out") : [];      // what the dashboard has for the master folder is about them
   const todo = new Map(folders.map((f) => [f, f === master && astray.length ? ["link", "index"] : leftFor(f, seen)]));
@@ -188,7 +198,9 @@ function planOf(seen, choices) {
   return { product, folders, group, todo, astray, work };
 }
 
+const day = (at) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const WHY = {
+  takenOut: (f) => `you took it out on ${day(f.takenOut)}`,
   chosen: () => "as you chose, for this time",
   copy: (f) => `another copy of ${f.of ? printable(f.of) : "this folder"}`,
   elsewhere: (f) => `${shown(f.project)} is linked to ${printable(f.at)} on this computer`,
@@ -211,7 +223,7 @@ function becomes(f, plan) {
   const text = f.does === "out" ? leftOut(f)
     : f.does === "new" ? `a new project "${f.name}"`
       : f.does === "linked" ? `is linked to ${shown(f.project)}` : `goes to ${shown(f.project)}${BY[f.by]}`;
-  return stays ? `${text}. It stays in the group ${stays.group}` : text;
+  return stays ? `${text}. It stays in the group ${stays.group}` : f.apart ? `${text}. Somebody disconnected it in the dashboard, and it stays so` : text;
 }
 
 const terminalWidth = () => (process.stdout.isTTY ? process.stdout.columns || 80 : Infinity);
@@ -256,7 +268,8 @@ function gets(f) {
   ].filter(Boolean);
 }
 
-function show(seen, plan) {
+/** The list and what goes with it. `asks`: a question follows, so a number can be typed right here. */
+function show(seen, plan, asks) {
   const [master, ...services] = plan.folders, { left } = seen, benches = plan.folders.filter((f) => f.bench), own = master.bench && ownOf(master);
   const title = b(plainName(seen.master.root.split(/[\\/]/).at(-1)));
   const without = left.filter((l) => l.why === "none"), oneForAll = seen.master.repository && !services.length && !master.bench;
@@ -294,6 +307,11 @@ function show(seen, plan) {
   if (other.length) more.push(`${listed(other)}: to link ${other.length > 1 ? "them" : "it"} to this dashboard instead, run phd link in ${other.length > 1 ? "each of them" : "it"}.`);
   for (const f of plan.folders) if (f.why === "elsewhere") more.push(`${nameOf(f)}: to use this folder instead of the other one, run phd link in it.`);
   for (const f of plan.folders) if (f.why === "gone") more.push(`${nameOf(f)}: take its project back from the Bin in the dashboard. For a new one, run phd link --create "<name>" ${f.rel ? "in that folder" : "here"}. If the link was a mistake, run phd unlink ${f.rel ? `"${printable(f.rel)}"` : "."} here.`);
+  for (const [folders, again] of [[plan.folders.filter((f) => f.why === "takenOut"), "link"], [plan.folders.filter((f) => f.apart), "connect"]]) {
+    if (folders.length) more.push(`${listed(folders.map(nameOf))}: to ${again} ${folders.length > 1 ? "one of them" : "it"} again, type its number${asks ? "" : " in phd link --all"}.`);
+  }
+  // Only the day is kept of what was taken out, not the project. When it went to the Bin, nothing here can name it (#card1716).
+  for (const f of plan.folders) if (f.takenOut && !f.own && f.does === "new") more.push(`${nameOf(f)}: is its earlier project in the Bin? Then answer n, open Bin in the dashboard and press Restore. After that, run phd link --all again.`);
   if (more.length) say(`\n  ${more.join("\n  ")}`);
   for (const f of plan.astray) say(warn(`\n  ! ${nameOf(f)}: its .phd.json names the project of this folder, and takes its place in the dashboard. This puts both right.`));
   for (const f of benches) {
@@ -455,7 +473,10 @@ async function carryOut(seen, plan, ctx, cfg0, api) {
       for (const f of group.joins.filter((f) => f.linked)) {
         // The others then hear of the folder of that app, not of the bench (`endPath` in the dashboard's src/lib/connections.ts).
         const app = f.bench && !f.project.groupAppRef && f.project.frappeApp;
-        try { await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group.id, ...(f.project.groupRole ? {} : { groupRole: f.role }), ...(app && { groupAppRef: app }), was: { groupId: "" } }); }
+        try {
+          await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group.id, ...(f.project.groupRole ? {} : { groupRole: f.role }), ...(app && { groupAppRef: app }), was: { groupId: "" } });
+          f.project.groupId = plan.group.id = group.id;      // for `noteOut`
+        }
         catch (e) { if (e?.code !== "changed") throw e; }      // somebody connected it meanwhile: that stays
       }
       line.clear();

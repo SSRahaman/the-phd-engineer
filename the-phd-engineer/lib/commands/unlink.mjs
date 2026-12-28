@@ -18,11 +18,12 @@ import { pagesOnlyThere } from "../documentation.mjs";
 import { remoteOf, trackedBelow } from "../git.mjs";
 import { fewAtATime } from "../gitAccount.mjs";
 import { isBench } from "../index/frappe.mjs";
-import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
+import { b, bad, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { activeLink, detectRoot, findLink, LINK_FILE, placeOf } from "../project.mjs";
 import { findServices, linkedBench, listed, masterFolder, ownLink, plainName, shortAddress, withBenches } from "../services.mjs";
+import { noteTakenOut } from "../state.mjs";
 import { clearFolder, heirOf, leaveDevices, whyLocked, written } from "../unlink.mjs";
 import { ask, interactive, signedIn } from "./context.mjs";
 import { alone, nameOf, said, shown, table, terminalWidth, wrapped } from "./linkAll.mjs";
@@ -37,7 +38,7 @@ const HELP = `
 
   ${b("What happens with the project")}: phd asks, or you say it
 
-    --bin                             it was a mistake, so the project moves to the Bin too, for 30 days.
+    --bin                             it was a mistake, so the project is deleted too. It moves to the Bin.
                                       Only one that holds no work, and that no other computer has linked
     --keep                            the project stays, and is not connected with the others any more
     --here                            nothing changes in the dashboard. Only this computer lets go of the folder
@@ -73,7 +74,7 @@ export async function unlink(argv, ctx) {
   let choice = given[0] ?? (chosen.some((f) => f.project) ? null : "here");      // without a project in this dashboard only the folder is left
   if (choice === "bin" && why.length) throw new Fail("Nothing was changed. The Bin is not for a project with work in it, or one that is linked somewhere else", { fix: offers.filter((c) => c !== "bin").map((c) => `${command} --${c}`).join("\n         ") });
   const asks = !choice, words = args.check || !interactive();
-  if (asks && (words || offers.length > 1)) showAnswers(chosen, offers, words);
+  if (asks && (words || offers.length > 1)) showAnswers(chosen, offers, words, offers.includes("bin") ? await binDays(seen.api) : null);
   if (asks && !args.check) {
     if (words || args.yes) throw new Fail(args.yes ? "Nothing was changed. Say what happens with the project" : NOBODY, { fix: offers.map((c) => `${command} --yes --${c}`).join("\n         ") });
     choice = offers.length > 1 ? await askWhat(offers, why) : offers[0];
@@ -162,7 +163,7 @@ function named({ product, folders, linked }, words, cwd) {
   const found = [...new Set(words.map((word) => {
     if (word.startsWith("-")) throw new Fail(`phd unlink does not know "${printable(word)}"`, { fix: "phd unlink --help" });
     const at = word === "." ? folders[0].dir : path.resolve(cwd, word), ref = word.replace(/^#/, "").toLowerCase();
-    const one = folders.find((f) => f.rel === word || sameFolder(at, f.dir)) ?? folders.find((f) => f.project?.ref === ref);
+    const one = folders.find((f) => f.rel === word || f.name === word || sameFolder(at, f.dir)) ?? folders.find((f) => f.project?.ref === ref);
     if (!one) throw new Fail(`No linked folder here is called "${printable(word)}". Nothing was changed`, { fix: product ? `one of these: ${listed(linked.filter((f) => f.rel).map((f) => `"${printable(f.rel)}"`), 9)}` : "phd unlink" });
     return one;
   }))];
@@ -197,12 +198,12 @@ const ELSE = ["thing that phd does not know", "things that phd does not know"];
 const PAGES = ["pages", "ownPages"];
 
 /**
- * May this project go to the Bin? → `{ stays, along }`: why it stays (null: it may go), and what goes along with it.
+ * May this project go to the Bin? → `{ stays, pages, conversations }`: why it stays (null: it may go), and how much there is that is no work.
  * >>> RULE: every doubt keeps the project. A number that phd does not know is work, a computer that it does not know is another one, and an
  * answer without the numbers says nothing.
  */
 async function staysFor({ api, cfg, env }, f, leaving) {
-  const { id } = f.project, name = shown(f.project), where = { api, cfg, env, root: f.dir, projectId: id }, stays = (why) => ({ stays: why, along: [] });
+  const { id } = f.project, name = shown(f.project), where = { api, cfg, env, root: f.dir, projectId: id }, stays = (why) => ({ stays: why });
   let holds = null;
   try { holds = await api.get(`/api/projects/${encodeURIComponent(id)}/contents`); }
   catch (e) {
@@ -217,10 +218,12 @@ async function staysFor({ api, cfg, env }, f, leaving) {
   if (others.length) return stays(`${name} is linked on ${listed([...new Set(others.map((at) => printable(at?.computer) || "another computer"))])} too.`);
   const heir = await heirOf(where, leaving);
   if (heir) return stays(`${name} is linked to ${printable(heir)} on this computer too.`);
-  const only = await pagesOnlyThere(where);      // pictures too, which the dashboard does not count
+  const only = await pagesOnlyThere(where, holds.pages);      // pictures too, which the dashboard does not count
   if (only) return stays(`${name} holds ${plural(only, "page or picture", "pages or pictures")} that this folder does not have.`);
-  return { stays: null, along: [conversations && plural(conversations, "conversation with Claude", "conversations with Claude"), holds.pages && `${plural(holds.pages, "page")} that this folder has too`].filter(Boolean) };
+  return { stays: null, pages: holds.pages, conversations };
 }
+/** What happens with that. Nothing deletes a conversation, so it is still in the dashboard when its project is in the Bin. */
+const andWith = ({ pages, conversations }) => (pages ? `, with ${plural(pages, "page")} that this folder has too` : "") + (conversations ? `. Its ${plural(conversations, "conversation with Claude stays", "conversations with Claude stay")} in the dashboard` : "");
 
 /** Which of the three answers there are for these folders, and why the Bin is not one of them. The numbers are asked only where the Bin can be the answer. */
 async function answersFor(seen, chosen, given) {
@@ -234,10 +237,13 @@ async function answersFor(seen, chosen, given) {
   return { why, offers: CHOICES.filter((c) => (c === "bin" ? here.length && !why.length : c === "keep" ? here.some((f) => f.group) : true)) };
 }
 
-function showAnswers(chosen, offers, words) {
-  const all = chosen.filter((f) => f.project), one = all.length === 1, groups = [...new Set(all.map((f) => f.group).filter(Boolean))], along = all.flatMap((f) => f.along ?? []);
+/** How long the Bin keeps a project: the owner chooses it, and 0 is for ever. Without an answer the question names no days. */
+const binDays = (api) => api.get("/api/files/settings").then((x) => x?.settings?.binRetentionDays, () => null);
+
+function showAnswers(chosen, offers, words, days) {
+  const all = chosen.filter((f) => f.project), one = all.length === 1, groups = [...new Set(all.map((f) => f.group).filter(Boolean))];
   const line = {
-    bin: `It was a mistake: the ${one ? "project moves" : "projects move"} to the Bin too. ${one ? "It stays" : "They stay"} there for 30 days${one && along.length ? `, with ${listed(along)}` : ""}`,
+    bin: `It was a mistake: delete the ${one ? "project too. It moves" : "projects too. They move"} to the Bin${days ? ` for ${plural(days, "day")}` : ""}${one ? andWith(all[0]) : ""}`,
     keep: `Keep the ${one ? "project" : "projects"}, and take ${one ? "it" : "them"} out of ${listed(groups)}`,
     here: `Change nothing in the dashboard. Only this computer lets go of the ${chosen.length === 1 ? "folder" : "folders"}`,
   };
@@ -263,7 +269,7 @@ async function askWhat(offers, why) {
 /** What happens with the project of one folder, and for whom. */
 function becomes(f, choice) {
   if (!f.project) return f.own.other ? "nothing changes in the other dashboard" : "its project is not in the dashboard any more";
-  if (choice === "bin") return `${shown(f.project)} moves to the Bin, for everybody${f.along?.length ? `, with ${listed(f.along)}` : ""}`;
+  if (choice === "bin") return `${shown(f.project)} moves to the Bin, for everybody${andWith(f)}`;
   if (choice === "keep" && f.group) return `${shown(f.project)} leaves the group ${f.group}, for everybody, and stays in Projects`;
   return `${shown(f.project)} stays as it is in the dashboard`;
 }
@@ -273,12 +279,12 @@ async function showPlan({ cfg, projects, linked }, chosen, choice) {
   if (choice) { say(""); table(chosen.map((f) => ({ no: linked.length > 1 ? f.no : undefined, name: f.name, text: becomes(f, choice) }))); }
   const same = new Map();
   for (const f of chosen) { const goes = listed(written(f.dir), 9); same.set(goes, [...(same.get(goes) ?? []), f]); }
-  for (const [goes, folders] of same) text(`From ${namesIn(folders)} ${/ and |, /.test(goes) ? "go" : "goes"} ${goes}. phd made ${/ and |, /.test(goes) ? "them" : "it"}. Your files stay as they are.`);
+  for (const [goes, folders] of same) text(`phd removes what it made in ${namesIn(folders)}: ${goes}. Your files stay as they are.`);
   if (chosen.some((f) => f.bench)) text("The .gitignore of the bench stays too. It keeps the passwords of its databases out of Git.");
   const committed = await inGit(chosen);
   if (committed.length) text(`${LINK_FILE} is in the Git repository of ${namesIn(committed)}. Until you commit that it is gone, the link comes back with the next checkout.`);
   const stay = linked.filter((f) => f.rel && !chosen.includes(f));
-  if (chosen.some((f) => !f.rel) && stay.length) text(`${namesIn(stay)} ${stay.length > 1 ? "stay linked and connected" : "stays linked"}.`);
+  if (chosen.some((f) => !f.rel) && stay.length) text(`${namesIn(stay)} ${stay.length > 1 ? "stay" : "stays"} linked${stay.filter((f) => f.group).length > 1 ? " and connected" : ""}.`);
   for (const [around, folders] of await under(cfg, projects, chosen)) text(`Claude in ${namesIn(folders)} then works with the rules of ${around}, the project of the folder around ${folders.length > 1 ? "them" : "it"}.`);
   say("");
 }
@@ -298,7 +304,7 @@ async function under(cfg, projects, chosen) {
 
 async function carryOut(seen, chosen, choice) {
   const { api, cfg, env } = seen, line = liveLine(), leaving = chosen.map((f) => f.dir), committed = await inGit(chosen);
-  const order = [...chosen.filter((f) => f.rel), ...chosen.filter((f) => !f.rel)], wide = Math.max(...order.map((f) => shownWidth(f.name)));
+  const stay = seen.linked.filter((f) => f.rel && !chosen.includes(f)), order = [...chosen.filter((f) => f.rel), ...chosen.filter((f) => !f.rel)], wide = Math.max(...order.map((f) => shownWidth(f.name)));
   const column = (f) => f.name + " ".repeat(wide - shownWidth(f.name)), done = [];
   const stop = () => {
     line.clear();
@@ -333,16 +339,23 @@ async function carryOut(seen, chosen, choice) {
     }
     if (!f.own.other) await leaveDevices({ ...where, heir });
     if (f.project && choice === "bin") await api.del(`/api/projects/${encodeURIComponent(projectId)}`, { repeat: true });
+    // `phd link --all` leaves it out from now on, and no session calls it new
+    const product = f.rel ? seen.folders[0].dir : activeLink(path.dirname(f.dir), cfg).link?.root;
+    if (product && !(heir && sameFolder(heir, product))) noteTakenOut(env, product, path.relative(product, f.dir).split(path.sep).join("/"), projectId);
+    if (!f.rel && stay.length) noteTakenOut(env, f.dir, "", projectId);
     await clearFolder({ ...where, heir });
   }
 
-  if (done.length < order.length) throw new Fail(`${done.length} of ${plural(order.length, "folder")} ${done.length === 1 ? "is" : "are"} done`, { fix: "run phd unlink again. It goes on from here, and what is done stays as it is" });
+  if (done.length < order.length) throw new Fail(order.length === 1 ? `${order[0].name} is not unlinked` : `${done.length} of ${order.length} folders ${done.length === 1 ? "is" : "are"} done`, { fix: "run phd unlink again. It goes on from here, and what is done stays as it is" });
   const refs = done.filter((f) => f.project).map((f) => printable(f.project.ref)), next = [];
   if (committed.length) next.push(["Commit", `that ${LINK_FILE} is gone, in ${namesIn(committed)}`]);
-  if (refs.length) next.push(["The wrong one?", `${choice === "bin" ? "open Bin in the dashboard and press Restore. Then run" : "run"} phd link --project ${refs[0]} in ${refs.length > 1 ? "its" : "the"} folder`]);
+  // In a product `phd link --all` connects the project again as well.
+  const [first] = done, around = seen.product ? "here" : activeLink(path.dirname(first.dir), cfg).link && `in ${printable(activeLink(path.dirname(first.dir), cfg).link.root)}`, anew = seen.product && done.length === seen.linked.length;
+  const again = around ? `run phd link --all ${around}${anew ? "" : " and type its number"}` : `run phd link --project ${refs[0]} in the folder`;
+  if (refs.length) next.push(["The wrong one?", ...(choice === "bin" ? ["open Bin in the dashboard and press Restore", `then ${again}`] : [again])]);
   const column2 = Math.max(0, ...next.map(([what]) => what.length));
   if (next.length) say(`\n  ${b("Next")}`);
-  for (const [what, how] of next) say(`    ${what.padEnd(column2)}   ${how}`);
+  for (const [what, ...steps] of next) steps.forEach((step, i) => say(`    ${(i ? "" : what).padEnd(column2)}   ${step}`));
   say("");
 }
 const isNow = (f, choice) => (!f.project ? "unlinked" : choice === "bin" ? `unlinked, and ${shown(f.project)} is in the Bin` : choice === "keep" && f.group ? `unlinked, and ${shown(f.project)} is not in the group ${f.group} any more` : `unlinked. ${shown(f.project)} stays in the dashboard`);

@@ -193,7 +193,7 @@ export async function newServices(root, { cfg, env, links = knownLinks(readState
   const state = readState(env), leftOut = state.links?.[root]?.leftOut;
   if (!leftOut && !links.some((l) => holds(root, l.root) && !sameFolder(l.root, root))) return [];
   if (await isBench(root) || wholeHome(root, env)) return [];
-  const command = "phd link --all", isNew = (rel) => !leftOut?.includes(rel) && !ownLink(path.join(root, rel), cfg);
+  const command = "phd link --all", isNew = (rel) => leftOut?.[rel] === undefined && !ownLink(path.join(root, rel), cfg);
   const near = await walk(root, command, DEPTH);
   const linked = new Set(links.map((l) => l.root)), unseen = [...near.repositories, ...near.benches].filter((rel) => !linked.has(path.join(root, rel)) && isNew(rel));
   if (!unseen.some((rel) => !forCwd || holds(path.join(root, rel), forCwd))) return [];
@@ -307,9 +307,10 @@ function rolesOf(services) {
  * knows nothing better. As soon as the master folder is linked, every new service in it would belong to the master's project.
  *
  * @param {object} o
- * @param {{ dir: string, rel: string, address: string | null, own: object | null }[]} o.folders   the master folder first (`rel` is "")
+ * @param {{ dir: string, rel: string, address: string | null, own: object | null, takenOut?: string }[]} o.folders   the master folder first (`rel` is "")
  * @param {object[]} o.projects       what `GET /api/projects` serves
- * @param {Map<string, object>} o.choices   dir → `{ out }`, `{ project }` (an id) or `{ name }`: what the person typed
+ *   `takenOut`: when a person took it out of the product
+ * @param {Map<string, object>} o.choices   dir → `{ out }`, `{ project }` (an id), `{ name }` or `{ back }`: what the person typed
  * @param {(project: string, dir: string) => string | null} o.elsewhere   the other folder on this computer that has the project
  * @returns {{ product: string, folders: object[] }}   each folder with `role`, `does` ("linked", "join", "new" or "out"), and with it
  *   `project` and `by`, `name`, or `why` with `of` (the folder that has it) or `at` (its path). `astray`: its own `.phd.json` names the
@@ -329,7 +330,8 @@ export function planFolders({ folders, projects, choices = new Map(), elsewhere 
 
   for (const f of plan) {
     const c = choices.get(f.dir);
-    if (c?.out) Object.assign(f, { does: "out", why: "chosen" });
+    if (f.takenOut && !f.own && !c) Object.assign(f, { does: "out", why: "takenOut" });
+    else if (c?.out) Object.assign(f, { does: "out", why: "chosen" });
     else if (c?.project) give(f, projects.find((p) => p.id === c.project), "join", "choice");
     else if (c?.name) Object.assign(f, { does: "new", name: c.name });
   }
@@ -397,7 +399,7 @@ export function planGroup({ product, folders, groups }) {
   const group = known(mine) ?? known(most) ?? groups.find((g) => !g.members?.length && nameKey(g.name) === nameKey(product)) ?? { id: null, name: product };
   return {
     id: group.id, name: plainName(group.name),
-    joins: members.filter((f) => !f.project?.groupId),
+    joins: members.filter((f) => !f.project?.groupId && !f.apart),
     stays: members.filter((f) => f.project?.groupId && f.project.groupId !== group.id).map((f) => ({ folder: f, group: plainName(known(f.project.groupId).name) })),
   };
 }

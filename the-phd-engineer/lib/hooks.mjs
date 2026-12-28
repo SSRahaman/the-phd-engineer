@@ -337,6 +337,7 @@ export async function runWorker(env = process.env) {
     if (!await repoRoot(job.root)) return;
     let cfg = loadConfig({ env, cwd: job.root });
     if (!cfg.url || !cfg.token) return;
+    if (activeLink(job.root, cfg).link?.project !== job.projectId) return;      // unlinked since the hook began (#card1716): nothing of it comes back
     const api = clientFor(cfg, env, { timeoutMs: 30_000 });
     const uploads = !atStart && job.sessionId && job.transcript;
     // >>> RULE: the note names this computer as the later look for it will: with an id also before the first sign-in

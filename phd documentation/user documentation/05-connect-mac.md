@@ -62,6 +62,8 @@ The folder has to be on this computer already. If its files are missing, get the
 
 **Took the wrong project?** In the list in Terminal, each project has a short name behind it, such as **#proj1**. In the same folder, run `phd link --project proj1` with the short name of the right one.
 
+**Linked a folder by mistake?** In that folder, run `phd unlink`. It asks what happens with the project, and your files stay as they are. [Take out a project that was linked by mistake](13-several-services.md#take-out-a-project-that-was-linked-by-mistake) explains the answers.
+
 Linking writes `.phd.json` and `.phd/SOP.md` and updates `CLAUDE.md`, so that Claude can read the project rules. Only link a folder you want to share with this dashboard. For a folder that holds several services, read [Several services in one folder](13-several-services.md) first. For a Frappe bench, read [A Frappe bench and all its apps](14-frappe-bench.md).
 
 ### The same project on another computer

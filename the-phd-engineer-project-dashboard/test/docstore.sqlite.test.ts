@@ -71,6 +71,7 @@ test("sqlite docs: every value type against every operator gives the reference a
             assert.deepEqual(await sql.query("mix", q), want, what);
             // The statement ALONE must already be right: the adapter's second pass would hide a loose one.
             assert.deepEqual(SqliteDocStore.sqlOnly(db, "mix", q), want, `the statement alone: ${what}`);
+            if (op === "==" && !limit) assert.equal(await sql.count("mix", { ...(extra && { tag: "t" }), v: value }), want.length, `counted: ${what}`);
             asked++; found += want.length;
           }
         }

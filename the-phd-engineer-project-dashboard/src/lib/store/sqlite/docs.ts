@@ -1,6 +1,6 @@
 import "server-only";
 import { TTL_COLLECTIONS } from "../collections";
-import { applyDocQuery, assertDocId, checkQuery, cleanDoc, effectiveOrder, parseColl, type DocData, type DocQuery, type DocRow, type DocStore } from "../docs";
+import { applyDocQuery, assertDocId, checkQuery, cleanDoc, effectiveOrder, holding, parseColl, type DocData, type DocQuery, type DocRow, type DocStore, type DocValue } from "../docs";
 import type { SqliteDb, SqlValue } from "./db";
 
 /**
@@ -156,16 +156,8 @@ export class SqliteDocStore implements DocStore {
     (await this.db()).run("DELETE FROM docs WHERE coll = ? AND id = ?", coll, id);
   }
 
-  /**
-   * What the STATEMENT ALONE returns for a query — public so the tests can hold it exact.
-   *
-   * >>> WHY this is tested apart from `select`: `select` runs the contract's own filter and sort
-   *     over these rows afterwards. That second opinion would quietly repair a statement that
-   *     matched too much or ordered wrongly — until a `limit` cut the wrong documents first.
-   *     So the tests compare THIS with the reference adapter; the second pass must never be
-   *     the thing that makes an answer right.
-   */
-  static sqlOnly(db: SqliteDb, coll: string, q?: DocQuery): DocRow[] {
+  /** The filter of a query as conditions, with the values that go into them. */
+  private static conditions(coll: string, q: DocQuery | undefined): { conds: string; params: SqlValue[] } {
     const conds = ["coll = ?"];
     const params: SqlValue[] = [coll];
     for (const [field, op, value] of q?.where ?? []) {
@@ -180,7 +172,21 @@ export class SqliteDocStore implements DocStore {
       } else if (typeof value === "number") { conds.push(`${type} IN ('integer','real') AND ${cell} ${sqlOp} ?`); params.push(value); }
       else { conds.push(`${type} = 'text' AND ${cell} ${sqlOp} ?`); params.push(value as string); }
     }
-    let sql = `SELECT id, data FROM docs WHERE ${conds.join(" AND ")}`;
+    return { conds: conds.join(" AND "), params };
+  }
+
+  /**
+   * What the STATEMENT ALONE returns for a query — public so the tests can hold it exact.
+   *
+   * >>> WHY this is tested apart from `select`: `select` runs the contract's own filter and sort
+   *     over these rows afterwards. That second opinion would quietly repair a statement that
+   *     matched too much or ordered wrongly — until a `limit` cut the wrong documents first.
+   *     So the tests compare THIS with the reference adapter; the second pass must never be
+   *     the thing that makes an answer right.
+   */
+  static sqlOnly(db: SqliteDb, coll: string, q?: DocQuery): DocRow[] {
+    const { conds, params } = SqliteDocStore.conditions(coll, q);
+    let sql = `SELECT id, data FROM docs WHERE ${conds}`;
     const order = effectiveOrder(q);
     if (order) {
       const path = fieldPath(order[0]);
@@ -206,6 +212,13 @@ export class SqliteDocStore implements DocStore {
   async query<T = DocData>(coll: string, q?: DocQuery) {
     parseColl(coll); checkQuery(q);
     return SqliteDocStore.select(await this.db(), coll, q) as DocRow<T>[];
+  }
+
+  async count(coll: string, values: Record<string, DocValue>) {
+    const q = holding(values);
+    parseColl(coll); checkQuery(q);
+    const { conds, params } = SqliteDocStore.conditions(coll, q);
+    return Number((await this.db()).get<{ n: number }>(`SELECT count(*) AS n FROM docs WHERE ${conds}`, ...params)?.n ?? 0);
   }
 
   async increment(coll: string, id: string, field: string, by = 1) {

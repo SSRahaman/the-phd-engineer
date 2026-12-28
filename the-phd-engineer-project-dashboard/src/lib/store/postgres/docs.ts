@@ -1,6 +1,6 @@
 import "server-only";
 import { TTL_COLLECTIONS } from "../collections";
-import { applyDocQuery, assertDocId, checkQuery, cleanDoc, effectiveOrder, parseColl, type DocData, type DocQuery, type DocRow, type DocStore } from "../docs";
+import { applyDocQuery, assertDocId, checkQuery, cleanDoc, effectiveOrder, holding, parseColl, type DocData, type DocQuery, type DocRow, type DocStore, type DocValue } from "../docs";
 import { matchable, pgJson, pgText, type PgDb, type Sql, type SqlParam } from "./pool";
 
 /**
@@ -168,14 +168,8 @@ export class PgDocStore implements DocStore {
     await db.run(`DELETE FROM ${db.docs} WHERE coll = $1 AND id = $2`, coll, id);
   }
 
-  /**
-   * What the STATEMENT ALONE returns for a query — public so the tests can hold it exact.
-   *
-   * >>> WHY this is tested apart from `select`: `select` runs the contract's own filter and sort
-   *     over these rows afterwards. That second opinion would quietly repair a statement that
-   *     matched too much or ordered wrongly — until a `limit` cut the wrong documents first.
-   */
-  static async sqlOnly(q: Sql, db: PgDb, coll: string, query?: DocQuery): Promise<DocRow[]> {
+  /** The filter of a query as conditions, with the values that go into them. `p` takes in one more value and gives its place. */
+  private static conditions(coll: string, query: DocQuery | undefined): { conds: string; params: SqlParam[]; p: (v: SqlParam) => string } {
     const conds = ["coll = $1"];
     const params: SqlParam[] = [coll];
     const p = (v: SqlParam) => { params.push(v); return `$${params.length}`; };
@@ -200,7 +194,19 @@ export class PgDocStore implements DocStore {
       else if (typeof value === "number") conds.push(`(CASE WHEN ${type} = 'number' THEN (data->${k})::float8 END) ${sqlOp} ${p(value)}::float8`);
       else conds.push(`(CASE WHEN ${type} = 'string' THEN data->>${k} END) COLLATE "C" ${sqlOp} ${p(value as string)}::text`);
     }
-    let sql = `SELECT id, data FROM ${db.docs} WHERE ${conds.join(" AND ")}`;
+    return { conds: conds.join(" AND "), params, p };
+  }
+
+  /**
+   * What the STATEMENT ALONE returns for a query — public so the tests can hold it exact.
+   *
+   * >>> WHY this is tested apart from `select`: `select` runs the contract's own filter and sort
+   *     over these rows afterwards. That second opinion would quietly repair a statement that
+   *     matched too much or ordered wrongly — until a `limit` cut the wrong documents first.
+   */
+  static async sqlOnly(q: Sql, db: PgDb, coll: string, query?: DocQuery): Promise<DocRow[]> {
+    const { conds, params, p } = PgDocStore.conditions(coll, query);
+    let sql = `SELECT id, data FROM ${db.docs} WHERE ${conds}`;
     const order = effectiveOrder(query);
     if (order) {
       const k = key(order[0]);
@@ -230,6 +236,13 @@ export class PgDocStore implements DocStore {
     parseColl(coll); checkQuery(q);
     const db = await this.db();
     return (await PgDocStore.select(db, db, coll, q)) as DocRow<T>[];
+  }
+
+  async count(coll: string, values: Record<string, DocValue>) {
+    const q = holding(values);
+    parseColl(coll); checkQuery(q);
+    const db = await this.db(), { conds, params } = PgDocStore.conditions(coll, q);
+    return Number((await db.get<{ n: number }>(`SELECT count(*)::int AS n FROM ${db.docs} WHERE ${conds}`, ...params))?.n ?? 0);
   }
 
   async increment(coll: string, id: string, field: string, by = 1) {

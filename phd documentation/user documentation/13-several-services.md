@@ -135,8 +135,71 @@ Until you run the command, Claude works in the new folder with the rules of the 
 | When something changes | What to do |
 | --- | --- |
 | A service gets another name, or another place in the master folder | Run `phd link --all` once, so that the dashboard knows the new place. The service keeps its project |
-| You no longer need a service | Move its folder to the Trash. Its project stays, with all cards and notes. To take it out of the table, choose the chain at the end of its row, then **Disconnect** |
+| You no longer need a service | [Take it out](#take-out-a-project-that-was-linked-by-mistake) as the next part shows. Answer **2** keeps its cards and notes. Then move its folder to the Trash |
 | A Frappe bench gets one more app | Nothing. The app shows by itself after the next answer of Claude: [A Frappe bench and all its apps](14-frappe-bench.md#another-app) |
+
+## Take out a project that was linked by mistake
+
+`phd link --all` links every service in the folder. Is one among them that does not belong to the product, such as an old copy of the website? Take it out again with one command. Your files stay as they are.
+
+1. Open Terminal in the master folder.
+2. Type this line and press Return. It shows which folders are linked.
+
+   ```sh
+   phd unlink
+   ```
+
+3. Type the number of the folder and press Return. For several folders, type a space between the numbers.
+4. Terminal asks what happens with the project. Type the number of your answer and press Return.
+5. Read what will be removed. Type `y` and press Return.
+
+If you run it in the folder itself, it does not ask which one.
+
+| Answer | What goes | What stays |
+| --- | --- | --- |
+| **1** It was a mistake | The link of the folder, and the project. It moves to the Bin, for everybody | Your files |
+| **2** Keep the project | The link of the folder, and for everybody the connection with the other projects | The project with its cards and notes, and your files |
+| **3** Only this computer | The link of the folder on this computer | Everything in the dashboard, and your files |
+
+![Terminal lists the linked folders of My product, asks which one to unlink and what happens with its project](screen%20shots/unlink-choose.webp)
+
+**You should see** a check mark and the word **unlinked** beside the folder.
+
+![Terminal says what will be removed, and then that the folder old website is unlinked](screen%20shots/unlink-done.webp)
+
+**Is an answer missing?** Answer 1 is not there when somebody worked in the project, or when another computer has it too. You can still delete the project in the dashboard. Answer 2 is not there when the project is not connected with others.
+
+If Terminal says `unknown command: unlink`, `phd` on this computer is an older one. [Update it](05-connect-mac.md#update-an-existing-agent).
+
+**You can do it in the dashboard too**, for example when the project holds work, or when its computer is not at hand.
+
+1. Open the project of the master folder and choose **Overview**. Go down to **Connected projects**.
+2. Choose **Disconnect projects**.
+3. Tick the project. The line below its name says what is in it.
+4. Choose **Keep the project**, or **Delete the project too**.
+5. Choose the button below. It says what it does, such as **Disconnect project**.
+
+![The window Disconnect projects, where My product old website is ticked and Keep the project is chosen](screen%20shots/disconnect-choose.webp)
+
+The folder on the computer is still linked. The window names it and has the command that unlinks it. It closes by itself when no computer has the folder.
+
+1. Choose **Copy command** beside the folder.
+2. On that computer, paste the line into Terminal and press Return.
+3. Type `y` and press Return. A check mark says that the folder is **unlinked**.
+4. Back in the dashboard, choose **Close**.
+
+![The window names the folder of My product old website on Home Mac, with the button Copy command](screen%20shots/disconnect-command.webp)
+
+**You should see** that the project is gone from the table.
+
+**Was it the wrong one?** It comes back with everything that was in it.
+
+1. Did you delete its project too? Open **Bin** and choose **Restore** beside it.
+2. Open Terminal in the master folder and run `phd link --all`.
+3. Type the number of the folder and press Return. The list now shows it with its project.
+4. Type `y` and press Return.
+
+Is its computer not at hand? Then open **Connected projects** in the dashboard and choose **Connect a project**. Choose it in the list, then choose **Connect**. A project that you restored from the Bin is connected again by itself.
 
 ## Give a folder its own repository
 

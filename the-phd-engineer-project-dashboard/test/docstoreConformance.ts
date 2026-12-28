@@ -157,6 +157,20 @@ export function conformance(h: Harness): void {
     assert.equal(await docs.deleteWhere("sweep"), 0);
   });
 
+  t("count says how many documents hold these values, and reads none", async (docs) => {
+    for (let i = 0; i < 5; i++) await docs.set("talks", `t${i}`, { projectId: i < 3 ? "p1" : null, open: i % 2 === 0, n: i, title: "x".repeat(3000) });
+    await docs.set("talks", "bare", { n: 0 });
+    await docs.set("talks/p1", "other", { projectId: "p1" });
+    const cases: Array<[Record<string, string | number | boolean | null>, number]> = [[{ projectId: "p1" }, 3], [{ projectId: "p2" }, 0], [{ projectId: null }, 2], [{ projectId: "p1", open: true }, 2], [{ n: 0 }, 2], [{ n: "0" }, 0], [{ open: 1 }, 0], [{}, 6]];
+    for (const [equal, want] of cases) {
+      assert.equal(await docs.count("talks", equal), want, JSON.stringify(equal));
+      assert.equal((await docs.query("talks", { where: Object.entries(equal).map(([field, value]) => [field, "==", value]) })).length, want, "as query finds them");
+    }
+    assert.equal(await docs.count("nothing", { projectId: "p1" }), 0);
+    await assert.rejects(() => docs.count("talks", { id: "t1" }), /invalid query field/);
+    await assert.rejects(() => docs.count("Bad Name", {}));
+  });
+
   t("expireAt round-trips as the ISO string it was written as", async (docs) => {
     const at = "2031-05-06T07:08:09.000Z";
     await docs.set("ttl", "a", { expireAt: at, expiresAt: at });

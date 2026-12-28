@@ -1,6 +1,6 @@
 import { MissingRow, StaleDoc } from "../rows";
 import "server-only";
-import { assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
+import { assertTable, assertWhere, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "../rows";
 import { assertRowKey, rowForStorage, uniqueFailed } from "../sqlShared";
 import { createRowTable, fieldKey, matchable, pgJson, pgText, type PgDb, type Sql, type SqlParam } from "./pool";
 
@@ -89,18 +89,9 @@ export class PgRows implements RowDriver {
   /** The SQL expression for one column of a stored row — spelled as the index is. */
   private static col(column: string): string { return `(data->${fieldKey(column)})`; }
 
-  async find(table: string, where?: RowWhere, opts?: FindOpts) {
-    const db = await this.db();
-    if (where && Object.values(where).filter(Array.isArray).length > 1) throw new Error("find: at most one list filter per query");
-    if (!this.has(table)) {
-      // The names are still checked, so a bad one fails the same way whether or not the table exists.
-      for (const column of Object.keys(where ?? {})) PgRows.col(column);
-      if (opts?.orderBy) PgRows.col(opts.orderBy[0]);
-      return [];
-    }
+  /** The filter as the end of a statement. `p` takes a value in as a parameter and gives its place, `$1`. */
+  private static filter(table: string, where: RowWhere | undefined, p: (v: SqlParam) => string): string {
     const conds: string[] = [];
-    const params: SqlParam[] = [];
-    const p = (v: SqlParam) => { params.push(v); return `$${params.length}`; };
     for (const [column, want] of Object.entries(where ?? {}) as Array<[string, unknown]>) {
       const expr = PgRows.col(column);
       // The key has a column of its own. It is text, so it is only used when the value asked for is text.
@@ -122,8 +113,21 @@ export class PgRows implements RowDriver {
         conds.push("false");             // undefined, a boolean, an object, an unstorable text: no stored value is ever equal to it
       }
     }
-    let sql = `SELECT data FROM ${db.table(table)}`;
-    if (conds.length) sql += ` WHERE ${conds.join(" AND ")}`;
+    return conds.length ? ` WHERE ${conds.join(" AND ")}` : "";
+  }
+
+  async find(table: string, where?: RowWhere, opts?: FindOpts) {
+    const db = await this.db();
+    assertWhere(where);
+    if (!this.has(table)) {
+      // The names are still checked, so a bad one fails the same way whether or not the table exists.
+      for (const column of Object.keys(where ?? {})) PgRows.col(column);
+      if (opts?.orderBy) PgRows.col(opts.orderBy[0]);
+      return [];
+    }
+    const params: SqlParam[] = [];
+    const p = (v: SqlParam) => { params.push(v); return `$${params.length}`; };
+    let sql = `SELECT data FROM ${db.table(table)}${PgRows.filter(table, where, p)}`;
     if (opts?.orderBy) {
       const [column, d] = opts.orderBy;
       const expr = PgRows.col(column);
@@ -220,9 +224,12 @@ export class PgRows implements RowDriver {
       }
     });
   }
-  async count(table: string) {
+  async count(table: string, where?: RowWhere) {
     const db = await this.db();
+    assertWhere(where);
     if (!this.has(table)) return 0;
-    return Number((await db.get<{ n: number }>(`SELECT count(*)::int AS n FROM ${db.table(table)}`))?.n ?? 0);
+    const params: SqlParam[] = [];
+    const filter = PgRows.filter(table, where, (v) => { params.push(v); return `$${params.length}`; });
+    return Number((await db.get<{ n: number }>(`SELECT count(*)::int AS n FROM ${db.table(table)}${filter}`, ...params))?.n ?? 0);
   }
 }

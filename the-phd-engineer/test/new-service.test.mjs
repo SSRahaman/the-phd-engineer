@@ -117,20 +117,20 @@ test("a folder that the person left out is not named again, until the command ru
   assert.equal(await named(), true, "nor is it one when nobody can answer");
 
   assert.match((await talk("n")).stdout, /Nothing was changed\./);
-  assert.deepEqual([await named(), pc.leftOut()], [false, ["admin panel"]]);
+  assert.deepEqual([await named(), pc.leftOut()], [false, { "admin panel": null }]);
   assert.doesNotMatch(await phd(at("admin panel"), "status"), / new /);
   pc.service("landing page");
   assert.match(await phd(at(), "status"), /new +landing page is new in My product/, "one that came after that is");
 
   const r = await talk("1", "-", "y");
   assert.match(r.stdout, /admin panel +left out: as you chose, for this time[\s\S]*✓ landing page/);
-  assert.deepEqual([await named(), pc.leftOut()], [false, ["admin panel"]]);
+  assert.deepEqual([await named(), pc.leftOut()], [false, { "admin panel": null }]);
   assert.match(await phd(at(), "link", "--all", "--yes"), /✓ admin panel/, "left out for that time only");
-  assert.deepEqual([await named(), pc.leftOut()], [false, []]);
+  assert.deepEqual([await named(), pc.leftOut()], [false, {}]);
 
   // who takes the link away has decided too
   assert.match(await phd(at("admin panel"), "link", "--unlink"), /Unlinked/);
-  assert.deepEqual([await named(), pc.leftOut()], [false, ["admin panel"]]);
+  assert.deepEqual([await named(), typeof pc.leftOut()["admin panel"]], [false, "string"], "with the day, so phd link --all leaves it out too");
 });
 
 test("a folder that the run could not link is still new", async () => {

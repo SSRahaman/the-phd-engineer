@@ -147,7 +147,7 @@ Somebody puts a new folder into a product that is linked. `phd link --all` links
 
 - **New is what the plan would link.** `newServices` in `lib/services.mjs` uses the same finding and the same plan (`findServices`, `planFolders`), with the projects that this computer knows from `state.json`. So these are not new: a folder without a repository, a worktree, a second clone, a folder whose project is linked somewhere else on this computer, and a folder of another dashboard. A bench is.
 - **Only in a product:** a service in the folder is linked, or `phd link --all` ran there. A repository inside any other project is a library as often.
-- **What a person left out is not named again.** A run that came to an answer notes which folders it showed and which of them have no project (`leftOut` at the link of the master folder in `state.json`, written by `noteLeftOut`). After `y` these are the ones that were left out, after `n` all of them. The next run decides again. A look with `--check` notes nothing, because Claude takes one as often as a person. `phd link --unlink` in a service notes that service.
+- **What a person left out is not named again.** A run that came to an answer notes which folders it showed and which of them have no project (`leftOut` at the link of the master folder in `state.json`, written by `noteLeftOut`). After `y` these are the ones that were left out, after `n` all of them. The next run decides again. A look with `--check` notes nothing, because Claude takes one as often as a person. `phd unlink` and `phd link --unlink` note the service with the day, and that one stays out ([below](#it-stays-taken-out)).
 - **Who hears it** (`laterServices` in `lib/upkeep.mjs`): the person at a session start in any folder of the product, once a day for each master folder (`newAt`). `phd status`. `phd doctor`, as a hint: a folder may stay without a project, so it is no fault. `phd setup --update`. After a run of `phd link --all` the day begins again, so a second new folder is named on the same day.
 - **Claude hears it in the new folder,** at every start: cards, log entries and memory go to the master project for now. It offers to run `phd link --all --check` and to show the plan. **RULE:** nothing is linked by itself. The person says yes. Claude never answers for them and never uses `--yes`.
 - **What it costs.** No request. In a folder with ten linked services of 2,000 files each it takes 3 ms: it reads the names in the folders above the services, and asks Git nothing. Each other folder there costs one look: 200 folders with pictures 0.04 s, 1,000 of them 0.2 s, and at 4,000 it stops. With a new service it asks Git about each of them, which took 0.15 s for four services and 0.4 s for ten. At a session start that happens once a day, when the person hears the line. After it only a start in the new folder asks Git, for Claude's note.
@@ -156,7 +156,7 @@ Somebody puts a new folder into a product that is linked. `phd link --all` links
 
 **A linked service that gets another name or another place** keeps its project, because `.phd.json` goes with the folder. The next session in it tells the dashboard the new place, with the state of Git, because the table of the services reads the place there. So does `phd link --all` in the master folder, which also adds the new name to `.gitignore`. The name of the project and its role in the table stay as they are.
 
-**A service that is deleted from the disk** keeps its project, and its row in the table. `phd` cannot tell a folder that somebody deleted from one that is only on another computer. A person chooses **Disconnect** beside it in the table, or deletes the project.
+**A service that is deleted from the disk** keeps its project, and its row in the table. `phd` cannot tell a folder that somebody deleted from one that is only on another computer. A person takes it out in the table, where the project can also be deleted ([Table of services](Table%20of%20services.md#disconnecting-projects)).
 
 ### What else follows from it
 
@@ -166,6 +166,56 @@ Somebody puts a new folder into a product that is linked. `phd link --all` links
 - `bench update` writes an app without an address into `sites/excluded_apps.txt` and skips it from then on, also when it has an address. The plan names such an app, with `bench include-app`.
 - The name of a project keeps the letters of every script (`slugify` in `src/app/api/projects/route.ts`). Before, two names in Bengali letters both had an empty short form, and the second one was refused as taken.
 - A name is taken when a project has it now. A renamed project keeps the short form of its first name (`slug`), and a new project of that name gets the next free one, such as `backend-2`. Before, it was refused as taken, although no list showed a project of that name.
+
+## Taking out what was linked by mistake: `phd unlink`
+
+`phd link --all` links every service of a product in one go. `phd unlink` is the way back (#card1716). `lib/unlink.mjs` has the steps for one folder, `lib/commands/unlink.mjs` asks, shows the plan and carries it out. `phd link --unlink` takes the same steps at once for one folder and changes nothing else in the dashboard.
+
+- **Which folders.** In the folder of a product it shows the linked folders with the numbers of `phd link --all` (`withBenches` in `lib/services.mjs`), and the person chooses. In any other linked folder it is about that one. A folder without a link of its own is told which folder around it is linked. In a second working copy (`git worktree`) it stops, because the link came with the branch and the project belongs to the repository's own folder.
+- **One question about the project,** with three answers. The numbers stay the same when one of them is not there, so that a 1 from habit never means something else.
+
+| Answer | Without the question | In the dashboard | Offered when |
+| --- | --- | --- | --- |
+| 1 The project is deleted too | `--bin` | gone for everybody, and in the Bin for as many days as the owner chose there. The question names them (`/api/files/settings`) | no chosen project holds work, or is linked anywhere else |
+| 2 The project stays and leaves the group | `--keep` | not connected any more, for everybody | one of the projects is in a group |
+| 3 Only this computer lets go | `--here` | the folder leaves **Devices** | always |
+
+### No project with work goes to the Bin from the terminal
+
+`staysFor` asks `GET /api/projects/{id}/contents`, which counts and lists nothing. Every doubt keeps the project:
+
+- a card, a note, a changed step of the SOP, an entry in Memory or the Roadmap, a file, a text such as the description, or something that somebody set up
+- a number that this `phd` does not know, so a newer dashboard can count more
+- an answer without the numbers, as an older dashboard gives it
+- a page or picture that this folder does not have in the same words (`pagesOnlyThere` in `lib/documentation.mjs`). A page about one app of a bench is one of them, because it is only in the dashboard. The question does not name this computer: the dashboard would refuse one that has no folder for the project, as after a run that was cut off
+- another computer that has the project linked, or a second clone on this one
+
+Pages that the folder has too and entries of the Log go along. Conversations with Claude stay in the dashboard, because nothing deletes them. The question names the pages and the conversations. All of it is asked a second time right before the project goes, because somebody can write a card while the person reads the question. Between that answer and the deletion a moment remains. Only a condition in the dashboard's own route could close it.
+
+### What goes from the disk, and what stays
+
+`written` names it in the plan: `.phd.json`, `.phd/SOP.md`, the lines of `phd` in `CLAUDE.md` (the whole file when `phd` made it alone) and the empty folders of `phd documentation`. What `state.json` and the copy of the project know about the folder goes too.
+
+- **A file is told by its content.** `.phd/SOP.md` goes only with the first line that the dashboard writes. Keys that a person added to `.phd.json` stay, and so does everything else in `CLAUDE.md`. Nothing is touched through a link.
+- **What `phd` may not change is said first** (`whyLocked`): a `.phd.json` that is a link itself, a folder or a file that is locked. The dashboard has not heard of anything then, and the project stays where it is. `phd link --unlink` asks the same.
+- **`.gitignore`, `.ignore` and the Git repository stay,** also one that `phd` made. In a bench they keep the passwords of the databases out of Git.
+- **A `.phd.json` that is committed** comes back with the next checkout until the change is committed. The plan says so.
+
+### The order, and a run that is cut off
+
+First the dashboard, then the disk, and there `.phd.json` last. So a refusal leaves the folder as it is, and the next run finds a folder where the last one was cut off. The folder leaves **Devices** before its project goes to the Bin, because the dashboard does not take a path for a project that is not there. When a folder around it or a second clone has the same project, that one gets the place (`heirOf`).
+
+The same command once more finishes a run. Folders that are done already are said and left out. One folder that fails does not stop the others.
+
+A worker of a session that ended a moment ago can come after it. It looks at `.phd.json` when it starts, and the automatic sync looks again when it has the lock (`runWorker`, `syncDocs`), so nothing comes back.
+
+### It stays taken out
+
+`noteTakenOut` writes the day into the memory of the folder around: `leftOut` at its link in `state.json`, the same one that keeps a service from being called new (above). `phd link --all` then says "left out: you took it out on 28 Dec 2026". Its number takes it back, with the same project, and connects it again. Where nothing in the folder is linked any more, the next run begins anew.
+
+While its project is in the Bin, the number would make a second one with the same name. Only the day is kept, not the project, so `phd` cannot name it. The list says before the question what to do: answer `n`, press **Restore** in the **Bin**, run the command again.
+
+A project can also be disconnected on the page ([Table of services](Table%20of%20services.md#disconnecting-projects)). `connected` beside `leftOut` holds the projects that were connected after the last run. One that is in no group now was taken out by somebody. The list says so, and `phd link --all` connects it again only when its number is typed. A computer that never ran the command does not know it and says "joins the group" in its plan.
 
 ## A bench reports itself
 
@@ -235,6 +285,8 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 ## Tests
 
 `the-phd-engineer/test/linkAll.test.mjs` covers `phd link --all`. "a run that is cut off at any moment …" ends the run before and after every single write, and lets the next run finish it. `test/projectNames.test.ts` in the dashboard covers the names.
+
+`the-phd-engineer/test/unlink.test.mjs` covers `phd unlink`: every reason for which a project stays out of the Bin, the files of the person byte for byte, a run that is killed before and after every single write for each answer, and that a folder stays taken out. `test/questions.test.mjs` has Ctrl+C and Ctrl+D at its questions.
 
 `the-phd-engineer/test/new-service.test.mjs` covers a service that comes later: what is new and what is not, who hears it and how often, what Claude is told, a slow Git, and a `state.json` that is gone.
 

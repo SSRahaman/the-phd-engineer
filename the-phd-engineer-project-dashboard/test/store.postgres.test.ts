@@ -105,6 +105,7 @@ if (!PG_URL) {
     try {
       for (const [name, where] of questions) {
         assert.deepEqual(byId(await sql.find("cards", where)), byId(stored(await ref.find("cards", where))), name);
+        assert.equal(await sql.count("cards", where), (await ref.find("cards", where)).length, `counted: ${name}`);
       }
       assert.equal((await sql.find("cards", { app_ref: null })).length, 6, "the null question really found rows");
       assert.deepEqual(byId(await sql.find("cards", { app_ref: [null, "stock"] as unknown as string[] })).map((r) => r.id), ["a", "b", "d", "e", "f", "g", "i"]);

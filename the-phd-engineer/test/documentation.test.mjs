@@ -71,6 +71,7 @@ test("the folder of the project takes its place back from a worktree, and from a
   git(t.root,t.env,"worktree","add","-q","-b","fix",tree);
   git(t.root,t.env,"clone","-q",t.root,clone);
   t.place(tree);                                  // Claude started in the worktree, so Devices names that folder now
+  fs.writeFileSync(path.join(t.root,".phd.json"),JSON.stringify({project:projectId}));      // the automatic sync works only in a linked folder
   assert.equal((await t.sync({auto:true})).status,"Synced");
   assert.deepEqual(t.linked,[t.root]);
   await assert.rejects(t.sync({root:tree}),{message:`This is a second working copy (git worktree) of ${t.root}, and the pages of the project come from there. Merge this branch, then run phd docs sync there.`});

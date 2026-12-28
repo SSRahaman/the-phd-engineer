@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { saveConfig } from "../lib/config.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
-import { cleanup, git, makeRepo, sandbox, talkToCli, writeTree } from "./helpers/fixtures.mjs";
+import { cleanup, git, makeRepo, runCli, sandbox, talkToCli, writeTree } from "./helpers/fixtures.mjs";
 
 const fakes = [];
 after(async () => { await Promise.all(fakes.map((f) => f.close())); cleanup(); });
@@ -45,6 +45,26 @@ test("each question ends with one sentence, and nothing was sent or written", as
   assert.deepEqual(fake.requests.filter((q) => q.method !== "GET" && !/resolve$|devices/.test(q.path)).map((q) => q.path), []);
   for (const dir of [lone, at("Shop"), at("Shop/backend"), at("bench")]) assert.ok(!existsSync(path.join(dir, ".phd.json")), dir);
   assert.equal(git(lone, env, "config", "--local", "--get-regexp", "^(core|user)").includes("user."), false);
+});
+
+test("the questions of phd unlink end in the same way, and every folder is still linked", async () => {
+  const { fake, env, at } = await computer();
+  for (const name of ["backend", "website"]) makeRepo(at("Shop", name), env, { "package.json": "{}" });
+  assert.equal((await runCli(["link", "--all", "--yes"], { env, cwd: at("Shop") })).code, 0);
+  assert.equal((await runCli(["unlink", "backend", "--yes", "--here"], { env, cwd: at("Shop") })).code, 0);
+  fake.requests.length = 0;
+  for (const [args, before, question] of [
+    [["unlink"], [], /A number, several such as 2 3, or all: $/],
+    [["unlink"], ["2"], /A number, or Return to change nothing: $/],
+    [["unlink"], ["2", "1"], /Go on\? y for yes, n for no: $/],
+    [["link", "--all"], [], /A number, or Return to change nothing: $/],      // a folder that was taken out can be linked again
+  ]) for (const [key, answer] of Object.entries(KEYS)) {
+    const r = await talkToCli(args, { env, cwd: at("Shop"), answers: [...before, answer] }), what = `${key} at phd ${args.join(" ")}, ${question}`;
+    assert.match(r.stdout, question, what);
+    assert.deepEqual([r.code, r.stderr, r.unasked], [130, "\n  ○ Nothing was changed.\n\n", 0], what);
+  }
+  assert.deepEqual([fake.requests.filter((q) => q.method !== "GET").length, fake.bin.length], [0, 0]);
+  assert.ok(existsSync(at("Shop/website/.phd.json")) && existsSync(at("Shop/.phd.json")));
 });
 
 test("at the question of phd skills sync the skills before it are done, and the sentence names the one that is not", async () => {

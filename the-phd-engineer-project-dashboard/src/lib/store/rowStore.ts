@@ -12,7 +12,7 @@ import type {
   AppAccount, DataStore, Project, Board, BoardColumn, Card, CardMove, CardPatch, CardWas, ApiKey, ForgeCredential, ForgeCredentialFull, Abbr,
   ProjectIndex, RoadmapItem, HumanFeedback, AssetFolder, Asset,
   IconConfig, PaletteColor, Cheatsheet, DocSyncFields, Doc, DocHash, DriveNode, ProjectGroup, GroupMember, Purged, TrashEntry,
-  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo, AddedKind, DoneBy,
+  NoteDoc, ClaudeSessionMark, AppConnectionView, ResolvedRef, CardKind, SearchRows, SearchPage, FullBoard, BoardInfo, CardInfo, AddedKind, DoneBy, ContentCounts,
 } from "./types";
 import { SOP_MAX_TEXT, cardEditNote } from "./types";
 import {
@@ -445,6 +445,30 @@ export class RowStore implements DataStore {
       dep_json: JSON.stringify(index.depGraph), indexed_at: ts, updated_at: ts,
     });
     return next ? toProject(next) : null;
+  }
+  /**
+   * >>> WHY the pages are looked at and not counted: a picture is a row of the same table, and rows from before 21 Dec 2026 lack
+   * the two columns that tell. Firestore does not count those as empty, and the question before a deletion would name too few.
+   * The driver keeps this list, and a project that was linked by mistake has none.
+   */
+  async countContents(pid: string, standardSteps: ReadonlySet<string>): Promise<ContentCounts | null> {
+    const of = { project_id: pid }, count = (table: string, more?: RowWhere) => this.d.count(table, { ...of, ...more });
+    const [project, boards, sop, folders, docs, notes, memory, roadmap, files, cheatsheets, ...rest] = await Promise.all([
+      this.getProjectInfo(pid), this.listBoards(pid), this.d.find("project_sop", of, { only: ["text"] }), this.d.find("project_folders", of, { only: ["path"] }), count("project_docs"),
+      count("project_notes"), count("project_memory", { deleted_at: null }), count("project_roadmap"), count("project_assets"), count("project_cheatsheets"),
+      count("project_icons"), count("app_connections"), this.d.count("app_connections", { connected_id: pid }),
+    ]);
+    if (!project) return null;
+    const lanes = boards.length ? await this.d.find("board_columns", { board_id: boards.map((b) => b.id) }, { only: ["id"] }) : [];
+    const pages = docs ? (await this.allDocRows(pid)).filter((r) => !r.image_hash) : [];
+    return {
+      cards: lanes.length ? await this.d.count("cards", { column_id: lanes.map((l) => l.id as string) }) : 0,
+      notes, memory, roadmap, files, steps: sop.filter((s) => !standardSteps.has(String(s.text))).length,
+      pages: pages.length, ownPages: pages.filter((r) => !r.source_time).length,
+      texts: cheatsheets + [project.description, project.setupGuide, project.aiPhilosophy, project.uiPhilosophy].filter((text) => text?.trim()).length,
+      other: rest.reduce((n, more) => n + more, Math.max(0, boards.length - 1) + folders.filter((f) => !isDefaultFolder(String(f.path))).length
+        + project.palette.length + [project.logoAssetId, project.brandColor].filter(Boolean).length),
+    };
   }
   /*
     A deleted project goes to the bin as ONE entry holding every row it owned.
@@ -1304,10 +1328,11 @@ export class RowStore implements DataStore {
     const rows = await this.d.find("project_docs", { project_id: projectId, app_ref: trimOrNull(app), ...(kind ? { kind } : {}) });
     return RowStore.docOrder(rows, kind).map(toDoc);
   }
-  /** The rows of a list without text. Asks for ALL pages of the project, because that is the list the driver keeps (FindOpts.keep), and picks from it. */
+  /** ALL pages of the project without their text: that is the list the driver keeps (FindOpts.keep). */
+  private allDocRows(projectId: string) { return this.d.find("project_docs", { project_id: [projectId] }, { only: DOC_INFO, keep: true }); }
+  /** The rows of a list without text, picked from all of them. */
   private async docRows(projectId: string, kind?: "dev" | "user", app?: string | null): Promise<Row[]> {
-    const rows = await this.d.find("project_docs", { project_id: [projectId] }, { only: DOC_INFO, keep: true });
-    return rows.filter((r) => rowMatches(r, { app_ref: trimOrNull(app), ...(kind ? { kind } : {}) }));
+    return (await this.allDocRows(projectId)).filter((r) => rowMatches(r, { app_ref: trimOrNull(app), ...(kind ? { kind } : {}) }));
   }
   async listDocInfo(projectId: string, kind?: "dev" | "user", app?: string | null) {
     return RowStore.docOrder(await this.docRows(projectId, kind, app), kind).map(toDocInfo);

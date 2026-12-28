@@ -158,6 +158,7 @@ test("a slow dashboard is not a silent one: the run goes on as long as answers c
 test("in the background one attempt is made at one file at a time", async () => {
   const t = await project(8);
   t.fake.hangUp = (r) => r.method === "PUT" && r.body.path === pageName(2);
+  fs.writeFileSync(path.join(t.root, ".phd.json"), JSON.stringify({ project: "p_shop" }));      // the automatic sync works only in a linked folder
   const r = await t.sync({ auto: true });
   assert.equal(t.fake.docsBusiest, 1);
   assert.equal(t.puts().filter((p) => p === pageName(2)).length, 1);
