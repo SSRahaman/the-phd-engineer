@@ -144,6 +144,7 @@ export async function startFakeDashboard(opts = {}) {
      */
     context: {},             // what a computer's copy of a project holds besides its name (`GET …/docs/sync?manifest`)
     docs: new Map(), docReports: [], hangUp: () => false, docsNow: 0, docsBusiest: 0,
+    hanging: 0,              // with `down`: the requests that wait for an answer now, and get none
     close: () => new Promise((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
     /** After `close()`: there again, at the same address and with all it had. */
     comeBack: () => new Promise((r) => server.listen(fake.port, "127.0.0.1", r)),
@@ -176,7 +177,7 @@ export async function startFakeDashboard(opts = {}) {
   const fail = (res, status, error, extra = {}) => send(res, status, { error, ...extra });
 
   async function handle(req, res) {
-    if (fake.down) return;   // never answers; the client's timeout is what ends it
+    if (fake.down) { fake.hanging++; res.on("close", () => { fake.hanging--; }); return; }   // never answers; the client's timeout is what ends it
     const url = new URL(req.url, "http://x");
     const path = url.pathname;
     const chunks = [];
