@@ -45,6 +45,15 @@ export interface AppApi extends From {
 /** One list, with its numbers alone. */
 export interface ApiEntry extends From { app: string; branch: string | null; commitAt: string | null; functions: number; docTypes: number; left: { functions: number; docTypes: number } }
 
+/**
+ * The list to show for a choice: that one while it is there, else the newest of the same app. Null: the one that is shown without
+ * a choice. A list goes when its app gets a project of its own, or when newer branches take its room.
+ */
+export function stillThere<P extends Pick<ApiEntry, "app" | "branch">>(pick: P, lists: readonly ApiEntry[]): P | ApiEntry | null {
+  const ofApp = lists.filter((l) => l.app === pick.app);
+  return ofApp.some((l) => l.branch === pick.branch) ? pick : ofApp[0] ?? null;
+}
+
 export const argText = (a: ApiArg): string => `${a.name}${a.type ? `: ${a.type}` : ""}${a.default === undefined ? "" : a.type ? ` = ${a.default}` : `=${a.default}`}`;
 /** `**kwargs` takes every other name, and one with a default can stay away. */
 const needed = (a: ApiArg): boolean => a.default === undefined && !a.name.startsWith("**");
