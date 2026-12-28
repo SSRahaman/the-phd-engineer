@@ -100,6 +100,7 @@ async function assertSameWorkspace(env: Env) {
   assert.deepEqual([now.signedIn, now.claimed], [200, true], "the owner signs in with the old password, and nobody can claim it again");
   assert.deepEqual(now.answers, before_.answers, "what the pages are given");
   assert.match(JSON.stringify(now.answers), /"appAccounts":\{"sales_app":\{"repoUrl":"https:\/\/github\.com\/demo-work\/sales_app"/, "the account of an app came along");
+  assert.match(JSON.stringify(now.answers), /"deletedBy":"you"[^}]*"person":"Max Member"/, "and who deleted something (#card1676)");
   assert.deepEqual(now.git, before_.git, "the tokens of the git sign-ins open with the new secret");
 }
 const both = (extra: string[] = []) => [old.backup, "--credentials", old.credentials, "--passphrase-on-stdin", ...extra];

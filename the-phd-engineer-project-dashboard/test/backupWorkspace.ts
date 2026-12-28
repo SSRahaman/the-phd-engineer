@@ -5,7 +5,7 @@ import { createInvite } from "../src/lib/auth/invites";
 import { startDeviceFlow } from "../src/lib/auth/oauthServer";
 import { startSession } from "../src/lib/auth/sessions";
 import { mintToken } from "../src/lib/auth/tokens";
-import { createUser } from "../src/lib/auth/users";
+import { createUser, userIdFor } from "../src/lib/auth/users";
 import { sealForgeToken } from "../src/lib/forgeAuth";
 import { rememberVerified } from "../src/lib/githubHealth";
 import { encryptSecret, tokenTail } from "../src/lib/secret";
@@ -99,7 +99,7 @@ export async function fillWorkspace(): Promise<Filled> {
   const lane = (await store.listColumns((await store.listBoards(project.id))[0].id))[0].id;
   const card = await store.createCard({ columnId: lane, title: "Say \"hello\" \\ 🚀", kind: "task" });
   const gone = await store.createCard({ columnId: lane, title: "Deleted", kind: "bug" });
-  await store.deleteCard(gone.id);
+  await store.deleteCard(gone.id, { by: "you", personId: userIdFor("member@example.com") });
   await store.addMemory({ projectId: project.id, content: "Remember this", author: "ai" });
   for (let i = 0; i < 3; i++) await store.createDoc({ projectId: project.id, kind: "dev", title: `Page ${i}`, content: `# Page ${i}\n\nLine two`, syncPath: `dev documentation/p${i}.md` });
   await store.deleteProject(other.id);
