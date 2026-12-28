@@ -50,7 +50,7 @@ async function add(req: Request) {
     if (!board) return fail("There is no such board. Nothing was saved.", 404);
     projectId = board.projectId;
     const lanes = board.columns, want = b.lane?.trim().toLowerCase();
-    const lane = want ? lanes.find((c) => c.title.toLowerCase() === want) : backlogLane(lanes);
+    const lane = want ? lanes.find((c) => c.title.trim().toLowerCase() === want) : backlogLane(lanes);
     if (!lane) return fail(`${want ? `That board has no lane with this title. Its lanes are: ${lanes.map((c) => c.title).join(", ")}` : "That board has no lanes"}. Nothing was saved.`);
     columnId = lane.id;
   }
