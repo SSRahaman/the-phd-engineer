@@ -303,7 +303,7 @@ Private (`/api/access/*` — the Access portal's API):
 - `GET /api/access/sign-in` · `PUT /api/access/sign-in` `{ methods?: { password?, google?, github? }, multipleSessions?, maxSessions?: number | null, sessionDays? }` (admin, a person) → `{ settings, fallback, methods: [{ id, label, switchedOn, configured, on, yours, redirectUri, setUp }], bounds }`. 400 for a setting or a way in that does not exist, a value out of bounds or a provider switched on before it is set up; 409 `{ code: "lockout" }` when no way in that is set up would stay on, or none the asking owner can use (a password they have, a provider their account is linked to). Audited as `signin.settings`. No secret is ever stored or answered: `setUp` names the environment variables and the deploy step.
 - `GET /api/access/clients` (apps connected by OAuth, with their live token counts) · `DELETE /api/access/clients/{clientId}` (revokes its tokens)
 - `GET /api/access/users` · `PATCH /api/access/users/{id}` `{ role?, disabled?, name? }` · `DELETE /api/access/users/{id}` (admin; the last owner cannot be demoted, disabled or deleted)
-- `GET /api/access/invites` · `POST /api/access/invites` `{ email, role }` · `DELETE /api/access/invites/{id}` (admin)
+- `GET /api/access/invites` · `POST /api/access/invites` `{ email, role }` · `DELETE /api/access/invites/{id}` (admin; 404 for one that was used, revoked or never there)
 - `PUT /api/access/password` `{ current?, next }` (min 10 chars)
 - `GET /api/access/audit?limit=` (admin)
 `PublicToken = { tid, kind, name, prefix, scopes: Scope[], projectId, deviceId, clientId, userId, userName, createdAt, lastUsedAt, expiresAt, legacy? }`

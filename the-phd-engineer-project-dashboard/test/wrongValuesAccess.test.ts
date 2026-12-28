@@ -5,7 +5,8 @@
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-const { ask, at, documents, DONE, refuses, SAVED, store } = await import("./wrongWorld");
+const { ask, at, documents, DONE, everything, refuses, SAVED, store } = await import("./wrongWorld");
+const { createInvite, listInvites } = await import("../src/lib/auth/invites");
 const { startSession } = await import("../src/lib/auth/sessions");
 const { findTokenByRaw, mintToken } = await import("../src/lib/auth/tokens");
 const { pkceChallenge } = await import("../src/lib/auth/crypto");
@@ -34,6 +35,7 @@ after(() => { globalThis.fetch = realFetch; });
 
 before(async () => {
   const app = await oauth.registerClient({ name: "An app", redirectUris: [BACK], ip: null });
+  await createInvite("eve@example.com", "member", "Ada");
   const account = await store.createForgeCredential({ label: "Work", host: "github", tokenType: "classic", tokenEnc: sealForgeToken("a-made-up-token", "https://api.github.com", "7"), tokenTail: "oken", username: "ada-dev" });
   assert.ok("client" in app);
   for (let i = 0; i < 2; i++) await startSession(at.bob, new Request("https://phd.example.com/login"));
@@ -76,6 +78,24 @@ refuses([
 ]);
 
 test("nobody was asked with one of these tokens", () => assert.deepEqual(asked, []));
+
+test("what is not there is not deleted: an invitation and a Git account answer 404 the second time, and with a wrong id", async () => {
+  const say = (r: { status: number; error: string }) => [r.status, r.error];
+  const { invite } = await createInvite("mia@example.com", "member", "Ada"), other = (await store.createForgeCredential({ label: "Old", host: "gitlab", tokenType: "pat", tokenEnc: "x", tokenTail: "x", username: null })).id;
+  for (const [route, id, wrong, gone] of [
+    ["access/invites/[id]", invite.id, ["mia@example.com", "0".repeat(40)], "This invitation is not there any more. It was used or revoked. Nothing was deleted."],
+    ["settings/forge/[id]", other, ["no-such-account"], "This account is not saved any more. Nothing was deleted."],
+  ] as const) {
+    const was = await everything();
+    for (const no of wrong) assert.deepEqual(say(await ask("DELETE", route, no, undefined)), [404, gone]);
+    assert.equal(await everything(), was);
+    assert.deepEqual(say(await ask("DELETE", route, id, undefined)), [200, ""]);
+    const without = await everything();
+    assert.deepEqual(say(await ask("DELETE", route, id, undefined)), [404, gone]);
+    assert.equal(await everything(), without);
+  }
+  assert.deepEqual((await listInvites()).map((i) => i.email), ["eve@example.com"], "the other invitation still waits");
+});
 
 /* ── what a program may do ── */
 

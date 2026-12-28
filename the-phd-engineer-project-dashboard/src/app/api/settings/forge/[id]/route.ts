@@ -26,8 +26,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
 /** Remove a credential from the vault (projects assigned to it fall back to unassigned). Admin only, like the rest of the vault. */
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req, "admin"); if (denied) return denied;
-  const { id } = await ctx.params;
-  await (await getStore()).deleteForgeCredential(id);
+  const { id } = await ctx.params, store = await getStore();
+  if (!await store.getForgeCredential(id)) return fail("This account is not saved any more. Nothing was deleted.", 404);
+  await store.deleteForgeCredential(id);
   await forgetGithubStatus(id).catch(() => undefined);
   return json({ ok: true });
 }

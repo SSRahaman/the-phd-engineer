@@ -94,10 +94,11 @@ export function PeopleTab({ meId }: { meId: string | null }) {
 
   async function revokeInvite(i: Invitation) {
     const r = await request("DELETE", `/api/access/invites/${encodeURIComponent(i.id)}`);
-    if (!r.ok) { setInviteFailure(explain(r, "The invitation was not revoked.")); return; }
-    setInviteFailure("");
-    toast(`Revoked the invitation for ${i.email}.`, "success");
-    invites.reload();
+    setInviteFailure(r.ok ? "" : explain(r, "The invitation was not revoked."));
+    if (r.ok) toast(`Revoked the invitation for ${i.email}.`, "success");
+    // 404: it was used or revoked meanwhile. Its row goes, and who used it stands among the people.
+    if (r.status === 404) people.reload();
+    if (r.ok || r.status === 404) invites.reload();
   }
 
   return (

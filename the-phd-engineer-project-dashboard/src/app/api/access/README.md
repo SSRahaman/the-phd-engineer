@@ -57,6 +57,8 @@ Rules that bind every handler here:
 - **The sign-in settings cannot lock the owner out.** `PUT sign-in` is refused (409 `lockout`)
   when no way in that is set up would stay on, or none the owner making the change can use
   (lib/auth/signInSettings.ts). Switching a way in off ends nobody's sign-in.
+- **What is not there is 404.** `DELETE invites/{id}` said "ok" for a wrong id, and the link still let somebody in (#card1797).
+  When two owners revoke the same invitation, the page of the second one says so and reads both lists again.
 - Everything that changes access writes an audit entry and publishes an `access` live event.
 
 On an open local dashboard (no sign-in) there are no people or sessions: those lists are empty,

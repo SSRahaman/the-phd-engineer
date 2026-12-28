@@ -80,7 +80,8 @@ export function ForgeVault({ owner }: { owner: boolean }) {
   }
   async function remove(id: string) {
     const reply = await send("DELETE", `/api/settings/forge/${id}`);
-    if (!reply.ok) { toast(refusal("The account was not removed.", reply), "error"); return; }
+    if (!reply.ok) toast(refusal("The account was not removed.", reply), "error");
+    if (!reply.ok && reply.status !== 404) return;   // another owner removed it meanwhile: its row goes here too
     reload();
     health.reload();
   }

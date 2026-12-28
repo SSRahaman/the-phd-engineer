@@ -63,6 +63,10 @@ export async function listInvites(): Promise<Invite[]> {
   return rows.filter((i) => i.expiresAt > now).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export async function deleteInvite(id: string): Promise<void> {
-  await (await getDocStore()).delete(INVITES, id);
+/** False: there is none with this id. */
+export async function deleteInvite(id: string): Promise<boolean> {
+  const docs = await getDocStore();
+  if (!await docs.get(INVITES, id)) return false;
+  await docs.delete(INVITES, id);
+  return true;
 }
