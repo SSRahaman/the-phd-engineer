@@ -45,7 +45,9 @@ per request (when sign-in is required), and hands the route handlers a signed an
   it no scopes (`paused`). The proxy and `guard()` answer 403 with `DEVICE_PAUSED` (`policy.ts`). Two
   calls get 423 instead: from a 403 on `POST /api/devices` an installed `phd` takes a new device id, and
   from one on `/api/claude/sync` it never offers that session again, also after Resume (tried with 0.3.2
-  to 0.3.5). An unknown, expired or revoked token stays 401. `test/devicePause.test.ts` runs it all.
+  to 0.3.5). An unknown, expired or revoked token stays 401. A route that looks up the computer named in
+  the body, as `phd link` does, answers with the same `DEVICE_PAUSED`: to any other 403 `phd` adds "sign
+  in again" (#card1720). `test/devicePause.test.ts` runs it all.
 - **RESTRICTION: nothing that manages access is reachable with a bearer token** — tokens, people,
   sessions and settings need a signed-in person (`person()`), so a leaked API token cannot mint
   another one.

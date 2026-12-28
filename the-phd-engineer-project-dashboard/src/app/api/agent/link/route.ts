@@ -1,6 +1,7 @@
 import { connectRemote } from "@/lib/autoRepository";
 import { appInBench, appOfBench } from "@/lib/benchReports";
 import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { DEVICE_PAUSED } from "@/lib/auth/policy";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
 import { cleanPath, getDevice, linkDevicePath } from "@/lib/devices";
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
     if (body.path !== null && !path) return fail("path must be an absolute folder path");
     const mine = await getDevice(deviceId);
     if (mine && !speaksFor(p, mine)) return fail(notYourDevice(p, mine), 403);
-    if (mine?.offline) return fail("Resume this device in Devices.",403);
+    if (mine?.offline) return json(DEVICE_PAUSED, 403);
     const bench = mine?.paths[projectId], app = mine && await appOfBench(project, mine.id, bench, path, body.remoteUrl);
     if (app) {
       // `phd` prints `repository`, in every version

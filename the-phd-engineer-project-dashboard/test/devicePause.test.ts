@@ -46,6 +46,7 @@ const projects = await import("../src/app/api/projects/route");
 const skill = await import("../src/app/api/skills/[name]/route");
 const uploads = await import("../src/app/api/skills/uploads/route");
 const files = await import("../src/app/api/claude/files/route");
+const link = await import("../src/app/api/agent/link/route");
 
 type Handler = (req: Request, ctx: never) => Promise<Response> | Response;
 const SITE = "http://localhost:3000", TOLD = "Device is offline. Resume it in Devices.";
@@ -201,12 +202,15 @@ test("an older phd does not name the computer: what it sends about a paused one 
   const { raw: key } = await mintToken({ kind: "api", name: "Old", userId: owner.id, scopes: ["read", "write"] });
   const session = () => ask(sync.POST, "POST", "/api/claude/sync", { token: key, body: { deviceId: PC, sessionId: "22222222-2222-4333-8444-555555555555", offset: 0, chunk: '{"type":"user"}\n' } });
   const report = () => ask(files.PUT, "PUT", "/api/claude/files", { token: key, body: { deviceId: PC, files: [] } });
+  const project = await (await getStore()).createProject({ name: "Atlas", slug: "atlas" });
+  const tie = () => ask(link.POST, "POST", "/api/agent/link", { token: key, body: { deviceId: PC, projectId: project.id, path: "/work/atlas" } });
   await whilePaused(async () => {
-    const [s, f] = [await session(), await report()];
+    const [s, f, l] = [await session(), await report(), await tie()];
+    assert.deepEqual([l.status, await l.json()], [403, { error: TOLD, code: "device_paused" }], "phd link: `phd` tells every other 403 to sign in again, which does not help here (#card1720)");
     assert.deepEqual([s.status, await s.json()], [423, { error: TOLD, code: "device_paused" }], "not 403: an installed phd would never offer this session again");
     assert.deepEqual([f.status, await f.json()], [403, { error: TOLD, code: "device_paused" }]);
   });
-  assert.deepEqual([(await session()).status, (await report()).status], [200, 200], "after Resume, whole");
+  assert.deepEqual([(await session()).status, (await report()).status, (await tie()).status], [200, 200, 200], "after Resume, whole");
 });
 
 test("naming a computer gives no right: a token of one computer cannot speak for another", async () => {
