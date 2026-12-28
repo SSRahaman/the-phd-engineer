@@ -34,8 +34,8 @@ type Reply = { status: number; error: string; body: Record<string, unknown> };
 export async function ask(method: string, route: string, id: string, sent: unknown, query = ""): Promise<Reply> {
   const handler = (await import(`../src/app/api/${route}/route`))[method] as (r: Request, c: unknown) => Promise<Response>;
   const req = new Request(`http://localhost:4300/api/${route.replace(/\[\w+\]/, encodeURIComponent(id))}${query}`,
-    { method, headers: { "content-type": "application/json", [PRINCIPAL_HEADER]: signed }, body: typeof sent === "string" ? sent : JSON.stringify(sent) });
-  const r = await handler(req, { params: Promise.resolve({ id, name: id }) });
+    { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", [PRINCIPAL_HEADER]: signed }, body: typeof sent === "string" ? sent : JSON.stringify(sent) });
+  const r = await handler(req, { params: Promise.resolve({ id, name: id, clientId: id }) });
   const body = await r.json() as Record<string, unknown>;
   return { status: r.status, error: String(body.error ?? (body.message ?? "")), body };
 }
@@ -65,11 +65,14 @@ before(async () => {
 });
 after(async () => { await resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
-/** All documents, in every database: each named collection, and the ones that have a part for each project, computer or skill. */
+/**
+ * All documents, in every database: each named collection, and the ones that have a part for each project, computer or skill.
+ * Without the counters of tries: a refused one is counted and given back, and that is no change of the workspace.
+ */
 export async function documents(): Promise<[name: string, rows: unknown[]][]> {
   const docs = await getDocStore(), parts = [at.bench, at.site, at.mac, at.skill];
   const all = await import("../src/lib/store/collections"), inParts = Object.values(all).filter((c) => typeof c === "function");
-  const names = [...all.FLAT_COLLECTIONS, ...inParts.flatMap((name) => parts.map((part) => name(part)))];
+  const names = [...all.FLAT_COLLECTIONS.filter((name) => name !== all.RATE_LIMITS), ...inParts.flatMap((name) => parts.map((part) => name(part)))];
   const found = await Promise.all(names.map(async (name): Promise<[string, unknown[]]> => [name, await docs.query(name)]));
   return found.filter(([, rows]) => rows.length);
 }
@@ -94,7 +97,6 @@ export const refuses = (rows: Row[]) => rows.forEach(([what, method, route, id, 
   assert.ok(r.status === 400 || r.status === 413, `answered ${r.status}: ${JSON.stringify(r.body).slice(0, 200)}`);
   assert.match(r.error, says);
   assert.ok(r.error.length < 300, "`phd` cuts a sentence after 300 characters");
-  // The number of tries to make a key is counted, and given back. That is no change of the workspace.
   now = await everything();
-  if (route !== "access/tokens") assert.equal(now, was);
+  assert.equal(now, was);
 }));

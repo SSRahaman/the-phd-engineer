@@ -44,7 +44,8 @@ export async function readParams(req: Request): Promise<Record<string, string>> 
     const text = await readText(req, MAX_PUBLIC_BODY);
     if (type.includes("application/json")) {
       const body = JSON.parse(text) as Record<string, unknown>;
-      for (const [k, v] of Object.entries(body ?? {})) if (typeof v === "string") out[k] = v;
+      // A scope that is no text stays, as a word that nobody knows: left out, `["read"]` asked for everything (#card1797).
+      for (const [k, v] of Object.entries(body ?? {})) if (typeof v === "string" || (k === "scope" && v != null)) out[k] = typeof v === "string" ? v : JSON.stringify(v);
     } else {
       for (const [k, v] of new URLSearchParams(text)) out[k] = v;
     }
