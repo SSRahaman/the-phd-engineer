@@ -20,12 +20,13 @@ class El {
   get nextElementSibling(): El | null { return this.#next(1); }
   get previousElementSibling(): El | null { return this.#next(-1); }
   getClientRects() { return [1]; }
-  focus() { if (this.off || !this.isConnected) return; active = this; tell("focusin", this); }
+  focus() { if (!this.off && this.isConnected) goTo(this); }
 }
 const button = (name: string) => new El(name, "control"), row = (...names: string[]) => new El("row", "box", ...names.map(button));
 
 let body = new El("body", "edge"), active: El = body, stop = () => {};
 let listeners: Record<string, Set<(e: unknown) => void>> = {}, watching = new Set<Watch>();
+const goTo = (el: El) => { active = el; tell("focusin", el); };
 const tell = (event: string, target: unknown) => { for (const f of [...(listeners[event] ?? [])]) f({ target }); };
 class Watch {
   what: { childList?: boolean; attributeFilter?: string[] } = {};
