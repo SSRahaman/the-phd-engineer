@@ -25,9 +25,9 @@ export async function index(argv, ctx) {
   line.clear();
   const i = r.index;
   say(`  ${ok("✓")} indexed ${b(r.target)}`);
-  say(`    ${i.fileCount} files · ${bytes(i.sizeBytes)} · ${i.techStack.map((t) => t.name).slice(0, 8).join(", ") || "no tech detected"}`);
-  say(`    ${plural(i.features.length, "feature")} · ${i.libraries.length} libraries · ${i.depGraph.edges.length} dependency edges from ${i.depGraph.sourceFiles} source files`);
-  if (r.rust) say(`    Rust: ${r.rust.crates.length} crate${r.rust.crates.length === 1 ? "" : "s"}${r.rust.toolchain ? ` · toolchain ${r.rust.toolchain}` : ""}${r.rust.edition ? ` · edition ${r.rust.edition}` : ""} · ${r.rust.dependencies.length} dependencies`);
+  say(`    ${plural(i.fileCount, "file")} · ${bytes(i.sizeBytes)} · ${i.techStack.map((t) => t.name).slice(0, 8).join(", ") || "no tech detected"}`);
+  say(`    ${plural(i.features.length, "feature")} · ${plural(i.libraries.length, "library", "libraries")} · ${plural(i.depGraph.edges.length, "dependency edge")} from ${plural(i.depGraph.sourceFiles, "source file")}`);
+  if (r.rust) say(`    Rust: ${r.rust.crates.length} crate${r.rust.crates.length === 1 ? "" : "s"}${r.rust.toolchain ? ` · toolchain ${r.rust.toolchain}` : ""}${r.rust.edition ? ` · edition ${r.rust.edition}` : ""} · ${plural(r.rust.dependencies.length, "dependency", "dependencies")}`);
   if (r.frappe) say(`    Frappe bench: ${plural(r.frappe.apps.length, "app")} (${r.frappe.apps.filter((a) => a.core).length} core, read-only) · ${plural(r.frappe.sites.length, "site")}${r.app ? ` · indexed app: ${r.app}` : ""}`);
   for (const line of r.leftOut) say(warn(`    ${line}`));
   for (const a of r.apis) {
@@ -98,7 +98,7 @@ export async function sync(argv, ctx) {
     sent += r.sent;
     const id = t.sessionId.slice(0, 8);
     if (r.behind) say(`  ${ok("✓")} ${id}  went on at another computer, and every line of this file is there  ${dim(`phd pull ${t.sessionId}  brings the rest`)}`);
-    else if (r.status === "ok") { if (r.sent || args.session) say(`  ${ok("✓")} ${id}  ${r.sent ? `+${bytes(r.sent)} in ${r.chunks} chunk${r.chunks === 1 ? "" : "s"}` : "up to date"}  ${dim(`${bytes(r.offset)} total${r.turnCount != null ? ` · ${r.turnCount} turns` : ""}${t.elsewhere ? ` · from ${printable(t.elsewhere)}` : ""}`)}`); }
+    else if (r.status === "ok") { if (r.sent || args.session) say(`  ${ok("✓")} ${id}  ${r.sent ? `+${bytes(r.sent)} in ${r.chunks} chunk${r.chunks === 1 ? "" : "s"}` : "up to date"}  ${dim(`${bytes(r.offset)} total${r.turnCount != null ? ` · ${plural(r.turnCount, "turn")}` : ""}${t.elsewhere ? ` · from ${printable(t.elsewhere)}` : ""}`)}`); }
     else {
       problems++;
       say(`  ${r.status === "busy" ? warn("…") : bad("✗")} ${id}  ${r.status}: ${r.reason ?? ""}`);
