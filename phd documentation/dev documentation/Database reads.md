@@ -27,6 +27,8 @@ A move wrote 42 to 1,256 rows before, because it numbered the whole lane again. 
 
 An edit of a card or a note on it writes the time of the board as well, and reads the card’s lane to know the board: one row more to read and one more to write than before 27 Dec 2026. Home needs that time. It reads no finished cards, so an edit of one of them did not show in the project’s last time.
 
+A page that shows what somebody else did reads the account of each of these people once in a minute, and nothing for the reader's own entries ([Who did it](Who%20did%20it.md#what-it-costs)).
+
 Files is not in the table. It reads every row of the workspace to find where each file is used: 13,089 rows each time it is opened, in a workspace of about that size with 2,000 files. See [Files](Files.md).
 
 The counts come from the Firestore driver over a stand-in for the database (`test/firestoreStandIn.ts`), by the rules Firestore bills by. They are not taken from an invoice.

@@ -83,6 +83,10 @@ A workspace from the dashboard's OLD local version (a different layout) is impor
 - **RULE: whatever puts a card into a lane writes the lane along** (`laneStays`), so that nothing is stored when the
   lane is deleted in that moment. `restoreTrash` does the same with the lane of a card, the board of a lane and the
   project of a page. See “Where a moved card lands” in `docs/board.md` (#card1567).
+- **RULE: `by` says whether a person or Claude did it, and `person_id` beside it which person** (`DoneBy`, `personColumn` and
+  `withPerson` in `rowMap.ts`). The word decides what counts as a person's own word, so nothing else is written there. The
+  account is a hidden property of the entry: it is made of the e-mail address and may not go out. More:
+  `phd documentation/dev documentation/Who did it.md` (#card1676).
 - **RULE: a list that is read often asks with `keep`** (`FindOpts.keep`), and always with the same columns:
   `CARD_INFO` through `cardsIn`, the same with the text through `getBoard(id, { keep: true })`, `DOC_INFO` through
   `listDocInfo` and `listDocHashes`. The Firestore driver then keeps it and reads only what changed

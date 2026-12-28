@@ -390,6 +390,17 @@ of its own); one project with several repositories (every page, number and tool 
 the projects (two places would say which repository a project has); keys that `phd` keeps or the dashboard sends (one stolen computer would open
 every repository).
 
+**ADR-025 — The account of the person stands beside the word "you", and becomes a name when somebody reads it.**
+Context: every entry says `you` for a person and `ai` for Claude, and that word decides what counts as a person's own word. With two people
+nobody could see which of them had changed a card or deleted a file (#card1676, 28 Dec 2026). Decision: (1) the word stays, and the account goes
+into a column of its own. (2) An account id is made of the e-mail address, so it stays on the server; an answer holds `person`, which is left
+out for the reader, a name for somebody else and null for somebody unknown. (3) The name is looked up when the entry is read, one read for each
+person in a minute. (4) The name of somebody who is removed is written down first. (5) Entries from before belong to the first person up to the
+day the second one came, and to nobody after it. Consequences: no migration, and an open tab or an older `phd` sees what it saw before. A new
+name shows on old entries too. The name of somebody who left stays as long as the workspace. Rejected: the name in place of `you` (every rule
+about a person's word would have to change, and so would the older `phd`); the name stored with each entry (a new name would leave the old ones
+behind, and it would lie in every copy on a computer); one more list of people for each page.
+
 ## Where things live
 
 | Path | Role |

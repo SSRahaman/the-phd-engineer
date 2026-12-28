@@ -1,0 +1,76 @@
+# Who did it
+
+The history of a card, the log, the memory, the Bin, the Drive and Files say who did something. With two people in a workspace, all of them said **You** for everybody. Only **Access → Audit** had names (#card1676). Now an entry keeps the account of the person, and each reader gets the name of somebody else, or **You**.
+
+## What is stored
+
+Each entry has a word: `you` for every person, `ai` for Claude. Beside it stands the account of the person, in the column `person_id`.
+
+| Table | The word | Shown |
+| --- | --- | --- |
+| `card_moves` | `by` | in the history of a card |
+| `project_log` | `actor` | on Home and under Activity |
+| `project_memory` | `author` | under Knowledge → Memory |
+| `trash` | `deleted_by` | in the Bin |
+| `drive_nodes` | `added_by` | in the Drive and in Files |
+
+- **The word stays as it is.** It decides what counts as a person's own word: the notes on cards that every prompt brings to Claude, their count, and the log of what a person asked. Never write a name or an account in its place.
+- **Only `you` has an account.** What Claude does with somebody's token is still done by Claude.
+- **A request with a token belongs to the person whose token it is.** So a prompt typed in Terminal is logged as theirs (`personOf` and `doneBy` in `src/lib/api.ts`).
+- **No migration.** A row is an object, and an older one has no account. A backup takes each row whole. One from before release 5 loads as it did, and its entries count as older ones (below).
+
+## What a reader gets
+
+`withNames(reader, entries, of)` in `src/lib/whoDidIt.ts` adds `person` to an entry. `actorName(word, person)` in `src/components/board/model.ts` makes the words of the page from both.
+
+| `person` | It was | The page says |
+| --- | --- | --- |
+| left out | the reader, or Claude | You, Claude |
+| a name | somebody else | the name |
+| `null` | somebody nobody knows | A person |
+
+- **Release 4 beside release 5.** The word is the same in every answer. A tab that is still open goes on saying **You**, and `phd` does not read these fields at all.
+- **Claude reads as the person whose token it has.** A `person` in an answer is a colleague, and `null` is somebody unknown. The server's instructions say so in one sentence (`src/app/api/mcp/tools.ts`). In the brief and in the digest of a prompt the name stands before the note: `- Ravi Nair on "Checkout": The total is wrong`. The digest has a fixed length, so the title of the card gives way to the name.
+- **The copy of a project on a computer** is the same for everybody. It names each person whose account is known. It says nothing about older entries. With anything new in them, every linked computer would load the whole copy again after the release.
+- **Without sign-in** there is one person, and every answer is as it was.
+- **A guest** never gets a word, a name or an account. `sharing.ts` lists the fields that go out.
+
+## Never an account, never an address
+
+An account id is made of the e-mail address (`userIdFor`). Whoever has a list of addresses could find the person. So it never leaves the server: `withPerson` in `rowMap.ts` puts it on the entry as a hidden property. It is in no answer, in no copy of the entry (`{ ...entry }`) and in no fingerprint. Somebody can type an address as their name. Then only the part before the @ is shown.
+
+`test/whoDidIt.test.ts` looks through every answer it got for an account or an address.
+
+## Somebody who was removed
+
+Removing a person deletes the account, and the name with it. `keepName` writes the name into `settings/formerPeople` first, with the day the account was made. The name stays there as long as the workspace does. Somebody who is invited again with the same address has the same account, and the present name counts.
+
+## Entries from before release 5
+
+They have no account (28 Dec 2026). They belong to the first person up to the day the second account was made. After that day nobody knows, and the page says **A person**. So a workspace of one person goes on saying **You** everywhere.
+
+People who left count too. For somebody removed since release 5, `formerPeople` knows since when they were here. Of a removal before that, only the audit tells, and not since when. Then nothing can be said about any older entry. The audit forgets it after 180 days, so it is written into `formerPeople` as unknown.
+
+## What it costs
+
+| A page that shows | Reads |
+| --- | --- |
+| only the reader and Claude | none |
+| somebody else | one for each of these people, in a minute |
+| somebody who was removed | one more, for `formerPeople` |
+| older entries | in a minute the two oldest accounts, `formerPeople`, and each removal that is still in the audit |
+
+Each server keeps what it looked up for a minute (`KEPT_MS`). There is no list of people.
+
+## A new place with an author
+
+1. The route passes `doneBy(req)` to the store. Every method that deletes something takes it as its last argument.
+2. The store writes `personColumn(who)` into the row, and `withPerson(entry, row)` reads it.
+3. The route answers with `withNames(readPrincipal(req), entries, (e) => [word, when])`.
+4. The page says `actorName(e.by, e.person)`. Within a sentence, give it `"a person"` as the third word.
+5. Add it to `test/whoDidIt.test.ts` and to the scenario in `test/storeSuite.ts`, which runs on every database.
+
+## Not covered
+
+- A pasted picture under Files has the name of its uploader from the day of the upload, also for the uploader.
+- A card, a page and a note do not say who saved them last. The history of a card does.

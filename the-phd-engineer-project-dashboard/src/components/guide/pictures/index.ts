@@ -106,6 +106,8 @@ import sopEditStep from "./sop-edit-step.webp";
 import sopEditStepDark from "./sop-edit-step.dark.webp";
 import syncOnce from "./sync-once.webp";
 import syncOnceDark from "./sync-once.dark.webp";
+import whoDidIt from "./who-did-it.webp";
+import whoDidItDark from "./who-did-it.dark.webp";
 
 export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/access-people.webp": { light: accessPeople, dark: accessPeopleDark },
@@ -161,4 +163,5 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/sop-add-step.webp": { light: sopAddStep, dark: sopAddStepDark },
   "/guide/sop-edit-step.webp": { light: sopEditStep, dark: sopEditStepDark },
   "/guide/sync-once.webp": { light: syncOnce, dark: syncOnceDark },
+  "/guide/who-did-it.webp": { light: whoDidIt, dark: whoDidItDark },
 };
