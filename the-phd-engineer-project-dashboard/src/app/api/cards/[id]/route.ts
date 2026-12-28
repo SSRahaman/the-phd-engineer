@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, laneGone, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, laneGone, readJson, actorOf, doneBy } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { briefingForCard } from "@/lib/briefing";
@@ -39,7 +39,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const note = b.note ? cardText(b.note) : null;
     const card = await store.getCard(id);
     if (!card) return fail("card not found", 404);
-    const gone = await laneGone(() => store.moveCard(id, b.toColumnId!, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, by, from: b.fromColumnId }));
+    const gone = await laneGone(() => store.moveCard(id, b.toColumnId!, b.toPosition === "end" ? "end" : Number(b.toPosition) || 0, { note, ...doneBy(req), from: b.fromColumnId }));
     if (gone) return gone;
     const where = card.ref ? await store.resolveRef(card.ref).catch(() => null) : null;
     const lane = where?.type === "card" ? where.lane : null;
@@ -71,7 +71,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     patch.appRef = app;
   }
   try {
-    const card = await store.updateCard(id, patch, actorOf(req), { title: b.titleWas, body: b.bodyWas, tags: b.tagsWas });
+    const card = await store.updateCard(id, patch, doneBy(req), { title: b.titleWas, body: b.bodyWas, tags: b.tagsWas });
     return card ? json(card) : fail("card not found", 404);
   } catch (e) {
     if (isStaleDoc(e)) return fail("The card has changed. Keep your text and open the latest version.", 409);
@@ -82,7 +82,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  await (await getStore()).deleteCard(id);
+  await (await getStore()).deleteCard(id, doneBy(req));
   return json({ ok: true });
 }
 

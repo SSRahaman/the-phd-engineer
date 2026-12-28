@@ -268,6 +268,7 @@ export const MCP_INSTRUCTIONS = [
   "Log each change with phd_log as you make it (what and why, one or two sentences, with your session id). Save non-obvious facts with phd_add_memory.",
   "When no answer to a call arrives, the dashboard may have carried it out all the same. A call that adds something: send exactly the same call again within 10 minutes. It counts once, and you get the first result. A call that moves or edits: read the card or the SOP first.",
   "If a person left feedback on a card, phd_card_history shows it. Act on it before anything else.",
+  "In a history, a log and the memory, `you` is the person you work for. With a `person` beside it, it is that colleague; null means nobody knows who.",
   "A project argument takes an id or a ref (#proj7); a card argument takes an id or a ref (#card12).",
   "git commands, builds and file edits happen in your own terminal. This server never touches the working tree.",
   "Documentation lives in this server's Drive, not in the repository: use phd_drive_folder, phd_add_drive_doc and phd_list_drive. Layout: <project>/.claude/ (CLAUDE.md, memory/, skills/), <project>/docs/, and the same .claude/ and docs/ inside each <project>/<sub-project>/. Read the .claude/CLAUDE.md files before you start.",

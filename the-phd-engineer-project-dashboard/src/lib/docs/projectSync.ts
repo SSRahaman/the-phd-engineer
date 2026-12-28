@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getDocStore, getStore } from "@/lib/store";
-import type { Doc, DocHash, DocInfo } from "@/lib/store/types";
+import type { Doc, DocHash, DocInfo, DoneBy } from "@/lib/store/types";
 import { checkDocPath } from "./paths";
 import { StaleDoc } from "../store/rows";
 
@@ -66,11 +66,11 @@ export async function manifest(projectId: string, pages?: DocHash[]) {
 
 // Record removals before deleting, so an offline clone cannot recreate a page
 // from a pre-deletion checkout. A live row always takes precedence over this marker.
-export async function removePage(doc: Doc, expected: string) {
+export async function removePage(doc: Doc, expected: string, who: DoneBy) {
   if (doc.updatedAt !== expected) throw new StaleDoc();
   if (!doc.appRef) {
     const path = docPath(doc);
     await (await getDocStore()).set(deleted(doc.projectId), fileId(doc.projectId, path), { at: new Date().toISOString() });
   }
-  await (await getStore()).deleteDoc(doc.id, expected);
+  await (await getStore()).deleteDoc(doc.id, expected, who);
 }

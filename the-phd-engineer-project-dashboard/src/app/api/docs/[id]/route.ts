@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson, withBody } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, withBody } from "@/lib/api";
 import { isStaleDoc } from "@/lib/store/rows";
 import { removePage } from "@/lib/docs/projectSync";
 
@@ -16,7 +16,7 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
     if (remove) {
       const base = new URL(req.url).searchParams.get("base");
       if (base !== null && base !== doc.updatedAt) return conflict();
-      await removePage(doc, doc.updatedAt);
+      await removePage(doc, doc.updatedAt, doneBy(req));
       return json({ok:true});
     }
     if (doc.imageHash) return fail("Replace the screenshot from your Git checkout.");

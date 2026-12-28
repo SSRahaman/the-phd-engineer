@@ -6,7 +6,7 @@ import { assetKey, holds, storeFile } from "@/lib/storeFile";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { SVG, typeForName } from "@/lib/contentType";
 import { tell } from "@/lib/live";
-import { json, fail, guard, projectGone, actorOf } from "@/lib/api";
+import { doneBy, json, fail, guard, projectGone } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const MAX = 10 * 1024 * 1024; // 10 MB
@@ -55,8 +55,8 @@ export async function POST(req: Request, ctx: Ctx) {
   const app = (url.searchParams.get("app") || "").replace(/[^a-zA-Z0-9._-]/g, "").slice(0, 100) || null;
   const store = await getStore(), there = both ? null : await store.getAssetAt(id, folder, asked, app);
   if (there && await holds(there.key, data)) return json({ ...there, replaced: false }, 201);
-  const name = both ? await store.freeAssetName(id, folder, asked, app) : asked, key = assetKey(id, name), by = actorOf(req);
-  const asset = await storeFile(key, data, contentType, () => store.upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length, appRef: app, by }));
-  tell({ by, text: `uploaded asset ${folder}/${name}`, area: "assets", projectId: id });
+  const name = both ? await store.freeAssetName(id, folder, asked, app) : asked, key = assetKey(id, name), who = doneBy(req);
+  const asset = await storeFile(key, data, contentType, () => store.upsertAsset({ projectId: id, folder, name, key, contentType, size: buf.length, appRef: app, ...who }));
+  tell({ by: who.by, text: `uploaded asset ${folder}/${name}`, area: "assets", projectId: id });
   return json(asset, 201);
 }

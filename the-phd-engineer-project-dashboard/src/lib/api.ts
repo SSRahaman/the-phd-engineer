@@ -6,7 +6,7 @@ import { DEVICE_HEADER, DEVICE_PAUSED, MAX_JSON_BODY, maxBodyFor, pausedStatus, 
 import { PROJECT_GONE } from "./projectGone";
 import { getStore } from "./store";
 import { isMissingRow, isStaleDoc } from "./store/rows";
-import type { Card } from "./store/types";
+import type { Card, DoneBy } from "./store/types";
 
 /**
  * Shared Route-Handler helpers.
@@ -136,6 +136,17 @@ export function actorOf(req: Request): "ai" | "you" {
   if (authRequired()) return readPrincipal(req)?.kind === "token" ? "ai" : "you";
   return req.headers.get("authorization") ? "ai" : "you";
 }
+
+/**
+ * The account of the person behind this request: who is signed in, or whose token it is. An entry that a person did keeps it, so
+ * that the pages can say which of them it was (lib/whoDidIt.ts, #card1676). Null on a dashboard without sign-in.
+ */
+export function personOf(req: Request): string | null {
+  return authRequired() ? readPrincipal(req)?.userId ?? null : null;
+}
+
+/** Both, as the store takes them. >>> RULE: `by` alone says whether a person or Claude did it, and the store keeps no account beside "ai". */
+export const doneBy = (req: Request): DoneBy => ({ by: actorOf(req), personId: personOf(req) });
 
 export class BodyError extends Error {
   readonly status: number;

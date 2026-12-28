@@ -73,7 +73,7 @@ const emptyButton = () => find(tree, (e) => "actions" in e.props)[0].props.actio
 /** Opens the page as the server gives it. `rows()` is what it shows now. */
 async function open(): Promise<() => Row[]> {
   told.length = 0;
-  await ui.show({ ...box }, { initial: await binEntries(), most: 500 }, (drawn) => { tree = drawn; });
+  await ui.show({ ...box }, { initial: await binEntries(null), most: 500 }, (drawn) => { tree = drawn; });
   return () => find(tree, (e) => e.type === "li").map((li) => ({
     label: find(li, (e) => e.props.className === "row-title")[0].props.children as string,
     about: find(find(li, (e) => e.props.className === "row-meta")[0].props.children, (e) => e.type === "span").map((e) => [e.props.children].flat().filter((x) => typeof x === "string").join("")),

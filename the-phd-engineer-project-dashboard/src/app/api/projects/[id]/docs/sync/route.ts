@@ -1,5 +1,5 @@
 import { contextSnapshot } from "@/lib/projectContext";
-import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { caller, doneBy, fail, json, readJson, withBody } from "@/lib/api";
 import { getDocStore, getObjectStore, getStore } from "@/lib/store";
 import { isStaleDoc, isTaken } from "@/lib/store/rows";
 import { reportingDevice } from "@/lib/deviceData";
@@ -102,7 +102,7 @@ async function reportDevice(req: Request, ctx: Ctx, save: boolean) {
     }
     try {
       if (b.remove === true && old) {
-        await removePage(old, old.updatedAt);
+        await removePage(old, old.updatedAt, doneBy(req));
         return json({removed:true});
       }
       if (typeof b.data !== "string") return fail("Missing file");

@@ -5,7 +5,7 @@ import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "@/lib/sanitize";
 import { SVG, typeForName } from "@/lib/contentType";
 import { MAX_UPLOAD_BODY, sizeLabel } from "@/lib/auth/policy";
 import { tell } from "@/lib/live";
-import { json, fail, guard, actorOf, intoFolder } from "@/lib/api";
+import { doneBy, json, fail, guard, intoFolder } from "@/lib/api";
 
 /**
  * Upload a file into Drive. Raw body = bytes; `?parent=&name=`. SVGs sanitized.
@@ -34,13 +34,13 @@ export async function POST(req: Request) {
   if (contentType === SVG && buf.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);
   const data: Buffer | string = contentType === SVG ? sanitizeSvg(buf.toString("utf8")) : buf;
 
-  const store = await getStore(), there = both ? null : await store.findDriveFile(parentId, asked);
+  const { by, personId } = doneBy(req), store = await getStore(), there = both ? null : await store.findDriveFile(parentId, asked);
   if (there && await holds(there.objectKey, data)) return json({ ...there, replaced: false }, 201);
   const node = await intoFolder(async () => {
     const name = both ? await store.freeDriveName(parentId, asked) : asked, key = driveKey();
-    return storeFile(key, data, contentType, () => store.upsertDriveFile({ parentId, name, key, contentType, size: buf.length, addedBy: actorOf(req) }));
+    return storeFile(key, data, contentType, () => store.upsertDriveFile({ parentId, name, key, contentType, size: buf.length, addedBy: by, personId }));
   });
   if (node instanceof Response) return node;
-  tell({ by: actorOf(req), text: `uploaded ${node!.name} to Drive`, area: "drive" });
+  tell({ by, text: `uploaded ${node!.name} to Drive`, area: "drive" });
   return json(node, 201);
 }

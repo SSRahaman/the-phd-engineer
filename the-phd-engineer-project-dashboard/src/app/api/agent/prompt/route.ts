@@ -1,4 +1,4 @@
-import { caller, fail, json, readJson, withBody } from "@/lib/api";
+import { caller, fail, json, personOf, readJson, withBody } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { briefedAs, promptDigest } from "@/lib/agentBriefing";
 import { touchDevice } from "@/lib/devices";
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     const sessionId = typeof body.sessionId === "string" && /^[A-Za-z0-9._-]{8,120}$/.test(body.sessionId) ? body.sessionId : null;
     const app = body.app === null || (typeof body.app === "string" && /^[a-z][a-z0-9_]*$/i.test(body.app)) ? body.app : undefined;
     if (typeof body.deviceId === "string") touchDevice(body.deviceId);
-    const digest = await promptDigest(projectId, { app, sessionId, seenBy: briefedAs(p) });
+    const digest = await promptDigest(projectId, { app, sessionId, reader: p, seenBy: briefedAs(p) });
     if (digest === null) return fail("no such project", 404);
     // >>> Before the log entry below shows the session id to every reader: from here on only the
     // asking person's devices may send this session first (lib/claude/sync.ts, `claimSession`).
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     const prompt = (typeof body.prompt === "string" ? body.prompt : "").trim();
     if (prompt && !prompt.startsWith("/")) {
       const text = prompt.length > 2000 ? `${prompt.slice(0, 2000)}…` : prompt;
-      await (await getStore()).addLog({ projectId, actor: "you", action: `Asked Claude: ${text}`, sessionId: held ? sessionId : null }).catch(() => {});
+      await (await getStore()).addLog({ projectId, actor: "you", personId: personOf(req), action: `Asked Claude: ${text}`, sessionId: held ? sessionId : null }).catch(() => {});
     }
     return json({ ok: true, digest });
   });

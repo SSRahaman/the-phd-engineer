@@ -361,7 +361,7 @@ test("the page of the Bin reads its entries, and one row for each project that t
   for (const id of ids) for (let i = 0; i < 10; i++) await deletedNote(id);
   await store.deleteProject(ids[2]);
   let shown: Awaited<ReturnType<typeof binEntries>> = [];
-  const read = await readsOf(async () => { shown = await binEntries(); });
+  const read = await readsOf(async () => { shown = await binEntries(null); });
   assert.deepEqual([...new Set(shown.filter((e) => ids.includes(e.projectId ?? "")).map((e) => e.project))].sort(), ["Ferry", "Harbour", "Lighthouse"]);
   // The name of a project that is in the Bin is in its own entry.
   const inBin = shown.filter((e) => e.kind === "project").map((e) => e.entityId), others = new Set(shown.map((e) => e.projectId).filter((id) => id && !inBin.includes(id)));

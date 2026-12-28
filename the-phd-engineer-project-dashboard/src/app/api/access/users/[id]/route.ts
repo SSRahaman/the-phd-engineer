@@ -5,6 +5,7 @@ import { evictAllCredentials } from "@/lib/auth/credentialCache";
 import { endAllSessions } from "@/lib/auth/sessions";
 import { revokeTokensWhere } from "@/lib/auth/tokens";
 import { activeOwnerCount, cleanName, deleteUser, getUser, patchUser, publicUser, type UserDoc } from "@/lib/auth/users";
+import { keepName } from "@/lib/whoDidIt";
 
 /**
  * Change or remove a person (admin).
@@ -65,6 +66,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   if (await lastOwner(id)) return fail("this is the only owner — make someone else an owner first", 409);
   await endAllSessions(id);
   await revokeTokensWhere("userId", id);
+  await keepName(user);
   await deleteUser(id);
   evictAllCredentials();
   audit("user.delete", { actor: p.name, userId: p.userId, detail: user.email });

@@ -17,7 +17,9 @@ import { cardScope, entriesOf, heldIn, newestFirst, textScope } from "./appScope
 import { memoryInForce } from "./projectMemory";
 import { joinSop, sopInForce } from "./projectSop";
 import { digest } from "./docs/projectSync";
-import type { DocInfo, Project } from "./store/types";
+import type { DocInfo, MemoryEntry, Project } from "./store/types";
+import type { Principal } from "./auth/principal";
+import { withNames } from "./whoDidIt";
 
 
 /**
@@ -30,12 +32,15 @@ function promptFor(t: PromptTemplate, project: Parameters<typeof withStandingRul
   return { before: t.before, skills, after: withSkillUpdate(withStandingRules(t.after, project, app), skills) };
 }
 
+const authored = (m: MemoryEntry): [string, string] => [m.author, m.createdAt];
+
 /**
  * `list`: the boards come without the cards' descriptions, which costs a few reads in place of one for each card,
  * and the project without its file tree, its code graph and its documentation index: up to 2 MB no model gets to see.
  * `known`: the project, when the caller has read it. It comes with its file tree, up to 2 MB.
+ * `reader`: whose Claude asks. Without one it is the copy on the computers, which names every person (whoDidIt.ts).
  */
-export async function projectContext(id:string, app:string|null = null, { list = false, project: known }: { list?: boolean; project?: Project } = {}) {
+export async function projectContext(id:string, app:string|null = null, { list = false, project: known, reader = "everybody" }: { list?: boolean; project?: Project; reader?: Principal | "everybody" | null } = {}) {
   const store = await getStore();
   const project = known ?? await (list ? store.getProjectInfo(id) : store.getProject(id));
   if (!project) return null;
@@ -54,13 +59,13 @@ export async function projectContext(id:string, app:string|null = null, { list =
   const [sop, workPrompt, recentLog, memory, connected, groupFull, roadmap, all, humanFeedback, snapshots, frappe, rust, indexStamp] = await Promise.all([
     steps,
     getTemplate(id, app, { project, place, sop: steps, memory: remembered, connected: links }).then((t) => promptFor(t, project, app)).catch(() => null),
-    store.listLog(id, 25),
-    remembered,
+    store.listLog(id, 25).then((log) => withNames(reader, log, (e) => [e.actor, e.createdAt])),
+    remembered.then((notes) => withNames(reader, notes, authored)),
     links,
     project.groupId ? store.getGroup(project.groupId) : null,
     place.then((p) => heldIn(p, (of) => store.listRoadmap(id, of))),
     allWork,
-    allWork.then((w) => store.listHumanFeedback(id, 20, w.boards)),
+    allWork.then((w) => store.listHumanFeedback(id, 20, w.boards)).then((notes) => withNames(reader, notes, (f) => ["you", f.createdAt])),
     listGitSnapshots(id).catch(() => []),
     bench.catch(() => null),
     getRustFacet(id).catch(() => null),
@@ -169,7 +174,7 @@ export async function contextSnapshot(id:string, known?:DocInfo[]) {
     // Its prompt needs the first three as well, together with what holds for the whole bench.
     const steps = store.listSop(id,name).then((s) => joinSop(ctx.sop,s)), remembered = store.listMemory(id,name), refs = connectedRefs(bench,name,peers);
     const [sop, memory, links, prompt, notes, docs, assets] = await Promise.all([
-      steps, remembered, refs, getTemplate(id,name,{project,place:Promise.resolve({id,app:name,joined:false}),skills,sop:steps,memory:remembered.then((m) => [...m,...ctx.memory]),connected:refs}),
+      steps, remembered.then((m) => withNames("everybody", m, authored)), refs, getTemplate(id,name,{project,place:Promise.resolve({id,app:name,joined:false}),skills,sop:steps,memory:remembered.then((m) => [...m,...ctx.memory]),connected:refs}),
       store.listNotes(id,name),store.listDocs(id,undefined,name),store.listAssets(id,undefined,name),
     ]);
     return {name,sop,prompt:promptFor(prompt, ctx.project, name),memory,notes,docs,assets,links};

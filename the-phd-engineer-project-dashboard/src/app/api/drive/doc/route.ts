@@ -2,9 +2,11 @@ import { getStore, getObjectStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { driveName } from "@/lib/fileName";
 import { driveKey, readDriveFile, storeFile } from "@/lib/storeFile";
-import { json, fail, guard, readJson, actorOf, intoFolder, savedSince } from "@/lib/api";
+import { doneBy, json, fail, guard, readJson, intoFolder, savedSince } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
 import type { DriveNode } from "@/lib/store/types";
+import { readPrincipal } from "@/lib/auth/principal";
+import { withAdders } from "@/lib/whoDidIt";
 
 const MARKDOWN = "text/markdown";
 /** The file as it is now, and its words. */
@@ -34,6 +36,8 @@ export async function POST(req: Request) {
   const content = String(b.content ?? "");
   if (content.length > MAX_DRIVE_TEXT) return tooLong();
   const store = await getStore(), key = driveKey(), next = { key, contentType: MARKDOWN, size: Buffer.byteLength(content) };
+  // The page shows the answer as it is.
+  const answer = async (file: DriveNode) => json((await withAdders(readPrincipal(req), [file]))[0], 201);
 
   for (let left = 5; b.id && left; left--) {
     const node = await store.getDriveNode(b.id);
@@ -41,13 +45,13 @@ export async function POST(req: Request) {
     const { file, text } = await readText(node);
     if (b.was !== undefined && text.length > MAX_DRIVE_TEXT) return tooLong();             // the editor had only its beginning
     if (savedSince(b.was, text, content)) return fail(CHANGED, 409);
-    if (text === content && file.objectKey) return json(file, 201);
+    if (text === content && file.objectKey) return answer(file);
     try {
       const saved = await storeFile(key, content, MARKDOWN, () => store.editDriveFile(file, next));
       if (!saved) break;
       // The older words are nowhere else. >>> RULE: last, and never an error: the edit is stored.
       if (file.objectKey) await getObjectStore().delete(file.objectKey).catch(() => {});
-      return json(saved, 201);
+      return answer(saved);
     } catch (e) {
       // Somebody saved, renamed or moved it in this moment. What it holds now decides.
       if (!isStaleDoc(e)) throw e;
@@ -67,6 +71,7 @@ export async function POST(req: Request) {
     if (!b.id && b.was === undefined) break;
     if (!b.id) return fail(`There is a file called ${name} here already. Choose another name.`, 409);
   }
-  const saved = await intoFolder(() => storeFile(key, content, MARKDOWN, () => store.upsertDriveFile({ ...next, parentId, name, addedBy: actorOf(req) })));
+  const { by: addedBy, personId } = doneBy(req);
+  const saved = await intoFolder(() => storeFile(key, content, MARKDOWN, () => store.upsertDriveFile({ ...next, parentId, name, addedBy, personId })));
   return saved instanceof Response ? saved : json(saved, 201);
 }

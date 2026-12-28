@@ -1,14 +1,16 @@
 import { getStore, getObjectStore } from "@/lib/store";
-import { json, fail, guard, intoFolder, readJson } from "@/lib/api";
+import { doneBy, json, fail, guard, intoFolder, readJson } from "@/lib/api";
 import { MAX_DRIVE_TEXT } from "@/lib/auth/policy";
 import { asSeen, short } from "@/lib/fileName";
 import { readDriveFile } from "@/lib/storeFile";
+import { readPrincipal } from "@/lib/auth/principal";
+import { withAdders } from "@/lib/whoDidIt";
 
 type Ctx = { params: Promise<{ id: string }> };
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
 
 /** Get a node; for a markdown/text file, include its content (for the viewer/editor). `cut`: only the beginning of it. */
-export async function GET(_req: Request, ctx: Ctx) {
+export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   let node = await store.getDriveNode(id);
@@ -20,6 +22,7 @@ export async function GET(_req: Request, ctx: Ctx) {
     content = text?.slice(0, MAX_DRIVE_TEXT);
     if (text && text.length > MAX_DRIVE_TEXT) cut = true;
   }
+  [node] = await withAdders(readPrincipal(req), [node]);
   return json({ node, content, cut });
 }
 
@@ -43,7 +46,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const node = await intoFolder(() => store.updateDriveNode(id, patch));
   if (node instanceof Response) return node;
   // The page shows this as it is.
-  return node ? json(node) : fail("This was deleted meanwhile. Load the page again.", 404);
+  return node ? json((await withAdders(readPrincipal(req), [node]))[0]) : fail("This was deleted meanwhile. Load the page again.", 404);
 }
 
 /** Delete a node recursively — removes every descendant's object + rows. */
@@ -54,6 +57,6 @@ export async function DELETE(req: Request, ctx: Ctx) {
   const subtree = await store.driveSubtree(id);
   // >>> Bytes stay until the bin entry is purged, so a restored file still resolves. The store
   // snapshots the whole subtree (root first) before removing the rows.
-  await store.deleteDriveNode(id); // FK ON DELETE CASCADE removes descendant rows
+  await store.deleteDriveNode(id, doneBy(req)); // FK ON DELETE CASCADE removes descendant rows
   return json({ ok: true, removed: subtree.length, binned: true });
 }

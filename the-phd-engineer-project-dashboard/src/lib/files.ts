@@ -13,7 +13,9 @@ import { eachLimit } from "./skills/pool";
 import { textWords } from "./sanitize";
 import { sweepSkills, type SkillsSweepReport } from "./skills/gc";
 import { readDriveFile } from "./storeFile";
-import type { DataStore } from "./store/types";
+import type { DataStore, DoneBy } from "./store/types";
+import type { Principal } from "./auth/principal";
+import { withAdders } from "./whoDidIt";
 import {
   filterFiles, inferProject, isUnused, sumOf, withPlaces,
   type FileFilter, type FileInfoList, type FileKind, type FilePlaces, type FileRow, type ListedFile, type UsedIn,
@@ -436,10 +438,10 @@ const asProject = (v: string | null | undefined): string | null | undefined => (
 const DRIVE_MAX = 5000;
 
 /**
- * The files a view of `project` can show, newest first, and the projects of the workspace.
+ * The files a view of `project` can show, newest first, and the projects of the workspace. `reader`: who sees the list (whoDidIt.ts).
  * >>> RULE: nothing here looks up where a file is used. The names must not wait for that (#card1368).
  */
-async function listed(project: string | null | undefined, kind?: FileKind | null) {
+async function listed(reader: Principal | null, project: string | null | undefined, kind?: FileKind | null) {
   const store = await getStore();
   const want = (k: FileKind) => !kind || kind === k;
   const [projects, pasted, unfiled, assets, drive] = await Promise.all([
@@ -448,7 +450,7 @@ async function listed(project: string | null | undefined, kind?: FileKind | null
     // A paste that is filed nowhere may turn out to belong to this project (`inferProject`).
     want("attachment") && project ? listAttachments(null) : [],
     want("asset") && project !== null ? (project ? store.listAssets(project) : store.listAllAssets()) : [],
-    want("drive") && project === undefined ? store.listDriveFiles(DRIVE_MAX) : [],
+    want("drive") && project === undefined ? store.listDriveFiles(DRIVE_MAX).then((nodes) => withAdders(reader, nodes)) : [],
   ]);
   const known = new Set(projects.map((p) => p.id));
   // By id: a file that is given a project between the two queries is in both.
@@ -466,15 +468,15 @@ async function listed(project: string | null | undefined, kind?: FileKind | null
     })),
     ...drive.map((n): ListedFile => ({
       id: n.id, kind: "drive", name: n.name, contentType: n.contentType ?? "application/octet-stream", size: n.size, projectId: null,
-      url: `/api/drive/${n.id}/raw?v=${encodeURIComponent(n.updatedAt)}`, source: "drive", uploadedBy: n.addedBy, createdAt: n.createdAt, sessionId: null,
+      url: `/api/drive/${n.id}/raw?v=${encodeURIComponent(n.updatedAt)}`, source: "drive", uploadedBy: n.person === undefined ? n.addedBy : n.person, createdAt: n.createdAt, sessionId: null,
     })),
   ];
   return { files: files.sort((a, b) => b.createdAt.localeCompare(a.createdAt)), projects };
 }
 
 /** The list without where each file is used: all of it, for the page to narrow down. */
-export async function listFileInfo(project?: string | null): Promise<FileInfoList> {
-  const [{ files, projects }, settings] = await Promise.all([listed(asProject(project)), getFileSettings()]);
+export async function listFileInfo(project?: string | null, reader: Principal | null = null): Promise<FileInfoList> {
+  const [{ files, projects }, settings] = await Promise.all([listed(reader, asProject(project)), getFileSettings()]);
   return { files, projects: projects.map(({ id, name, brandColor }) => ({ id, name, brandColor })), retentionDays: settings.attachmentRetentionDays };
 }
 
@@ -523,10 +525,10 @@ export interface FileList {
  * The whole answer at once, narrowed down by the server: for Claude (`phd_list_files`), scripts, and a
  * page that was opened before the list came in two answers.
  */
-export async function listFiles(query: FileQuery = {}): Promise<FileList> {
+export async function listFiles(query: FileQuery = {}, reader: Principal | null = null): Promise<FileList> {
   await reconcileAttachments().catch(() => null);
   const project = asProject(query.project);
-  const { files: found, projects } = await listed(project, query.kind);
+  const { files: found, projects } = await listed(reader, project, query.kind);
   const pasted = found.filter((f) => f.kind === "attachment");
   const { places, titles } = pasted.length ? await usageIndex() : NO_USAGE;
   await fileUnfiled(pasted.filter((f) => !f.projectId).map((f) => f.id), places);
@@ -550,7 +552,7 @@ export interface DeleteResult { deleted: number; skipped: { kind: FileKind; id: 
  * deleting it would leave a broken image in a card or a note, and the person should decide that
  * knowingly, not find out later.
  */
-export async function deleteFiles(ids: unknown, force: boolean): Promise<DeleteResult> {
+export async function deleteFiles(ids: unknown, force: boolean, who?: DoneBy): Promise<DeleteResult> {
   const list = (Array.isArray(ids) ? ids : []).slice(0, 1000) as { kind?: unknown; id?: unknown }[];
   const store = await getStore();
   const out: DeleteResult = { deleted: 0, skipped: [] };
@@ -581,11 +583,11 @@ export async function deleteFiles(ids: unknown, force: boolean): Promise<DeleteR
         await deleteAttachment(id);
       } else if (kind === "asset") {
         if (!(await store.getAsset(id))) { out.skipped.push({ kind, id, reason: "already gone" }); continue; }
-        await store.deleteAsset(id);
+        await store.deleteAsset(id, who);
       } else {
         const node = await store.getDriveNode(id);
         if (!node || node.kind !== "file") { out.skipped.push({ kind, id, reason: "already gone" }); continue; }
-        await store.deleteDriveNode(id);
+        await store.deleteDriveNode(id, who);
       }
       out.deleted++;
     } catch (e) {

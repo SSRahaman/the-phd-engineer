@@ -1,5 +1,6 @@
 import "server-only";
 import { nanoid } from "nanoid";
+import type { Principal } from "./auth/principal";
 import { listUsers } from "./auth/users";
 import { knownApps } from "./deviceData";
 import { forgetProjectPath } from "./devices";
@@ -9,6 +10,7 @@ import { PROMPT_DRAFTS, SETTINGS, SHARES, documentationRemoved, documentationRep
 import { setMany } from "./store/docs";
 import type { TABLES } from "./store/rows";
 import type { Purged, TrashEntry } from "./store/types";
+import { withNames } from "./whoDidIt";
 
 /**
  * Deleting for good: one entry of the Bin, all of it, or what has been in it longer than the retention.
@@ -47,9 +49,9 @@ export const BIN_SHOWN = 500;
 /** `project`: the name of its project, which can be in the Bin as well. Null: it belongs to none. */
 export type BinEntry = TrashEntry & { project: string | null };
 
-/** What the page of the Bin shows. It reads one row for each project that something was deleted in. */
-export async function binEntries(): Promise<BinEntry[]> {
-  const store = await getStore(), entries = await store.listTrash(BIN_SHOWN);
+/** What the page of the Bin shows `reader`. It reads one row for each project that something was deleted in, and one for each other person. */
+export async function binEntries(reader: Principal | null): Promise<BinEntry[]> {
+  const store = await getStore(), entries = await withNames(reader, await store.listTrash(BIN_SHOWN), (e) => [e.deletedBy, e.deletedAt]);
   const names = new Map(entries.filter((e) => e.kind === "project").map((e) => [e.entityId, e.label]));
   const others = new Set(entries.map((e) => e.projectId).filter((id) => id !== null && !names.has(id)) as string[]);
   await Promise.all([...others].map(async (id) => { const p = await store.getProjectInfo(id); if (p) names.set(id, p.name); }));
