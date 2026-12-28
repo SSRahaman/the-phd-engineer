@@ -222,7 +222,7 @@ test("what goes away as it is pressed hands the keyboard on: a form in the page,
 });
 
 test("a button with nothing left to save is dimmed and not switched off, so it keeps the keyboard (#card1721)", () => {
-  for (const f of FILES) assert.doesNotMatch(readFileSync(join(ROOT, f), "utf8"), /\sdisabled=\{[^}]*(draft === null|!edit\.now|!key\.trim|!passphrase)/, `${f}: use aria-disabled, and let the save itself do nothing then`);
+  for (const f of FILES) assert.doesNotMatch(readFileSync(join(ROOT, f), "utf8"), /\sdisabled=\{[^}]*(draft === null|!edit\.now|!key\.trim|!passphrase|!email\.trim|!chosen\.length|!newPr)/, `${f}: use aria-disabled, and let the save itself do nothing then`);
 });
 
 test("what Claude writes to a project comes into the open list by itself (#card1675)", () => {

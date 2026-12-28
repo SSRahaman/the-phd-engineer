@@ -53,7 +53,7 @@ function Manage({ type, targetId, app, kind, page }: Target) {
     : app ? `${pages} of ${app}, also the ones you add later.`
       : `${pages} in the project’s documentation folders, also the ones you add later. Pages written in the dashboard for one app stay separate.`;
   async function change(id?: string) {
-    if (busy) return;
+    if (busy || (!id && !email.trim())) return;
     setBusy(true);
     setError("");
     const reply = id ? await send("DELETE", "/api/shares?id=" + id)
@@ -85,7 +85,7 @@ function Manage({ type, targetId, app, kind, page }: Target) {
           </Field>
           <label className="check-line"><input type="checkbox" checked={download} onChange={e => setDownload(e.target.checked)} />Allow ZIP download of these pages</label>
         </>}
-        <div className="cluster"><button type="submit" className="btn btn-primary" disabled={busy || !email.trim()}>Grant view access</button></div>
+        <div className="cluster"><button type="submit" className="btn btn-primary" disabled={busy} aria-disabled={!email.trim() || undefined}>Grant view access</button></div>
       </form>}
     {error && <p className="error-text" role="alert">{error}</p>}
     <h3 className="section-title">People with access</h3>
