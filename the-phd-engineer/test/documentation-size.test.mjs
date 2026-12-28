@@ -250,7 +250,7 @@ test("a file that is never sent is named with the reason, the first five and the
     `    ${SHOTS}/list.md — only pictures are sent from screen shots: .png, .jpg, .gif or .webp`,
     "    Rename or move a file to send it.", "",
   ].join("\n");
-  for (const mode of ["status", "sync"]) { const out = await run(mode); assert.match(out, /^Synced · 1 files · 0 uploaded/); assert.ok(out.endsWith(said), out); }
+  for (const mode of ["status", "sync"]) { const out = await run(mode); assert.match(out, /^Synced · 1 file · 0 uploaded/); assert.ok(out.endsWith(said), out); }
 
   for (const name of ["a:b.md", "plan.markdown", "end .", "tab\there.md"]) t.write(`${DEV}/${name}`, "x");
   const more = await run("sync");

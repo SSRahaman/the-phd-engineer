@@ -843,6 +843,30 @@ test("another copy of a repository is left out: a worktree, a second clone, a co
   assert.match((await run(["--all", "--yes"], at("Shop"))).stdout, /Everything (else )?is linked already/);
 });
 
+test("what the code index of a folder leaves out, or the list of the apps of a bench, is said below it in one line (#card1797)", async () => {
+  const pc = await computer(), slip = { "package.json": "{}", ".phd-features.json": '[{ "name": "Orders", "dirs": ["src"] },]' };
+  pc.service("Shop/api", { files: { ...slip, ...Object.fromEntries(Array.from({ length: 502 }, (_, i) => [`docs/p${i}.md`, "x"])) } });
+  pc.service("Shop/app", { files: slip });
+  pc.service("Shop/web");
+  let r = await pc.run(["--all", "--yes"], pc.at("Shop"));
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const below = (name) => { const lines = r.stdout.split("\n"), at = lines.findIndex((l) => l.startsWith(`  ✓ ${name} `)); return lines.slice(at + 1, at + 3).map((l) => /^ {4}\S/.test(l) && l.trim()); };
+  const said = ".phd-features.json is not used: a comma too many in line 1. Until that is corrected, the features are guessed from the folders";
+  assert.deepEqual(below("api"), [`${said} · 1 more: phd index in this folder names it`, false], r.stdout);
+  assert.deepEqual([below("app"), below("web")[0]], [[said, false], false], r.stdout);
+  assert.match((await runCli(["index"], { env: pc.env, cwd: pc.at("Shop/api") })).stdout, /\n {4}The index names 500 of 504 documents\n/, "and phd index names the rest");
+
+  // both ways to link a bench hear of the apps that its list has no room for
+  for (const [rel, args] of [["one-bench", ["--create", "One bench"]], ["all-bench", ["--all", "--yes"]]]) {
+    const dir = bench(pc, ["sales_app"], rel);
+    for (let i = 1; i <= 40; i++) writeTree(path.join(dir, "apps", `z${String(i).padStart(2, "0")}`), { ".git/HEAD": "" });
+    if (rel === "one-bench") { git(dir, pc.env, "init", "-q"); git(dir, pc.env, "commit", "--allow-empty", "-q", "-m", "first"); git(dir, pc.env, "remote", "add", "origin", "https://github.com/demo-work/one-bench.git"); }
+    r = await pc.run(args, dir);
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /\n {4}40 of 43 apps were sent, the most that the dashboard takes of one bench\. Not sent: z38, z39 and z40\n/, r.stdout);
+  }
+});
+
 test("names with spaces, quotes, Bengali letters, a leading dash and signs of .gitignore", async () => {
   const pc = await computer([{ id: "p_x", ref: "proj1", name: "Evil\u001b]0;owned\u0007 name", repoUrl: "https://github.com/demo-work/evil" }]), { service, at, run, env, fake } = pc;
   // the Finder of a Mac stores "ো" and "é" as two signs, and Git reads them as one

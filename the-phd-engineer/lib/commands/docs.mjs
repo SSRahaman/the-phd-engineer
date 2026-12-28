@@ -75,7 +75,7 @@ export async function syncByHand(options) {
   const stop = signal => {
     shown.end();
     const at = shown.reached();
-    err(`\n  ${warn("○")} Stopped${at ? ` after ${at.done} of ${at.of} changes` : ""}. Both copies are whole. Run the same command again to go on from there.\n`);
+    err(`\n  ${warn("○")} Stopped${at ? ` after ${at.done} of ${plural(at.of,"change")}` : ""}. Both copies are whole. Run the same command again to go on from there.\n`);
     process.exit(128 + constants.signals[signal]);
   };
   for (const s of SIGNALS) process.once(s,stop);
@@ -170,7 +170,7 @@ export async function docs(argv,ctx) {
   const cfg = await withDevice(ctx,initial,api);
   const result = await syncByHand({api,cfg,env:ctx.env,root:l.root,projectId:l.project,mode,
     remove:flags.includes("--delete"),accept:flags.includes("--accept-cloud")});
-  say(`${result.status} · ${result.count} files · ${result.uploaded} uploaded · ${result.downloaded} downloaded${result.removed ? ` · ${result.removed} removed from the dashboard` : ""}`);
+  say(`${result.status} · ${plural(result.count,"file")} · ${result.uploaded} uploaded · ${result.downloaded} downloaded${result.removed ? ` · ${result.removed} removed from the dashboard` : ""}`);
   say(`Local ${result.localAt || "—"} · Cloud ${result.cloudAt || "—"} · ${printable(l.root)}`);
   if (result.contextAt) say("Context " + result.contextAt + " · " + printable(result.contextPath));
   if (result.backup) say("Previous copies saved in " + printable(result.backup));

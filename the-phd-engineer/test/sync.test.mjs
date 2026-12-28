@@ -453,3 +453,17 @@ test("what the report of the .claude files cuts or leaves out is said by phd syn
   assert.deepEqual(r.leftOut, [`Sent without the text, because all memory files together may have 6 MB: ${["29", "30"].map((n) => path.join(box.claudeDir, "projects", encodeCwd(many), "memory", `m${n}.md`)).join(" and ")}`]);
   assert.equal(JSON.stringify(sent()).includes(box.root), false, "where a file lies on this computer is for the person here");
 });
+
+test("more skills than the dashboard keeps of one computer: the memory of every project goes first, then its own skills (#card1797)", async () => {
+  const links = ["shop", "blog"].map((name) => {
+    const root = path.join(box.root, name);
+    writeTree(root, { "CLAUDE.md": `# ${name}\n`, ".claude/skills/release/SKILL.md": "---\nname: release\n---\n" });
+    writeTree(path.join(box.claudeDir, "projects", encodeCwd(root), "memory"), { "MEMORY.md": `- ${name}\n` });
+    return { root, projectId: `p_${name}` };
+  });
+  writeTree(box.claudeDir, { "CLAUDE.md": "# mine\n", ...Object.fromEntries(Array.from({ length: 410 }, (_, i) => [`skills/s${i}/SKILL.md`, `---\nname: s${i}\n---\n`])) });
+  const r = await reportClaudeFiles({ api, env: box.env, deviceId: DEVICE, links });
+  assert.deepEqual([r.memory, r.skills, r.leftOut], [5, 395, ["400 of 417 files were sent, the most that the dashboard keeps of one computer. Not sent: 17 skills"]]);
+  const sent = fake.claudeFiles.get(DEVICE).filter((f) => f.project);
+  assert.deepEqual(sent.map((f) => `${f.project} ${f.rel}`).sort(), links.flatMap(({ projectId }) => ["CLAUDE.md", "memory/MEMORY.md", ".claude/skills/release/SKILL.md"].map((rel) => `${projectId} ${rel}`)).sort());
+});

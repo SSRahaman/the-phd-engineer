@@ -30,7 +30,7 @@ import { activeLink } from "./project.mjs";
 import { pushGit, pushIndex } from "./push.mjs";
 import { listed } from "./services.mjs";
 import { isObject, saveSkill, shown } from "./skillsSave.mjs";
-import { findTranscript, syncSession, transcriptsForRoot } from "./sessions.mjs";
+import { sessionById, syncSession, transcriptsForRoot } from "./sessions.mjs";
 import { readState } from "./state.mjs";
 
 const PATH_ARG = { path: { type: "string", description: "A folder inside the project (default: the folder Claude Code was started in)." } };
@@ -48,7 +48,7 @@ const hints = (title, destructive, openWorld) => ({ title, readOnlyHint: false, 
 export const LOCAL_TOOLS = [
   { name: "phd_index_project", title: "Index this checkout", annotations: hints("Index this checkout", true, false), description: "Index THIS machine's checkout of the linked project (tree, tech stack, libraries, features, dependency graph; Rust crates and Frappe apps when present) and send it to the dashboard. Run after adding or moving folders.", inputSchema: { type: "object", additionalProperties: false, properties: { ...PATH_ARG, app: { type: "string", description: "In a Frappe bench: the app to index." } } } },
   { name: "phd_git_sync", title: "Send git state", annotations: hints("Send git state", true, true), description: "Send this checkout's git state (branch, ahead/behind, changed files, recent commits) to the dashboard. Reads only; fetches from the remote only when `fetch` is true.", inputSchema: { type: "object", additionalProperties: false, properties: { ...PATH_ARG, fetch: { type: "boolean", description: "Run `git fetch` first so `behind` is current." } } } },
-  { name: "phd_sync_session", title: "Upload Claude Code sessions", annotations: hints("Upload Claude Code sessions", false, false), description: "Upload this machine's Claude Code transcript(s) for the linked project to the dashboard, so the session can be read on another device. Incremental and safe to repeat.", inputSchema: { type: "object", additionalProperties: false, properties: { ...PATH_ARG, session: { type: "string", description: "One session id (default: every session of this project)." } } } },
+  { name: "phd_sync_session", title: "Upload Claude Code sessions", annotations: hints("Upload Claude Code sessions", false, false), description: "Upload this machine's Claude Code transcript(s) for the linked project to the dashboard, so the session can be read on another device. Incremental and safe to repeat.", inputSchema: { type: "object", additionalProperties: false, properties: { ...PATH_ARG, session: { type: "string", description: "One session id (default: every session of this project). It goes to the project of the folder it ran in, and is refused when that folder is not linked." } } } },
   { name: "phd_save_skill", title: "Save a skill here and send it", annotations: hints("Save a skill here and send it", true, false), description: "Create or update a skill in this computer's ~/.claude/skills/<name> and send it to the dashboard's library in one step. Use it, not phd_publish_skill, when this tool is offered. `files` are written and `remove` are taken out; every other file stays. A new skill needs a SKILL.md with `name` and `description`. Text only, at most 2 MB a file and 8 MB a call. Everything is checked before anything is written, and replaced files are copied first. The version sent waits until the owner publishes it on the Skills page. Hooks, plugin files, .mcp.json and `allowed-tools` are refused: the person adds those by hand.", inputSchema: { type: "object", additionalProperties: false, required: ["name"], properties: { name: { type: "string", description: "The skill's name: lower-case letters, digits and hyphens." }, files: { type: "array", description: "Files to create or replace, each with its whole text.", items: { type: "object", additionalProperties: false, required: ["path", "content"], properties: { path: { type: "string", description: "Relative to the skill folder, for example SKILL.md or topics/setup.md." }, content: { type: "string" } } } }, remove: { type: "array", description: "Paths that leave the skill.", items: { type: "string" } }, note: { type: "string", description: "What changed and its source, for the owner who publishes it." } } } },
 ];
 const LOCAL = new Set(LOCAL_TOOLS.map((t) => t.name));
@@ -128,13 +128,14 @@ async function callLocal(name, args, { env, cwd }) {
       const r = await pushGit({ api, cfg: live, env, root: link.root, projectId: link.project, fetch: args.fetch === true });
       return text({ ok: true, ...(args.fetch ? {documentation:REMINDER}:{}), at: r.at, ...(r.kept ? { kept: r.kept } : {}), ...(r.leftOut.length ? { leftOut: r.leftOut } : {}), repos: r.repos.map((g) => g.elsewhere ? { app: g.app, elsewhere: true } : ({ app: g.app, branch: g.branch, detached: g.detached, ahead: g.ahead, behind: g.behind, changed: g.changedCount, fetchedAt: g.fetchedAt, ...(g.fetchError ? { fetchError: g.fetchError } : {}) })) });
     }
-    const one = args.session ? findTranscript(env, args.session) : null;
+    const one = args.session ? sessionById(env, live, args.session, link.root) : null;
     if (args.session && !one) return text(`Session ${shown(args.session)} is not on this computer, so nothing was sent. Leave session out to send every session of this project. A session of another computer is sent from there.`, true);
-    const list = one ? [one] : transcriptsForRoot(env, link.root);
+    if (one?.root) await requireGit(one.root);
+    const list = one ? [one] : transcriptsForRoot(env, link.root).map((t) => ({ ...t, projectId: link.project }));
     const out = [];
     for (const t of list) {
-      const r = await syncSession({ api, env, deviceId: live.deviceId, sessionId: t.sessionId, file: t.file, cwd: t.cwd ?? link.root, projectId: link.project, lockWaitMs: 5000 });
-      out.push({ session: t.sessionId, status: r.status, sentBytes: r.sent, ...(r.reason ? { reason: r.reason } : {}) });
+      const r = await syncSession({ api, env, deviceId: live.deviceId, sessionId: t.sessionId, file: t.file, cwd: t.cwd, projectId: t.projectId, lockWaitMs: 5000 });
+      out.push({ session: t.sessionId, status: r.status, sentBytes: r.sent, ...(t.projectId === link.project ? {} : { from: printable(t.cwd) }), ...(r.reason ? { reason: r.reason } : {}) });
     }
     return text({ ok: true, sessions: out });
   } catch (e) { return text(explain(e), true); }

@@ -96,10 +96,9 @@ function memory(file, rel, project, within, name = path.basename(file)) {
 function report(env, links) {
   const home = claudeDir(env);
   const own = [homeDir(env), home, claudeProjectsDir(env)];
-  const files = [
-    ...memory(path.join(home, "CLAUDE.md"), "~/.claude/CLAUDE.md", null, own),
-    ...skillsIn(path.join(home, "skills"), "~/.claude/skills", null),
-  ];
+  // >>> RULE: memory first, then the skills of the projects, and one's own skills last. What comes after MAX_FILES stays here, and
+  // 400 skills of one's own once kept the memory of every project away (#card1797).
+  const files = memory(path.join(home, "CLAUDE.md"), "~/.claude/CLAUDE.md", null, own), projectSkills = [];
   for (const { root, projectId } of links) {
     files.push(...memory(path.join(root, "CLAUDE.md"), "CLAUDE.md", projectId, root));
     files.push(...memory(path.join(root, ".claude", "CLAUDE.md"), ".claude/CLAUDE.md", projectId, root));
@@ -108,8 +107,9 @@ function report(env, links) {
     for (const e of listDir(memDir).filter((x) => (x.isFile() || x.isSymbolicLink()) && x.name.toLowerCase().endsWith(".md")).sort((a, b) => a.name.localeCompare(b.name))) {
       files.push(...memory(path.join(memDir, e.name), `memory/${e.name}`, projectId, own, e.name));
     }
-    files.push(...skillsIn(path.join(root, ".claude", "skills"), ".claude/skills", projectId, root));
+    projectSkills.push(...skillsIn(path.join(root, ".claude", "skills"), ".claude/skills", projectId, root));
   }
+  files.push(...projectSkills, ...skillsIn(path.join(home, "skills"), "~/.claude/skills", null));
 
   // one entry per (project, rel) — two links to the same project (a second clone) report the first
   const seen = new Set(), missing = [], cut = [], empty = [];

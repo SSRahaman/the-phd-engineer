@@ -54,7 +54,7 @@ export async function pull(argv, ctx) {
       const here = existsSync(localTranscriptPath(env, cwd, s.id));
       const whose = ownership(s, myId);
       say(`  ${b(label(s).slice(0, 70))}${s.status === "ended" ? dim("  (ended)") : ""}  ${whose === "mine" ? ok(OWNER.mine) : warn(OWNER[whose])}`);
-      say(dim(`      ${device(s)} · ${ago(s.lastActivityAt)} · ${bytes(s.byteCount ?? 0)} · ${s.turnCount ?? 0} turns${s.gitBranch ? ` · ${printable(s.gitBranch)}` : ""}${here ? " · a copy is on this machine" : ""}`));
+      say(dim(`      ${device(s)} · ${ago(s.lastActivityAt)} · ${bytes(s.byteCount ?? 0)} · ${plural(s.turnCount ?? 0, "turn")}${s.gitBranch ? ` · ${printable(s.gitBranch)}` : ""}${here ? " · a copy is on this machine" : ""}`));
       say(`      ${printable(s.id)}`);
     }
     const hidden = sessions.length - shown.length;

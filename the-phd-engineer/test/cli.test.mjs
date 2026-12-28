@@ -131,7 +131,7 @@ test("login → link → index → git → sync → status → doctor → logout
   // ── index (+ the Rust facet) ──
   r = await run(["index"]);
   assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stdout, /Rust: 1 crate · edition 2021 · 1 dependencies/);
+  assert.match(r.stdout, /Rust: 1 crate · edition 2021 · 1 dependency\n/);
   const sent = fake.index.get(created.id);
   assert.deepEqual([sent.deviceId, sent.deviceName, sent.root], [cfg.deviceId, "Test laptop", repo]);
   assert.ok(sent.index.techStack.some((t) => t.name === "Rust"));
@@ -336,6 +336,20 @@ test("a folder's name can be longer than a project's: phd link offers a shorter 
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.ok(r.stdout.includes(`  ${said}\n  Name [${short}]: `), r.stdout);
   assert.equal(fake.projects.at(-1).name, short);
+});
+
+test("one of a kind is said as one: the counts of phd index, phd sync and phd pull --list (#card1797)", async () => {
+  const own = await startFakeDashboard(), box = sandbox({ PHD_URL: own.url, PHD_TOKEN: TEST_TOKEN });
+  try {
+    const cwd = makeRepo(path.join(box.root, "single"), box.env, { ".phd.json": JSON.stringify({ project: "p_shop", url: own.url }) });
+    const phd = async (...args) => { const r = await runCli(args, { env: box.env, cwd }); assert.equal(r.code, 0, r.stderr); return r.stdout; };
+    assert.match(await phd("index"), /\n {4}1 file · .*\n {4}0 features · 0 libraries · 0 dependency edges from 0 source files\n/);
+    writeTree(cwd, { "package.json": '{"dependencies":{"left-pad":"1.3.0"}}', "src/cart/add.js": 'import "../money/sum.js";\n' });
+    assert.match(await phd("index"), /\n {4}3 files · .*\n {4}1 feature · 1 library · 1 dependency edge from 1 source file\n/);
+    writeTranscript(box.claudeDir, { cwd, count: 1 });
+    assert.match(await phd("sync", "--no-files"), / total · 1 turn\n/);
+    assert.match(await phd("pull", "--list"), / · 1 turn · main/);
+  } finally { await own.close(); }
 });
 
 test("the package and the Claude Code plugin name the same version", () => {

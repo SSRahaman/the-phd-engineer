@@ -122,6 +122,7 @@ async function main() {
                                       use that account in this folder, and change nothing else on this computer
     phd git account --all             the same for every service of a master folder, or every app of a bench
     phd sync [--all] [--session <id>] upload Claude Code transcripts + the .claude files report
+                                      (--session: one of them, to the project of the folder it ran in)
     phd pull [<session id>] [--list [--all]] [--force]
                                       continue a session from another machine here (then: claude --resume <id>);
                                       the paths inside the transcript stay that machine's   (alias: phd resume)
