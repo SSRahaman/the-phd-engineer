@@ -8,12 +8,13 @@ What somebody sends is stored whole and as it was meant, or it is refused with a
 | `olderThanDays: "a year"` deleted every unused picture at once, because it was read as 0 | “olderThanDays must be a whole number from 0 to 3,650. Nothing was deleted.” |
 | An access key with `scope: "readonly"` could write | “scope must be one of: read, write, admin. Nothing was saved.” |
 | Claude sent a card with `description`, and the card came without a text | “`phd_add_card` does not know `description`. It takes projectId, title, body, … Nothing was done.” |
-| A rule for the app `Shop`, in a bench that has `shop`, was stored where no page and no session shows it | “"Shop" is no app of this project. Nothing was saved. It has frappe, shop. …” |
+| A rule for the app `Shop`, in a bench that has `shop`, was stored where no page and no session shows it | “The app "Shop" is not in this project. Nothing was saved. It has frappe, shop. …” |
 
 ## The answer
 
 - **413** when something is too long or too many, **400** for a wrong value. Never 401 or 403: after a 401 `phd` throws away its copies, and after a 403 it stops the documentation sync.
-- The sentence names the field as a page calls it, how long it is and how long it may be, and what became of it: “Nothing was saved.”, “Nothing was deleted.”, “The card was not moved.”
+- A sentence that a person can meet on a page begins with a capital letter and ends with a full stop: only then the page shows it (`failure` in `src/components/board/api.ts`). One that only a program can cause begins with the name of the field.
+- It names the field as a page calls it, how long it is and how long it may be, and what became of it: “Nothing was saved.”, “Nothing was deleted.”, “The card was not moved.”
 - It has less than 300 characters, because `phd` shows no more. It never repeats the wrong value, only a name that has the form of an app or a field.
 - It comes before anything is written. Half a change is worse than none.
 

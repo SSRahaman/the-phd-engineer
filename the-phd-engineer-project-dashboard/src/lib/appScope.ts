@@ -60,9 +60,9 @@ export async function wrongApp(id: string | null, app: string | null | undefined
   const apps = await knownApps(id);
   if (apps.includes(name) || apps.length >= MOST_APPS) return null;
   const known = apps.slice(0, NAMED).join(", ") + (apps.length > NAMED ? ` and ${apps.length - NAMED} more` : "");
-  if (apps.length) return fail(`"${name}" is no app of ${of}. Nothing was saved. It has ${known}. Is the app new? Then run \`phd index\` in its bench first.`);
+  if (apps.length) return fail(`The app "${name}" is not in ${of}. Nothing was saved. It has ${known}. Is the app new? Then run \`phd index\` in its bench first.`);
   const project = await (await getStore()).getProjectInfo(id);
-  return project?.framework && !hasFramework(project.framework, "frappe") ? fail(`"${name}" is no app of ${of}, which has no apps. Leave the app out. Nothing was saved.`) : null;
+  return project?.framework && !hasFramework(project.framework, "frappe") ? fail(`The app "${name}" is not in ${of}, because it has no apps. Leave the app out. Nothing was saved.`) : null;
 }
 
 /** The entries of one place, as a page lists and edits them. `order` puts them in one row when they carry two names. */

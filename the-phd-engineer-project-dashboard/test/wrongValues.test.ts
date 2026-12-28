@@ -123,15 +123,15 @@ const REFUSED: [what: string, method: string, route: string, id: string, body: u
     ["projects/[id]/memory", "POST", { content: "A fact" }], ["projects/[id]/roadmap", "POST", { title: "Later" }], ["projects/[id]/sop", "POST", { text: "Test it" }],
     ["projects/[id]/docs", "POST", { title: "New", content: "Words" }], ["projects/[id]/notes", "POST", { title: "New", content: "Words" }], ["projects/[id]/template", "PUT", { before: "Begin" }],
   ] as const).flatMap(([route, method, body]) => [
-    [`an app that the bench does not have (${route})`, method, route, "bench", { ...body, app: "Shop" }, /^"Shop" is no app of this project\. Nothing was saved\. It has frappe, shop\./],
-    [`an app in a project without apps (${route})`, method, route, "site", { ...body, app: "shop" }, /which has no apps\. Leave the app out\. Nothing was saved\.$/],
+    [`an app that the bench does not have (${route})`, method, route, "bench", { ...body, app: "Shop" }, /^The app "Shop" is not in this project\. Nothing was saved\. It has frappe, shop\./],
+    [`an app in a project without apps (${route})`, method, route, "site", { ...body, app: "shop" }, /because it has no apps\. Leave the app out\. Nothing was saved\.$/],
   ] as [string, string, string, string, unknown, RegExp][]),
-  ["an app that the bench does not have", "POST", "cards", "none", { projectId: "BENCH", title: "New", app: "Shop" }, /^"Shop" is no app of this project\./],
-  ["an app that the bench does not have", "PATCH", "cards/[id]", "card", { app: "Shop" }, /^"Shop" is no app of this project\./],
-  ["an app that the bench does not have", "PUT", "projects/[id]/features", "bench", { docs: { till: { purpose: "Counts" } } }, /^"Shop" is no app of this project\./, "?app=Shop"],
-  ["an app that the bench does not have", "POST", "projects/[id]/assets", "bench", "bytes", /^"Shop" is no app of this project\./, "?name=a.png&app=Shop"],
-  ["an app that the bench does not have", "POST", "projects/[id]/connections", "bench", { app: "Shop", connectedId: "SITE" }, /^"Shop" is no app of this project\./],
-  ["an app at the other end that is not there", "POST", "projects/[id]/connections", "bench", { app: "shop", connectedId: "SITE", connectedApp: "till" }, /^"till" is no app of Site, which has no apps\./],
+  ["an app that the bench does not have", "POST", "cards", "none", { projectId: "BENCH", title: "New", app: "Shop" }, /^The app "Shop" is not in this project\./],
+  ["an app that the bench does not have", "PATCH", "cards/[id]", "card", { app: "Shop" }, /^The app "Shop" is not in this project\./],
+  ["an app that the bench does not have", "PUT", "projects/[id]/features", "bench", { docs: { till: { purpose: "Counts" } } }, /^The app "Shop" is not in this project\./, "?app=Shop"],
+  ["an app that the bench does not have", "POST", "projects/[id]/assets", "bench", "bytes", /^The app "Shop" is not in this project\./, "?name=a.png&app=Shop"],
+  ["an app that the bench does not have", "POST", "projects/[id]/connections", "bench", { app: "Shop", connectedId: "SITE" }, /^The app "Shop" is not in this project\./],
+  ["an app at the other end that is not there", "POST", "projects/[id]/connections", "bench", { app: "shop", connectedId: "SITE", connectedApp: "till" }, /^The app "till" is not in Site, because it has no apps\./],
   ["a name that no app can have", "POST", "projects/[id]/memory", "bench", { content: "A fact", app: "my-shop" }, /letters, digits and _ only.*Nothing was saved\.$/],
 ];
 /** The body with the ids that `before` made. */
