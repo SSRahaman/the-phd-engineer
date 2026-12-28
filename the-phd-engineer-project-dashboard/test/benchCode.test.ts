@@ -1,6 +1,6 @@
 /** What Code shows of a bench that has no app of one's own yet: its index is there and holds nothing (#card1659). */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -44,6 +44,7 @@ test("a very large project says on each list of the index what is not in it (#ca
     assert.equal(says(sub, {}), undefined, `${sub} of a project that is whole`);
   }
   assert.equal(says("git"), undefined, "Git has a report of its own");
+  assert.match(readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8"), /^\.hint, \.field-hint \{[^}]*overflow-wrap: break-word;/m, "a long path stays inside the page of a phone");
 });
 
 test("a bench with stock apps only says what to do next, and never to run phd index once more", () => {

@@ -210,7 +210,8 @@ code, kbd, pre, samp { font-family: var(--font-mono); }
 
 .field { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .label, .field-label { font-size: var(--text-sm); font-weight: 500; color: var(--ink); }
-.hint, .field-hint { max-width: var(--reading-max); font-size: var(--text-xs); color: var(--muted); }
+/* A path is one long word: on a phone it pushed the whole page to the side. */
+.hint, .field-hint { max-width: var(--reading-max); font-size: var(--text-xs); color: var(--muted); overflow-wrap: break-word; }
 .error-text, .field-error { font-size: var(--text-xs); color: var(--danger); }
 /*
   >>> RULE (the house rule stays): inputs are BORDERLESS on --sunken and LIFT to --surface on
