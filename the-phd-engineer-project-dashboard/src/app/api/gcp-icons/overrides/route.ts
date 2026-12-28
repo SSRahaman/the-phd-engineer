@@ -39,7 +39,7 @@ export async function GET() {
 export async function POST(req: Request) {
   const denied = await guard(req) ?? wrongQuery(req, "code"); if (denied) return denied;
   const code = new URL(req.url).searchParams.get("code") || "";
-  if (!GCP_ICON_CODES.has(code)) return fail(`unknown icon code "${code}" — icons can be re-skinned, not renamed or added`);
+  if (!GCP_ICON_CODES.has(code)) return fail("There is no icon with this code. An icon can get other artwork, and no new code. Nothing was saved.");
   const buf = Buffer.from(await req.arrayBuffer());
   if (buf.length === 0) return fail("The file is empty.");
   if (buf.length > MAX_SVG_BYTES) return fail(SVG_TOO_LARGE, 413);
