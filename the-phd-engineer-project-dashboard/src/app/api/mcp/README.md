@@ -68,9 +68,11 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
   as before. Every write tool either says `adds` in `tools.ts` or stands in the list in
   `test/mcpOnce.test.ts`. The dev page `Claude calls.md` has the whole behaviour.
 - **A move or an edit names what it started from** (`edits.ts`): `from` for a move, `bodyVersion` for a
-  card's description, `textVersion` for an SOP step or a project's texts. If that is not how things are now, nothing is
-  written and the answer says how they are. The tool looks first, and the route compares once more as
-  it writes, because someone can write in between.
+  card's description, `textVersion` for an SOP step, a project's texts, a cheatsheet, the work prompt or the notes
+  on a cloud product. If that is not how things are now, nothing is written and the answer says how they are. The
+  tool looks first, and the route compares once more as it writes, because someone can write in between. An empty
+  place, or the words that are there already, ask for no version. A new tool that replaces a text goes through
+  `replaceText()`, and the tool that reads the text gives its version.
 - **A refusal of the whole request carries the id of the call** (`refused` in `lib/mcp/rpc.ts`). A
   computer that is marked offline gets 403 with a JSON-RPC error: `phd mcp` hands it to Claude Code as
   it is, and an answer without the id reaches no call. Only a 401 points to the sign-in.
@@ -108,10 +110,13 @@ What `2025-11-25` asks, and where it is answered (each row is pinned in `test/mc
 | A tool with no parameters says `{ "type": "object", "additionalProperties": false }` | `schema()` writes `additionalProperties: false` on every tool |
 | JSON Schema 2020-12 is the dialect when a schema names none | the schemas name none and use nine keywords that read the same in every dialect: `type`, `description`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `maxLength`, `maxItems` |
 | Wrong or missing arguments are a tool result with `isError: true`, not a protocol error | `need()` throws `ToolError`; the test calls every tool that has a required argument with nothing, and with the wrong kind of value |
-| A name that the schema does not have is refused | `argumentsOf()` in `rpc.ts`, for every tool in one place: "`phd_add_card` does not know `description`. It takes projectId, title, body, …. Nothing was done." The card came without its text before (#card1797). `null` counts as left out |
+| A name that the schema does not have is refused | `argumentsOf()` in `rpc.ts`, for every tool in one place: "`phd_add_card` does not know `description`. It takes projectId, title, body, …. Nothing was done." The card came without its text before (#card1797). The sentence repeats only what has the form of a name, and 60 characters of it |
+| `null` is a field that is left out | In the same place, at every depth. `purpose: null` beside new use cases took the purpose of a feature away before. An empty text is what takes one away |
+| A text that is kept is stored as it was sent | `needText()` and `optText()` in `rpc.ts`: four blanks at the beginning make the first line of Markdown code, and they were lost before. `need()` and `opt()` are for names, titles and ids, and trim them. Blanks alone are nothing in all four |
+| A field with fixed words takes them with blanks around them | In the same place: "high " is "high" |
 | A field that the schema calls a text takes a whole number too | In the same place: 19 is stored as "19". A list, an object, true or 3.1 is said back with the name of the field, because 3.10 arrives as 3.1 (#card1720). A number and a switch may stand in quotes |
-| A field that the schema calls a list takes only a list | In the same place, with every entry: `` `tags` must be a list, like ["one", "two"]. `` `phd_tag_asset` with `tags: "logo"`, or without `tags`, took all tags off the picture before. `kinds` of `phd_search` takes one text with commas too, because its words are fixed |
-| A limit that the schema names is the one of the route | `s.text()` and `s.list()` write `maxLength` and `maxItems`. The route refuses, with its own sentence, and `test/mcpArguments.test.ts` compares both. The dev page `Long texts and wrong values.md` has the whole behaviour |
+| A field that the schema calls a list takes only a list | In the same place, with every entry: `` `tags` must be a list, like ["one", "two"]. Nothing was done. `` `phd_tag_asset` with `tags: "logo"`, or without `tags`, took all tags off the picture before. `kinds` of `phd_search` takes one text with commas too, because its words are fixed |
+| A limit that the schema names is the one of the route | `s.text()` and `s.list()` write `maxLength` and `maxItems`. The route refuses, with its own sentence. `test/mcpArguments.test.ts` compares both, and sends a very long text in every other field: a limit that only the route knows fails there. The dev page `Long texts and wrong values.md` has the whole behaviour |
 
 - **Why `initialize` is let through whatever the header says:** the header carries the revision
   that was agreed, and at `initialize` nothing is agreed yet. A client that puts its own newest

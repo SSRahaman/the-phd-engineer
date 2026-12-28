@@ -64,12 +64,12 @@ export function callerWith(raw: string) {
 
 function read(text: string) { try { return JSON.parse(text); } catch { return null; } }
 
-type Route = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
-/** What a person at the dashboard does: a PATCH from its own page, through the route that page calls. Refused = the test stops, unless it asks for that status. */
+type Route = (req: Request, ctx: { params: Promise<{ id: string; code: string }> }) => Promise<Response>;
+/** What a person at the dashboard does: a save from its own page, through the route that page calls. Refused = the test stops, unless it asks for that status. */
 export async function person(route: Route, id: string, body: Record<string, unknown>, status = 200) {
   const res = await route(new Request("http://127.0.0.1:4400/api/x/" + id, {
     method: "PATCH", headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify(body),
-  }), { params: Promise.resolve({ id }) });
+  }), { params: Promise.resolve({ id, code: id }) });
   const data = await res.json();
   assert.equal(res.status, status, JSON.stringify(data));
   return data;

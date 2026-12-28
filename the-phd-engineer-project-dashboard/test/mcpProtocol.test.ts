@@ -299,18 +299,18 @@ test("a tool called with nothing, or with the wrong kind of value, is a result t
   // a field that is needed and is the only one left out: this one took every tag off the picture (#card1720)
   for (const more of [{}, { tags: null }]) {
     const { result } = (await handleMessage(rpc("tools/call", { name: "phd_tag_asset", arguments: { assetId: "a1", ...more } }), deps))! as { result: { isError?: boolean; content: { text: string }[] } };
-    assert.deepEqual([result.isError, result.content[0].text], [true, '`tags` must be the full list of tags, like ["one", "two"]. An empty list takes them all off.']);
+    assert.deepEqual([result.isError, result.content[0].text], [true, '`tags` must be the full list of tags, like ["one", "two"]. An empty list takes them all off. Nothing was done.']);
   }
   // a list for any text of any tool is said back with its name, before the tool runs (#card1720)
   for (const t of tools) for (const [key, { type }] of Object.entries((t.inputSchema as { properties: Record<string, { type: string }> }).properties)) if (type === "string") {
     const { result } = (await handleMessage(rpc("tools/call", { name: t.name, arguments: { [key]: ["a"] } }), deps))! as { result: { isError?: boolean; content: { text: string }[] } };
-    assert.deepEqual([result.isError, result.content[0].text], [true, `\`${key}\` must be a text, in quotes.`], t.name);
+    assert.deepEqual([result.isError, result.content[0].text], [true, `\`${key}\` must be a text, in quotes. Nothing was done.`], t.name);
   }
   // and so is a text for any list. The names that can stand in it are fixed for `kinds` of phd_search: one text with commas works there.
   const listed: string[] = [];
   for (const t of tools) for (const [key, prop] of Object.entries((t.inputSchema as { properties: Record<string, { type: string; items?: { enum?: string[]; properties?: object } }> }).properties)) if (prop.type === "array" && !prop.items?.enum) {
     const { result } = (await handleMessage(rpc("tools/call", { name: t.name, arguments: { [key]: "bug" } }), deps))! as { result: { isError?: boolean; content: { text: string }[] } };
-    listed.push(`${t.name}: ${result.isError ? result.content[0].text : "taken"}`);
+    listed.push(`${t.name}: ${result.isError ? result.content[0].text.replace(/ Nothing was done\.$/, "") : "taken"}`);
   }
   assert.deepEqual(listed, [
     'phd_add_card: `tags` must be a list, like ["one", "two"].', 'phd_update_card: `tags` must be a list, like ["one", "two"].', 'phd_tag_asset: `tags` must be a list, like ["one", "two"].',

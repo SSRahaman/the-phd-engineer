@@ -277,7 +277,7 @@ test("a number where a text belongs is stored as that text, and what cannot be o
   // 3.10 reaches the server as 3.1, so a number with a point is no text that can be trusted.
   for (const odd of [["19"], { major: 19 }, true, 3.1]) {
     const said = await tool("phd_set_cheatsheet", { ...sheet, version: odd });
-    assert.deepEqual([said.isError, said.text, await version()], [true, "`version` must be a text, in quotes.", undefined]);
+    assert.deepEqual([said.isError, said.text, await version()], [true, "`version` must be a text, in quotes. Nothing was done.", undefined]);
   }
   assert.equal((await tool("phd_set_cheatsheet", { ...sheet, version: 19 })).isError, false);
   assert.equal(await version(), "19");
@@ -291,7 +291,7 @@ test("a text where a list belongs is said back, and the list that is there stays
   const tags = async () => (await now()).tags;
   for (const wrong of ["bug", "", { a: 1 }, 7, true]) {
     const said = await tool("phd_update_card", { card: cardRef, title: "Not stored", tags: wrong });
-    assert.deepEqual([said.isError, said.text, await tags()], [true, '`tags` must be a list, like ["one", "two"].', before], JSON.stringify(wrong));
+    assert.deepEqual([said.isError, said.text, await tags()], [true, '`tags` must be a list, like ["one", "two"]. Nothing was done.', before], JSON.stringify(wrong));
   }
   assert.equal((await now()).title, card.title);
   // null is a field that is left out, as before, and a list is a list

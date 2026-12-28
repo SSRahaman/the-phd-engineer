@@ -22,7 +22,8 @@ function noProject(e: unknown): Response {
  * `?requirement=…` (or `?card=#card12`) returns the COMPOSED three-part prompt with §2
  * filled in — that's what Claude should pull when it picks up a card (a task, a bug or a
  * rework request), so a terse ticket still carries the project's full standard.
- * `?format=md` returns it as plain markdown, ready to paste.
+ * `?format=md` returns it as plain markdown, ready to paste. Without it, the two parts come beside the prompt,
+ * with what is saved of them, because an edit names the text it began from.
  */
 export async function GET(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
@@ -47,9 +48,9 @@ export async function GET(req: Request, ctx: Ctx) {
     }
 
     if (requirement || url.searchParams.get("compose") === "1") {
-      const md = await composePrompt(id, requirement, url.searchParams.get("app"));
+      const t = await getTemplate(id, url.searchParams.get("app")), md = await composePrompt(id, requirement, t.app, t);
       if (url.searchParams.get("format") === "md") return new Response(md, { headers: { "content-type": "text/markdown; charset=utf-8" } });
-      return json({ prompt: md });
+      return json({ prompt: md, before: t.before, after: t.after, beforeSaved: t.beforeSaved, afterSaved: t.afterSaved });
     }
 
     const t = await getTemplate(id, url.searchParams.get("app"));

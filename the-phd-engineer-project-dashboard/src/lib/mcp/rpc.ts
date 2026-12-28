@@ -401,20 +401,19 @@ const listOf = ({ properties }: { properties?: object }) => (properties ? ` of {
 /**
  * A value as the schema says it, or a sentence that says what is wrong with it. `at` names its place: "files[2].kind".
  * A model writes 19 for the version "19" and "20" for a limit, and both can only mean one thing. A list is no text, and neither is a
- * number with a point: 3.10 reaches us as 3.1.
+ * number with a point: 3.10 reaches us as 3.1. A known word may have blanks around it.
  *
  * >>> WHY all of it is said back: each was dropped without a word, and the answer was "ok". `tags: "logo"` took all tags off a picture
  * (#card1720), `priority: "critical"` cleared the one that was there, and a card with `description` came without its text (#card1797).
  * >>> WHY one text with commas passes where the schema names the words (`kinds` of phd_search): it says the same there, and works.
  */
 function fitted(prop: Prop, value: unknown, at: string): unknown {
-  if (value == null) return value;
-  const no = (must: string) => new ToolError(`\`${at}\` must be ${must}.`);
+  const no = (must: string) => new ToolError(`\`${at}\` must be ${must}. Nothing was done.`);
   if (prop.type === "string") {
     if (typeof value !== "string" && !Number.isSafeInteger(value)) throw no("a text, in quotes");
     const text = String(value), known = prop.enum as string[] | undefined;
-    if (known && text && !known.includes(text)) throw no(`one of: ${known.join(", ")}`);
-    return text;
+    if (known && text && !known.includes(text.trim())) throw no(`one of: ${known.join(", ")}`);
+    return known ? text.trim() : text;
   }
   if (prop.type === "number" || prop.type === "boolean") {
     if (typeof value === "string" && !value.trim()) return undefined;
@@ -430,16 +429,25 @@ function fitted(prop: Prop, value: unknown, at: string): unknown {
   }
   if (typeof value !== "object" || Array.isArray(value)) throw no(`an object${prop.properties ? ` with ${Object.keys(prop.properties).join(", ")}` : ""}`);
   const missing = ((prop.required ?? []) as string[]).filter((key) => (value as Record<string, unknown>)[key] == null);
-  if (missing.length) throw new ToolError(`\`${at}\` needs ${missing.map((key) => `\`${key}\``).join(" and ")}.`);
+  if (missing.length) throw new ToolError(`\`${at}\` needs ${missing.map((key) => `\`${key}\``).join(" and ")}. Nothing was done.`);
   return fields(prop, value as Record<string, unknown>, `\`${at}\``, `${at}.`);
 }
 
-/** The fields of an object, each as the schema says it. `whose` takes them, and `before` stands before their names. */
+/** A name that somebody sent, for a sentence. A text in its place is not repeated, and a long one is cut. */
+const nameOf = (key: string): string | undefined => (/^[\w.-]+$/.test(key) ? (key.length > 60 ? `${key.slice(0, 60)}…` : key) : undefined);
+
+/**
+ * The fields of an object, each as the schema says it. `whose` takes them, and `before` stands before their names.
+ * >>> RULE: null counts as left out, at every depth. A route may read it as "take this away", and `purpose: null` beside new use cases
+ * took the purpose of a feature with it (#card1797).
+ */
 function fields({ properties, additionalProperties }: Prop, given: Record<string, unknown>, whose: string, before = ""): Record<string, unknown> {
   const named = (properties ?? {}) as Record<string, Prop>, others = additionalProperties as Prop | undefined;
-  const strange = others ? [] : Object.keys(given).filter((key) => !Object.hasOwn(named, key) && given[key] != null);
-  if (strange.length) throw new ToolError(`${whose} does not know ${strange.map((key) => `\`${key}\``).join(", ")}. It takes ${Object.keys(named).join(", ")}. Nothing was done.`);
-  return Object.fromEntries(Object.entries(given).map(([key, value]) => [key, fitted(named[key] ?? others ?? {}, value, before + key)]));
+  const sent = Object.entries(given).filter(([, value]) => value != null), strange = others ? [] : sent.filter(([key]) => !Object.hasOwn(named, key));
+  const names = strange.flatMap(([key]) => nameOf(key) ?? []).slice(0, 3).map((name) => `\`${name}\``).join(", ");
+  if (strange.length) throw new ToolError(`${whose} does not know ${names || "one of the names"}. It takes ${Object.keys(named).join(", ")}. Nothing was done.`);
+  // `hasOwn`, because a feature can be called "constructor".
+  return Object.fromEntries(sent.map(([key, value]) => (Object.hasOwn(named, key) ? [key, fitted(named[key], value, before + key)] : [key, fitted(others ?? {}, value, before + (nameOf(key) ?? "…"))])));
 }
 
 /** What a tool is called with. One that takes nothing is not asked: some clients send it a field of their own. */
@@ -449,17 +457,23 @@ const argumentsOf = ({ name, inputSchema }: McpTool, given: Record<string, unkno
 /** Read a required string argument, or fail in words the model can act on. */
 export function need(args: Record<string, unknown>, key: string): string {
   const v = args[key];
-  if (typeof v !== "string" || !v.trim()) throw new ToolError(`"${key}" is required`);
+  if (typeof v !== "string" || !v.trim()) throw new ToolError(`"${key}" is required. Nothing was done.`);
   return v.trim();
 }
 export function opt(args: Record<string, unknown>, key: string): string | undefined {
   const v = args[key];
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
 }
+/**
+ * The same two for a text that is kept, and not for a name or an id.
+ * >>> RULE: as it was sent. Four blanks at the beginning make the first line of Markdown code, and it was stored without them (#card1797).
+ */
+export const needText = (args: Record<string, unknown>, key: string): string => { need(args, key); return args[key] as string; };
+export const optText = (args: Record<string, unknown>, key: string): string | undefined => (opt(args, key) ? (args[key] as string) : undefined);
 /** A number that counts something, so it is whole and not below zero. */
 export function whole(args: Record<string, unknown>, key: string): number | undefined {
   const v = args[key];
   if (v == null) return undefined;
-  if (!Number.isSafeInteger(v) || (v as number) < 0) throw new ToolError(`\`${key}\` must be a whole number.`);
+  if (!Number.isSafeInteger(v) || (v as number) < 0) throw new ToolError(`\`${key}\` must be a whole number. Nothing was done.`);
   return v as number;
 }

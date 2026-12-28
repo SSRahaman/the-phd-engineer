@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BACKENDS, dashboard, person } from "./claudeCalls";
+import { BACKENDS, dashboard, held, person } from "./claudeCalls";
 
 /*
   A move names the lane Claude saw the card in, and an edit the text it began with (src/app/api/mcp/edits.ts, #card1409).
@@ -12,7 +12,12 @@ import { BACKENDS, dashboard, person } from "./claudeCalls";
 const { PATCH: patchCard } = await import("../src/app/api/cards/[id]/route");
 const { PATCH: patchSop } = await import("../src/app/api/sop/[id]/route");
 const { PATCH: patchProject } = await import("../src/app/api/projects/[id]/route");
+const { POST: saveCheatsheet } = await import("../src/app/api/projects/[id]/cheatsheets/route");
+const { PUT: savePrompt } = await import("../src/app/api/projects/[id]/template/route");
+const { PUT: saveNotes } = await import("../src/app/api/resources/[code]/route");
 const { buildTools } = await import("../src/app/api/mcp/tools");
+const { getDoc } = await import("../src/lib/resources");
+const { getTemplate } = await import("../src/lib/promptTemplate");
 
 type Store = Awaited<ReturnType<typeof dashboard>>["store"];
 /** Somebody else is quicker by a moment: `first` runs once, just before the store does `method`. */
@@ -20,6 +25,16 @@ function before(store: Store, method: "moveCard" | "updateCard" | "updateSopStep
   const s = store as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   const real = s[method].bind(store);
   s[method] = async (...args) => { s[method] = real; await first(); return real(...args); };
+}
+
+/** Somebody saves in the moment after the tool has looked: `then` runs once, when `method` has read `what`. */
+function afterLook(of: object, method: "getCheatsheet" | "get", what: string, then: () => Promise<unknown>) {
+  const s = of as Record<string, (...args: unknown[]) => Promise<unknown>>, real = s[method];
+  s[method] = async (...args) => {
+    const found = await real.apply(of, args);
+    if (args.some((a) => String(a).includes(what))) { s[method] = real; await then(); }
+    return found;
+  };
 }
 
 for (const backend of BACKENDS) {
@@ -164,7 +179,7 @@ for (const backend of BACKENDS) {
   });
 
   test(`${backend}: an edit without a version is refused, except when no text can be lost`, async () => {
-    const { store, claude, card } = await withCard({ body: "Totals are off." });
+    const { store, project, claude, card } = await withCard({ body: "Totals are off." });
     const none = await claude("phd_update_card", { card: card.ref, title: "Other", body: "New" });
     assert.match(none.text, /^Nothing was saved\. Say in `bodyVersion` which text you began with\. .*\n\nTotals are off\.$/);
     assert.deepEqual([(await store.getCard(card.id))!.title, (await store.getCard(card.id))!.body], ["Round the totals", "Totals are off."], "nothing at all was saved");
@@ -177,6 +192,10 @@ for (const backend of BACKENDS) {
     // A description a person emptied counts as a text like any other.
     await person(patchCard, card.id, { body: "" });
     assert.match((await claude("phd_update_card", { ...edit, body: "Totals are off. Cause: rounding. Mended.", bodyVersion: again.data.bodyVersion })).text, /another one by now\. .*\n\n\(empty\)$/);
+    // Without a version Claude does not say that it knows a text, and an empty place has none to lose. The same in a project (#card1797).
+    assert.equal((await claude("phd_update_card", { card: card.ref, body: "Totals are right." })).failed, false);
+    assert.equal((await claude("phd_update_project", { projectId: project.id, setupGuide: "Open the till." })).failed, false);
+    assert.match((await claude("phd_update_project", { projectId: project.id, setupGuide: "Close it.", description: "Counts." })).text, /^Nothing was saved\. Say in `textVersion` which text you began with\. [^]*Open the till\./, "one of the two is not empty");
   });
 
   test(`${backend}: a person saves between Claude's look and the write`, async () => {
@@ -213,6 +232,82 @@ for (const backend of BACKENDS) {
     assert.match((await claude("phd_update_sop", { stepId: read.id, text: "Claude's rule.", textVersion: saved.data.textVersion })).text, /\n\nA person's rule\.$/);
     assert.equal(await text(), "A person's rule.");
     assert.equal((await claude("phd_update_sop", { stepId: "gone", text: "x", textVersion: "y" })).text, "SOP step not found");
+  });
+
+  test(`${backend}: a cheatsheet, a work prompt and the notes on a product that a person has just written are not replaced (#card1797)`, async () => {
+    const { store, project, claude } = await dashboard(backend), projectId = project.id, code = backend === "memory" ? "gcp:cloud_run" : "gcp:cloud_sql";
+    const above = (text: string) => /^textVersion "([0-9a-f]{12})" /.exec(text)?.[1];
+    /** What Claude calls, where it reads the version, how a person saves the same text, what is stored, and where the tool looks. */
+    const SETS = [
+      { tool: "phd_set_cheatsheet", what: "The cheatsheet", args: (content: string) => ({ projectId, library: "react", content }),
+        read: async () => (await claude("phd_list_cheatsheets", { projectId })).data[0]?.textVersion as string | undefined,
+        person: (content: string, was?: string) => person(saveCheatsheet, projectId, { library: "react", content, was }, 201),
+        now: async () => (await store.getCheatsheet(projectId, "react"))?.content, looks: [store, "getCheatsheet", "react"] },
+      { tool: "phd_set_work_prompt", what: "The work prompt", args: (after: string) => ({ projectId, after }),
+        read: async () => above((await claude("phd_work_prompt", { projectId, requirement: "Count the till" })).text),
+        person: (after: string, afterWas?: string) => person(savePrompt, projectId, { after, afterWas }),
+        now: async () => (await getTemplate(projectId)).afterSaved, looks: [null, "get", "prompt-templates/"] },
+      { tool: "phd_set_resource_doc", what: "The text of the notes", args: (markdown: string) => ({ code, markdown }),
+        read: async () => above((await claude("phd_resource_doc", { code })).text),
+        person: (markdown: string, was?: string) => person(saveNotes, code, { markdown, was }),
+        now: () => getDoc(code), looks: [null, "get", "gcp-docs/"] },
+    ] as const;
+    for (const { tool, what, args, read, person: save, now, looks } of SETS) {
+      const call = (text: string, textVersion?: string) => claude(tool, { ...args(text), textVersion });
+      assert.equal(await read(), undefined, `${tool}: nobody has written anything, so there is nothing to name`);
+      const first = await call("Count the till.");
+      assert.equal(first.failed, false, `${tool}: an empty place asks for nothing: ${first.text}`);
+      assert.match(first.data.textVersion, /^[0-9a-f]{12}$/, tool);
+      assert.equal(await read(), first.data.textVersion, `${tool}: the tool that reads and the one that writes name the same version`);
+
+      await save("Count the till twice.", "Count the till.");
+      const old = await call("Count the till at night.", first.data.textVersion);
+      assert.deepEqual([old.failed, await now()], [true, "Count the till twice."], tool);
+      const said = new RegExp(`^Nothing was saved\\. ${what} is another one by now\\. The present text is below, textVersion "([0-9a-f]{12})"\\. Put your change into it and send the call again with that version\\.\n\n[^]*Count the till twice\\.$`).exec(old.text);
+      assert.ok(said, old.text);
+      assert.equal(await read(), said[1], tool);
+
+      // A session that holds the older list of tools does not know the field. The answer names it, and is enough to go on.
+      const none = await call("Count the till at night.");
+      assert.deepEqual([none.failed, await now()], [true, "Count the till twice."], tool);
+      assert.match(none.text, /^Nothing was saved\. Say in `textVersion` which text you began with\. The present text is below, /);
+      assert.equal(/textVersion "([0-9a-f]{12})"/.exec(none.text)?.[1], said[1]);
+      const both = await call("Count the till twice, also at night.", said[1]);
+      assert.deepEqual([both.failed, await now()], [false, "Count the till twice, also at night."], both.text);
+
+      // The same call once more, and without a version: the words are there already. The answer of an edit is enough for the next one.
+      for (const version of [said[1], undefined]) assert.equal((await call("Count the till twice, also at night.", version)).failed, false, `${tool}: ${version}`);
+      assert.equal((await call("Count the till.", both.data.textVersion)).failed, false, tool);
+
+      // A person saves between the look and the write.
+      const last = await read();
+      afterLook(looks[0] ?? await (held.__phdStores as { objects: Promise<object> }).objects, looks[1], looks[2], () => save("The person was faster.", "Count the till."));
+      assert.match((await call("Claude's words.", last)).text, new RegExp(`^Nothing was saved\\. ${what} is another one by now\\. [^]*The person was faster\\.$`), tool);
+      assert.equal(await now(), "The person was faster.", tool);
+    }
+  });
+
+  test(`${backend}: a cheatsheet keeps the version of its library when Claude names none (#card1797)`, async () => {
+    const { store, project, claude } = await dashboard(backend), sheet = { projectId: project.id, library: "react" }, version = async () => (await store.getCheatsheet(project.id, "react"))!.version;
+    const made = (await claude("phd_set_cheatsheet", { ...sheet, content: "Hooks.", version: "19" })).data;
+    const next = (await claude("phd_set_cheatsheet", { ...sheet, content: "Hooks and refs.", textVersion: made.textVersion })).data;
+    assert.deepEqual([next.version, await version()], ["19", "19"]);
+    await claude("phd_set_cheatsheet", { ...sheet, content: "Hooks and refs.", version: "20" });
+    assert.equal(await version(), "20", "the same words for another version of the library");
+  });
+
+  test(`${backend}: each part of the work prompt that somebody has rewritten is kept, and a part that is still the standard text asks for nothing (#card1797)`, async () => {
+    const { project, claude } = await dashboard(backend), projectId = project.id, saved = async () => { const t = await getTemplate(projectId); return [t.beforeSaved, t.afterSaved]; };
+    await person(savePrompt, projectId, { before: "Ada: read the rules first." });
+    assert.equal((await claude("phd_set_work_prompt", { projectId, after: "Test it." })).failed, false, "nobody has rewritten that part");
+    // An empty text takes a part back to the standard one, so it takes somebody's words away like any other.
+    const none = await claude("phd_set_work_prompt", { projectId, before: "", after: "Test it twice." });
+    assert.deepEqual([none.failed, await saved()], [true, ["Ada: read the rules first.", "Test it."]], none.text);
+    assert.match(none.text, /\n\n## before\n\nAda: read the rules first\.\n\n## after\n\nTest it\.$/);
+    const textVersion = /textVersion "([0-9a-f]{12})"/.exec(none.text)![1];
+    assert.equal((await claude("phd_set_work_prompt", { projectId, before: "", after: "Test it twice.", textVersion })).failed, false);
+    assert.deepEqual(await saved(), ["", "Test it twice."]);
+    assert.match((await claude("phd_set_work_prompt", { projectId, after: "Test." })).text, /\n\n## before\n\n\(the standard text, as phd_work_prompt shows it\)\n\n## after\n\nTest it twice\.$/);
   });
 
   test(`${backend}: every answer that shows a card says which description that is`, async () => {
