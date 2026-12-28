@@ -74,7 +74,8 @@ The prompt hook sends what the person asked (`question` in `lib/hooks.mjs`, and 
 - **Pasted text** goes without the two lines around it, `<pasted_content id="…">` and its end. They are removed only when both are there with the same id.
 - **A question with a long paste** gives the words that the person wrote first, then the paste. Before 0.3.9 a long error in front of a question filled the entry, and the question was not in it.
 - **The whole prompt of a project** counts as the request in it, together with the words written around it. If nobody wrote a request, the entry says so.
-- **A command of Claude Code** (`/compact`, `/model opus`) is not logged and does not name a conversation. A question that begins with a path is none.
+- **`/name words`** is logged as it was typed. It starts a skill or a command of the project, and the words behind the name are the request. Before 0.3.9 none of them was in the log. Claude Code does not call the hook for its own commands, such as `/compact` and `/model` (tried with 2.1.357).
+- **A paste behind `/name`** has no lines around it. The entry keeps the first 2,000 characters there, so words below a long paste are cut off.
 
 The dashboard has the same rule in `src/lib/asked.ts`: for an older `phd`, and for the title of a conversation. `test/asked.test.ts` runs both on the same prompts, so change both. Everything that writes a whole prompt takes its part 2 from `requestPart` there: otherwise its request is not found.
 
@@ -82,11 +83,20 @@ The dashboard has the same rule in `src/lib/asked.ts`: for an older `phd`, and f
 
 ## What a stored conversation shows
 
-The raw transcript is stored whole. `parseChunk` in `src/lib/claude/transcript.ts` makes the readable turns out of it: what the person said and what Claude answered.
+The raw transcript is stored whole. `parseChunk` in `src/lib/claude/transcript.ts` makes the readable turns out of it: what the person said and what Claude answered. A person says things in more ways than in a plain message (#card1800). The forms are those of Claude Code 2.1.357:
 
-- **A message that was sent while Claude worked** is no `user` line. Claude Code writes it as an `attachment` of the type `queued_command`, at the place where it handed the message over. With `origin.kind` = `human` it is a turn of the person. The report of a helper (`peer`) and the end of a background task are none.
-- **Conversations stored before 28 December 2026** lack those messages in the readable view (#card1800). Nothing is lost: the raw copy has them, and `phd pull` brings it back.
+| What the person did | How Claude Code writes it | What the conversation shows |
+| --- | --- | --- |
+| Sent a message while Claude worked | An `attachment` of the type `queued_command` with `origin.kind` = `human` | The message, at the place where Claude got it |
+| Answered questions of Claude | `questions` and `answers` in `toolUseResult`, beside a `tool_result` | Each question, then `→` and the answer, and a note if there is one |
+| Refused a step and said why | A `tool_result` with "… the user said:" and the words | The words |
+| Started a skill: `/till the harbour` | `<command-name>` and `<command-args>` | `/till the harbour` |
+| Ran a command: `! ls` | `<bash-input>`, and the output in a line of its own | `! ls`, without the output |
+
+- **Left out:** the report of a helper (`origin.kind` = `peer`), the end of a background task, reminders, and the output of tools.
 - **Pasted text** is shown without the two lines around it.
+- **The title** is the first message that says what the conversation is about. `/compact`, `! ls`, a skill without words behind it, a reply and a whole prompt without a request name none.
+- **Conversations stored before agent 0.3.9** (28 December 2026) lack such messages in the readable view. Nothing is lost: the raw copy has them, and `phd pull` brings it back.
 
 ## Diagnose a gap
 

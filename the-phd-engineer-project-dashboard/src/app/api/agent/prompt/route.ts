@@ -1,5 +1,5 @@
 import { caller, fail, json, personOf, readJson, withBody } from "@/lib/api";
-import { askedIn, isCommand, NOTHING_ASKED } from "@/lib/asked";
+import { askedIn, NOTHING_ASKED } from "@/lib/asked";
 import { getStore } from "@/lib/store";
 import { briefedAs, promptDigest } from "@/lib/agentBriefing";
 import { touchDevice } from "@/lib/devices";
@@ -20,7 +20,8 @@ const LOGGED = 2000;
  * `app` is the bench app the session is in, so the digest carries the steps that app adds and names its
  * memory. Null: the project app counts, in the folder of the bench or where the project is that one app.
  * Up to 0.3.6 an agent leaves it out there, and before 0.3.3 in any app. Without it no app is named (#card1658).
- * Slash commands (`/compact`, `/clear`, …) are instructions to the tool, not requests — not logged.
+ * `/name words` is logged like any other question: it starts a skill or a command of the project, with the request behind its name.
+ * Claude Code's own commands (`/compact`, `/model`) never get here. It does not call the hook for them (tried with 2.1.357, #card1799).
  */
 export async function POST(req: Request) {
   const p = await caller(req);
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
     // not fail because of the bookkeeping around it. The next prompt tries the hold again.
     const held = sessionId ? await claimSession(sessionId, p).then(() => true, () => false) : false;
     const prompt = (typeof body.prompt === "string" ? body.prompt : "").trim();
-    if (prompt && !isCommand(prompt)) {
+    if (prompt) {
       const words = (askedIn(prompt, LOGGED) || NOTHING_ASKED).trim(), text = `${storable(words, LOGGED)}${words.length > LOGGED ? "…" : ""}`;
       await (await getStore()).addLog({ projectId, actor: "you", personId: personOf(req), action: `Asked Claude: ${text}`, sessionId: held ? sessionId : null }).catch(() => {});
     }

@@ -11,8 +11,8 @@
 
 /** Claude Code puts a pasted text between two lines of its own. */
 const PASTE_MARK = /^<(\/?)pasted_content id="([^"\n]*)">(?:\n|$)/gm;
-/** The first line of a project's whole prompt, and the line of its part 2 (the second form is from before 0.3.9). */
-const WHOLE_PROMPT = /^# .*standing prompt[ \t]*$/im;
+/** The first line of a project's whole prompt, also behind a command (`/name # …`), and the line of its part 2 (the second form is from before 0.3.9). */
+const WHOLE_PROMPT = /^(\/[\w:.-]+[ \t]+)?# .*standing prompt[ \t]*$/im;
 const PART_2 = /^_____\n## 2(?:\. Request| — Requirements \/ Query \/ Fix)\n/m;
 const LEFT_EMPTY = /^_\((?:describe the request, or paste a card|nothing specified yet)\)_$/;
 /** For the log, in place of words: a whole prompt was sent, and nobody had written a request in it. */
@@ -44,7 +44,7 @@ function requestIn(text) {
   // A request can hold such a border itself: the one in front of part 3 is the end, if part 3 still has its heading.
   const end = [rest.indexOf("\n_____\n## 3 "), rest.indexOf("\n_____\n")].find((i) => i >= 0) ?? rest.length;
   const request = rest.slice(0, end).trim();
-  return { before: text.slice(0, first.index).trim(), request: LEFT_EMPTY.test(request) ? "" : request };
+  return { before: text.slice(0, first.index + (first[1]?.length ?? 0)).trim(), request: LEFT_EMPTY.test(request) ? "" : request };
 }
 
 /**

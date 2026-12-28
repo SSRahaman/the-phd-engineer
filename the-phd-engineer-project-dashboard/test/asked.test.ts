@@ -45,6 +45,8 @@ const CASES: [string, string, string][] = [
   ["no request in it", paste("1", whole("")), ""],
   ["no request in it, and words below", `${paste("1", whole(""))}\nFix the login`, "Fix the login"],
   ["no request in it, and nobody can tell what follows", whole(""), whole("")],
+  ["the whole prompt behind a command, where nothing marks a paste", `/till ${whole("Count the harbour")}`, "/till\n\nCount the harbour"],
+  ["words behind a command", "/till Count the harbour", "/till Count the harbour"],
   ["words about the prompt", "What does the standing prompt do?\n_____\n## 2. Request\nIs that part needed?", "What does the standing prompt do?\n_____\n## 2. Request\nIs that part needed?"],
   ["a mark without its partner", 'the line\n<pasted_content id="1">\nstands there alone', 'the line\n<pasted_content id="1">\nstands there alone'],
   ["a mark inside a paste", paste("1", `<pasted_content id="2">\nwords`), '<pasted_content id="2">\nwords'],
@@ -90,7 +92,7 @@ test("the log shows the request also when an older phd sends the first 8,000 cha
   assert.equal(await log(whole("x".repeat(3000))), `Asked Claude: ${"x".repeat(2000)}…`);
   assert.equal(await log(paste("1", "/work/shop/a.txt")), "Asked Claude: /work/shop/a.txt", "a pasted path is not a command");
   assert.equal(await log("/work/shop/a.txt is empty. Why?"), "Asked Claude: /work/shop/a.txt is empty. Why?");
-  for (const command of ["/compact", "/model opus", "/shop:deploy now"]) assert.equal(await log(command), "Asked Claude: /work/shop/a.txt is empty. Why?", `${command} is not logged`);
+  for (const request of ["/shop:till count the harbour", "/ship"]) assert.equal(await log(request), `Asked Claude: ${request}`, "what starts a skill is a request");
 });
 
 test("a conversation is called by what was asked, and shows no marks", () => {

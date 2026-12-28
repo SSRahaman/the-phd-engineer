@@ -150,14 +150,12 @@ test("UserPromptSubmit: the log gets what the person typed, not the notices and 
   assert.deepEqual(await logged(paste("1", whole("Add a Print button"))), ["Add a Print button"], "of a project's whole prompt it is the request in it");
   assert.deepEqual(await logged(paste("1", whole("_(describe the request, or paste a card)_"))), ["(the whole prompt of the project, with nothing under 2. Request)"]);
   assert.deepEqual(await logged("   "), [], "blanks are no question");
-  // the dashboard takes words that begin with "/" for a command, and keeps none of those
-  assert.deepEqual(await logged(paste("1", "/work/shop/a.txt")), [paste("1", "/work/shop/a.txt")], "a pasted path is not lost");
+  assert.deepEqual(await logged(`/till ${whole("Count the harbour")}`), ["/till\n\nCount the harbour"], "behind a command Claude Code puts no lines around a paste");
 
   for (const same of [
     "fix the rounding", "what is a <task-notification> for?", 'why is <pasted_content id="1"> in the log?', 'the line\n<pasted_content id="1">\nstands there alone',
+    "/till count the harbour", "/work/shop/a.txt is empty. Why?",
   ]) assert.deepEqual(await logged(same), [same]);
-  assert.deepEqual(await logged("/compact keep the card"), [], "a slash command is not a request");
-  assert.equal(fake.calls("/api/agent/prompt").at(-1).body.prompt, "/compact keep the card", "the dashboard decides that, as before");
 
   const many = '<pasted_content id="1">\n'.repeat(40_000);
   const { ms } = await hook("UserPromptSubmit", { prompt: many });

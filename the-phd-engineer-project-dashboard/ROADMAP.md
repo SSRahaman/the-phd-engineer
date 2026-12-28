@@ -72,8 +72,8 @@ end to end; anything only written is listed under **Not verified**.
   with every prompt; `.phd/SOP.md` imported by `CLAUDE.md`; card feedback delivered once.
 - Session sync from every computer, live; read on any device; name, star, search; continue on
   another computer with `phd pull`. A conversation goes to the project of the folder in which Claude
-  was started, or nowhere, and then the person reads why. It shows every message of the person, also
-  one that was sent while Claude worked. `phd pull <id>` brings only a session of the folder's project.
+  was started, or nowhere, and then the person reads why. It shows all that the person said:
+  also a message that was sent while Claude worked, an answer to its question and a reason for a no. `phd pull <id>` brings only a session of the folder's project.
 - **Activity** shows what a person asked Claude, in their own words. Of the project's whole prompt it
   is the request in it, and in front of a long pasted text it is what they wrote themselves.
 - `phd`, the device agent (`../the-phd-engineer`): login, setup, link, index, git, sync, pull,

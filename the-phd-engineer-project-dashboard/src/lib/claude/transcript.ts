@@ -77,12 +77,13 @@ const iso = (v: unknown): string | null => {
   by the harness, the echo of a slash command, a hook's output. They are removed so the turn shows
   the prompt as it was written.
 */
-const INJECTED = /<(system-reminder|local-command-stdout|local-command-stderr|command-message|command-args|user-prompt-submit-hook|task-notification)>/g;
+const INJECTED = /<(system-reminder|local-command-stdout|local-command-stderr|bash-stdout|bash-stderr|command-message|user-prompt-submit-hook|task-notification)>/g;
 
 export function cleanPrompt(text: string): string {
-  const typed = replaceElements(text, INJECTED, () => "");
-  // A slash command arrives as <command-name>/foo</command-name>: keep the command, drop the tag.
-  return replaceElements(typed, /<(command-name)>/g, (e) => e.inner).replace(/\n{3,}/g, "\n\n").trim();
+  // `/till the harbour` arrives as a name and the words behind it, in two elements on lines of their own, and `! ls` in one.
+  const typed = replaceElements(text, INJECTED, () => "").replace(/<\/command-name>\s+<command-args>/g, "</command-name> <command-args>");
+  const words = replaceElements(typed, /<(command-name|command-args)>/g, (e) => e.inner);
+  return replaceElements(words, /<(bash-input)>/g, (e) => `! ${e.inner}`).replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function clamp(text: string): string {
@@ -90,29 +91,55 @@ function clamp(text: string): string {
   return text.length > MAX_TURN_TEXT ? `${kept}\n… (${text.length - kept.length} more characters in the raw transcript)` : kept;
 }
 
-interface Block { type?: unknown; text?: unknown; id?: unknown; name?: unknown; input?: unknown; tool_use_id?: unknown; is_error?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
+interface Block { type?: unknown; text?: unknown; id?: unknown; name?: unknown; input?: unknown; tool_use_id?: unknown; content?: unknown; is_error?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
 
 /** `sent` still has the lines around a pasted text: they tell what the person wrote themselves (lib/asked.ts). `text` is what they see. */
-function readUser(content: unknown): { text: string; sent: string; images: ParsedImage[]; toolResultOnly: boolean } {
+function readUser(content: unknown): { text: string; sent: string; images: ParsedImage[] } {
   const seen = (sent: string) => ({ text: withoutPasteMarks(sent).trim(), sent });
-  if (typeof content === "string") return { ...seen(cleanPrompt(content)), images: [], toolResultOnly: false };
-  if (!Array.isArray(content)) return { ...seen(""), images: [], toolResultOnly: false };
+  if (typeof content === "string") return { ...seen(cleanPrompt(content)), images: [] };
+  if (!Array.isArray(content)) return { ...seen(""), images: [] };
   const texts: string[] = [];
   const images: ParsedImage[] = [];
-  let results = 0;
   for (const b of content as Block[]) {
     if (!b || typeof b !== "object") continue;
     if (b.type === "text") texts.push(str(b.text));
-    else if (b.type === "tool_result") results++;
     else if (b.type === "image" && b.source?.type === "base64") {
       const mediaType = str(b.source.media_type).toLowerCase();
       const data = str(b.source.data);
       if (IMAGE_TYPES.has(mediaType) && data && data.length <= MAX_IMAGE_B64 && images.length < MAX_IMAGES_PER_TURN) images.push({ mediaType, data });
     }
   }
-  const { text, sent } = seen(cleanPrompt(texts.join("\n")));
-  return { text, sent, images, toolResultOnly: results > 0 && !text && !images.length };
+  return { ...seen(cleanPrompt(texts.join("\n"))), images };
 }
+
+/** Claude Code's sentence in front of the words with which a person refused a step. */
+const REFUSED = /^The user doesn't want to [^\n]*the user said:\n/;
+
+/**
+ * What a person said in reply to a step of Claude (#card1800): their answers to its questions, or why they refused the step. Both stand in the
+ * result of that step and in no message of their own. "" for every other result: that is the output of a tool.
+ */
+function saidInResult(e: Record<string, unknown>): string {
+  const content = (e.message as { content?: unknown } | undefined)?.content;
+  for (const b of Array.isArray(content) ? content as Block[] : []) {
+    const words = b?.type === "tool_result" ? str(b.content) : "";
+    if (REFUSED.test(words)) return words.replace(REFUSED, "").trim();
+  }
+  const { questions, answers, annotations } = (e.toolUseResult ?? {}) as { questions?: unknown; answers?: unknown; annotations?: unknown };
+  if (!Array.isArray(questions) || !answers || typeof answers !== "object") return "";
+  return questions.flatMap((q: { question?: unknown } | null) => {
+    const question = str(q?.question), answer = str((answers as Record<string, unknown>)[question]).trim();
+    const note = str((annotations as Record<string, { notes?: unknown } | null> | null | undefined)?.[question]?.notes).trim();
+    return question && answer ? [[question, `→ ${answer}`, note].filter(Boolean).join("\n")] : [];
+  }).join("\n\n");
+}
+
+/**
+ * Does this prompt say what the conversation is about? A command does when words stand behind it, and when it went to Claude: Claude Code
+ * writes who sent it (`origin`) for a skill and a command of the project, and not for its own (`/compact`) or for `! ls`.
+ */
+const saysWhatFor = (sent: string, origin: unknown): boolean =>
+  !isCommand(sent) || ((origin as { kind?: unknown } | null | undefined)?.kind === "human" && /^\S+\s+\S/.test(sent));
 
 /**
  * What a person sent while Claude was still working (#card1800). It is no "user" line: Claude Code writes it as an attachment, where it
@@ -197,11 +224,10 @@ export function parseChunk(chunk: string): ParsedChunk {
     const said = e.type === "user" ? message?.content : sentMeanwhile(e);
 
     if (said !== undefined) {
-      const u = readUser(said);
-      if (u.toolResultOnly || (!u.text && !u.images.length)) continue;
-      // `/model`, and a whole prompt of the project without a request, say nothing: the next prompt names the conversation.
-      if (!isCommand(u.sent)) firstPrompt ??= storable(askedIn(u.sent, MAX_TITLE).trim().replace(/\s+/g, " "), MAX_TITLE) || null;
-      out.turns.push({ role: "user", text: clamp(u.text), tools: [], ts, uuid, images: u.images });
+      const u = readUser(said), reply = u.text || u.images.length ? "" : saidInResult(e), text = reply || u.text;
+      if (!text && !u.images.length) continue;
+      if (!reply && saysWhatFor(u.sent, e.origin)) firstPrompt ??= storable(askedIn(u.sent, MAX_TITLE).trim().replace(/\s+/g, " "), MAX_TITLE) || null;
+      out.turns.push({ role: "user", text: clamp(text), tools: [], ts, uuid, images: u.images });
     } else if (e.type === "assistant" && message) {
       const model = str(message.model);
       if (model && model !== "<synthetic>") out.model = storable(model, 80);

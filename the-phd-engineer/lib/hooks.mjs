@@ -153,12 +153,7 @@ const LOGGED = 2000, SENT = 8000;
  * What the person asked, for the project's log (lib/asked.mjs). "" for a notice of Claude Code itself: it sends those
  * ("a background task ended") as prompts too.
  */
-function question(prompt) {
-  if (NOTICE.test(prompt) || !prompt.trim()) return "";
-  const words = askedIn(prompt, LOGGED) || NOTHING_ASKED;
-  // the dashboard takes words that begin with "/" for a command and logs none: better with the two lines of a paste than not at all
-  return wholeLetters(words.trimStart().startsWith("/") ? prompt : words, SENT);
-}
+const question = (prompt) => (NOTICE.test(prompt) || !prompt.trim() ? "" : wholeLetters(askedIn(prompt, LOGGED) || NOTHING_ASKED, SENT));
 
 /**
  * For Claude, at the start in a second working copy of the folder that stands for the project (`placeOf`). "" in one of an app: the pages

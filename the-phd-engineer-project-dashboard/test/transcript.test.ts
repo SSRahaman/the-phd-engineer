@@ -76,6 +76,35 @@ test("a message that was sent while Claude worked stands at its place (#card1800
   assert.deepEqual([p.title, p.badLines], ["Fix the login", 0]);
 });
 
+test("a command is shown with the words behind it, and names the conversation when it went to Claude (#card1800)", () => {
+  // As Claude Code 2.1.357 writes them: a skill or a command of the project, one of its own, and a line that begins with "!".
+  const user = (content: string, more = {}) => line({ ...base, type: "user", message: { role: "user", content }, ...more }), person = { origin: { kind: "human" } };
+  const skill = (words: string) => user(`<command-message>till</command-message>\n<command-name>/till</command-name>\n<command-args>${words}</command-args>`, person);
+  const own = (name: string, words: string) => user(`<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>\n            <command-args>${words}</command-args>`);
+  const shell = user("<bash-input>ls till</bash-input>") + user("<bash-stdout>drawer.txt</bash-stdout><bash-stderr></bash-stderr>");
+  const read = (...lines: string[]) => { const p = parseChunk(lines.join("")); return [p.title, p.turns.map((t) => t.text)]; };
+  assert.deepEqual(read(skill("Count the harbour,\nplease.")), ["/till Count the harbour, please.", ["/till Count the harbour,\nplease."]]);
+  assert.deepEqual(read(own("compact", "keep the till"), shell, skill(""), user("Fix the login", person)), ["Fix the login", ["/compact keep the till", "! ls till", "/till", "Fix the login"]]);
+  assert.equal(read(own("model", ""), shell, skill(""))[0], null, "nothing in them says what it is about");
+});
+
+test("what a person said in reply to a step of Claude stands at its place (#card1800)", () => {
+  const says = (text: string) => line({ ...base, type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } });
+  const result = (toolUseResult: unknown, content: unknown = "done", is_error = false) => line({ ...base, type: "user", uuid: "r1", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content, is_error }] }, toolUseResult });
+  const questions = [{ question: "Which till?", header: "Till", options: [{ label: "Harbour" }, { label: "Market" }] }, { question: "Which layout?", header: "Layout" }];
+  const no = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
+  const read = (...lines: string[]) => parseChunk(says("Asks.") + lines.join("") + says("Goes on.")).turns.slice(1, -1).map((t) => [t.role, t.text]);
+  assert.deepEqual(read(result({ questions, answers: { "Which till?": "Harbour" }, annotations: {} })), [["user", "Which till?\n→ Harbour"]]);
+  assert.deepEqual(read(result({ questions, answers: { "Which till?": "The one at the station", "Which layout?": "Rows" }, annotations: { "Which layout?": { notes: "but in blue" } } })),
+    [["user", "Which till?\n→ The one at the station\n\nWhich layout?\n→ Rows\nbut in blue"]]);
+  assert.deepEqual(read(result("Error: …", `${no} To tell you how to proceed, the user said:\nUse the notes instead.`, true)), [["user", "Use the notes instead."]]);
+  for (const [what, ...given] of [
+    ["a refusal without words", "User rejected tool use", `${no} STOP what you are doing.`, true], ["questions that nobody answered", { questions, answers: {} }], ["the output of a tool", { stdout: "the user said:\nno" }, "the user said:\nno"],
+    ["answers without their questions", { answers: { a: "b" } }], ["other values", { questions: [null, 3, { question: 4 }], answers: { undefined: "x", "": "y" }, annotations: 5 }], ["no result", null, null],
+  ] as [string, ...Parameters<typeof result>][]) assert.deepEqual(parseChunk(says("Asks.") + result(...given) + says("Goes on.")).turns.length, 1, what);
+  assert.equal(parseChunk(result({ questions, answers: { "Which till?": "Harbour" } })).title, null, "a reply does not name the conversation");
+});
+
 test("a notice of Claude Code is no turn and does not name the session", () => {
   const notice = "<task-notification>\n<task-id>b1x2</task-id>\n<summary>Background command completed</summary>\n</task-notification>";
   const p = parseChunk(
