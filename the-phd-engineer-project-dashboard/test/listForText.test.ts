@@ -35,7 +35,7 @@ before(async () => {
     ["POST", "projects/[id]/memory", p.id, { content: "A fact" }, ["content", "author", "app"]],
     ["POST", "projects/[id]/log", p.id, { action: "Did it" }, ["action", "actor", "sessionId"]],
     ["POST", "projects/[id]/roadmap", p.id, { title: "Later" }, ["title", "detail", "app"]],
-    ["POST", "projects/[id]/sop", p.id, { text: "Test it" }, ["text", "dirRef", "skillRef", "app"]],
+    ["POST", "projects/[id]/sop", p.id, { text: "Test it" }, ["dirRef", "skillRef", "app"]],   // `text` has its own words: lateEdits.test.ts
     ["POST", "projects/[id]/docs", p.id, { title: "A page", content: "Words" }, ["title", "content", "app"]],
     ["POST", "projects/[id]/notes", p.id, { title: "Another", content: "Words" }, ["title", "content", "header", "footer", "app"]],
     ["POST", "projects/[id]/cheatsheets", p.id, { library: "react", content: "Words" }, ["library", "content", "version"]],
@@ -46,7 +46,7 @@ before(async () => {
     ["POST", "projects/[id]/folders", p.id, { path: "plans" }, ["path"]],
     ["POST", "projects/[id]/icons", p.id, { scope: "module", key: "shop", assetId: "a-picture" }, ["key", "assetId"]],
     ["POST", "projects/[id]/logo", p.id, { assetId: null }, ["assetId"]],
-    ["PATCH", "sop/[id]", step.id, { text: "Read first" }, ["text", "dirRef", "skillRef"]],
+    ["PATCH", "sop/[id]", step.id, { text: "Read first" }, ["dirRef", "skillRef"]],
     ["PATCH", "connections/[id]", link.id, { role: "client" }, ["role", "note"]],
     ["POST", "groups", "", { name: "Product" }, ["name", "description"]],
     ["PATCH", "groups/[id]", group.id, { name: "Shop" }, ["name", "description"]],

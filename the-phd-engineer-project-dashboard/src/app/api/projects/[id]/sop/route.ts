@@ -22,7 +22,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ text?: string; dirRef?: string; skillRef?: string; app?: string }>(req);
-  const wrong = notText(b, "text", "dirRef", "skillRef", "app"); if (wrong) return wrong;
+  const wrong = notText(b, "dirRef", "skillRef", "app"); if (wrong) return wrong;
   if (typeof b.text !== "string" || !b.text.trim()) return fail("text is required");
   const step = await (await getStore()).addSopStep({ projectId: id, text: b.text, dirRef: b.dirRef ?? null, skillRef: b.skillRef ?? null, appRef: b.app ?? null });
   return json(step, 201);

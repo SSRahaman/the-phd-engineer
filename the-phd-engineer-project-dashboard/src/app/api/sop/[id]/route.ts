@@ -12,7 +12,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ text?: string; textWas?: string; dirRef?: string | null; skillRef?: string | null }>(req);
-  const wrong = notText(b, "text", "dirRef", "skillRef"); if (wrong) return wrong;
+  const wrong = notText(b, "dirRef", "skillRef"); if (wrong) return wrong;
   if (b.text !== undefined && (typeof b.text !== "string" || !b.text.trim())) return fail("text cannot be empty");
   try {
     const step = await (await getStore()).updateSopStep(id, b, typeof b.textWas === "string" ? b.textWas : undefined);
