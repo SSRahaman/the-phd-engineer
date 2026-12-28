@@ -16,7 +16,7 @@ A phone app or a web page calls the functions of a Frappe app and reads its DocT
 
 ## What is in a list
 
-- **Functions:** each one with `@frappe.whitelist()` at the top level of a module. Its address, its arguments with types and defaults, who may call it (`allow_guest`), the HTTP methods, the first line of its description, file and line.
+- **Functions:** each one with `@frappe.whitelist()` at the top level of a module. Its address, its arguments with types and defaults, who may call it (`allow_guest`), the HTTP methods, the first line of its description (without one, of the comment above it), file and line.
 - **DocTypes:** the name, the module, whether it is a single record or a table inside another DocType, and the fields that hold a value: name, type, what a link points to, the choices, required.
 - **Not in it:** Frappe's own apps, methods of a class, and what somebody made on a site alone, such as a custom field or a server script.
 
