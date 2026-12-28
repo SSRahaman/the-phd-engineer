@@ -332,30 +332,35 @@ test("a folder inside with a link of its own keeps its sessions: nothing of it i
   assert.deepEqual(of(path.join(root, "backend")), [3, 4].map(id));
 });
 
-test("a folder whose name the Finder stored as two signs has the sessions and the memory that Claude Code keeps under one", { skip: process.platform !== "darwin" && "only the disk of a Mac opens one folder under both spellings" }, async () => {
-  const root = path.join(box.root, "Café".normalize("NFD")), given = root.normalize("NFC");      // as the disk has it, and as Claude Code names it
+for (const [k, name] of ["Café", "দোকান"].entries()) test(`a folder whose name the Finder stored as two signs has the sessions and the memory that Claude Code keeps under one: ${name}`, { skip: process.platform !== "darwin" && "only the disk of a Mac opens one folder under both spellings" }, async () => {
+  const root = path.join(box.root, name.normalize("NFD")), given = root.normalize("NFC"), dashes = (dir) => dir.replace(/[^A-Za-z0-9]/g, "-");      // as the disk has it, and as Claude Code names it
   makeRepo(root, box.env, { ".phd.json": JSON.stringify({ project: "p_shop", url: fake.url }) });
-  const id = (n) => `99999999-0000-4000-8000-00000000000${n}`, wrote = (cwd, n) => writeTranscript(box.claudeDir, { cwd, sessionId: id(n), count: 2 }).file;
+  const id = (n) => `99999999-0000-4000-8000-0000000000${k}${n}`, wrote = (cwd, n) => writeTranscript(box.claudeDir, { cwd, sessionId: id(n), count: 2 }).file;
   wrote(given, 1); wrote(path.join(given, "src"), 2);
-  wrote(`${path.dirname(given)}/Caf-`, 3);                                                       // another folder, for which Claude Code has the same name
-  const older = path.join(box.claudeDir, "projects", root.replace(/[^A-Za-z0-9]/g, "-"));        // where `phd pull` up to 0.3.7 put a session
+  wrote(path.join(box.root, dashes(path.basename(given))), 3);                 // another folder, for which Claude Code has the same name
+  const older = path.join(box.claudeDir, "projects", dashes(root));            // where `phd pull` up to 0.3.7 put a session
   mkdirSync(older); fs.renameSync(wrote(root, 4), path.join(older, `${id(4)}.jsonl`));
+  writeFileSync(path.join(older, `${id(1)}.jsonl`), line(0, { cwd: given, sessionId: id(1) }));      // and a copy of one that went on where it began
 
   const of = (dir) => transcriptsForRoot(box.env, dir).map((t) => t.sessionId).sort(), all = [1, 2, 4].map(id);
   assert.deepEqual([of(root), of(given)], [all, all], "from a terminal, and from Claude Code");
-  assert.equal(transcriptsForRoot(box.env, root).find((t) => t.sessionId === id(1)).cwd, given, "the dashboard gets the name that Claude Code gave");
-  assert.equal(path.dirname(localTranscriptPath(box.env, root, id(1))), path.join(box.claudeDir, "projects", encodeCwd(given)), "phd pull puts a session where claude --resume looks");
-  writeTree(box.claudeDir, { [`projects/${encodeCwd(given)}/memory/MEMORY.md`]: "- remembers things\n" });
+  const first = transcriptsForRoot(box.env, root).find((t) => t.sessionId === id(1)), place = path.join(box.claudeDir, "projects", dashes(given));
+  assert.deepEqual([first.cwd, path.dirname(first.file)], [given, place], "the dashboard gets the name that Claude Code gave, and the copy that goes on");
+  assert.equal(path.dirname(localTranscriptPath(box.env, root, id(1))), place, "phd pull puts a session where claude --resume looks");
+  writeTree(place, { "memory/MEMORY.md": "- remembers things\n" });
   assert.deepEqual(collectClaudeFiles(box.env, [{ root, projectId: "p_shop" }]).filter((f) => f.project).map((f) => f.rel), ["memory/MEMORY.md"]);
 
   // a hook up to 0.3.7 noted the folder a second time, under the name that Claude Code gave it
   updateState((s) => { s.links = { [root]: { projectId: "p_shop", url: fake.url }, [given]: { projectId: "p_shop", url: fake.url } }; }, box.env);
   const phd = (...args) => runCli(args, { env: { ...box.env, PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }, cwd: root }).then((r) => r.stdout);
-  assert.match(await phd("sync", "--all"), /3 sessions checked/);
+  assert.match(await phd("sync", "--all"), /3 sessions checked · \S+ KB uploaded\n/);
+  assert.match(await phd("sync"), /3 sessions checked · 0 B uploaded\n/, "the copy that stayed behind does not count as diverged");
   assert.match(await phd("status"), /sessions    3 on this machine, 3 fully uploaded/);
+});
 
-  // a folder without such a letter: the disk is not asked how it spells the name
-  const native = fs.realpathSync.native; let asked = 0;
+test("a folder without such a letter: the disk is not asked how it spells the name", () => {
+  const { native } = fs.realpathSync;
+  let asked = 0;
   fs.realpathSync.native = (...a) => { asked++; return native(...a); };
   try { transcriptsForRoot(box.env, path.join(box.root, "Shop")); assert.equal(asked, 0); } finally { fs.realpathSync.native = native; }
 });

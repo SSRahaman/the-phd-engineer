@@ -133,7 +133,11 @@ export function transcriptsForRoot(env, root) {
   try { dirs = readdirSync(claudeProjectsDir(env), { withFileTypes: true }).filter((d) => d.isDirectory() && names.some((n) => d.name === n || d.name.startsWith(n + "-"))).map((d) => d.name); } catch { return []; }
   const known = readState(env).sessions, mine = findLink(root);
   const sameLink = (l) => l?.project === mine?.project && (!l?.url || !mine.url || sameDashboard(l.url, mine.url));
-  return listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(one(t.cwd), one(root)) && sameLink(findLink(t.cwd)) : names.includes(t.dir))).map((t) => ({ ...t, cwd: t.cwd ?? root }));
+  const found = listTranscripts(env, { dirs }).map((t) => ({ ...t, cwd: pulledCwd(known, t) ?? transcriptHead(t.file).cwd })).filter((t) => (t.cwd ? within(one(t.cwd), one(root)) && sameLink(findLink(t.cwd)) : names.includes(t.dir))).map((t) => ({ ...t, cwd: t.cwd ?? root }));
+  if (names.length === 1) return found;
+  // a session under both names: Claude Code goes on with the copy that lies where it looks. The other one stays behind, and would count as diverged
+  const inPlace = (t) => t.dir === encodeCwd(t.cwd);
+  return found.filter((t) => inPlace(t) || !found.some((o) => o.sessionId === t.sessionId && inPlace(o)));
 }
 
 const pulledCwd = (sessions, t) => (sessions[t.sessionId]?.pulledCwd && sessions[t.sessionId].file === t.file ? sessions[t.sessionId].pulledCwd : null);
