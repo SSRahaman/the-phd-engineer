@@ -48,6 +48,10 @@ import deviceRemove from "./device-remove.webp";
 import deviceRemoveDark from "./device-remove.dark.webp";
 import devicesUpdate from "./devices-update.webp";
 import devicesUpdateDark from "./devices-update.dark.webp";
+import disconnectChoose from "./disconnect-choose.webp";
+import disconnectChooseDark from "./disconnect-choose.dark.webp";
+import disconnectCommand from "./disconnect-command.webp";
+import disconnectCommandDark from "./disconnect-command.dark.webp";
 import docsRead from "./docs-read.webp";
 import docsReadDark from "./docs-read.dark.webp";
 import doctorFix from "./doctor-fix.webp";
@@ -132,6 +136,10 @@ import sopEditStep from "./sop-edit-step.webp";
 import sopEditStepDark from "./sop-edit-step.dark.webp";
 import syncOnce from "./sync-once.webp";
 import syncOnceDark from "./sync-once.dark.webp";
+import unlinkChoose from "./unlink-choose.webp";
+import unlinkChooseDark from "./unlink-choose.dark.webp";
+import unlinkDone from "./unlink-done.webp";
+import unlinkDoneDark from "./unlink-done.dark.webp";
 import whoDidIt from "./who-did-it.webp";
 import whoDidItDark from "./who-did-it.dark.webp";
 
@@ -160,6 +168,8 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/device-offline.webp": { light: deviceOffline, dark: deviceOfflineDark },
   "/guide/device-remove.webp": { light: deviceRemove, dark: deviceRemoveDark },
   "/guide/devices-update.webp": { light: devicesUpdate, dark: devicesUpdateDark },
+  "/guide/disconnect-choose.webp": { light: disconnectChoose, dark: disconnectChooseDark },
+  "/guide/disconnect-command.webp": { light: disconnectCommand, dark: disconnectCommandDark },
   "/guide/docs-read.webp": { light: docsRead, dark: docsReadDark },
   "/guide/doctor-fix.webp": { light: doctorFix, dark: doctorFixDark },
   "/guide/doctor-good.webp": { light: doctorGood, dark: doctorGoodDark },
@@ -202,5 +212,7 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/sop-add-step.webp": { light: sopAddStep, dark: sopAddStepDark },
   "/guide/sop-edit-step.webp": { light: sopEditStep, dark: sopEditStepDark },
   "/guide/sync-once.webp": { light: syncOnce, dark: syncOnceDark },
+  "/guide/unlink-choose.webp": { light: unlinkChoose, dark: unlinkChooseDark },
+  "/guide/unlink-done.webp": { light: unlinkDone, dark: unlinkDoneDark },
   "/guide/who-did-it.webp": { light: whoDidIt, dark: whoDidItDark },
 };

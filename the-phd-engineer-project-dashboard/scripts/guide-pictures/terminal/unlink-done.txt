@@ -1,0 +1,16 @@
+    5  old website   My product old website #proj10 moves to the Bin, for
+                     everybody
+
+  phd removes what it made in old website: .phd.json, .phd/SOP.md, CLAUDE.md
+  and the empty folders of phd documentation. Your files stay as they are.
+
+  Claude in old website then works with the rules of My product #proj7, the
+  project of the folder around it.
+
+[5]   Go on? y for yes, n for no: y
+
+  ✓ old website   unlinked, and My product old website #proj10 is in the Bin
+
+  Next
+    The wrong one?   open Bin in the dashboard and press Restore
+                     then run phd link --all here and type its number

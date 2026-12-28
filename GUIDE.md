@@ -156,6 +156,8 @@ The project's files have to be on this computer. If they are missing, first clon
 
 ![Terminal with git status and phd link, where 3 was typed for the project My website](phd%20documentation/user%20documentation/screen%20shots/link-folder.webp)
 
+**Linked a folder by mistake?** In that folder, run `phd unlink`. It asks what happens with the project, and your files stay as they are. [Several services in one folder](phd%20documentation/user%20documentation/13-several-services.md#take-out-a-project-that-was-linked-by-mistake) explains the answers.
+
 **The laptop asks the dashboard only while you work in Claude Code.** See [Control background sync](#control-background-sync) for how to refresh one project at once, or to have the laptop look for changes every minute.
 
 ---

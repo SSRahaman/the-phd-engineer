@@ -642,6 +642,8 @@ You do not need to copy the PhD Engineer repository to the computer. **Install f
 
 **Took the wrong project?** In the list in Terminal, each project has a short name behind it, such as **#proj1**. In the same folder, run \`phd link --project proj1\` with the short name of the right one.
 
+**Linked a folder by mistake?** In that folder, run \`phd unlink\`. It asks what happens with the project, and your files stay as they are. [Several services in one folder](/guide?section=services) explains the answers.
+
 If the project's files are not on this computer yet, get them with Git first. You can link the same project on several computers. A backend, a website and apps side by side in one folder? Read [Several services in one folder](/guide?section=services) first. For Frappe, read [A Frappe bench and all its apps](/guide?section=frappe).
 
 ### Update a computer
@@ -768,8 +770,71 @@ Until you run the command, Claude works in the new folder with the rules of the 
 | When something changes | What to do |
 |---|---|
 | A service gets another name, or another place in the master folder | Run \`phd link --all\` once, so that the dashboard knows the new place. The service keeps its project |
-| You no longer need a service | Move its folder to the Trash. Its project stays, with all cards and notes. To take it out of the table, choose the chain at the end of its row, then **Disconnect** |
+| You no longer need a service | Take it out as the next part shows. Answer **2** keeps its cards and notes. Then move its folder to the Trash |
 | A Frappe bench gets one more app | Nothing. The app shows by itself after the next answer of Claude: [A Frappe bench and all its apps](/guide?section=frappe) |
+
+### Take out a project that was linked by mistake
+
+\`phd link --all\` links every service in the folder. Is one among them that does not belong to the product, such as an old copy of the website? Take it out again with one command. Your files stay as they are.
+
+1. Open Terminal in the master folder.
+2. Type this line and press Return. It shows which folders are linked.
+
+   \`\`\`
+   phd unlink
+   \`\`\`
+
+3. Type the number of the folder and press Return. For several folders, type a space between the numbers.
+4. Terminal asks what happens with the project. Type the number of your answer and press Return.
+5. Read what will be removed. Type \`y\` and press Return.
+
+If you run it in the folder itself, it does not ask which one.
+
+| Answer | What goes | What stays |
+|---|---|---|
+| **1** It was a mistake | The link of the folder, and the project. It moves to the Bin for 30 days, for everybody | Your files |
+| **2** Keep the project | The link of the folder, and for everybody the connection with the other projects | The project with its cards and notes, and your files |
+| **3** Only this computer | The link of the folder on this computer | Everything in the dashboard, and your files |
+
+![Terminal lists the linked folders of My product, asks which one to unlink and what happens with its project](/guide/unlink-choose.webp)
+
+**You should see** a check mark and the word **unlinked** beside the folder.
+
+![Terminal says what will be removed, and then that the folder old website is unlinked](/guide/unlink-done.webp)
+
+**Is an answer missing?** Terminal leaves out answer 1 when somebody worked in the project, or when another computer has it too. You can still delete it in the dashboard. It leaves out answer 2 when the project is not connected with others.
+
+If Terminal says \`unknown command: unlink\`, \`phd\` on this computer is an older one. Open [Connect](/connect) and update it.
+
+**You can do it in the dashboard too**, for example when the project holds work, or when its computer is not at hand.
+
+1. Open the project of the master folder and choose **Overview**. Go down to **Connected projects**.
+2. Choose **Disconnect projects**.
+3. Tick the project. The line below its name says what is in it.
+4. Choose **Keep the project**, or **Delete the project too**.
+5. Choose the button below. It says what it does, such as **Disconnect project**.
+
+![The window Disconnect projects, where My product old website is ticked and Keep the project is chosen](/guide/disconnect-choose.webp)
+
+The folder on the computer is still linked. The window names it, so that you can finish there.
+
+1. Choose **Copy command** beside the folder.
+2. On that computer, paste the line into Terminal and press Return.
+3. Type \`y\` and press Return. A check mark says that the folder is **unlinked**.
+4. Back in the dashboard, choose **Close**.
+
+![The window names the folder of My product old website on Home Mac, with the button Copy command](/guide/disconnect-command.webp)
+
+**You should see** that the project is gone from the table.
+
+**Was it the wrong one?** It comes back with everything that was in it.
+
+1. Did you delete its project too? Open [Bin](/bin) and choose **Restore** beside it.
+2. Open Terminal in the master folder and run \`phd link --all\`.
+3. Type the number of the folder and press Return. The list now shows it with its project.
+4. Type \`y\` and press Return.
+
+Is its computer not at hand? Then open **Connected projects** in the dashboard and choose **Connect a project**. Choose it in the list, then choose **Connect**. A project that you restored from the Bin is connected again by itself.
 
 ### Give a folder its own repository
 
@@ -1076,6 +1141,8 @@ One command links the whole bench. It shows what it will do, and changes nothing
 **You should see** a check mark beside **This folder**. The bench is now in [Projects](/projects).
 
 **Never type \`git init\` or \`git add\` in the folder of the bench yourself.** The folder \`sites\` holds your passwords, and \`phd link --all\` keeps it out of Git. The folders \`sites\` and \`archived\` never leave your computer.
+
+**Linked the wrong bench?** Type \`phd unlink\` in its folder. It asks what happens with the project, and your apps and sites stay as they are. [Several services in one folder](/guide?section=services) explains the answers.
 
 ### 5. Choose the account of each app
 
@@ -1667,6 +1734,7 @@ Until you resume it, \`phd\` on that computer says **Device is offline. Resume i
 | \`phd setup --update\` | Any folder | Updates the skill and hooks, once \`phd\` itself is new. The command on [Connect](/connect) does both, so you rarely type this |
 | \`phd setup --remove\` | Any folder | Removes the hooks and the connection from Claude Code |
 | \`phd link\` | Project folder | Connects this folder to a project. With \`--project proj3\`, the short name below the project's title, it does not ask |
+| \`phd unlink\` | Project folder | Takes that link out again, for example after a mistake. It asks what happens with the project, and your files stay |
 | \`phd index\` | Project folder | Describes the code for the **Code** tab |
 | \`phd git\` | Project folder | Sends the state of Git. Add \`--fetch\` to compare with GitHub first |
 | \`phd sync\` | Project folder | Sends conversations that are not here yet |
@@ -1875,9 +1943,10 @@ Something else? Look for the words you see.
 | **The dashboard did not accept this machine's token**, or **unauthorized** | The sign-in of this computer has ended. Run \`phd login\` with the address shown on [Connect](/connect) |
 | **Device is offline** in Claude or Terminal | Someone chose **Mark offline** for this computer. Open [Devices](/devices) and choose **Resume device**. Signing in again does not help |
 | Claude does not know the project | Run \`phd status\` in its folder. If it is not linked, run \`phd link\` and choose the existing project |
+| You linked the wrong folder | Run \`phd unlink\` in it. It asks what happens with the project, and your files stay. [Several services in one folder](/guide?section=services) explains the answers |
 | Claude does not know the PhD Engineer skill | Run \`phd setup\` once on that computer |
 | [Devices](/devices) still shows an old version | Run the first command from [Connect](/connect) on that computer, then restart Claude Code |
-| **unknown option** in Terminal | \`phd\` on this computer is older than the instructions. Update it with the first command from [Connect](/connect), then try again |
+| **unknown option** or **unknown command** in Terminal | \`phd\` on this computer is older than the instructions. Update it with the first command from [Connect](/connect), then try again |
 | Conversations are missing here | Run \`phd sync\` in the project folder. Before that, \`phd status\` says how many are **not sent yet** |
 | **diverged** in Terminal | One conversation went on in two places. \`phd sync\` prints how to keep this computer's lines, and how to keep the dashboard's |
 | **The dashboard did not answer** when Claude Code starts | You are offline, or the server was asleep. Claude works with the copy on this computer. See [Your rules](/guide?section=sop), under **If the dashboard does not answer** |

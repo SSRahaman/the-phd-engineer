@@ -1,0 +1,31 @@
+[2] $ phd unlink
+
+  My product has 7 linked folders
+
+    1  backend       is linked to My product backend #proj4
+                     github.com/demo-work/backend
+    2  booking       is linked to My product booking #proj9
+                     github.com/demo-work/booking
+    3  desktop app   is linked to My product desktop app #proj8
+                     github.com/demo-work/desktop-app
+    4  mobile app    is linked to My product mobile app #proj5
+                     github.com/demo-shop/mobile-app
+    5  old website   is linked to My product old website #proj10
+                     github.com/demo-shop/old-website
+    6  website       is linked to My product website #proj6
+                     github.com/demo-shop/website
+
+    0  This folder   is linked to My product #proj7
+
+  Which folders do you want to unlink? Return changes nothing.
+[3]   A number, several such as 2 3, or all: 5
+
+  What happens with My product old website #proj10?
+
+    1  It was a mistake: delete the project too. It moves to the Bin for 30
+       days
+    2  Keep the project, and take it out of My product
+    3  Change nothing in the dashboard. Only this computer lets go of the
+       folder
+
+[4]   A number, or Return to change nothing: 1
