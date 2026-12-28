@@ -90,11 +90,17 @@ test("a section and the user page beside it have the same steps and the same com
   // One picture with numbers serves both. A step that is changed in one place only sends half of the readers wrong.
   const steps = (text: string) => [...text.matchAll(/^#{2,3} (\d+\. .+)$/gm)].map((m) => m[1]);
   const commands = (text: string) => [...text.matchAll(/^ *```\w*\n([^]*?)^ *```$/gm)].map((m) => m[1].replace(/^ +/gm, "").trim());
+  // The last number of each list, under each heading. The page may explain more below, in lists or under headings of its own.
+  const lists = (part: string) => [...part.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])).filter((n, i, all) => n >= (all[i + 1] ?? 0));
+  const under = (text: string) => new Map(text.split(/^#{2,3} /m).slice(1).map((part) => [part.split("\n", 1)[0], lists(part.slice(part.indexOf("\n")))] as const));
   for (const [id, file] of [["services", "13-several-services.md"], ["frappe", "14-frappe-bench.md"], ["mobile", "15-mobile-app-and-frappe.md"]]) {
     const section = GUIDE.find((s) => s.id === id)!.body, page = read(`../../phd documentation/user documentation/${file}`), there = new Set(commands(page));
     assert.deepEqual(steps(page), steps(section), file);
     assert.ok(commands(section).length > 5, `${file}: the commands are found`);
     assert.deepEqual(commands(section).filter((command) => !there.has(command)), [], file);
+    const onPage = under(page), both = [...under(section)].filter(([heading, here]) => here.length && onPage.get(heading)?.length);
+    assert.ok(both.length > 3, `${file}: the lists are found`);
+    for (const [heading, here] of both) assert.deepEqual(onPage.get(heading)!.slice(0, here.length), here, `${file}, ${heading}: each list has as many steps`);
   }
 });
 
