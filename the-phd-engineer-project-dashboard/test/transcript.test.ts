@@ -86,6 +86,20 @@ test("long text is clamped, and the turn says so", () => {
   assert.match(p.turns[0].text, /500 more characters in the raw transcript\)$/);
 });
 
+// Both are refused by PostgreSQL, and with them the whole conversation was, at each try (#card1797).
+test("no turn, title or branch ends on half an emoji or holds a zero byte", () => {
+  const long = "x".repeat(MAX_TURN_TEXT - 1);
+  const p = parseChunk(
+    line({ ...base, gitBranch: `${"b".repeat(199)}😀`, type: "user", message: { role: "user", content: `${"x".repeat(199)}😀 and more` } }) +
+    line({ ...base, gitBranch: `${"b".repeat(199)}😀`, type: "assistant", message: { role: "assistant", content: [{ type: "text", text: `${long}😀 and more` }] } }) +
+    line({ ...base, gitBranch: `${"b".repeat(199)}😀`, type: "user", message: { role: "user", content: "The file holds a\u0000b and \ud83d" } }));
+  const kept = [p.title, p.gitBranch, ...p.turns.map((t) => t.text)].join(" ");
+  assert.ok(kept.isWellFormed() && !kept.includes("\u0000"));
+  assert.equal(p.title, "x".repeat(199));
+  assert.equal(p.turns[1].text, `${long}\n… (11 more characters in the raw transcript)`);
+  assert.equal(p.turns[2].text, "The file holds a b and \ufffd");
+});
+
 test("helpers", () => {
   assert.equal(cleanPrompt("a\n\n\n\nb <system-reminder>x\ny</system-reminder>"), "a\n\nb");
   assert.equal(endsOnLineBoundary(""), true);

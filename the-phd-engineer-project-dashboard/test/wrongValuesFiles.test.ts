@@ -21,6 +21,13 @@ refuses([
   ["an empty project", "PATCH", "attachments/[id]", "picture", { projectId: " " }, SAVED],
   ["a project under another name", "PATCH", "attachments/[id]", "picture", { project: "BENCH" }, DONE],
 
+  // The answer was "ok", and the file had left its folder for "assets".
+  ["a move into a folder without a usable sign", "PATCH", "assets/[id]", "logo", { folder: "***" }, /^A folder name is required \(letters, numbers, - _ \/\)\. Nothing was saved\.$/],
+  ["a move into an empty folder", "PATCH", "assets/[id]", "logo", { folder: " " }, SAVED],
+  ["an upload into a folder without a usable sign", "POST", "projects/[id]/assets", "bench", "x", SAVED, "?name=a.png&folder=***"],
+  ["an upload into a folder with a long name", "POST", "projects/[id]/assets", "bench", "x", /^The folder name is too long: 121 characters, and 120 is the most\. Nothing was saved\.$/, `?name=a.png&folder=${"a".repeat(121)}`],
+  ["a new folder without a usable sign", "POST", "projects/[id]/folders", "bench", { path: "***" }, SAVED],
+
   // Computers. All folders are replaced by the ones that are sent, so one that cannot be used takes a real one away.
   ["a folder that is too long", "PATCH", "devices/[id]", "mac", { paths: { BENCH: folder(4097) } }, /^The folder of the project .+ is too long: 4,097 characters, and 4,096 is the most\. Nothing was saved\.$/],
   ["a folder with a line break in it", "PATCH", "devices/[id]", "mac", { paths: { BENCH: "/Users/ada/shop\nbench" } }, /line break.*Nothing was saved\.$/],
@@ -188,4 +195,22 @@ test("the name of a picture keeps its ending and whole signs when it is shortene
   const { saveAttachment } = await import("../src/lib/attachments");
   const { name } = await saveAttachment({ bytes: Buffer.from("GIF89a"), ext: "gif", name: `${"🙂".repeat(200)}.gif`, uploadedBy: "you", source: "paste" });
   assert.equal(name, `${"🙂".repeat(156)}.gif`);
+});
+
+// PostgreSQL holds neither half an emoji nor a zero byte. Each of these was cut in the middle of one, and refused as a whole.
+test("what `phd` sends is saved in every database when an emoji stands where it is shortened", async () => {
+  const { applySync } = await import("../src/lib/claude/sync"), { localPrincipal } = await import("../src/lib/auth/principal");
+  const { saveFacet, saveGitSnapshot } = await import("../src/lib/deviceData"), { MAX_TURN_TEXT } = await import("../src/lib/claude/transcript");
+  const end = (letters: number) => `${"x".repeat(letters - 1)}🙂 and more`, line = (type: string, content: unknown) => `${JSON.stringify({ type, message: { role: type, content } })}\n`;
+  const chunk = line("user", end(200)) + line("assistant", [{ type: "text", text: end(MAX_TURN_TEXT) }]) + line("user", "A zero byte: a\u0000b");
+  const said = await applySync({ sessionId: "00000001-1111-4222-8333-444455556666", deviceId: at.mac, offset: 0, chunk, cwd: "/Users/ada/shop-bench" }, localPrincipal());
+  assert.deepEqual([said.ok, said.ok && said.added], [true, 3]);
+  const of = { deviceId: at.mac, deviceName: end(120) }, commit = { hash: "a".repeat(40), subject: end(300), author: end(120), date: "2026-12-28T10:00:00Z" };
+  assert.equal((await saveGitSnapshot(at.site, { ...of, repos: [{ root: "/s", branch: end(250), log: [commit] }] })).repos[0].branch, "x".repeat(249));
+  assert.equal((await saveFacet(at.site, "rust", { ...of, data: { workspaceRoot: "/s", toolchain: end(60), crates: [] } }) as { toolchain: string }).toolchain, "x".repeat(59));
+});
+
+test("PATCH assets/[id]: a folder of null says nothing, and the tags beside it are saved", async () => {
+  const was = (await store.getAsset(at.logo))!, r = await ask("PATCH", "assets/[id]", at.logo, { folder: null, tags: ["mark"] });
+  assert.deepEqual([r.status, r.body.folder, r.body.tags], [200, was.folder, ["mark"]], r.error);
 });

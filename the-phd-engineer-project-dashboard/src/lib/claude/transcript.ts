@@ -1,4 +1,5 @@
 import { replaceElements } from "../longText";
+import { storable } from "../search/text";
 import { checkSkillName } from "../skills/contract";
 
 /**
@@ -83,7 +84,8 @@ export function cleanPrompt(text: string): string {
 }
 
 function clamp(text: string): string {
-  return text.length > MAX_TURN_TEXT ? `${text.slice(0, MAX_TURN_TEXT)}\n… (${text.length - MAX_TURN_TEXT} more characters in the raw transcript)` : text;
+  const kept = storable(text, MAX_TURN_TEXT);
+  return text.length > MAX_TURN_TEXT ? `${kept}\n… (${text.length - kept.length} more characters in the raw transcript)` : kept;
 }
 
 interface Block { type?: unknown; text?: unknown; id?: unknown; name?: unknown; input?: unknown; tool_use_id?: unknown; is_error?: unknown; source?: { type?: unknown; media_type?: unknown; data?: unknown } }
@@ -117,7 +119,7 @@ function readAssistant(content: unknown): { text: string; tools: string[] } {
     if (!b || typeof b !== "object") continue;
     if (b.type === "text") texts.push(str(b.text));
     else if (b.type === "tool_use") {
-      const name = str(b.name).slice(0, 80);
+      const name = storable(str(b.name), 80);
       if (name && !tools.includes(name) && tools.length < MAX_TOOLS) tools.push(name);
     }
     // "thinking" blocks are the model's scratch work — not part of the conversation a person reads.
@@ -169,9 +171,9 @@ export function parseChunk(chunk: string): ParsedChunk {
 
     const ts = iso(e.timestamp);
     if (ts) { out.firstTs ??= ts; out.lastTs = ts; }
-    if (str(e.cwd)) out.cwd = str(e.cwd).slice(0, 1000);
-    if (str(e.gitBranch)) out.gitBranch = str(e.gitBranch).slice(0, 200);
-    if (e.type === "summary" && str(e.summary)) { summary = str(e.summary).slice(0, 200); continue; }
+    if (str(e.cwd)) out.cwd = storable(str(e.cwd), 1000);
+    if (str(e.gitBranch)) out.gitBranch = storable(str(e.gitBranch), 200);
+    if (e.type === "summary" && str(e.summary)) { summary = storable(str(e.summary), 200); continue; }
     const message = e.message as { role?: unknown; content?: unknown; model?: unknown } | undefined;
     // Before the side-chain check: a skill a sub-agent loaded was used in this project all the same.
     if (e.type === "assistant") asked.push(...skillCalls(message?.content));
@@ -179,16 +181,16 @@ export function parseChunk(chunk: string): ParsedChunk {
     if (e.isSidechain === true || e.isMeta === true) continue;
 
     if (!message || typeof message !== "object") continue;
-    const uuid = str(e.uuid).slice(0, 80) || null;
+    const uuid = storable(str(e.uuid), 80) || null;
 
     if (e.type === "user") {
       const u = readUser(message.content);
       if (u.toolResultOnly || (!u.text && !u.images.length)) continue;
-      firstPrompt ??= u.text ? u.text.replace(/\s+/g, " ").slice(0, 200) : null;
+      firstPrompt ??= u.text ? storable(u.text.replace(/\s+/g, " "), 200) : null;
       out.turns.push({ role: "user", text: clamp(u.text), tools: [], ts, uuid, images: u.images });
     } else if (e.type === "assistant") {
       const model = str(message.model);
-      if (model && model !== "<synthetic>") out.model = model.slice(0, 80);
+      if (model && model !== "<synthetic>") out.model = storable(model, 80);
       const a = readAssistant(message.content);
       if (!a.text && !a.tools.length) continue;
       const prev = out.turns[out.turns.length - 1];

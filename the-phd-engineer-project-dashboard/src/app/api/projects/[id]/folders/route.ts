@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { assetFolder } from "@/lib/assetKey";
+import { assetFolder, NO_FOLDER } from "@/lib/assetKey";
 import { json, fail, guard, projectGone, notText, readJson, withBody, tooLong } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -20,6 +20,6 @@ async function add(req: Request, ctx: Ctx) {
   const wrong = notText(b, "path"); if (wrong) return wrong;
   const long = tooLong("The folder name", b.path, 120); if (long) return long;
   const path = assetFolder(b.path || "");
-  if (!path) return fail("a folder name is required (letters, numbers, - _ /)");
+  if (!path) return fail(NO_FOLDER);
   return json(await (await getStore()).createFolder({ projectId: id, path }), 201);
 }

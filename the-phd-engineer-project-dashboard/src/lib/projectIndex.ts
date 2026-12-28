@@ -1,6 +1,7 @@
 import { frameworkIds } from "./frameworks";
 import type { AppAccount, DepGraph, DirNode, FeatureRef, Library, ProjectDocsIndex, ProjectIndex, TechEntry } from "./store/types";
 import { withoutSecrets } from "./repoUrl";
+import { storable } from "./search/text";
 
 /*
   A project index, as a device sends it.
@@ -19,7 +20,7 @@ import { withoutSecrets } from "./repoUrl";
 const MAX_NODES = 12_000;
 const MAX_DEPTH = 12;
 
-const str = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
+const str = (v: unknown, n: number): string => (typeof v === "string" ? storable(v, n) : "");
 const nat = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
 const list = (v: unknown, cap: number): unknown[] => (Array.isArray(v) ? v.slice(0, cap) : []);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});

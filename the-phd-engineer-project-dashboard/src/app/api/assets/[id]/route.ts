@@ -1,6 +1,6 @@
 import { getStore, getObjectStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
-import { assetFolder } from "@/lib/assetKey";
+import { assetFolder, NO_FOLDER } from "@/lib/assetKey";
 import { fileHeaders } from "@/lib/contentType";
 import { doneBy, json, fail, guard, readJson, notText, withBody, tooLong, wrongTags } from "@/lib/api";
 
@@ -36,15 +36,15 @@ async function edit(req: Request, ctx: Ctx) {
   const b = await readJson<{ tags?: string[]; folder?: string }>(req, { tags: 1, folder: 1 });
   const wrong = notText(b, "folder") ?? tooLong("The folder name", b.folder, 120) ?? wrongTags(b.tags, 30, 40); if (wrong) return wrong;
 
+  const folder = b.folder == null ? null : assetFolder(b.folder);
+  if (folder === "") return fail(NO_FOLDER);
+
   let now = asset;
-  if (b.folder !== undefined) {
-    const folder = assetFolder(b.folder) || "assets";
-    if (folder !== asset.folder) {
-      const there = await store.getAssetAt(asset.projectId, folder, asset.name, asset.appRef);
-      if (there && there.id !== id) return fail(`The folder ${folder} already has a file named ${asset.name}. Delete that one first, or keep this one where it is.`, 409);
-      try { const moved = await store.moveAsset(id, folder, asset); if (!moved) return fail(DELETED, 404); now = moved; }
-      catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed this file. Load the page again.", 409); throw err; }
-    }
+  if (folder && folder !== asset.folder) {
+    const there = await store.getAssetAt(asset.projectId, folder, asset.name, asset.appRef);
+    if (there && there.id !== id) return fail(`The folder ${folder} already has a file named ${asset.name}. Delete that one first, or keep this one where it is.`, 409);
+    try { const moved = await store.moveAsset(id, folder, asset); if (!moved) return fail(DELETED, 404); now = moved; }
+    catch (err) { if (isStaleDoc(err)) return fail("Somebody else has just changed this file. Load the page again.", 409); throw err; }
   }
   if (b.tags) {
     const saved = await store.updateAsset(id, { tags: b.tags }); if (!saved) return fail(DELETED, 404);

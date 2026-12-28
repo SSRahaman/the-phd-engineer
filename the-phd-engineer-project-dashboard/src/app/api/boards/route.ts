@@ -27,6 +27,6 @@ async function add(req: Request) {
   if (!body.title?.trim()) return fail("title is required");
   const long = tooLong("The title", body.title, 200); if (long) return long;
   const gone = body.projectId ? await projectGone(body.projectId) : null; if (gone) return gone;
-  const board = await (await getStore()).createBoard({ title: body.title, projectId: body.projectId ?? null });
+  const board = await (await getStore()).createBoard({ title: body.title, projectId: body.projectId || null });
   return json(board, 201);
 }

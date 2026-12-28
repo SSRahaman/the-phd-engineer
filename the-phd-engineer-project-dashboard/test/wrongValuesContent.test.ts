@@ -278,3 +278,9 @@ test("what is deleted twice is deleted, and what never was there is not found", 
     assert.deepEqual([(await remove(id))[0], (await remove(id))[0]], [200, again], route);
   }
 });
+
+test('a board for the project "" has no project: it was stored with "" in place of none', async () => {
+  const r = await ask("POST", "boards", "", { title: "Loose", projectId: "" });
+  assert.deepEqual([r.status, r.body.projectId], [201, null], r.error);
+  assert.equal((await store.getBoard(String(r.body.id)))?.projectId, null);
+});

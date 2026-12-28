@@ -7,6 +7,7 @@ import { ATTACHMENTS, SETTINGS } from "./store/collections";
 import { MAX_SVG_BYTES, SVG_TOO_LARGE, sanitizeSvg } from "./sanitize";
 import { OCTET, mediaType, ownType } from "./contentType";
 import { short } from "./fileName";
+import { storable } from "./search/text";
 
 /**
  * Attachments — every file that entered through a prompt or an editor: an image pasted into a
@@ -118,7 +119,7 @@ export async function saveAttachment(input: NewAttachment): Promise<Attachment> 
     size: typeof data === "string" ? Buffer.byteLength(data) : data.length,
     source: asSource(input.source),
     sessionId: input.sessionId ?? null,
-    uploadedBy: input.uploadedBy.slice(0, 80),
+    uploadedBy: storable(input.uploadedBy, 80),
     createdAt: input.createdAt ?? new Date().toISOString(),
   };
   await docs.set(ATTACHMENTS, id, { ...doc });
