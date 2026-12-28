@@ -62,11 +62,12 @@ The tool looks first. The route compares once more in the write (`fromColumnId`,
 | The call has | What happens |
 | --- | --- |
 | A name the tool does not know, or a value of another kind | It is said back. The sentence never repeats a text, only a name |
-| `null`, also inside a list or a map | It counts as left out. An empty text is what takes a text away |
+| `null` for a field, at any depth | It counts as left out. An empty text is what takes a text away |
 | A whole number for a text, or a number in quotes | It is taken as what the schema asks for |
 | One of the fixed words with blanks around it | It is that word. A new card with the priority `none` has no priority |
 | Blanks or line breaks around a name, a title or an id | They are left out |
 | Blanks or line breaks around a text | They are kept: an indented first line is code in Markdown |
+| More than the field takes | The route refuses it with both numbers. The schema names the limit (`maxLength`, `maxItems`), so Claude knows it before it writes |
 
 ## An argument that a local tool does not know
 

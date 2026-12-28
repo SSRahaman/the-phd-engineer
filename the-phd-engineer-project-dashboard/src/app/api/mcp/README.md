@@ -116,7 +116,7 @@ What `2025-11-25` asks, and where it is answered (each row is pinned in `test/mc
 | A field with fixed words takes them with blanks around them | In the same place: "high " is "high" |
 | A field that the schema calls a text takes a whole number too | In the same place: 19 is stored as "19". A list, an object, true or 3.1 is said back with the name of the field, because 3.10 arrives as 3.1 (#card1720). A number and a switch may stand in quotes |
 | A field that the schema calls a list takes only a list | In the same place, with every entry: `` `tags` must be a list, like ["one", "two"]. Nothing was done. `` `phd_tag_asset` with `tags: "logo"`, or without `tags`, took all tags off the picture before. `kinds` of `phd_search` takes one text with commas too, because its words are fixed |
-| A limit that the schema names is the one of the route | `s.text()` and `s.list()` write `maxLength` and `maxItems`. The route refuses, with its own sentence, and `test/mcpArguments.test.ts` compares both. The dev page `Long texts and wrong values.md` has the whole behaviour |
+| A limit that the schema names is the one of the route | `s.text()` and `s.list()` write `maxLength` and `maxItems`. The route refuses, with its own sentence. `test/mcpArguments.test.ts` compares both, and sends a very long text in every other field: a limit that only the route knows fails there. The dev page `Long texts and wrong values.md` has the whole behaviour |
 
 - **Why `initialize` is let through whatever the header says:** the header carries the revision
   that was agreed, and at `initialize` nothing is agreed yet. A client that puts its own newest

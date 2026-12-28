@@ -162,9 +162,13 @@ test("the limit that a schema names is the limit of the route: one letter more i
     phd_move_card: { card: card.id, lane: "Testing" }, phd_card_feedback: { card: card.id, note: "Words" }, phd_log: { projectId, action: "Did it" }, phd_add_sop: { projectId, text: "Rule" },
     phd_update_sop: { stepId: step.id }, phd_add_memory: { projectId, content: "Fact" }, phd_add_roadmap: { projectId, title: "Later" }, phd_add_doc: { projectId, kind: "dev", title: "Page", content: "Words" },
     phd_set_cheatsheet: { projectId, library: "react", content: "Words" }, phd_set_feature_docs: { projectId, docs: {} }, phd_add_folder: { projectId, path: "icons" }, phd_drive_folder: { name: "Plans" },
-    phd_add_drive_doc: { name: "one.md", content: "Words" }, phd_connect_app: { projectId, app: "shop" }, phd_set_work_prompt: { projectId }, phd_tag_asset: { assetId: logo.id, tags: [] },
+    phd_add_drive_doc: { name: "one.md", content: "Words" }, phd_connect_app: { projectId, app: "shop" }, phd_set_work_prompt: { projectId, after: "Test it." }, phd_tag_asset: { assetId: logo.id, tags: [] },
     phd_add_resource: { name: "Our server" }, phd_set_resource_doc: { code: "gcp:cloud_run", markdown: "Words" }, phd_set_palette: { projectId, palette: [] },
+    phd_set_icon: { projectId, scope: "module", key: "till", assetId: logo.id }, phd_publish_skill: { name: "till-notes", files: [{ path: "SKILL.md", content: "---\nname: till-notes\ndescription: Use when the till is counted.\n---\n# Till\n" }] },
   };
+  const TOO_LONG = /too long|too many|is the most|at most/i;
+  // These must name something that is there, or have a form of their own. Such a value is refused for that, and not for its length.
+  const NAMES = ["app", "connectedApp", "assetId", "brandColor"];
   // A tool that replaces a text asks first which text Claude has read, and names it in the answer.
   const sent = async (name: string, args: Record<string, unknown>) => {
     const a = await claude(name, args), asks = /\b(textVersion|bodyVersion) "([0-9a-f]{12})"/.exec(a.text);
@@ -174,17 +178,25 @@ test("the limit that a schema names is the limit of the route: one letter more i
   for (const t of tools) for (const [key, p] of Object.entries(propsOf(t))) for (const { most, of } of limits(p)) {
     if (!ARGS[t.name]) { missing.push(`${t.name} ${key}`); continue; }
     checked.push(`${t.name} ${key}`);
-    // Two projects are connected once, so each field needs another one at the other end.
+    // Two projects are connected once, so each field needs another one at the other end. A project's name is taken once.
+    if (t.name === "phd_create_project") ARGS[t.name].name = `New ${checked.length}`;
     if (t.name === "phd_connect_app") ARGS[t.name].connectedId = (await store.createProject({ name: `Phone ${key}`, slug: `phone-${checked.length}` })).id;
     // Each text begins with a number of its own, because two projects cannot have one name.
     const text = (n: number) => `a${checked.length}`.padEnd(n - 3, "w") + (t.name === "phd_add_drive_doc" ? ".md" : "end");
     // The refused call first: a name that is taken by then would be refused for that.
     const more = await sent(t.name, { ...ARGS[t.name], [key]: of(most + 1, text) });
-    assert.ok(more.failed && /too long|too many|is the most|at most/i.test(more.text), `${t.name} ${key}: ${most + 1} should be refused and was answered: ${more.text.slice(0, 200)}`);
+    assert.ok(more.failed && TOO_LONG.test(more.text), `${t.name} ${key}: ${most + 1} should be refused and was answered: ${more.text.slice(0, 200)}`);
     const fits = await sent(t.name, { ...ARGS[t.name], [key]: of(most, text) });
-    assert.equal(fits.failed, false, `${t.name} ${key}: ${most} should fit: ${fits.text.slice(0, 200)}`);
+    assert.ok(!fits.failed || (NAMES.includes(key) && !TOO_LONG.test(fits.text)), `${t.name} ${key}: ${most} should fit: ${fits.text.slice(0, 200)}`);
   }
   assert.deepEqual(missing, []);
+  // And the other way round: a very long text finds a limit that only the route knows.
+  const unnamed: string[] = [];
+  for (const t of tools) for (const [key, p] of Object.entries(propsOf(t))) if (ARGS[t.name] && p.type === "string" && !p.enum && !p.maxLength) {
+    const said = await sent(t.name, { ...ARGS[t.name], [key]: "w".repeat(20_000) });
+    if (said.failed && TOO_LONG.test(said.text)) unnamed.push(`${t.name} ${key}`);
+  }
+  assert.deepEqual(unnamed, []);
   assert.ok(checked.length >= 30, `${checked.length} limits: ${checked.join(", ")}`);
 });
 
