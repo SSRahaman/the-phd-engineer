@@ -12,6 +12,7 @@ const savedNote = (id: string) => store.findNote(id);
 
 const DOC = /^doc must be \{ tabs: .* Nothing was saved\.$/, WAS = /^was must hold what you read before, as texts: .* Nothing was saved\.$/;
 const TEXT = (field: string) => new RegExp(`^${field} must be a text\\. Nothing was saved\\.$`), SWITCH = (field: string) => new RegExp(`^${field} must be true or false\\. Nothing was saved\\.$`);
+const STATUS = /^status must be one of: planned, in_progress, done\. Nothing was saved\.$/, SCOPE = /^scope must be one of: module, section, option\. Nothing was saved\.$/;
 const PAGES = [{ id: "p1", html: "<h1>Till</h1><p>Old words</p>" }, { id: "p2", html: "<p>Second page</p>" }];
 
 // A test and not a `before`: those of one file begin together, and this one needs what the one of `wrongWorld.ts` makes.
@@ -75,6 +76,13 @@ refuses([
   ["a colour in words", "PATCH", "projects/[id]", "bench", { brandColor: "cornflower blue" }, /^The brand colour must be a hex value such as #2f5bd3\. Nothing was saved\.$/],
   ["a colour in another way of writing", "PATCH", "projects/[id]", "bench", { brandColor: "rgb(47, 111, 237)" }, /^The brand colour must be a hex value such as #2f5bd3\. Nothing was saved\.$/],
   // 13. What the core settled for these routes: a name that the route does not know.
+  // An answer calls the field `appRef`, so a script that copies an entry sends that. A rule of one app was then in force for all.
+  ...([["sop", { text: "Test it" }], ["memory", { content: "A fact" }], ["roadmap", { title: "Later" }], ["docs", { title: "New", content: "Words" }], ["notes", { title: "New", content: "Words" }]] as const)
+    .map(([of, body]): Row => ["the app under the name of the answer", "POST", `projects/[id]/${of}`, "bench", { ...body, appRef: "shop" }, /^This address does not know `appRef`\. .* Nothing was done\.$/]),
+  ["the app under the name of the answer", "POST", "cards", "none", { projectId: "BENCH", title: "New", appRef: "shop" }, /^This address does not know `appRef`\. .* Nothing was done\.$/],
+  ["the words of a card under another name", "POST", "cards", "none", { projectId: "BENCH", title: "Till is slow", description: "Every sale takes nine seconds" }, /^This address does not know `description`\. .* Nothing was done\.$/],
+  ["the project of a board under a misspelt name", "POST", "boards", "none", { title: "Second board", projectid: "BENCH" }, /^This address does not know `projectid`\. .* Nothing was done\.$/],
+  ["the app of an account under another name", "PUT", "projects/[id]/git/account", "bench", { application: "shop", forgeCredentialId: null }, /^This address does not know `application`\. .* Nothing was done\.$/],
   ["a new project with its setup steps", "POST", "projects", "none", { name: "New", setupGuide: "Run it" }, /^This address does not know `setupGuide`\. .* Nothing was done\.$/],
 
   // 5. Where a card goes, and what belongs to a move.
@@ -90,6 +98,18 @@ refuses([
   ["the lane it was seen in without a move", "PATCH", "cards/[id]", "card", { fromColumnId: "LANE" }, /^fromColumnId goes with a move: send toColumnId too\. Nothing was saved\.$/],
   ["rework in words", "POST", "cards/[id]/feedback", "card", { note: "Not yet", rework: "false", toColumnId: "OTHER" }, SWITCH("rework")],
   ["a lane for feedback that asks for no rework", "POST", "cards/[id]/feedback", "card", { note: "Not yet", toColumnId: "OTHER" }, /^toColumnId goes with rework\. Nothing was saved\.$/],
+
+  // 6. A picture. That one is not there, or is another project's, is not found: see below.
+  ["a logo without saying which", "POST", "projects/[id]/logo", "bench", {}, /^assetId is missing: the id of a picture, or null to take the logo away\. Nothing was saved\.$/],
+  // 7. The one name that an object swallows.
+  ["a feature called __proto__", "PUT", "projects/[id]/features", "bench", '{"docs":{"__proto__":{"purpose":"Words"},"till":{"purpose":"Counts"}}}', /^A feature cannot be called "__proto__"\. Nothing was saved\.$/],
+  // 9. The roadmap, and the word that says where an icon is.
+  ["a detail that is too long", "POST", "projects/[id]/roadmap", "bench", { title: "Later", detail: "x".repeat(100_001) }, /^The detail is too long: 100,001 characters, and 100,000 is the most\. Nothing was saved\.$/],
+  ["a status that does not exist", "POST", "projects/[id]/roadmap", "bench", { title: "Later", status: "soon" }, STATUS],
+  ["a status that does not exist", "PATCH", "roadmap/[id]", "plan", { status: "soon" }, STATUS],
+  ["no status", "PATCH", "roadmap/[id]", "plan", {}, STATUS],
+  ["a place that does not exist", "POST", "projects/[id]/icons", "bench", { scope: "modules", key: "till", assetId: "LOGO" }, SCOPE],
+  ["no place", "POST", "projects/[id]/icons", "bench", { key: "till", assetId: "LOGO" }, SCOPE],
 
   // 8. The small fields of a connection and of a note.
   ["the side of a connection in words", "PATCH", "connections/[id]", "link", { role: "client", inbound: "true" }, SWITCH("inbound")],
@@ -192,4 +212,25 @@ test("a card goes where it was sent, in each of the ways that name a place", asy
   const card = (await store.createCard({ columnId: at.lane, title: "Checked" })).id, say = async (body: object) => (await ask("POST", "cards/[id]/feedback", card, { note: "Words", ...body })).status;
   assert.deepEqual([await say({ rework: false }), await say({}), await say({ rework: true, toColumnId: at.other })], [201, 201, 201]);
   assert.equal((await store.getCard(card))!.columnId, at.other);
+});
+
+test("a picture that is not there, or is another project's, is neither a logo nor an icon", async () => {
+  const was = await everything(), NOT_HERE = [404, "That picture is not in this project. Nothing was saved."];
+  for (const assetId of ["no-such-picture", at.foreign]) {
+    assert.deepEqual(await ask("POST", "projects/[id]/logo", at.bench, { assetId }).then((r) => [r.status, r.error]), NOT_HERE);
+    assert.deepEqual(await ask("POST", "projects/[id]/icons", at.bench, { scope: "module", key: "till", assetId }).then((r) => [r.status, r.error]), NOT_HERE);
+  }
+  assert.equal(await everything(), was);
+  const logo = async (assetId: string | null) => [(await ask("POST", "projects/[id]/logo", at.bench, { assetId })).status, (await store.getProject(at.bench))!.logoAssetId];
+  assert.deepEqual([await logo(at.logo), await logo(null), await logo(at.logo), await logo("")], [[200, at.logo], [200, null], [200, at.logo], [200, null]]);
+  assert.equal((await ask("POST", "projects/[id]/icons", at.bench, { scope: "module", key: "till", assetId: at.logo })).status, 201);
+});
+
+test("a long plan is stored whole, and an empty page holds an empty text", async () => {
+  const plan = await ask("POST", "projects/[id]/roadmap", at.bench, { title: "Later", detail: "x".repeat(100_000), status: "" });
+  assert.deepEqual([plan.status, (plan.body.detail as string).length, plan.body.status], [201, 100_000, "planned"], plan.error);
+  for (const words of [{ content: null }, {}]) {
+    const page = await ask("POST", "projects/[id]/docs", at.bench, { kind: "dev", title: "An empty page", ...words });
+    assert.deepEqual([page.status, page.body.content, (await store.getDoc(page.body.id as string))!.content], [201, "", ""], page.error);
+  }
 });

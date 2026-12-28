@@ -33,7 +33,7 @@ const answer = async (r: Response) => ({ status: r.status, error: ((await r.json
 const MOST: Record<string, number> = {
   "projects/[id]/memory content": 20_000, "projects/[id]/memory author": 80,
   "projects/[id]/log action": 20_000, "projects/[id]/log actor": 80, "projects/[id]/log sessionId": 120,
-  "projects/[id]/roadmap title": 300, "projects/[id]/roadmap detail": 20_000,
+  "projects/[id]/roadmap title": 300, "projects/[id]/roadmap detail": 100_000,
   "projects/[id]/sop dirRef": 1000, "projects/[id]/sop skillRef": 200, "sop/[id] dirRef": 1000, "sop/[id] skillRef": 200,
   "projects/[id]/docs title": 200, "projects/[id]/docs content": 100_000,
   "docs/[id] title": 200, "docs/[id] content": 100_000,

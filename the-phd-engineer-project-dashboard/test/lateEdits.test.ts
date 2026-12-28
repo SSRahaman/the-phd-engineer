@@ -58,6 +58,8 @@ const lanes = await store.listColumns((await store.listBoards(projectId))[0].id)
 const card = () => store.createCard({ columnId: lanes[0].id, title: "Login", body: "<p>Old</p>" });
 const page = () => store.createDoc({ projectId, kind: "dev", title: "Page", content: "# Page" });
 const entry = () => store.addMemory({ projectId, content: "Remember", author: "ai" });
+const picture = async (name: string) => (await store.upsertAsset({ projectId, folder: "icons", name, key: name, contentType: "image/png", size: 1 })).id;
+const pictures: Record<string, string> = { first: await picture("first.png"), second: await picture("second.png"), third: await picture("third.png") };
 const other = async () => { const n = await count("projects"); return store.createProject({ name: `Borealis ${n}`, slug: `borealis-${n}` }); };
 
 /** Run `change`, with somebody else who deletes this row right before the change is written. */
@@ -110,7 +112,7 @@ for (const [what, table, make, handler, method, body, says] of CHANGES) {
 const upload = (route: (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>, query: string) => (words: string) =>
   route(new Request(`http://localhost/api/x?${query}`, { method: "POST", headers: { "sec-fetch-site": "same-origin" }, body: words }), { params: Promise.resolve({ id: projectId }) });
 const NAMED: Array<[what: string, table: string, save: (words: string) => Promise<Response>, told: boolean]> = [
-  ["an icon", "project_icons", (assetId) => send(icons.POST, "POST", projectId, { scope: "option", key: "board", assetId }), true],
+  ["an icon", "project_icons", (which) => send(icons.POST, "POST", projectId, { scope: "option", key: "board", assetId: pictures[which] }), true],
   ["a cheatsheet", "project_cheatsheets", (content) => send(cheatsheets.POST, "POST", projectId, { library: "react", content }), true],
   ["an uploaded asset", "project_assets", upload(projectAssets.POST, "folder=assets&name=plan.txt"), false],
   ["an abbreviation", "abbreviations", (value) => send(abbreviations.POST, "POST", "", { key: "atl", value }), true],

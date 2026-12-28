@@ -28,7 +28,7 @@ async function add(req: Request, ctx: Ctx) {
   const long = tooLong("The title", b.title, 200) ?? tooLong("The page", b.content, 100_000, "Split it into shorter pages.") ?? await wrongApp(id, b.app); if (long) return long;
   const kind = b.kind || "dev";
   if (kind !== "user" && kind !== "dev") return fail("kind must be dev or user. Nothing was saved.");
-  const store = await getStore(), chosen = chosenId(b.id), { title, content = "" } = b;
+  const store = await getStore(), chosen = chosenId(b.id), { title } = b, content = b.content ?? "";
   try {
     return json(await store.createDoc({ syncId: chosen, projectId: id, kind, title, content, appRef: b.app ?? null }), 201);
   } catch (e) {
