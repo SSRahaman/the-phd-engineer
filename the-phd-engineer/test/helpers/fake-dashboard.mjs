@@ -70,6 +70,7 @@ export async function startFakeDashboard(opts = {}) {
     bin: [],                 // the projects that were deleted, in that order
     binDays: 30,             // how long the Bin keeps them. 0: for ever. `null`: the question for it is refused
     readOnly: false,         // the token may only read
+    knowsFolders: false,     // what the server always does: a computer that names itself hears of the pages only when it has linked the project. Off for the tests that write `.phd.json` by hand
     carries: Infinity,       // a line too bad for a large request: one with more bytes never arrives, and the connection is gone
     busyOnce: new Set(),     // session ids whose next upload is answered `409 { busy: true }`
     slowDownOnce: false,     // the next token poll is answered `slow_down`
@@ -356,8 +357,7 @@ export async function startFakeDashboard(opts = {}) {
       const answer = (status, data) => (fake.hangUp(entry, "after") ? req.socket.destroy() : send(res, status, data));
       if (req.method === "POST") { fake.docReports.push(body); return answer(200, { ok: true }); }
       const shown = ({ data, ...file }) => file;
-      // as on the server: a computer that names itself gets an answer only for a project that it has linked
-      if (req.method === "GET" && url.searchParams.has("deviceId") && !fake.devices.get(url.searchParams.get("deviceId"))?.paths[project.id]) return fail(res, 403, "Link the project on this device.");
+      if (fake.knowsFolders && req.method === "GET" && url.searchParams.has("deviceId") && !fake.devices.get(url.searchParams.get("deviceId"))?.paths[project.id]) return fail(res, 403, "Link the project on this device.");
       if (req.method === "GET" && url.searchParams.has("manifest")) {
         const files = [...fake.docs.values()].map(shown);
         const context = { project: { id: project.id, name: project.name, ref: project.ref }, pages: files.length, ...fake.context };

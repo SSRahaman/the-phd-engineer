@@ -37,6 +37,7 @@ const writes = (fake) => fake.requests.filter((q) => q.method !== "GET").map((q)
 
 async function computer(projects = []) {
   const fake = await startFakeDashboard({ projects });
+  fake.knowsFolders = true;
   fakes.push(fake);
   const box = sandbox({ PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }), at = (...rel) => path.join(box.root, ...rel);
   return {
