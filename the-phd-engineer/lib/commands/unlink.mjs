@@ -351,10 +351,11 @@ async function carryOut(seen, chosen, choice) {
   if (committed.length) next.push(["Commit", `that ${LINK_FILE} is gone, in ${namesIn(committed)}`]);
   // In a product `phd link --all` connects the project again as well.
   const [first] = done, around = seen.product ? "here" : activeLink(path.dirname(first.dir), cfg).link && `in ${printable(activeLink(path.dirname(first.dir), cfg).link.root)}`, anew = seen.product && done.length === seen.linked.length;
-  if (refs.length) next.push(["The wrong one?", `${choice === "bin" ? "open Bin in the dashboard and press Restore. Then run" : "run"} ${around ? `phd link --all ${around}${anew ? "" : " and type its number"}` : `phd link --project ${refs[0]} in the folder`}`]);
+  const again = around ? `run phd link --all ${around}${anew ? "" : " and type its number"}` : `run phd link --project ${refs[0]} in the folder`;
+  if (refs.length) next.push(["The wrong one?", ...(choice === "bin" ? ["open Bin in the dashboard and press Restore", `then ${again}`] : [again])]);
   const column2 = Math.max(0, ...next.map(([what]) => what.length));
   if (next.length) say(`\n  ${b("Next")}`);
-  for (const [what, how] of next) say(`    ${what.padEnd(column2)}   ${how}`);
+  for (const [what, ...steps] of next) steps.forEach((step, i) => say(`    ${(i ? "" : what).padEnd(column2)}   ${step}`));
   say("");
 }
 const isNow = (f, choice) => (!f.project ? "unlinked" : choice === "bin" ? `unlinked, and ${shown(f.project)} is in the Bin` : choice === "keep" && f.group ? `unlinked, and ${shown(f.project)} is not in the group ${f.group} any more` : `unlinked. ${shown(f.project)} stays in the dashboard`);

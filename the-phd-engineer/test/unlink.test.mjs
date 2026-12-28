@@ -485,7 +485,9 @@ test("a folder that was taken out stays out, until its number is typed in phd li
 
 test("the wrong one was taken out: before a second project is made, the list says that the first one may be in the Bin", async () => {
   const { fake, talk, top, folder, named, env } = await product(), old = named("My product old website"), hint = /old website: is its earlier project in the Bin\? Then answer n, open Bin in the dashboard and press Restore\. After that, run phd link --all again\./;
-  assert.equal((await talk(top, ["2", "1", "y"])).code, 0);
+  const out = await talk(top, ["2", "1", "y"]);
+  assert.equal(out.code, 0);
+  assert.match(out.stdout, /\n {4}The wrong one\? {3}open Bin in the dashboard and press Restore\n {21}then run phd link --all here and type its number\n/, "a line for each step, so no command is broken in a window of 80 letters");
   const link = (...answers) => talkToCli(["link", "--all"], { env, cwd: top, answers });
   let r = await link("2", "n");
   assert.deepEqual([r.code, r.unasked], [0, 0], r.stdout + r.stderr);
