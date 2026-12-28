@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { ApiError, createApi, explain } from "../lib/api.mjs";
+import { parseArgs } from "../lib/args.mjs";
 import { normalizeUrl, readConfigFile, saveConfig } from "../lib/config.mjs";
 import { deviceLogin } from "../lib/login.mjs";
 import { detectFramework } from "../lib/project.mjs";
@@ -292,6 +293,28 @@ test("inside a repository, phd link never moves all of it to another project", a
   r = await run(["link", "--project", `#${shop.ref}`], top);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(linked(), shop.id);
+});
+
+test("an option that needs a value does not take the next option for it (#card1717)", async () => {
+  const box = sandbox({ PHD_URL: fake.url, PHD_TOKEN: TEST_TOKEN }), here = makeRepo(path.join(box.root, "shop"), box.env), before = fake.projects.length;
+  const phd = (...args) => runCli(args, { env: box.env, cwd: here });
+  for (const [args, name] of [
+    [["link", "--create", "--yes"], "create"], [["link", "--create", "Shop", "--framework", "--unlink"], "framework"], [["link", "--project", "--create=Shop"], "project"],
+    [["login", "--url", "--no-browser"], "url"], [["index", "--app", "--"], "app"], [["sync", "--session", "--all"], "session"],
+    [["git", "account", "demo", "--name", "--email", "demo@example.com"], "name"], [["skills", "push", "notes", "--note", "--check"], "note"], [["skills", "sync", "notes", "--note", "--check"], "note"],
+  ]) {
+    const r = await phd(...args);
+    assert.equal(r.code, 1, args.join(" "));
+    assert.match(r.stderr, new RegExp(`✗ --${name} needs a value`), args.join(" "));
+  }
+  assert.deepEqual([fake.projects.length, existsSync(path.join(here, ".phd.json"))], [before, false]);
+
+  // what is no option goes on as before: a number below zero, "-" alone, and a text of more than one word
+  const spec = { string: ["note"], boolean: ["check"] }, note = (...argv) => parseArgs(argv, spec).note;
+  for (const text of ["-1", "-", "-- see the list", "--- a = b", "--check says more now", ""]) assert.equal(note("--note", text), text);
+  assert.deepEqual([note("--note=--odd"), note("--note=--check"), note("--note=")], ["--odd", "--check", ""]);
+  assert.equal((await phd("link", "--create=--odd")).code, 0);
+  assert.equal(fake.projects.at(-1).name, "--odd");
 });
 
 test("the package and the Claude Code plugin name the same version", () => {

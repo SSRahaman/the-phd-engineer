@@ -4,8 +4,13 @@
  *
  * >>> RULE: an unknown flag is an ERROR, not something to ignore. `phd sync --al` silently doing a
  * different thing than `phd sync --all` is the kind of surprise a CLI must not have.
+ *
+ * >>> RULE: so is an option taken for the value of the one before it. `phd link --create --yes` made a project named "--yes" (#card1717).
+ * Who means such a value writes `--create=--yes`. A text of more than one word is no option, whatever it begins with.
  */
 import { Fail } from "./log.mjs";
+
+const OPTION = /^--[^\s=]*(=|$)/;
 
 /**
  * @param {string[]} argv            arguments after the command name
@@ -25,7 +30,7 @@ export function parseArgs(argv, spec = {}) {
     if (booleans.has(name)) { out[camel(name)] = eq > 0 ? a.slice(eq + 1) !== "false" : true; continue; }
     if (strings.has(name)) {
       const value = eq > 0 ? a.slice(eq + 1) : argv[++i];
-      if (value === undefined) throw new Fail(`--${name} needs a value`);
+      if (value === undefined || (eq < 0 && OPTION.test(value))) throw new Fail(`--${name} needs a value`);
       out[camel(name)] = value;
       continue;
     }
