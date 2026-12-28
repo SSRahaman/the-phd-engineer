@@ -135,6 +135,12 @@ test("a list that is too long for one document gets shorter, and says by how muc
   assert.deepEqual([lists[0].functions, lists[0].left], [api.functions.length, api.left]);
 });
 
+test("a list in letters of three bytes fits into the store as well", async () => {
+  const choices = Array.from({ length: 5 }, (_, i) => "\u0985\u09b0\u09cd\u09a1\u09be\u09b0".repeat(8) + i), fields = Array.from({ length: 60 }, (_, i) => ({ name: `f_${i}`, type: "Select", choices }));
+  assert.equal((await put(bench, list([], Array.from({ length: 60 }, (_, i) => dt(`Order ${i}`, fields))))).status, 200);
+  for (const d of await (await getDocStore()).query(projectFacets(bench))) assert.ok(Buffer.byteLength(JSON.stringify(d)) < 500_000, "a document stays under 500 KB (lib/store/docs.ts)");
+});
+
 test("a stock app, no app and a project that is not there are refused; who may only read cannot send, and a stranger gets nothing", async () => {
   assert.deepEqual([(await put(bench, { ...list(), app: "erpnext" })).status, (await put(bench, { ...list(), app: "../x" })).status, (await put(bench, null)).status], [400, 400, 400]);
   const gone = await put("nothing", list());

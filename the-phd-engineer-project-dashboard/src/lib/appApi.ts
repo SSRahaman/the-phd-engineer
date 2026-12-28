@@ -37,8 +37,8 @@ const MAX = { functions: 300, docTypes: 200, fields: 80, args: 40, choices: 41, 
  * nobody heard what the merges had changed.
  */
 const MAX_BRANCHES = 10, MAX_LISTS = 60;
-/** The store takes 900,000 bytes. A letter can take three, and most of a list is names. */
-const MAX_LIST_CHARS = 450_000;
+/** A document stays under 500 KB (`store/docs.ts`). Counted in bytes: a letter of Bengali takes three. */
+const MAX_LIST_BYTES = 450_000;
 const LISTS = "appApis", NEWS = "apiNews";
 const MAX_NEWS = 10, NEWS_DAYS = 30;
 /** So long a list stays that has something another computer cannot have yet. */
@@ -93,7 +93,7 @@ type List = Pick<AppApi, "app" | "branch" | "functions" | "docTypes" | "left">;
 /** Shorter until it fits: the last fields of the longest DocTypes first. What goes is counted, so the page and Claude say it. */
 function fitted(list: List): List {
   let out = list;
-  const fits = () => JSON.stringify(out).length <= MAX_LIST_CHARS;
+  const fits = () => Buffer.byteLength(JSON.stringify(out)) <= MAX_LIST_BYTES;
   for (const most of [40, 20, 8, 0]) {
     if (fits()) return out;
     out = { ...out, docTypes: list.docTypes.map((d) => ({ ...d, fields: d.fields.slice(0, most), more: d.more + Math.max(0, d.fields.length - most) })) };

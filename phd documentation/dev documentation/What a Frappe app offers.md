@@ -20,7 +20,7 @@ A phone app or a web page calls the functions of a Frappe app and reads its DocT
 - **DocTypes:** the name, the module, whether it is a single record or a table inside another DocType, and the fields that hold a value: name, type, what a link points to, the choices, required.
 - **Not in it:** Frappe's own apps, methods of a class, and what somebody made on a site alone, such as a custom field or a server script.
 
-A list has room for 300 functions, 200 DocTypes with 80 fields each, and 40 choices for a field. What has no room is counted, and the page and Claude say so.
+A list has room for 300 functions, 200 DocTypes with 80 fields each, and 40 choices for a field. The whole list has room for 450,000 bytes, because the store takes no larger document: a longer one loses the last fields of its DocTypes first. What has no room is counted, and the page and Claude say so.
 
 The reader was compared with Python's own parser on Frappe 16 on 28 Dec 2026. All 653 functions agreed, with their names, arguments, types, defaults and lines. So did the 334 DocTypes that lie in the folder of a DocType.
 
