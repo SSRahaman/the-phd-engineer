@@ -279,7 +279,7 @@ With **Connect a project** you connect one more project by hand. What you write 
 
 **An app of a Frappe bench** can be connected alone. It then stands under **Single apps of a bench**, or under **Code → Frappe** in the project of the bench. The role beside a project says what that project is, and what they share is a text of its own. To change them, choose the pencil beside it, then **Save connection**.
 
-In the project of a bench, **Code → Frappe** also shows the other projects of the product, under **Connected through My product**. You connect and disconnect those under **Overview → Connected projects**.
+In the project of a bench, **Code → Frappe** also shows the other projects of the product, under **Connected through My product**. You connect and disconnect those under **Overview → Connected projects**. With several apps of your own in the bench, the page may say instead that the projects of its group are on **Overview**: the product was connected without the name of this app then.
 
 ## Where to start Claude Code
 
