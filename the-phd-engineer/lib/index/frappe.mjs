@@ -21,7 +21,7 @@
  * (`https://ghp_XXXX@github.com/org/app.git`). The raw URL is used only to decide `core`; what
  * leaves this module is `sanitizeRemote()`'d.
  */
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { sanitizeRemote } from "../remoteUrl.mjs";
 
@@ -71,6 +71,17 @@ export async function gitDirs(appDir) {
   let shared = own;
   try { shared = path.resolve(own, (await readFile(path.join(own, "commondir"), "utf8")).trim()); } catch { /* not a worktree */ }
   return { own, shared };
+}
+
+/**
+ * Which of the folders `names` in `apps/` are apps of the bench: not a second working copy (`git worktree`) of another one there. What is in
+ * that belongs to a branch that nobody merged (#card1717). A worktree of a repository somewhere else stays: here it is the only copy.
+ */
+export async function appsAmong(bench, names) {
+  const real = (dir) => realpath(dir).catch(() => dir);
+  const at = await Promise.all(names.map(async (name) => { const { own, shared } = await gitDirs(path.join(bench, "apps", name)); return { name, own: await real(own), shared: await real(shared) }; }));
+  const apps = new Set(at.filter((a) => a.own === a.shared).map((a) => a.own));
+  return at.filter((a) => a.own === a.shared || !apps.has(a.shared)).map((a) => a.name);
 }
 
 /** Current branch from an app's `HEAD` (`ref: refs/heads/<branch>`). */
@@ -180,28 +191,28 @@ export const isBenchOrApp = async (dir) => Boolean(await benchContext(dir)) || a
  */
 export async function scanBench(root) {
   if (!(await isBench(root))) return null;
-  const appDirs = (await readdir(path.join(root, "apps"), { withFileTypes: true }).catch(() => []))
-    .filter((d) => d.isDirectory() && !d.name.startsWith(".") && isAppName(d.name));
+  const folders = (await readdir(path.join(root, "apps"), { withFileTypes: true }).catch(() => []))
+    .filter((d) => d.isDirectory() && !d.name.startsWith(".") && isAppName(d.name)).map((d) => d.name);
   const apps = [];
-  for (const d of appDirs.slice(0, 80)) {
-    const appDir = path.join(root, "apps", d.name);
+  for (const name of (await appsAmong(root, folders)).slice(0, 80)) {
+    const appDir = path.join(root, "apps", name);
     const remotes = await gitRemotes(appDir);
     const raw = remotes.origin ?? remotes.upstream ?? Object.values(remotes)[0] ?? null;
     apps.push({
-      name: d.name,
-      version: await appVersion(appDir, d.name),
+      name,
+      version: await appVersion(appDir, name),
       branch: await gitBranch(appDir),
-      core: isFrappeApp(d.name, ...Object.values(remotes)),
+      core: isFrappeApp(name, ...Object.values(remotes)),
       remoteUrl: sanitizeRemote(raw),
-      modules: await appModules(appDir, d.name),
+      modules: await appModules(appDir, name),
     });
   }
   apps.sort((a, b) => (a.name === "frappe" ? -1 : b.name === "frappe" ? 1 : a.name.localeCompare(b.name)));
 
   // As bench itself tells them: `sites/` also holds `assets` and what other tools keep there, such as `flow-server` (#card1659).
-  const folders = (await readdir(path.join(root, "sites"), { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+  const inSites = (await readdir(path.join(root, "sites"), { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory()).map((d) => d.name).sort();
   const sites = [];
-  for (const name of folders) if (sites.length < 100 && await exists(path.join(root, "sites", name, "site_config.json"))) sites.push(name);
+  for (const name of inSites) if (sites.length < 100 && await exists(path.join(root, "sites", name, "site_config.json"))) sites.push(name);
 
   return { bench: root, apps, sites };
 }

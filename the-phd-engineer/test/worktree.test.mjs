@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isWorktreeOf, ownFolder } from "../lib/git.mjs";
+import { scanBench } from "../lib/index/frappe.mjs";
 import { rememberLink } from "../lib/project.mjs";
 import { readState, updateState } from "../lib/state.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
@@ -319,6 +320,31 @@ test("a bench: a worktree of an app tells nothing of the app, and one of the ben
   for (const [name, dir] of [["hr", hr], ["bench", bench]]) { pc.commit(trees[name]); git(dir, env, "merge", "-q", "fix"); await pc.claude("Stop", dir); }
   assert.deepEqual(pc.pages(), ["dev documentation/bench.md", "dev documentation/hr.md"]);
   assert.deepEqual(offers(), { "p_bench sales_app": 1, "p_hr hr_tools": 2 }, "the projects that build on an app hear of a new function after the merge");
+});
+
+test("a worktree of an app that lies beside it in apps is not one more app of the bench, and one of a repository elsewhere is (#card1717)", async () => {
+  const pc = await computer([{ id: "p_bench", ref: "proj1", name: "Shop bench", framework: "frappe" }]), { env, fake } = pc;
+  const bench = makeRepo(path.join(pc.box.root, "shop-bench"), env, { ".gitignore": "/apps/\n", ".phd.json": pc.linkFile("p_bench"), "sites/apps.txt": "frappe\nhr_tools\n" });
+  app(bench, env, "frappe");
+  const hr = app(bench, env, "hr_tools"), tree = pc.worktree(hr, "fix", path.join(bench, "apps/hr_fix"));
+  pc.worktree(hr, "next", path.join(bench, "apps/hr-next"));      // no name for an app, and still a repository
+  pc.worktree(app(path.join(pc.box.root, "sources"), env, "sales_app"), "shop", path.join(bench, "apps/sales_app"));
+  const told = () => ({
+    list: fake.facets.get("p_bench:frappe").data.apps.map((a) => a.name),
+    git: fake.git.get("p_bench").at(-1).repos.map((r) => r.app),
+    offers: [...new Set(fake.appApis.map((a) => a.body.data.app))],
+  });
+  const three = { list: ["frappe", "hr_tools", "sales_app"], git: ["frappe", "hr_tools", "sales_app"], offers: ["hr_tools", "sales_app"] };
+  await pc.phd(bench, "index");
+  await pc.phd(bench, "git");
+  assert.deepEqual(told(), three);
+
+  // over a symbolic link, and with the app itself gone: then the worktree is what is left of it
+  symlinkSync(pc.box.root, path.join(pc.box.root, "way"));
+  await pc.phd(path.join(pc.box.root, "way", "shop-bench"), "git");
+  assert.deepEqual(told(), three);
+  assert.deepEqual((await scanBench(path.join(pc.box.root, "way", "shop-bench"))).apps.map((a) => a.name), three.list);
+  assert.equal(existsSync(tree), true);
 });
 
 test("a folder with several services: a worktree of a service, of a submodule and of the folder itself", async () => {

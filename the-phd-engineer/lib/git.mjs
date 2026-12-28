@@ -52,6 +52,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
+import { appsAmong } from "./index/frappe.mjs";
 import { printable } from "./log.mjs";
 import { describeRemote, sanitizeRemote } from "./remoteUrl.mjs";
 
@@ -396,7 +397,7 @@ export async function repoState(dir, { app = null, fetch = false, elsewhere = fa
 /**
  * Every repository of a project.
  * @param {{ root: string, bench?: string | null, frappeApp?: string | null, fetch?: boolean, elsewhere?: (dir: string) => boolean }} where
- *   `bench` set → one entry per app under `<bench>/apps` that is a git repo (the project's own app first);
+ *   `bench` set → one entry per app under `<bench>/apps` that is a git repo (the project's own app first), without its worktrees;
  *   otherwise the single repository at `root`.
  */
 export async function projectRepos({ root, bench = null, frappeApp = null, fetch = false, elsewhere = () => false }) {
@@ -407,6 +408,7 @@ export async function projectRepos({ root, bench = null, frappeApp = null, fetch
       .filter((d) => d.isDirectory() && !d.name.startsWith(".") && existsSync(path.join(bench, "apps", d.name, ".git")))
       .map((d) => d.name).sort();
   } catch { /* no apps/ */ }
+  names = await appsAmong(bench, names);
   if (frappeApp && names.includes(frappeApp)) names = [frappeApp, ...names.filter((n) => n !== frappeApp)];
   names = names.slice(0, MAX_REPOS);
   const out = new Array(names.length);
