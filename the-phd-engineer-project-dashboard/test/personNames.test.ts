@@ -41,6 +41,15 @@ test("a name has no e-mail address in it", () => {
   assert.equal(cleanName("(".repeat(60_000)).length, 80, "a very long one costs no time");
 });
 
+test("signs that nobody sees make no name, and turn none around", async () => {
+  // U+202E shows the letters behind it from right to left: this one read "Claude" on every page.
+  assert.equal(cleanName("\u202eedualC"), "edualC");
+  for (const typed of ["\u200b", "\u2060 \u200d\ufeff", "\u00ad"]) assert.equal(cleanName(typed), "", JSON.stringify(typed));
+  for (const name of ["\u0995\u09cd\u200d\u09b7", "\u0645\u06cc\u200c\u0646\u0627", "Zoë \u{1f469}\u200d\u{1f33e}"]) assert.equal(cleanName(name), name, "Bengali, Persian and a picture need the signs that join");
+  const kim = await person("Kim");
+  assert.deepEqual(await change(signedIn(kim), kim.id, { name: "\u200b" }), { status: 400, error: "Enter a name." });
+});
+
 test("the first owner and an invited person cannot take these names, and can try again with another one", async () => {
   assert.deepEqual(await claim(" claude "), { ok: false, error: "name_taken" });
   assert.equal(await isClaimed(), false, "the workspace still waits for its owner");

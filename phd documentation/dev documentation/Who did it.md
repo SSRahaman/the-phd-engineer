@@ -54,6 +54,8 @@ Two answers had one until release 5 (#card1719):
 - **It shows everywhere within a minute**, also beside what the person did before: an entry keeps the account, not the name (`KEPT_MS`).
 - **Nobody is called Claude or You.** The pages use these words, so nobody could tell such a person from them. `nameTaken` in `src/lib/auth/users.ts` refuses them for the first owner, for somebody who is invited, and when a name is changed, in any letters and with spaces or signs around them. A longer name, such as Claude Monet, is somebody’s. Google and GitHub bring a name that nobody typed here. In place of one of these two, `createUser` takes the part before the @ of the address, or “New person”.
 - **No address stays in a name.** `cleanName` makes “Mia” of “Mia (mia@example.com)” and “mia” of “mia@example.com”. A name from before release 5 is stored as it was typed, and is cut when it is read (`readName`).
+- **Signs that nobody sees are taken out** (`UNSEEN` in the same file), except the two that join letters in Bengali and Persian. A name of them alone counts as empty. One of them turns letters around, so “edualC” was shown as “Claude”.
+- **A letter of another alphabet that looks the same is not noticed**, such as a Cyrillic “а” in “Claude”. Somebody of the workspace would have to do that on purpose, and **Access → Audit** shows who it was.
 - **Somebody who has one of the two names already** keeps it until it is changed.
 
 `test/personNames.test.ts` holds all of it.
