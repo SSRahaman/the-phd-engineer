@@ -214,6 +214,25 @@ test("a large project that is renamed while it is being deleted comes back with 
   }
 });
 
+test("a large project that gets a logo, colours or no group while it is being deleted is deleted whole, and keeps them (#card1675)", async () => {
+  // None of these writes a new version of the project, and its row is a newer one all the same.
+  const { db, store, driver, things: [{ id, whole, remove, there }] } = await large();
+  const seen = async () => { const p = (await driver.get("projects", id))!; return [p.logo_asset_id, p.palette_json, p.group_id ?? null]; };
+  for (const nth of [1, 2, 3]) for (const [change, holds] of [
+    [() => store.setProjectLogo(id, `logo-${nth}`), [`logo-${nth}`]],
+    [() => store.setProjectPalette(id, [{ name: `Blue ${nth}`, color: "#0000ff" }]), [`logo-${nth}`, `[{"name":"Blue ${nth}","color":"#0000ff"}]`]],
+    [async () => store.deleteGroup((await store.getProject(id))!.groupId!), [`logo-${nth}`, `[{"name":"Blue ${nth}","color":"#0000ff"}]`, null]],
+  ] as Array<[() => Promise<unknown>, unknown[]]>) {
+    await store.updateProject(id, { groupId: (await store.createGroup({ name: "Shop" })).id });
+    beforeCommit(db, nth, async () => { await change(); });
+    await remove();
+    const [entry, ...others] = await entryOf(store, id);
+    assert.deepEqual([entry.origin, others, await there()], ["1 board · 1,000 cards · 1 note", [], [0, 0, 0, 0, 0]], `before commit ${nth}`);
+    await store.restoreTrash(entry.id);
+    assert.deepEqual([await there(), await store.listTrash(), (await seen()).slice(0, holds.length)], [whole, [], holds], `before commit ${nth}`);
+  }
+});
+
 test("a thing that is still being deleted is not deleted for good before that is done, and then with all of its files (#card1664)", async () => {
   const { db, store, things } = await large();
   for (const { what, id, whole, remove, there } of things) for (const nth of [2, 3]) {

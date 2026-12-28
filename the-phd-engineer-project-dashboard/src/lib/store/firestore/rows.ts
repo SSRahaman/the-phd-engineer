@@ -326,18 +326,22 @@ export class FirestoreRows implements RowDriver {
   // ── writes ──────────────────────────────────────────────────────────────────
   async write(ops: RowOp[]) {
     if (!ops.length) return;
+    const asRead = ops.some((o) => o.op !== "insert" && o.expectedUpdatedAt !== undefined);
     let prims: Prim[];
     try {
-      // A refused commit has stored nothing, and a write with a condition fits in one, so nothing is stored twice. Only a large
-      // folder of the Drive does not. A refusal in the middle is a StaleDoc on the next round, because its first rows are gone.
+      // A refused commit has stored nothing, so a write that fits in one is packed again.
+      // >>> RULE: not when a part of it is stored already, as of a large project or folder that is deleted. A second round would
+      // store the entry of the Bin again, and the deletion ended half way with an error: a new logo was enough for that. The
+      // caller is told that something changed, and reads again what is left (`cut` in rowStore.ts).
       for (let tries = 1; ; tries++) {
+        let begun = false;
         prims = await this.pack(ops);
-        try { await this.commit(prims); break; }
-        catch (e) { if (grpcCode(e) !== CHANGED || tries === MAX_TRIES) throw e; }
+        try { await this.commit(prims, () => { begun = true; }); break; }
+        catch (e) { if (grpcCode(e) !== CHANGED || tries === MAX_TRIES || (begun && asRead)) throw e; }
       }
     } catch (e) {
       const code = grpcCode(e), first = ops[0];
-      if (ops.some((o) => o.op !== "insert" && o.expectedUpdatedAt !== undefined) && (code === CHANGED || code === 5)) throw new StaleDoc();
+      if (asRead && (code === CHANGED || code === 5)) throw new StaleDoc();
       const what = `${first.table}/${first.op === "insert" ? String(first.row[pkOf(first.table)]) : first.id}`;
       if (code === CHANGED) throw new Error(`${what} was not saved: it was changed by someone else each time it was about to be stored. Try again.`);
       throw explain(e, what);
@@ -434,9 +438,10 @@ export class FirestoreRows implements RowDriver {
     }
     return prims;
   }
-  private async commit(prims: Prim[]) {
+  /** `stored` is called after each part that is stored. */
+  private async commit(prims: Prim[], stored?: () => void) {
     let batch = this.db.batch(), count = 0, bytes = 0;
-    const flush = async () => { if (count) { await batch.commit(); batch = this.db.batch(); count = 0; bytes = 0; } };
+    const flush = async () => { if (count) { await batch.commit(); stored?.(); batch = this.db.batch(); count = 0; bytes = 0; } };
     for (const p of prims) {
       if (count >= BATCH_WRITES || (count && bytes + p.bytes > BATCH_BYTES)) await flush();
       if (p.kind === "delete" && p.since) batch.delete(p.ref, { lastUpdateTime: p.since });
