@@ -28,6 +28,7 @@ const { contextSnapshot } = await import("../src/lib/projectContext");
 const { getStore, getDocStore, resetStores } = await import("../src/lib/store");
 const { buildTools } = await import("../src/app/api/mcp/tools");
 const { AUDIT, SETTINGS } = await import("../src/lib/store/collections");
+const { ACCEPTED } = await import("../src/lib/boardLanes");
 type User = NonNullable<Awaited<ReturnType<typeof createUser>>>;
 
 const routes = {
@@ -179,6 +180,19 @@ test("Claude is told which colleague asked, and nothing more about the person it
   await ask(signedIn(asha), routes.feedback.POST, "POST", "/api/cards/x/feedback", (await newCard(signedIn(asha), "A-long-title-".repeat(12))).id, { note: "Too long" });
   const long = async (who: User) => (await brief(who)).split("\n").find((line) => line.endsWith(": Too long"))!.length;
   assert.equal(await long(ravi), await long(asha));
+});
+
+test("two people who accept cards in turn are one line for Claude, so a card that was sent back is not under forty others", async () => {
+  const store = await getStore(), p = await store.createProject({ name: "Cygnus", slug: "cygnus" });
+  const own = Object.fromEntries((await store.listColumns((await store.listBoards(p.id))[0].id)).map((c) => [c.title, c.id]));
+  const card = (title: string) => ask(claudeOf(asha), routes.cards.POST, "POST", "/api/cards", "", { columnId: own.UAT, title, kind: "task" });
+  const accept = async (who: User, title: string) => ask(signedIn(who), routes.card.PATCH, "PATCH", "/api/cards/x", (await card(title)).id, { toColumnId: own.Done, note: ACCEPTED });
+  for (let n = 1; n <= 20; n++) await accept(n % 2 ? asha : ravi, "Card " + n);
+  await ask(signedIn(ravi), routes.feedback.POST, "POST", "/api/cards/x/feedback", (await card("Totals")).id, { note: "The sum is wrong", rework: true, toColumnId: own["Working on it"] });
+  for (let n = 21; n <= 23; n++) await accept(ravi, "Card " + n);
+  const told = async () => (await ask<{ digest: string }>(claudeOf(asha), routes.prompt.POST, "POST", "/api/agent/prompt", "", { projectId: p.id, sessionId: "an-evening-of-two", prompt: "" })).digest.split("\n").filter((line) => line.startsWith("- "));
+  assert.deepEqual(await told(), ['- on "Card 1" and 19 more: Accepted.', '- Ravi Nair on "Totals": The sum is wrong', "- … 1 more, with your next prompt"]);
+  assert.equal((await told())[0], '- Ravi Nair on "Card 21" and 2 more: Accepted.', "one person alone is named");
 });
 
 test("the copy of a project is the same for every computer, and names each person", async () => {

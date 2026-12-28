@@ -253,13 +253,14 @@ type Shown = HumanFeedback & { also?: number };
 /**
  * Cards accepted one after another without a word, as one note.
  * >>> WHY: an evening of review can accept 300 cards. One line for each of them would keep the one card
- * that was sent back waiting for 150 prompts.
+ * that was sent back waiting for 150 prompts. >>> RULE: whoever accepted them. Two people take turns, and
+ * then the line names nobody (#card1676).
  */
 function acceptedTogether(notes: HumanFeedback[]): Shown[] {
   const out: Shown[] = [];
   for (const f of notes) {
     const last = out.at(-1);
-    if (f.note === ACCEPTED && last?.note === ACCEPTED && f.person === last.person) out[out.length - 1] = { ...last, createdAt: f.createdAt, also: (last.also ?? 0) + 1 };
+    if (f.note === ACCEPTED && last?.note === ACCEPTED) out[out.length - 1] = { ...last, person: f.person === last.person ? f.person : null, createdAt: f.createdAt, also: (last.also ?? 0) + 1 };
     else out.push(f);
   }
   return out;
