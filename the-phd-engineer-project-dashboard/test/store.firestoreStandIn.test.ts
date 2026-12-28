@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FirestoreRows } from "../src/lib/store/firestore/rows";
+import { FirestoreDocStore } from "../src/lib/store/firestore/docs";
 import { RowStore } from "../src/lib/store/rowStore";
 import { isStaleDoc } from "../src/lib/store/rows";
 import type { ProjectIndex } from "../src/lib/store/types";
@@ -504,4 +505,15 @@ test("an ordinary save reads and writes a few rows and no list", async () => {
   for (const n of [1, 2, 3]) await send(`b${n}.txt`, `drive/b${n}`);
   // The folder, its four files, each file once more by the driver, and a look for one that came in meanwhile. No query for each file.
   assert.deepEqual(await costs(() => store.deleteDriveNode(folder)), [10, 7]);
+});
+
+test("a count asks Firestore for the number and reads no row, also for more lanes than one question takes (#card1716)", async () => {
+  const { db, driver } = await workspace(), docs = new FirestoreDocStore();
+  const lanes = Array.from({ length: 31 }, (_, i) => `lane-${i}`);
+  await driver.write(Array.from({ length: 62 }, (_, i) => ({ op: "insert" as const, table: "cards", row: { id: `c${i}`, column_id: lanes[i % 31], title: "x", position: i } })));
+  for (const [i, projectId] of ["atlas", "atlas", null].entries()) await docs.set("claudeSessions", `s${i}`, { projectId, title: "Made up" });
+  const before = db.reads;
+  assert.equal(await driver.count("cards", { column_id: lanes }), 62);
+  assert.equal(await docs.count("claudeSessions", { projectId: "atlas" }), 2);
+  assert.equal(db.reads - before, 3, "two questions about the lanes, one about the conversations");
 });

@@ -56,6 +56,9 @@ const STEPS = (framework: string | null): string[] => [
   `**Documentation is part of the deliverable.** When the work is done: folder/component \`.md\` updated, \`>>> WHY / RESTRICTION / RULE\` comments left where you created load-bearing intent, an ADR for any hard-to-reverse decision, and the project skill/memory updated when a contract changed.`,
 ];
 
+/** Every step this file can seed, for any framework. Such a step in a project says nothing about what somebody wrote there. */
+export const STANDARD_STEPS: ReadonlySet<string> = new Set(Object.keys(FRAMEWORK_STEPS).concat("").flatMap(STEPS));
+
 /**
  * Seed a project's SOP with the standard — ONLY when it has none.
  * Returns how many steps were added (0 means it already had an SOP, and was left untouched).

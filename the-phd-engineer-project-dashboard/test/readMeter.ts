@@ -1,7 +1,7 @@
 import { MemoryRows } from "../src/lib/store/memoryRows";
 import { MemoryDocStore } from "../src/lib/store/docsMemory";
 import { pkOf, type FindOpts, type Row, type RowOp, type RowWhere } from "../src/lib/store/rows";
-import type { DocQuery } from "../src/lib/store/docs";
+import type { DocQuery, DocValue } from "../src/lib/store/docs";
 
 /*
   Counts what a piece of code reads the way Firestore bills it, on the memory backend: every row a
@@ -42,6 +42,13 @@ rows.readAfter = async function (table: string, after: string | null, limit: num
   brought(table, found);
   return found;
 };
+/** A count is one read for each 1,000 it finds, and at least one for each query: a list goes in parts of 30. */
+const counted = (table: string, n: number, queries = 1) => { add(table, Math.max(queries, Math.ceil(n / 1000))); return n; };
+const count = rows.count;
+rows.count = async function (table: string, where?: RowWhere) {
+  const list = Object.values(where ?? {}).find(Array.isArray);
+  return counted(table, await count.call(this, table, where), list && Math.ceil(new Set(list).size / 30));
+};
 const counter = rows.counter, bump = rows.bump;
 rows.counter = function (name: string) { add("counters", 1); return counter.call(this, name); };
 rows.bump = function (name: string) { add("counters", 1); if (meter) meter.writes++; return bump.call(this, name); };
@@ -54,6 +61,8 @@ docs.query = async function <T>(coll: string, q?: DocQuery) {
   add("x:" + coll.split("/")[0], Math.max(1, found.length));
   return found as Awaited<ReturnType<typeof docQuery<T>>>;
 };
+const docCount = docs.count;
+docs.count = async function (coll: string, values: Record<string, DocValue>) { return counted("x:" + coll.split("/")[0], await docCount.call(this, coll, values)); };
 
 /** Run `f` and say what it read. */
 export async function readsOf(f: () => Promise<unknown>): Promise<Reads> {

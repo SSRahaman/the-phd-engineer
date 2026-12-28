@@ -67,6 +67,8 @@ export interface DocStore {
   patch(coll: string, id: string, data: DocData, expectedRevision?: string): Promise<boolean>;
   delete(coll: string, id: string): Promise<void>;
   query<T = DocData>(coll: string, q?: DocQuery): Promise<DocRow<T>[]>;
+  /** How many documents hold each of these values. It reads none of them: Firestore bills one read for each 1,000 it counts. */
+  count(coll: string, values: Record<string, DocValue>): Promise<number>;
   /** Atomically add `by` (default 1) to a numeric field, creating the document / field at 0. Resolves the new value. */
   /**
    * OPTIONAL: create-or-replace many documents of ONE collection in as few round trips as the
@@ -127,6 +129,9 @@ export function assertDocId(id: string): string {
 export function isSafeDocKey(s: unknown): s is string {
   return typeof s === "string" && ID_RE.test(s) && s !== "." && s !== ".." && !/^__.*__$/.test(s);
 }
+
+/** What `count` counts, as a query. */
+export const holding = (values: Record<string, DocValue>): DocQuery => ({ where: Object.entries(values).map(([field, value]) => [field, "==", value]) });
 
 /** Throws on a query the contract forbids — adapters call this first so every backend rejects the same things. */
 export function checkQuery(q: DocQuery | undefined): void {

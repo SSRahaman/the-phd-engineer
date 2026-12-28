@@ -118,7 +118,13 @@ export interface RowDriver {
    */
   readAfter(table: string, after: string | null, limit: number, opts?: Pick<FindOpts, "omit">): Promise<Row[]>;
   writeAll(table: string, rows: Row[]): Promise<void>;
-  count(table: string): Promise<number>;
+
+  /**
+   * How many rows `find` gives for this filter, without reading them: Firestore bills one read for each 1,000 it counts.
+   * >>> RULE: a null counts there only where the row was written with the null (`find` looks at the rows and sees a missing
+   * column too). So ask for one only on a column that every row of the table has had from the start.
+   */
+  count(table: string, where?: RowWhere): Promise<number>;
 }
 
 /** The primary-key column of a table. */
@@ -127,6 +133,11 @@ export const pkOf = (table: string): string => (table === "counters" ? "name" : 
 /** Table names are internal constants, but a driver interpolates them — so they are checked anyway. */
 export function assertTable(table: string): void {
   if (!/^[a-z_][a-z0-9_]{0,63}$/i.test(table)) throw new Error(`refusing an unrecognised table name: ${table}`);
+}
+
+/** A filter holds one list at most: Firestore takes no more in one query. */
+export function assertWhere(where: RowWhere | undefined): void {
+  if (where && Object.values(where).filter(Array.isArray).length > 1) throw new Error("find: at most one list filter per query");
 }
 
 /** Does `row` satisfy `where`? The reference semantics every driver must match. */

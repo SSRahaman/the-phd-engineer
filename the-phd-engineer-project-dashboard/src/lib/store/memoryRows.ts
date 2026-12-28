@@ -1,6 +1,6 @@
 import { MissingRow, StaleDoc } from "./rows";
 import { compareStrings } from "./docs";
-import { applyFindOpts, assertTable, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
+import { applyFindOpts, assertTable, assertWhere, pickColumns, pkOf, rowMatches, type FindOpts, type Row, type RowDriver, type RowOp, type RowWhere } from "./rows";
 
 /**
  * The row contract, held in memory — the REFERENCE implementation every other driver is
@@ -36,7 +36,7 @@ export class MemoryRows implements RowDriver {
     return r ? MemoryRows.copy(r) : null;
   }
   async find(table: string, where?: RowWhere, opts?: FindOpts) {
-    if (where && Object.values(where).filter(Array.isArray).length > 1) throw new Error("find: at most one list filter per query");
+    assertWhere(where);
     return applyFindOpts([...this.table(table).values()].filter((r) => rowMatches(r, where)), opts).map(MemoryRows.copy);
   }
   async write(ops: RowOp[]) {
@@ -92,5 +92,8 @@ export class MemoryRows implements RowDriver {
       if (key != null && key !== "") this.table(table).set(String(key), MemoryRows.copy(row));
     }
   }
-  async count(table: string) { return this.table(table).size; }
+  async count(table: string, where?: RowWhere) {
+    assertWhere(where);
+    return [...this.table(table).values()].filter((r) => rowMatches(r, where)).length;
+  }
 }

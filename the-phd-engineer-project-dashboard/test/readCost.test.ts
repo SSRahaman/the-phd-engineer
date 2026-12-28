@@ -41,6 +41,7 @@ const claudeSyncRoute = await import("../src/app/api/claude/sync/route");
 const filesRoute = await import("../src/app/api/files/route");
 const placesRoute = await import("../src/app/api/files/places/route");
 const appApiRoute = await import("../src/app/api/projects/[id]/app-api/route");
+const contentsRoute = await import("../src/app/api/projects/[id]/contents/route");
 
 const FINISHED = 400, PAGES = 300, NOTES = 20;
 /** 14 KB, as long as a page of a real project is. */
@@ -254,6 +255,19 @@ test("a composed prompt reads the project's skills once and the library's names 
   assert.match((await projectContext(project, null, { list: true }))!.workPrompt!.skills, /- `lib-7`/);
 });
 
+test("the numbers before a project is deleted are counted: no card, note or conversation is read (#card1716)", async () => {
+  const ask = async (id: string) => {
+    let holds: { cards: number; memory: number; pages: number } | null = null;
+    const cost = await readsOf(async () => { holds = await answered(contentsRoute.GET(request("GET", `/api/projects/${id}/contents`), at(id))); });
+    return { ...cost, holds: holds! };
+  };
+  const full = await ask(project), empty = await ask((await (await getStore()).createProject({ name: "By mistake", slug: "by-mistake" })).id);
+  assert.ok(full.holds.cards > FINISHED && full.holds.memory === NOTES && full.holds.pages === PAGES, JSON.stringify(full.holds));
+  // A page and its picture are rows of one table, so the list that the server keeps is looked at when there are any.
+  assert.deepEqual([full.by.cards, full.by.project_memory, full.by.project_docs], [1, 1, PAGES + 1], JSON.stringify(full.by));
+  assert.ok(full.total - PAGES <= 25 && empty.total <= 25, `${full.total} for a full project with ${PAGES} pages, ${empty.total} for an empty one: ${JSON.stringify(empty.by)}`);
+});
+
 test("a session start and a sync check read each card and each page once", async () => {
   const start = await readsOf(() => answered(briefRoute.GET(request("GET", "/api/agent/briefing?event=start&project=" + project))));
   assert.ok(start.by.cards < FINISHED + 10, JSON.stringify(start.by));
@@ -321,6 +335,19 @@ test("a sync check on the largest project loads no page and no card that has not
     const pages = await ask("");
     assert.equal(pages.files.length, 1350);
     assert.ok(pages.reads <= 5 && pages.sent < 5_000, `only the pages: ${pages.reads} reads, ${pages.sent} bytes`);
+    // What is in it, before somebody deletes it. The first time on a server its list of pages is read, and no text of them.
+    const holds = async () => {
+      const reads = cloud.reads, sent = cloud.sent;
+      let answer: { cards: number; pages: number } | null = null;
+      const other = await readsOf(async () => { answer = await answered(contentsRoute.GET(request("GET", `/api/projects/${p.id}/contents`), at(p.id))); });
+      assert.deepEqual([answer!.cards, answer!.pages], [1300, 1350]);
+      return { reads: cloud.reads - reads + other.total, sent: cloud.sent - sent };
+    };
+    const again = await holds();
+    start();
+    const fresh = await holds();
+    assert.ok(again.reads <= 30 && again.sent < 10_000, `the list of pages is kept: ${again.reads} reads, ${again.sent} bytes`);
+    assert.ok(fresh.reads <= 1350 + 30 && fresh.sent < 1e6, `a server that just started: ${fresh.reads} reads, ${fresh.sent} bytes`);
     // What asks most often needs the project's name, or only to know that it is there. Its file tree is 1.5 MB in two rows (#card1568).
     await registerDevice({ id: "dev-largest", name: "Studio" }, localPrincipal());
     const line = '{"type":"user"}\n';
