@@ -62,6 +62,31 @@ test("an id that cannot exist is not found, on Firestore as in memory", async ()
 
 /* The page of a project reads these together, before it knows whether there is such a project. One that failed made it a page
    "Something went wrong" with 500 (#card1720). The other pages with an id in their address read one thing first. */
+test("a strange number in an address is no error of the server either (#card1797)", async () => {
+  process.env.PHD_DB_BACKEND = "firestore";
+  await resetStores(); resetConfigCache(); standInForFirestore();
+  const { getDocStore } = await import("../src/lib/store"), { audit } = await import("../src/lib/auth/audit"), { CLAUDE_SESSIONS, claudeTurns } = await import("../src/lib/store/collections");
+  const docs = await getDocStore(), at = "2026-12-28T10:00:00.000Z", id = "11111111-2222-4333-8444-555555555555";
+  await docs.set(CLAUDE_SESSIONS, id, { projectId: null, deviceId: "laptop-0001", title: "Till", status: "ended", turnCount: 3, lastActivityAt: at, startedAt: at });
+  for (const seq of [0, 1, 2]) await docs.set(claudeTurns(id), String(seq), { seq, role: "user", text: "Words" });
+  for (const event of ["one", "two", "three"]) await audit(event, {});
+  const user = await createUser({ email: "owner@example.com", name: "Owner", role: "owner" });
+  const headers = { [PRINCIPAL_HEADER]: signPrincipal({ ...localPrincipal(), kind: "user", userId: user!.id, email: user!.email, scopes: scopesForRole("owner") }) };
+  const asked = async (address: string, list: string, params: Record<string, string> = {}) => {
+    const [file, query] = address.split("?"), { GET } = await import(path.join(API, file, "route.ts")) as { GET: Handler };
+    const r = await GET(new Request(`https://phd.example.com/api/${file}?${query}`, { headers }), { params: Promise.resolve(params) }), said = await r.json() as Record<string, unknown[]>;
+    return [r.status, said[list]?.length];
+  };
+  for (const [number, some] of [["2.5", 2], ["-3", 1], ["1e400", 3], ["x", 3]] as const) {
+    assert.deepEqual(await asked(`claude/sessions?limit=${number}`, "sessions"), [200, 1], `sessions, ${number}`);
+    assert.deepEqual(await asked(`claude/sessions/[id]?turns=${number}`, "turns", { id }), [200, some], `the last turns, ${number}`);
+    assert.deepEqual(await asked(`claude/sessions/[id]/turns?limit=${number}`, "turns", { id }), [200, some], `turns, ${number}`);
+    assert.deepEqual(await asked(`access/audit?limit=${number}`, "entries"), [200, some], `the audit trail, ${number}`);
+    assert.equal((await asked(`files?limit=${number}`, "files"))[0], 200, `files, ${number}`);
+  }
+  assert.deepEqual(await asked("claude/sessions/[id]/turns?after=0.5", "turns", { id }), [200, 2]);
+});
+
 test("the page of a project or a skill is not found under an address that cannot exist", async () => {
   for (const backend of ["memory", "firestore"] as const) {
     process.env.PHD_DB_BACKEND = backend;

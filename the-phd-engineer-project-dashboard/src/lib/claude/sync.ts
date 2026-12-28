@@ -474,7 +474,7 @@ export interface StoredTurn { seq: number; role: "user" | "assistant"; text: str
 export async function listTurns(sessionId: string, after = -1, limit = 200): Promise<StoredTurn[]> {
   if (!SESSION_ID.test(sessionId)) return [];
   const rows = await (await getDocStore()).query<StoredTurn>(claudeTurns(sessionId), {
-    where: [["seq", ">", after]], orderBy: ["seq", "asc"], limit: Math.min(Math.max(limit, 1), 1000),
+    where: [["seq", ">", after]], orderBy: ["seq", "asc"], limit: Math.min(Math.max(Math.floor(limit), 1), 1000),
   });
   return rows.map((r) => ({ seq: r.seq, role: r.role, text: r.text, tools: r.tools ?? [], ts: r.ts ?? null, uuid: r.uuid ?? null, attachments: r.attachments ?? [] }));
 }
@@ -482,7 +482,7 @@ export async function listTurns(sessionId: string, after = -1, limit = 200): Pro
 /** The newest `limit` turns, oldest first — what a "pick up where I left off" reader wants. */
 export async function lastTurns(sessionId: string, limit = 20): Promise<StoredTurn[]> {
   if (!SESSION_ID.test(sessionId)) return [];
-  const rows = await (await getDocStore()).query<StoredTurn>(claudeTurns(sessionId), { orderBy: ["seq", "desc"], limit: Math.min(Math.max(limit, 1), 200) });
+  const rows = await (await getDocStore()).query<StoredTurn>(claudeTurns(sessionId), { orderBy: ["seq", "desc"], limit: Math.min(Math.max(Math.floor(limit), 1), 200) });
   return rows.reverse().map((r) => ({ seq: r.seq, role: r.role, text: r.text, tools: r.tools ?? [], ts: r.ts ?? null, uuid: r.uuid ?? null, attachments: r.attachments ?? [] }));
 }
 

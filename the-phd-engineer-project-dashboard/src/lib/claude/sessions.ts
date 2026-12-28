@@ -49,7 +49,7 @@ export async function listSessions(filter: SessionFilter = {}): Promise<ClaudeSe
   if (filter.projectId) where.push(["projectId", "==", filter.projectId]);
   if (filter.deviceId) where.push(["deviceId", "==", filter.deviceId]);
   const rows = await docs.query<Omit<ClaudeSession, "id">>(CLAUDE_SESSIONS, {
-    where, orderBy: ["lastActivityAt", "desc"], limit: Math.min(Math.max(filter.limit ?? 50, 1), 500),
+    where, orderBy: ["lastActivityAt", "desc"], limit: Math.min(Math.max(Math.floor(filter.limit ?? 50), 1), 500),
   });
   // >>> A time in the future can only be on a row stored before sync clamped times to its clock (lib/claude/sync.ts).
   // It goes LAST, not first: it cannot be told apart from one planted to stay on top — and the

@@ -57,7 +57,7 @@ export function audit(event: string, e: { actor?: string | null; userId?: string
 }
 
 export async function listAudit(limit = 100): Promise<AuditEntry[]> {
-  const rows = await (await getDocStore()).query<Omit<AuditEntry, "id">>(AUDIT, { orderBy: ["at", "desc"], limit: Math.min(Math.max(limit, 1), 500) });
+  const rows = await (await getDocStore()).query<Omit<AuditEntry, "id">>(AUDIT, { orderBy: ["at", "desc"], limit: Math.min(Math.max(Math.floor(limit), 1), 500) });
   return rows.map((r) => ({ id: r.id, at: r.at, event: r.event, actor: r.actor, userId: r.userId, detail: r.detail, ip: r.ip }));
 }
 
