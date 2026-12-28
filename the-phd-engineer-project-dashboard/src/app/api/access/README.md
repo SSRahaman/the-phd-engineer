@@ -40,14 +40,18 @@ Rules that bind every handler here:
   password change reserve an attempt BEFORE checking (`reserveAttempts`, lib/auth/audit.ts).
   Consent approvals (`oauth/decision`) are limited to 20 per person per hour — each one becomes
   a grant that lives up to 60 days; a declined or invalid request is not counted.
+- **Only `true` approves and only `false` declines** in `oauth/decision` and `device/decision`. "true" in quotes declined, and the
+  code of the computer was used up (#card1797).
 - **Making tokens is bounded per person.** `POST tokens`: 20 new API keys an hour (429 with
   `Retry-After`) and 100 working keys at once (409 "You already have 100 API tokens …").
   `POST device/decision`: 20 approvals an hour (429) and 100 working device tokens at once (409
   "You already have 100 devices signed in with phd login …"); declining is never limited. The
   hour's slot is reserved first. A new key or an approval keeps it, and so does the 409 (it reads
   all the person's tokens of that kind, so asking again and again must not be free); a missing
-  name, a permission the person does not hold, a code that is not waiting or an error gives it
+  name or one that is too long, a permission the person does not hold, a code that is not waiting or an error gives it
   back.
+- **A name has at most 80 characters**: of a key, a person (also at `/setup` and with an invitation) and a computer that is approved
+  here. A longer one is 413, and nothing is made. What a provider or a program sends by itself is still cut.
 - **A secret is shown once.** `POST tokens` and `POST invites` return the raw token / link in
   that one response; only a SHA-256 is stored.
 - **The last owner is permanent.** The final active owner cannot be demoted, disabled or removed —

@@ -9,13 +9,14 @@ const { ask, at, documents, DONE, everything, refuses, SAVED, store } = await im
 const { createInvite, listInvites } = await import("../src/lib/auth/invites");
 const { startSession } = await import("../src/lib/auth/sessions");
 const { findTokenByRaw, mintToken } = await import("../src/lib/auth/tokens");
+const { getUser } = await import("../src/lib/auth/users");
 const { pkceChallenge } = await import("../src/lib/auth/crypto");
 const { sealForgeToken } = await import("../src/lib/forgeAuth");
 const oauth = await import("../src/lib/auth/oauthServer");
 const deviceCode = await import("../src/app/api/oauth/device/code/route"), token = await import("../src/app/api/oauth/token/route");
 
 type Body = Record<string, unknown>;
-const BACK = "http://localhost:7777/callback", VERIFIER = "v".repeat(64);
+const BACK = "http://localhost:7777/callback", VERIFIER = "v".repeat(64), PASSWORD = "a long made-up password";
 /** What the consent page sends. "CLIENT" is the id of the app, as `refuses` fills it in. */
 const CONSENT = { client_id: "CLIENT", redirect_uri: BACK, response_type: "code", scope: "read", code_challenge: pkceChallenge(VERIFIER), code_challenge_method: "S256", state: "s", approve: true };
 
@@ -33,16 +34,18 @@ globalThis.fetch = (async (url: string | URL | Request) => {
 }) as typeof fetch;
 after(() => { globalThis.fetch = realFetch; });
 
+/** The code that a computer shows in the terminal, and the secret one that it asks with. */
+const waiting = async (scope: unknown = "read write") => (await oauth.startDeviceFlow({ clientName: "phd on laptop", scope, origin: "https://phd.example.com", ip: null })) as { user_code: string; device_code: string };
 before(async () => {
-  const app = await oauth.registerClient({ name: "An app", redirectUris: [BACK], ip: null });
-  await createInvite("eve@example.com", "member", "Ada");
+  const app = await oauth.registerClient({ name: "An app", redirectUris: [BACK], ip: null }), { code, invite } = await createInvite("eve@example.com", "member", "Ada");
   const account = await store.createForgeCredential({ label: "Work", host: "github", tokenType: "classic", tokenEnc: sealForgeToken("a-made-up-token", "https://api.github.com", "7"), tokenTail: "oken", username: "ada-dev" });
   assert.ok("client" in app);
   for (let i = 0; i < 2; i++) await startSession(at.bob, new Request("https://phd.example.com/login"));
   await mintToken({ kind: "oauth_refresh", name: "An app", userId: at.bob, scopes: ["read"], clientId: app.client.id, family: "fam_bob" });
-  Object.assign(at, { client: app.client.id, account: account.id });
+  Object.assign(at, { client: app.client.id, invitation: code, invite: invite.id, account: account.id, code: (await waiting()).user_code });
 });
 
+const LONG = "n".repeat(81), TOO_LONG = /^The name is too long: 81 characters, and 80 is the most\. Nothing was saved\.$/;
 refuses([
   // The settings for all sign-ins.
   ["one browser for each person, under a wrong name", "PUT", "access/sign-in", "none", { sessionDays: 7, multiSessions: false }, DONE],
@@ -65,6 +68,23 @@ refuses([
   ["another provider", "PATCH", "settings/forge/[id]", "account", { host: "gitlab", tokenType: "classic", token: "ghp_made_up" }, SAVED],
   ["another server", "PATCH", "settings/forge/[id]", "account", { serverUrl: "https://git.example.com", tokenType: "classic", token: "ghp_made_up" }, SAVED],
   ["the settings, written with a capital", "POST", "settings/forge/github", "none", { source: "Settings", accessToken: "gho_made_up" }, SAVED],
+  // The two answers of a person to a program.
+  ...["true", "false", 1, null, undefined].flatMap((approve) => [
+    [`${JSON.stringify(approve) ?? "nothing"} for yes or no`, "POST", "access/device/decision", "none", { user_code: "CODE", approve }, /^approve must be true or false\. Nothing was saved\.$/],
+    [`${JSON.stringify(approve) ?? "nothing"} for yes or no`, "POST", "access/oauth/decision", "none", { ...CONSENT, approve }, /^approve must be true or false\. Nothing was saved\.$/],
+  ] as import("./wrongWorld").Row[]),
+  ["permissions as a list", "POST", "access/oauth/decision", "none", { ...CONSENT, scope: ["read"] }, /^scope must be a text\. Nothing was saved\.$/],
+  ["permissions under a wrong name", "POST", "access/oauth/decision", "none", { ...CONSENT, scope: undefined, scopes: "read" }, DONE],
+  // Names.
+  ["a name that is too long", "POST", "access/tokens", "none", { name: LONG, scope: "read" }, TOO_LONG],
+  ["a name that is too long", "PATCH", "access/users/[id]", "bob", { name: LONG }, TOO_LONG],
+  ["a name that is much too long", "PATCH", "access/users/[id]", "bob", { name: "n".repeat(5000) }, /^The name is too long: 5,000 characters, /],
+  ["a name that is too long", "POST", "access/device/decision", "none", { user_code: "CODE", approve: true, name: LONG }, TOO_LONG],
+  ["a name that is no text", "POST", "access/device/decision", "none", { user_code: "CODE", approve: true, name: ["Desk"] }, /^name must be a text\. Nothing was saved\.$/],
+  ["a name that is too long", "POST", "auth/join", "none", { code: "INVITATION", name: LONG, password: PASSWORD }, TOO_LONG],
+  ["a name that is no text", "POST", "auth/join", "none", { code: "INVITATION", name: 5, password: PASSWORD }, SAVED],
+  ["a name that is too long", "POST", "auth/setup", "none", { name: LONG, email: "eve@example.com", password: PASSWORD }, TOO_LONG],
+  ["a name that is no text", "POST", "auth/setup", "none", { name: 5, email: "eve@example.com", password: PASSWORD }, SAVED],
   // What every route does since `readJson` and `wrongQuery` know the names (lib/api.ts).
   ["permissions under a wrong name", "POST", "access/tokens", "none", { name: "CI", scopes: ["read"] }, DONE],
   ["an end under a wrong name", "POST", "access/tokens", "none", { name: "CI", scope: "read", expiresIn: 7 }, DONE],
@@ -95,6 +115,31 @@ test("what is not there is not deleted: an invitation and a Git account answer 4
     assert.equal(await everything(), without);
   }
   assert.deepEqual((await listInvites()).map((i) => i.email), ["eve@example.com"], "the other invitation still waits");
+});
+
+test("a name of 80 characters is kept whole everywhere, also one of pictures, and a refused one before it is no try", async () => {
+  const name = `${"é🌾".repeat(39)}fi`, long = `${name}!`;   // 80 characters, and 119 in `length`
+  assert.equal([...name].length, 80);
+  const { code } = await createInvite("kim@example.com", "member", "Ada"), { user_code, device_code } = await waiting();
+  for (const [route, id, method, sent, kept] of [
+    ["access/tokens", "", "POST", { scope: "read" }, (r: Body) => (r.token as Body).name],
+    ["access/users/[id]", at.bob, "PATCH", {}, async (r: Body) => (r.user as Body).name === name && (await getUser(at.bob))!.name],
+    ["auth/join", "", "POST", { code, password: PASSWORD }, (r: Body) => (r.user as Body).name],
+    ["access/device/decision", "", "POST", { user_code, approve: true }, async () => (await (await post(token.POST, { grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code })).json()).device_name],
+  ] as const) {
+    for (let i = 0; i < 21; i++) assert.equal((await ask(method, route, id, { ...sent, name: long })).status, 413, route);
+    const r = await ask(method, route, id, { ...sent, name: `  ${name} ` });
+    assert.ok(r.status === 200 || r.status === 201, `${route}: ${r.error}`);
+    assert.equal(await kept(r.body), name, route);
+  }
+});
+
+test("false declines a computer and an app, and true lets them in", async () => {
+  const { user_code, device_code } = await waiting(), poll = async (code: string) => (await (await post(token.POST, { grant_type: "urn:ietf:params:oauth:grant-type:device_code", device_code: code })).json()).error;
+  assert.deepEqual((await ask("POST", "access/device/decision", "", { user_code, approve: false })).body, { ok: true, approved: false });
+  assert.equal(await poll(device_code), "access_denied");
+  assert.match(String((await ask("POST", "access/oauth/decision", "", { ...CONSENT, client_id: at.client, approve: false })).body.redirect), /\?error=access_denied&/);
+  assert.match(String((await ask("POST", "access/oauth/decision", "", { ...CONSENT, client_id: at.client })).body.redirect), /\?code=\w+&state=s$/);
 });
 
 /* ── what a program may do ── */

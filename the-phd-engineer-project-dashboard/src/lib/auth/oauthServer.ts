@@ -391,7 +391,7 @@ export async function describeDeviceRequest(userCode: string): Promise<DeviceReq
 export async function decideDevice(userCode: string, who: Principal, approve: boolean, name?: unknown): Promise<boolean> {
   const r = await pendingByUserCode(userCode);
   if (!r) return false;
-  const deviceName = (typeof name === "string" ? name : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 80) || null;
+  const deviceName = [...(typeof name === "string" ? name : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim()].slice(0, 80).join("") || null;
   await (await getDocStore()).patch(DEVICE_CODES, r.id, { status: approve ? "approved" : "denied", approved: approve, userId: who.userId, deviceName });
   audit(approve ? "device.approve" : "device.deny", { actor: who.name, userId: who.userId, detail: deviceName || r.clientName });
   return true;

@@ -318,7 +318,7 @@ OAuth 2.1 authorization server (for MCP clients and the CLI):
 - `POST /api/oauth/revoke` (RFC 7009, always 200) — ends a computer's sign-in, or the whole grant of a connected app. An access key made in Access is left as it is, because other computers can use it too: only a person ends it, in Access. `phd logout` says so.
 - `POST /api/oauth/device/code` `{ client_name?, scope? }` → `{ device_code, user_code /* "ABCD-EFGH" */, verification_uri: "<origin>/activate", verification_uri_complete, expires_in: 900, interval: 5 }`
 - `scope` at `/oauth/authorize`, at a refresh and at `device/code` is `read`, `write` or both; left out, it is both. A `scope` without a known word is refused as `invalid_scope` (400, or `error=` on the redirect), and so is a list in JSON: it counted as left out before (#card1797). `openid`, `profile`, `email`, `offline_access` and `claudeai` alone count as left out.
-- `/activate` — a PAGE behind sign-in: enter/confirm the user code, see what is asking, approve → `POST /api/access/device/decision` `{ user_code, approve, name? }` (`GET /api/access/device?code=` describes the waiting request: program, address, age). The CLI's next poll of `/api/oauth/token` returns `{ access_token: "phd_dev_…", token_type: "Bearer", scope }`.
+- `/activate` — a PAGE behind sign-in: enter/confirm the user code, see what is asking, approve → `POST /api/access/device/decision` `{ user_code, approve, name? }` (`GET /api/access/device?code=` describes the waiting request: program, address, age). `approve` is `true` or `false` in both decisions, and anything else is 400. The CLI's next poll of `/api/oauth/token` returns `{ access_token: "phd_dev_…", token_type: "Bearer", scope }`.
 
 ## 4. Live change feed
 
