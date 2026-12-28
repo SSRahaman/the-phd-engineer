@@ -43,7 +43,7 @@ The Guide's pictures are packed with the app. `MarkdownViewer` puts them in afte
 
 - A bench works only in the folder in which it was made. So the page has two ways to connect: one folder around both, or two places that are connected in the dashboard. It never says "move the bench".
 - `bench use` counts only after a new `bench start`. Before it, a phone that asks for the number of the computer gets the page **Not Found**.
-- `allow_cors` needs no new start, but a running site keeps its settings for up to a minute. With the browser open it came after 11 and 13 seconds, so the page says "within a minute".
+- `allow_cors` needs no new start, but a running site keeps its settings for up to a minute. A site that was asked every second took it after 11 and 13 seconds, so the page says "within a minute".
 - An app that is built for Android 17 reaches nothing in its own network before it has asked for `ACCESS_LOCAL_NETWORK` and the person has allowed it, as on an iPhone. The call then waits and fails, with no word about the reason ([Android Developers](https://developer.android.com/privacy-and-security/local-network-permission)).
 - In an **OAuth Client**, the address must stand under **Redirect URIs** too, and alone. With an empty field Frappe refuses the sign-in at its beginning. With two addresses on two lines it refuses at the end, when the app asks for the token. With no role under **Allowed Roles**, Frappe writes **Desk User** there, and customers cannot sign in.
 - The OAuth Client says who may sign in, the DocType who may make and see a record. With **All** in the first and no right in the second, the sign-in works and every order is refused.
