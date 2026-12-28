@@ -76,6 +76,7 @@ Claude Code makes a second working copy (`git worktree`) by itself, for one bran
 - **The code index of the own folder holds nothing of a worktree in it** (`isSecondCopy` in `lib/index/walk.mjs`). `claude --worktree` makes them in `.claude/worktrees`, so each one was in the index as well, with files and libraries of a branch that nobody had merged. A worktree of a repository somewhere else stays in it: an app of a bench can be one.
 - **Beside its app in `apps` of a bench** a worktree is not one more app: neither in the list of the bench, nor in its Git report, nor in what its apps offer (`appsAmong` in `lib/index/frappe.mjs`, #card1717).
 - **A worktree stands for itself, as before,** when its repository has no folder of its own (a bare one), or when that folder is not linked to the same project.
+- **The worktrees of a bare repository are like clones of it.** The first session in a new one takes the place, also from one in which somebody ran `phd link`, and its pages go up before the merge. `phd link` in the right one gives the place back, until the next new worktree. #card1717 left it so. To keep the place, `placeOf`, the sentence in the brief, `takesBack` and `heirOf` would each have to know which worktrees share a bare repository, and a computer that knows several of them already would need a rule of its own.
 
 ### Who gets the place back
 
