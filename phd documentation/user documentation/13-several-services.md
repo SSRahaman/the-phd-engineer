@@ -260,7 +260,7 @@ A conversation belongs to the project of the folder in which you started it. `ph
 
 ## Several apps in one Frappe bench
 
-A bench is a master folder too: each app in `apps` has its own Git repository, and so its own GitHub account. [A Frappe bench and all its apps](14-frappe-bench.md) has all steps, from the first site to a second computer.
+A bench is a master folder too: each app in `apps` has its own Git repository, and so its own GitHub account. [A Frappe bench and all its apps](14-frappe-bench.md) has all steps, from the first site to a second computer. If a mobile app uses one of its apps, go on with [A mobile app with a Frappe app behind it](15-mobile-app-and-frappe.md).
 
 ---
 

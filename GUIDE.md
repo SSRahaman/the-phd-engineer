@@ -194,6 +194,7 @@ The project's files have to be on this computer. If they are missing, first clon
 | Finish a card | Move it to **Done** yourself, after checking. Claude never marks its own work done. |
 | Change the rules | Edit the project's **SOP**. Every session picks up the change. |
 | Give a Frappe app its own memory | **Code → Frappe → Set as project app**. In the next session in the bench folder, Claude writes what it learns about the app in `apps/<app>/.claude` and what all apps share in the bench's `.claude`. |
+| Let a mobile app use a Frappe app | Open **Guide → A mobile app with a Frappe app behind it** and follow the steps. Claude then reads what the Frappe app offers, and hears when it changes. |
 | Get the latest on another computer | Run `phd pull`. |
 | Remove a file | Open the project's **Files** and delete it. An asset goes to the **Bin** first, and so does a file in **Drive**. A file that you replace with a newer one of the same name goes there too. A pasted file is deleted for good. |
 | Undo a delete | Open the **Bin** and restore it. |
