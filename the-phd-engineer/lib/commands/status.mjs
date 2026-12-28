@@ -21,7 +21,7 @@ import { transcriptsForRoot, waitingSessions } from "../sessions.mjs";
 import { hooksStatus, HOOK_EVENTS } from "../settings.mjs";
 import { importState, SOP_REL } from "../sop.mjs";
 import { readState } from "../state.mjs";
-import { openPoints } from "../upkeep.mjs";
+import { laterServices, linkNew, openPoints } from "../upkeep.mjs";
 
 /** Who the dashboard says this token belongs to — its text, made safe to print. */
 const whoIs = (me) => printable(me?.user?.name || me?.user?.email || me?.name || "this token");
@@ -77,6 +77,8 @@ export async function status(argv, { env, cwd }) {
     if (asked.uses) say(`    account     ${warn(`Git uses ${asked.uses} in this folder, and the project uses ${asked.chosen}`)}  → ${b(`phd git account ${asked.chosen}`)}`);
     const open = await openPoints(link.root, link.project, cfg);
     if (open) say(`    bench       ${warn(open.what)}  → ${b("phd link --all")}`);
+    const later = await laterServices({ root: link.root, cwd, cfg, env });
+    if (later) say(`    new         ${warn(later.here ?? later.what)}  → ${b(`phd link --all in ${printable(later.root)}`)}`);
     const mine = transcriptsForRoot(env, link.root);
     const synced = mine.filter((t) => state.sessions[t.sessionId]?.offset >= t.size).length;
     const lastSync = mine.map((t) => state.sessions[t.sessionId]?.syncedAt).filter(Boolean).sort().pop();
@@ -182,6 +184,8 @@ export async function doctor(argv, { env, cwd }) {
     if (asked.uses) note(`Git uses the account ${asked.uses} in this folder, and the project uses ${asked.chosen}. To use ${asked.chosen} here: phd git account ${asked.chosen}`);
     const open = await openPoints(link.root, link.project, cfg);
     if (open) line(false, open.what, "phd link --all     (it changes nothing before you say yes)");
+    const later = await laterServices({ root: link.root, cwd, cfg, env });
+    if (later) note(`${later.here ?? later.what}. ${linkNew(later)}`);      // no fault: a folder may stay without a project
     if (!imp.writable && !imp.present) note(`${path.relative(link.root, imp.file)} ${imp.why}, so phd does not ${imp.readable ? "change" : "read or change"} it. To keep the SOP in Claude's context, ${imp.readable ? `add this line to it by hand: ${imp.importLine}` : `make it a plain file (or a link to a .md file the repository tracks) holding this line: ${imp.importLine}`}`);
   } else note(reason === "other-dashboard" ? `this folder is linked to another dashboard (${shownUrl(found.url)}); hooks do nothing here` : `this folder is not linked to a project — hooks do nothing here. To link it: ${how}`);
 

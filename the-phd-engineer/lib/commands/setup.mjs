@@ -22,7 +22,7 @@ import { HOOK_EVENTS, hooksStatus, installHooks, uninstallHooks } from "../setti
 import { LOST_AFTER, passing, setupDocs } from "../documentation.mjs";
 import { endUnaskedSync, startReceiver, SWITCHED_OFF } from "../receiver.mjs";
 import { readState } from "../state.mjs";
-import { openPoints, upkeep } from "../upkeep.mjs";
+import { linkNew, newIn, openPoints, upkeep } from "../upkeep.mjs";
 
 /**
  * Write the hooks, and say what happened.
@@ -109,7 +109,7 @@ async function linkedFolders(env, cfg) {
   // an app with the `.phd.json` of its bench in it is no folder of its own: the bench has the line
   for (const l of knownLinks(readState(env), cfg)) if ((await linkedBench(l.root, cfg))?.project !== l.projectId) links.push(l);
   if (!links.length) return;
-  const api = clientFor(cfg, env), line = liveLine(), open = [];
+  const api = clientFor(cfg, env), line = liveLine(), open = [], later = [];
   const nameOf = (l) => printable(path.basename(l.root)), wide = Math.max(...links.map((l) => shownWidth(nameOf(l))));
   say("  Your linked folders");
   let silent = 0;
@@ -135,10 +135,12 @@ async function linkedFolders(env, cfg) {
     }
     line.clear();
     say(`  ${mark} ${nameOf(l)}${" ".repeat(wide - shownWidth(nameOf(l)))}   ${printable(p.name ?? projectId)}${p.ref ? ` #${printable(p.ref)}` : ""} · ${text}`);
-    const o = await openPoints(root, projectId, cfg);
+    const o = await openPoints(root, projectId, cfg), n = await newIn({ root, projectId, cfg, env });
     if (o) open.push(o);
+    if (n) later.push(n);
   }
   for (const o of open) say(warn(`  ! ${printable(path.basename(o.bench))}: ${o.what}.\n    Run phd link --all in ${printable(o.bench)}. It says what to do, and changes nothing before you say yes`));
+  for (const l of later) say(warn(`  ! ${l.what}.\n    ${linkNew(l)}`));
 }
 
 export async function setup(argv, { env, cwd }) {

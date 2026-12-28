@@ -73,7 +73,7 @@ import { encodeCwd, expectUpload, goesOn, SESSION_ID, syncSession, WAITING_AT_ON
 import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop } from "./sop.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
-import { lookedAfter, openPoints, upkeep } from "./upkeep.mjs";
+import { laterServices, linkNew, lookedAfter, openPoints, upkeep } from "./upkeep.mjs";
 
 export { readStdin } from "./stdin.mjs";
 
@@ -209,6 +209,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     try { goesOn(env, state, sessionId); } catch (e) { debug("goes on:", e?.message); }      // a full disk must not cost the brief
     // Pages changed elsewhere are here before Claude edits one, and not only after its first answer.
     const look = !unknown && (!backgroundSync(env) || waitingSessions(state, cfg, { except: sessionId, most: 1 }).length > 0);
+    const later = laterServices({ root, cwd, cfg, env });      // a look at the folders beside the request. It never rejects
     // >>> The skills question travels WITH the brief request, not before it: the brief is what the
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
@@ -229,7 +230,11 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     else if (!unknown) detach({ ...job, kind: look ? "docs" : "accounts", accounts }, env);
     const inTime = (promise) => within(Promise.resolve(promise).catch((e) => debug("note:", e?.message)), deadline - Date.now());
     const open = (async () => claimSlot(projectId, "openAt", OPEN_GAP_MS, env) && openPoints(root, projectId, cfg))();      // beside the notes, not after them
-    const forPerson = async () => { const o = await inTime(open); return [line, o && `PhD Engineer: ${o.what}. Run phd link --all in ${printable(o.bench)}. It says what to do.`].filter(Boolean).join(" "); };
+    const forPerson = async () => {
+      const [o, l] = await Promise.all([open, later].map(inTime));
+      // the day is taken when it is said: a folder that comes at noon is named at the next start
+      return [line, o && `PhD Engineer: ${o.what}. Run phd link --all in ${printable(o.bench)}. It says what to do.`, l && claimSlot(l.projectId, "newAt", OPEN_GAP_MS, env) && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
+    };
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return context(event, "", await forPerson());
     // >>> The notes are about THIS disk, so the dashboard cannot send them. The brief gives way to them, never the other way round.
@@ -238,6 +243,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     const notes = (await Promise.all([
       accountNote({ api, env, root: app ? bench : root, app, projectId, project: brief.project }),
       text.includes("Memory on this bench") && missingMemory(root, app ?? brief.project?.frappeApp ?? null).then(memoryNote),
+      later.then((l) => l?.note),
     ].map(inTime))).filter(Boolean).join("\n\n");
     return context(event, notes ? `${clamp(text, CONTEXT_CAP - notes.length - 2)}\n\n${notes}` : clamp(text, CONTEXT_CAP), await forPerson());
   }

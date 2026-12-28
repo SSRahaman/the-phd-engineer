@@ -20,7 +20,7 @@ import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
 import { activeLink, detectFramework, detectRoot, findLink, forgetLink, LINK_FILE, rememberLink, removeLink, writeLink } from "../project.mjs";
 import { applySop, removeImport, removeSop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
-import { projectState, readState, updateState } from "../state.mjs";
+import { noteLeftOut, projectState, readState, updateState } from "../state.mjs";
 import { holds, holdsServices, linkedBench, ownLink, whereToLink } from "../services.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 
@@ -133,6 +133,10 @@ export async function link(argv, ctx) {
     const above = activeLink(path.dirname(root), cfg0).link, home = above?.project === cur.project ? above.root : null;      // who took the place of the folder around gives it back
     try { await api.post("/api/agent/link", { deviceId: cfg0.deviceId, projectId: cur.project, path: home }); } catch { /* the local unlink still stands */ }
     removeLink(root); removeImport(root); forgetLink(env, root);
+    if (above && !home) {      // a person decided it, so no session calls this folder new
+      const rel = path.relative(above.root, root).split(path.sep).join("/"), before = readState(env).links?.[above.root]?.leftOut ?? [];
+      noteLeftOut(env, above.root, [...new Set([...before, rel])]);
+    }
     if (home) {
       removeSop(root);
       updateState((s) => { for (const sent of ["gitPushedAt", "indexedAt", "told"]) delete projectState(s, cur.project)[sent]; }, env);      // what was sent is about this folder

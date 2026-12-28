@@ -17,10 +17,11 @@ import { IGNORE } from "./index/walk.mjs";
 import { Fail, printable } from "./log.mjs";
 import { sameFolder } from "./masterRepo.mjs";
 import { home } from "./paths.mjs";
-import { activeLink } from "./project.mjs";
+import { activeLink, knownLinks } from "./project.mjs";
 import { describeRemote } from "./remoteUrl.mjs";
 import { readOwnFile } from "./safeFiles.mjs";
 import { manifestWanted } from "./stacks.mjs";
+import { readState } from "./state.mjs";
 
 const DEPTH = 3;              // folders below the master folder. What lies deeper is no service, and is only named and kept out of the new repository
 const MOST = 30;              // repositories: with more it is the folder of everything, not of one product
@@ -43,6 +44,12 @@ export function few(left) {
     nth.set(kind(l), n);
     return all <= FEW || n < FEW ? [l] : n === FEW ? [{ why: l.why, part: l.part, more: all - FEW + 1 }] : [];
   });
+}
+
+/** Names in a sentence: "a, b and c", and of more than `most` the first ones and "3 more". */
+export function listed(names, most = 4) {
+  const some = names.length > most ? [...names.slice(0, most - 1), `${names.length - most + 1} more`] : names;
+  return some.length < 2 ? some.join("") : `${some.slice(0, -1).join(", ")} and ${some.at(-1)}`;
 }
 
 const isDir = (p) => { try { return lstatSync(p).isDirectory(); } catch { return false; } };
@@ -96,8 +103,11 @@ const isProgram = (e, rel) => e.name !== "index.html" && program(e.name, rel ? `
 /** Is no branch checked out? So stands a submodule after every clone. The pages of a project belong to a branch, so they wait (`syncDocs`). */
 export const hasNoBranch = async (dir) => !(await documentationGit(dir))?.branch;
 
-/** The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a repository, which are only named. */
-async function walk(root, command) {
+/**
+ * The folders below, nearest first. Not into a repository, a hidden folder, or what the index leaves out (`IGNORE`). `links`: links to a
+ * repository, which are only named. `most`: how deep it goes. No service lies below the third folder, and what does is for the plan to name.
+ */
+async function walk(root, command, most = Infinity) {
   const repositories = [], programs = [], benches = [], links = [], deep = [], deepBenches = [], unread = [];
   const queue = [{ dir: root, rel: "", depth: 0, inProgram: false }];
   for (let opened = 0; queue.length; opened++) {
@@ -125,7 +135,7 @@ async function walk(root, command) {
     // `vendor` or `build` is not looked through. With a repository of its own it is no output of a program, but a service that is called so.
     const relOf = (name) => (rel ? `${rel}/${name}` : name), isOne = (name) => existsSync(path.join(dir, name, ".git"));
     const wanted = entries.filter((e) => !e.name.startsWith(".") && (!IGNORE.has(e.name) || (e.isDirectory() && isOne(e.name)))).sort((a, b) => a.name.localeCompare(b.name));
-    for (const { name } of wanted.filter((e) => e.isDirectory())) queue.push({ dir: path.join(dir, name), rel: relOf(name), depth: depth + 1, inProgram: here });
+    if (depth < most) for (const { name } of wanted.filter((e) => e.isDirectory())) queue.push({ dir: path.join(dir, name), rel: relOf(name), depth: depth + 1, inProgram: here });
     if (depth < DEPTH) links.push(...wanted.filter((e) => e.isSymbolicLink() && isOne(e.name)).map((e) => relOf(e.name)));
   }
   return { repositories, programs, benches, links, deep, deepBenches, unread };
@@ -138,8 +148,8 @@ async function walk(root, command) {
  *   working copy of the repository in `of`), "bench", "link" (a link to a repository somewhere else), "deep" (a repository, or with
  *   `bench` a bench, below the third folder), "unread" (a folder that phd may not read) or "closed" (Git does not open it).
  */
-export async function findServices({ root, repository, command }) {
-  const { repositories, programs, benches, links, deep, deepBenches, unread } = await walk(root, command);
+export async function findServices({ root, repository, command }, walked = null) {
+  const { repositories, programs, benches, links, deep, deepBenches, unread } = walked ?? await walk(root, command);
   const looked = [];
   for (let i = 0; i < repositories.length; i += AT_ONCE) {
     looked.push(...await Promise.all(repositories.slice(i, i + AT_ONCE).map(async (rel) => {
@@ -160,6 +170,44 @@ export async function findServices({ root, repository, command }) {
   const kept = repository ? await submodulesAmong(root, deep) : [];
   return { services, left: [...left, ...benches.map((rel) => ({ rel, why: "bench" })), ...links.map((rel) => ({ rel, why: "link" })), ...deep.filter((rel) => !kept.includes(rel)).map((rel) => ({ rel, why: "deep" })), ...deepBenches.map((rel) => ({ rel, why: "deep", bench: true })), ...unread.map((rel) => ({ rel, why: "unread" })), ...programs.map((rel) => ({ rel, why: "none" }))] };
 }
+
+/** The services of `findServices`, nearest first, with the benches that have no repository yet (`none`): `phd link --all` makes one for each (#card1669). */
+export function withBenches({ services, left }, root) {
+  const none = left.filter((l) => l.why === "bench").map(({ rel }) => ({ rel, dir: path.join(root, rel), address: null, loose: false, none: true }));
+  const depth = (s) => s.rel.split("/").length;
+  return [...services, ...none].sort((x, y) => depth(x) - depth(y) || x.rel.localeCompare(y.rel));
+}
+
+/**
+ * The folders in the linked folder `root` that `phd link --all` would link and that nobody has seen there yet (#card1715). The same finding
+ * and the same plan as there, with the projects that this computer knows: the dashboard is asked nothing. Nor is Git, as long as each
+ * repository has its project. What was left out in the last run (`noteLeftOut`) is not named again.
+ * >>> WHY only where a service is linked, or where that command ran: a repository inside any other project is a library as often.
+ * → the ways to them, such as `["admin panel"]`. Throws where that command stops too, as in a folder that nobody may read.
+ */
+export async function newServices(root, { cfg, env }) {
+  const state = readState(env), links = knownLinks(state, cfg), leftOut = state.links?.[root]?.leftOut;
+  if (!leftOut && !links.some((l) => holds(root, l.root) && !sameFolder(l.root, root))) return [];
+  if (await isBench(root) || wholeHome(root, env)) return [];
+  const command = "phd link --all", isNew = (rel) => !leftOut?.includes(rel) && !ownLink(path.join(root, rel), cfg);
+  const near = await walk(root, command, DEPTH);
+  if (![...near.repositories, ...near.benches].some(isNew)) return [];
+  const services = withBenches(await findServices({ root, repository: holdsRepository(root), command }, near), root);
+  const folders = [{ rel: "", dir: root, address: await remoteOf(root) }, ...services].map((f) => ({ ...f, own: ownLink(f.dir, cfg) }));
+  const ids = new Set([...Object.keys(state.projects), ...folders.flatMap((f) => f.own?.project ?? [])]);
+  const projects = [...ids].map((id) => ({ id, name: state.projects[id]?.name ?? id, repoUrl: state.projects[id]?.gitAddress }));
+  return planFolders({ folders, projects, elsewhere: elsewhereIn(state, links) }).folders.filter((f) => f.rel && f.does !== "out" && isNew(f.rel)).map((f) => f.rel);
+}
+
+/**
+ * For `planFolders`: which other folder on this computer has the project? A folder inside `dir` that took its project is no other one:
+ * `leftover` and `astray` put that right.
+ */
+export const elsewhereIn = (state, links) => (project, dir) => {
+  const at = state.links?.[dir];
+  if (at?.posted && at.projectId === project) return null;
+  return links.find((l) => l.projectId === project && !holds(dir, l.root))?.root ?? null;
+};
 
 /**
  * The apps of a bench: the team's own and the ones of Frappe (`core`), each with the project that its own `.phd.json` names.
@@ -208,8 +256,7 @@ export async function holdsServices(cwd, env) {
     return master.bench || (await servicesIn(master)).length > 0;
   } catch { return false; }
 }
-/** The services of a master folder, with the benches that have no repository yet. `phd link --all` makes one for each. */
-const servicesIn = async (master) => { const { services, left } = await findServices(master); return [...services, ...left.filter((l) => l.why === "bench")]; };
+const servicesIn = async (master) => withBenches(await findServices(master), master.root);
 
 /**
  * Where to run `phd link --all` for a bench inside the linked folder `around`: there, because that connects the bench with the others as well.

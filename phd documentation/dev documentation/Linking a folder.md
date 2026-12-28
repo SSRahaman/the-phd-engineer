@@ -141,6 +141,21 @@ A phone app and the bench behind it lie in one folder. Until 28 Dec 2026 the pla
 
 A bench somewhere else on the computer is connected in the dashboard, with **Overview → Connect a project**.
 
+### A service that comes later
+
+Somebody puts a new folder into a product that is linked. `phd link --all` links it, when a person runs it again. Until then a session in the new folder found the `.phd.json` of the folder around it, and worked with the rules, the board and the notes of the master project without a word (#card1715). Now `phd` says so.
+
+- **New is what the plan would link.** `newServices` in `lib/services.mjs` uses the same finding and the same plan (`findServices`, `planFolders`), with the projects that this computer knows from `state.json`. So these are not new: a folder without a repository, a worktree, a second clone, a folder whose project is linked somewhere else on this computer, and a folder of another dashboard. A bench is.
+- **Only in a product:** a service in the folder is linked, or `phd link --all` ran there. A repository inside any other project is a library as often.
+- **What a person left out is not named again.** A run that came to an answer notes which folders it showed and which of them have no project (`leftOut` at the link of the master folder in `state.json`, written by `noteLeftOut`). After `y` these are the ones that were left out, after `n` all of them. The next run decides again. A look with `--check` notes nothing, because Claude takes one as often as a person. `phd link --unlink` in a service notes that service.
+- **Who hears it** (`laterServices` in `lib/upkeep.mjs`): the person at a session start in any folder of the product, once a day for each master folder (`newAt`). `phd status`. `phd doctor`, as a hint: a folder may stay without a project, so it is no fault. `phd setup --update`. After a run of `phd link --all` the day begins again, so a second new folder is named on the same day.
+- **Claude hears it in the new folder,** at every start: cards, log entries and memory go to the master project for now. It offers to run `phd link --all --check` and to show the plan. **RULE:** nothing is linked by itself. The person says yes. Claude never answers for them and never uses `--yes`.
+- **What it costs.** No request. In a folder with ten linked services of 2,000 files each it takes 3 ms: it reads the names in the folders above the services, and asks Git nothing. With a new service it asks Git about each of them, which took 0.4 s on a busy computer. At a session start it runs beside the request for the brief. When the time of the hook is over, the session goes on without the line, and the next start says it.
+
+**A linked service that gets another name or another place** keeps its project, because `.phd.json` goes with the folder. The next session in it tells the dashboard the new place, and so does `phd link --all` in the master folder, which also adds the new name to `.gitignore`. The name of the project and its role in the table stay as they are.
+
+**A service that is deleted from the disk** keeps its project, and its row in the table. `phd` cannot tell a folder that somebody deleted from one that is only on another computer. A person chooses **Disconnect** beside it in the table, or deletes the project.
+
 ### What else follows from it
 
 - The code index of the master folder leaves out each folder that is linked to a project of its own (`isApart` in `pushIndex`). Else every service would be there twice. The `.phd.json` on the disk decides, so this holds for a fresh clone too, and for a service that is linked to another dashboard: nothing of it goes to this one. Until 28 Dec 2026 `phd` left out only the folders that this computer had linked to this dashboard.
@@ -217,6 +232,8 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 ## Tests
 
 `the-phd-engineer/test/linkAll.test.mjs` covers `phd link --all`. "a run that is cut off at any moment …" ends the run before and after every single write, and lets the next run finish it. `test/projectNames.test.ts` in the dashboard covers the names.
+
+`the-phd-engineer/test/new-service.test.mjs` covers a service that comes later: what is new and what is not, who hears it and how often, what Claude is told, a slow Git, and a `state.json` that is gone.
 
 `the-phd-engineer/test/upkeep.test.mjs` covers what a bench reports by itself: what is sent after which change and that nothing is sent without one, two folders of one project, a bench that is not there, no connection, a project in the Bin, signed out, an older `phd` after a newer one, two sessions at once, the folder of a product, and what is said to the person.
 
