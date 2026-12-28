@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { noteFields, type NoteBody } from "@/lib/noteFields";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 import { isStaleDoc } from "@/lib/store/rows";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -13,6 +13,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<NoteBody & { base?: string }>(req);
+  const wrong = notText(b, "title", "content", "header", "footer"); if (wrong) return wrong;
   const existing = b.content !== undefined ? await (await getStore()).findNote(id) : null;
   const patch = noteFields(b, existing?.format);
   try {

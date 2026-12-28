@@ -1,7 +1,7 @@
 import { frameworkInput, hasFramework } from "@/lib/frameworks";
 import { assignmentError } from "@/lib/forgeAuth";
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 import { freeName } from "@/lib/fileName";
 import { seedStandardSop } from "@/lib/sopSeed";
 import { servedProject } from "@/lib/projectIndex";
@@ -37,6 +37,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ name?: string; rootPath?: string; framework?: string | string[]; frameworks?: string[]; frappeApp?: string; benchPath?: string; repoUrl?: string; forgeCredentialId?: string; description?: string }>(req);
+  const wrong = notText(b, "name", "rootPath", "repoUrl", "forgeCredentialId", "description", "benchPath", "frappeApp"); if (wrong) return wrong;
   const name = (b.name ?? "").trim();
   if (!name) return fail("name is required");
   const frameworks = frameworkInput(b.frameworks !== undefined ? b.frameworks : b.framework);

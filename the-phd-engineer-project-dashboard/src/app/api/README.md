@@ -22,6 +22,10 @@ new. Deleted in that very moment, the answer is 404 with a sentence that says to
 open on a project that was deleted for good, and nobody would ever see or remove what it stores (#card1576).
 `test/binSuite.ts` lists every address under `projects/[id]`, and a new one fails until it has a line there.
 
+**RULE: a route that stores a text of the body asks `notText` first** (`src/lib/api.ts`). JSON carries any type. A list as the
+text of a memory entry was stored, and the page of that project did not open any more (#card1675). The answer is a 400 that
+names the field. `test/listForText.test.ts` sends a list for every text, and a new route without the check fails there.
+
 **RULE: never answer with the message of an error you did not write.** It can name files and tables of the server. Throw it
 on: Next puts it into the log and answers 500 without a body, and the page has its own words for that (#card1567).
 

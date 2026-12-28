@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson, actorOf, laneGone } from "@/lib/api";
+import { json, fail, guard, notText, readJson, actorOf, laneGone } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 import { tell } from "@/lib/live";
 import { backlogLane } from "@/lib/boardLanes";
@@ -23,6 +23,7 @@ const PRIORITIES = new Set(["high", "medium", "low"]);
 export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const b = await readJson<{ columnId?: string; boardId?: string; projectId?: string; lane?: string; title?: string; body?: string; tags?: string[]; app?: string; kind?: string | null; priority?: string }>(req);
+  const wrong = notText(b, "columnId", "boardId", "projectId", "lane", "title", "body", "app"); if (wrong) return wrong;
   const title = (b.title ?? "").trim();
   if (!title) return fail("title is required");
   const store = await getStore();

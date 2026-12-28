@@ -225,6 +225,17 @@ export async function withBody(fn: () => Promise<Response>): Promise<Response> {
 }
 
 /**
+ * The answer to a body with something else than a text in one of these fields, or null. A field may be missing or null.
+ * >>> WHY: JSON carries any type. A script sent a list as the text of a memory entry. It was stored, and the page of that
+ * project did not open any more (#card1675).
+ * >>> RULE: whatever stores a text of the body asks this first (`test/listForText.test.ts` has a line for each).
+ */
+export function notText<T extends object>(body: T, ...fields: (keyof T & string)[]): Response | null {
+  const wrong = fields.find((f) => body?.[f] != null && typeof body[f] !== "string");
+  return wrong ? fail(`${wrong} must be a text. Nothing was saved.`) : null;
+}
+
+/**
  * The answer to a save for a project that was deleted for good, or null. A page can still be open on it, and what it
  * saved stayed for ever where nobody sees it (#card1576). One in the Bin still takes it, because it can come back.
  * >>> RULE: whatever adds something to a project asks this, or for the project itself, before it stores anything.

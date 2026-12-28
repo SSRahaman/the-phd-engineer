@@ -2,7 +2,7 @@ import { getTemplate, saveTemplate, resetTemplate, composePrompt } from "@/lib/p
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { textWords } from "@/lib/sanitize";
-import { json, fail, guard, readJson, actorOf } from "@/lib/api";
+import { json, fail, guard, notText, readJson, actorOf } from "@/lib/api";
 import { tell } from "@/lib/live";
 import { withStandingRules } from "@/lib/standingRules";
 import { skillsToLoad, withSkillUpdate } from "@/lib/skills/refs";
@@ -70,6 +70,7 @@ export async function PUT(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ before?: string; after?: string; beforeWas?: string; afterWas?: string; app?: string }>(req);
+  const wrong = notText(b, "before", "after", "app"); if (wrong) return wrong;
   if (b.before === undefined && b.after === undefined) return fail("nothing to save — send `before` and/or `after`");
   try {
     // `app` scopes the save to ONE app in a Frappe bench; omitted, it is the project's own template.

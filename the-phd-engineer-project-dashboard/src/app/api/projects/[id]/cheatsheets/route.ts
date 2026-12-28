@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, projectGone, readJson, savedSince, unlessDeleted } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson, savedSince, unlessDeleted } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -18,6 +18,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ library?: string; content?: string; version?: string; was?: string }>(req);
+  const wrong = notText(b, "library", "content", "version"); if (wrong) return wrong;
   if (!b.library || !b.content) return fail("library and content are required");
   const store = await getStore(), library = b.library.slice(0, 120), content = b.content.slice(0, 40000);
   if (b.was !== undefined && savedSince(b.was, (await store.getCheatsheet(id, library))?.content ?? "", content)) return fail("This cheatsheet has changed. Keep your text and open the latest version.", 409);

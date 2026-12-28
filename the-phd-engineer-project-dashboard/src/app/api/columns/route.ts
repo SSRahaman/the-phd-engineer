@@ -1,10 +1,11 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 /** Create a column. Body: { boardId, title, color? }. 404 when the board is gone. */
 export async function POST(req: Request) {
   const denied = await guard(req); if (denied) return denied;
   const body = await readJson<{ boardId?: string; title?: string; color?: string }>(req);
+  const wrong = notText(body, "boardId", "title", "color"); if (wrong) return wrong;
   if (!body.boardId || !body.title) return fail("boardId and title are required");
   try {
     return json(await (await getStore()).createColumn({ boardId: body.boardId, title: body.title.slice(0, 120), color: body.color ?? null }), 201);

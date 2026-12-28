@@ -1,7 +1,7 @@
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { cleanText } from "@/lib/sanitize";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -16,6 +16,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ role?: unknown; note?: unknown; was?: { role?: unknown; note?: unknown } | null }>(req);
+  const wrong = notText(b, "role", "note"); if (wrong) return wrong;
   const note = cleanText(b.note);
   if (note.length > LONGEST) return fail("That note is too long.", 413);
   try {

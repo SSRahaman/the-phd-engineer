@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, projectGone, readJson, unlessDeleted } from "@/lib/api";
+import { json, fail, guard, projectGone, notText, readJson, unlessDeleted } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const SCOPES = ["module", "section", "option"] as const;
@@ -16,6 +16,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ scope?: string; key?: string; assetId?: string }>(req);
+  const wrong = notText(b, "key", "assetId"); if (wrong) return wrong;
   if (!SCOPES.includes(b.scope as typeof SCOPES[number])) return fail("scope must be module, section, or option");
   if (!b.key || !b.assetId) return fail("key and assetId are required");
   const store = await getStore(), config = { projectId: id, scope: b.scope as typeof SCOPES[number], key: b.key.slice(0, 80), assetId: b.assetId };

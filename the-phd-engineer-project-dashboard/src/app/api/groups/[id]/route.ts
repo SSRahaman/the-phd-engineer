@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, readJson } from "@/lib/api";
+import { json, fail, guard, notText, readJson } from "@/lib/api";
 import { cleanText } from "@/lib/sanitize";
 import { isStaleDoc } from "@/lib/store/rows";
 
@@ -23,6 +23,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ name?: unknown; description?: unknown; was?: { description?: unknown } | null }>(req);
+  const wrong = notText(b, "name", "description"); if (wrong) return wrong;
   const patch: { name?: string; description?: string | null } = {};
   if (b.name !== undefined) {
     if (typeof b.name !== "string" || !b.name.trim()) return fail("name cannot be empty");
