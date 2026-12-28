@@ -60,7 +60,7 @@ import { LIMIT_DEFAULT, LIMIT_MAX, type SearchAnswer } from "@/lib/search/answer
 import { searchForModel } from "@/lib/search/forModel";
 import { activeFirst, countLanes } from "@/lib/boardLanes";
 import { contextForModel, type Context } from "@/lib/contextForModel";
-import type { BoardInfo, ResolvedRef, SopStep } from "@/lib/store/types";
+import type { BoardInfo, Cheatsheet, ResolvedRef, SopStep } from "@/lib/store/types";
 import { cardText } from "@/lib/sanitize";
 import { moveCard, replaceText, textVersion } from "./edits";
 
@@ -209,6 +209,19 @@ type ProjectTexts = Partial<Record<(typeof PROJECT_TEXTS)[number], string | null
 const projectText = (p: ProjectTexts): string => PROJECT_TEXTS.map((k) => `## ${k}\n\n${p[k] || "(empty)"}`).join("\n\n");
 /** A project as a model needs it. `textVersion` comes first, as with a card. */
 const projectWithVersion = (p: unknown) => ({ textVersion: textVersion(projectText(p as ProjectTexts)), ...(p as object) });
+/** A cheatsheet as a model needs it. phd_set_cheatsheet asks for `textVersion`. */
+const cheatsheet = (sheet: unknown) => ({ textVersion: textVersion((sheet as Cheatsheet).content), ...(sheet as Cheatsheet) });
+/**
+ * The two parts of the standing prompt, with one version for both, as with a project. A part that nobody has rewritten is the
+ * dashboard's own text: it changes by itself, and nobody's words are lost with it.
+ */
+const PROMPT_PARTS = ["before", "after"] as const;
+type WorkPrompt = Record<"before" | "after" | "beforeSaved" | "afterSaved", string>;
+const promptText = (t: WorkPrompt): string => PROMPT_PARTS.map((k) => `## ${k}\n\n${t[`${k}Saved`] ? t[k] : "(the standard text, as phd_work_prompt shows it)"}`).join("\n\n");
+/** The notes on a cloud product. Without `hasDoc` nobody has written any, and `markdown` is a form to fill in. */
+interface ProductNotes { markdown: string; hasDoc: boolean }
+/** Stands above a text that is no JSON, when somebody has written it. */
+const versionLine = (text: string, what: string, tool: string): string => `textVersion "${textVersion(text)}" names ${what}: ${tool} asks for it.\n\n`;
 
 const list = (args: Args, key: string): string[] | undefined => {
   const v = args[key];
@@ -385,11 +398,12 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_work_prompt",
       title: "Work prompt",
-      description: "The project's standing prompt wrapped around one piece of work: what to do before starting, the ask itself, and what \"done\" means here. Pass `card` to fill in the ask from a card, or `requirement` for free text. Call it when you pick work up, so a terse card still carries the project's full standard.",
+      description: "The project's standing prompt wrapped around one piece of work: what to do before starting, the ask itself, and what \"done\" means here. Pass `card` to fill in the ask from a card, or `requirement` for free text. Call it when you pick work up, so a terse card still carries the project's full standard. When somebody has rewritten the prompt, the first line gives its `textVersion`: phd_set_work_prompt asks for it.",
       inputSchema: schema({ projectId: PROJECT, card: CARD, requirement: s.str("the ask, when it is not on a card"), app: APP }, ["projectId"]),
       run: async (a) => {
         const id = await pid(a);
-        return call(getTemplate, "GET", `/api/projects/${id}/template`, { params: { id }, query: { format: "md", compose: true, card: opt(a, "card"), requirement: opt(a, "requirement"), app: opt(a, "app") } });
+        const t = await call(getTemplate, "GET", `/api/projects/${id}/template`, { params: { id }, query: { compose: true, card: opt(a, "card"), requirement: opt(a, "requirement"), app: opt(a, "app") } }) as WorkPrompt & { prompt: string };
+        return (t.beforeSaved || t.afterSaved ? versionLine(promptText(t), "the project's own words in this prompt", "phd_set_work_prompt") : "") + t.prompt;
       },
     },
     {
@@ -416,9 +430,9 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_list_cheatsheets",
       title: "List cheatsheets",
-      description: "The project's library cheatsheets: key methods for the exact version of each library it uses.",
+      description: "The project's library cheatsheets: key methods for the exact version of each library it uses. `textVersion` names the text you read: phd_set_cheatsheet asks for it.",
       inputSchema: schema({ projectId: PROJECT }, ["projectId"]),
-      run: async (a) => { const id = await pid(a); return call(listCheatsheets, "GET", `/api/projects/${id}/cheatsheets`, { params: { id } }); },
+      run: async (a) => { const id = await pid(a); return (await call(listCheatsheets, "GET", `/api/projects/${id}/cheatsheets`, { params: { id } }) as Cheatsheet[]).map(cheatsheet); },
     },
     {
       name: "phd_list_assets",
@@ -536,9 +550,12 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_resource_doc",
       title: "One cloud product's notes",
-      description: "One cloud product's notes: what it is, when to use it, when NOT to, and how this team uses it. Read it before recommending or deploying that product.",
+      description: "One cloud product's notes: what it is, when to use it, when NOT to, and how this team uses it. Read it before recommending or deploying that product. When there are notes, the first line gives their `textVersion`: phd_set_resource_doc asks for it.",
       inputSchema: schema({ code: s.str("the product code, like \"gcp:cloud_run\"") }, ["code"]),
-      run: (a) => { const code = need(a, "code"); return call(getResource, "GET", `/api/resources/${encodeURIComponent(code)}`, { params: { code }, query: { format: "md" } }); },
+      run: async (a) => {
+        const code = need(a, "code"), notes = await call(getResource, "GET", `/api/resources/${encodeURIComponent(code)}`, { params: { code } }) as ProductNotes;
+        return (notes.hasDoc ? versionLine(notes.markdown, "these notes", "phd_set_resource_doc") : "") + notes.markdown;
+      },
     },
     {
       name: "phd_list_sessions",
@@ -639,6 +656,7 @@ export function buildTools(via: Via): McpTool[] {
         return replaceText({
           what: "The project's text", field: "textVersion", version: opt(a, "textVersion"),
           get next() { return projectText({ ...seen, ...Object.fromEntries(texts.map((k) => [k, body[k]])) }); },
+          get free() { return texts.every((k) => !seen[k] || seen[k] === body[k]); },
           present: async () => {
             const project = await (await getStore()).getProjectInfo(id);
             if (!project) throw new ToolError("project not found");
@@ -779,13 +797,23 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_set_work_prompt",
       title: "Rewrite the work prompt",
-      description: "Rewrite the project's standing prompt: `before` (what to do before starting any work) and/or `after` (what \"done\" means here). Keep them current as the stack and the rules change.",
+      description: "Rewrite the project's standing prompt: `before` (what to do before starting any work) and/or `after` (what \"done\" means here). Keep them current as the stack and the rules change. Each part is replaced as a whole, so pass the `textVersion` that phd_work_prompt gave: if the prompt has changed since, nothing is saved and you get the present text to put your change into.",
       destructive: true,
-      inputSchema: schema({ projectId: PROJECT, before: s.text("the before-work instructions (markdown)", 100_000), after: s.text("the definition of done (markdown)", 100_000), app: APP }, ["projectId"]),
+      inputSchema: schema({ projectId: PROJECT, before: s.text("the before-work instructions (markdown)", 100_000), after: s.text("the definition of done (markdown)", 100_000), textVersion: s.str("needed when somebody has rewritten the prompt already: the textVersion in the first line of phd_work_prompt"), app: APP }, ["projectId"]),
       run: async (a) => {
-        const id = await pid(a);
-        if (typeof a.before !== "string" && typeof a.after !== "string") throw new ToolError("Pass `before`, `after`, or both.");
-        return call(putTemplate, "PUT", `/api/projects/${id}/template`, { params: { id }, body: { before: a.before, after: a.after, app: opt(a, "app") } });
+        const id = await pid(a), app = opt(a, "app"), path = `/api/projects/${id}/template`, parts = PROMPT_PARTS.filter((k) => typeof a[k] === "string");
+        if (!parts.length) throw new ToolError("Pass `before`, `after`, or both.");
+        let now!: WorkPrompt;
+        return replaceText({
+          what: "The work prompt", field: "textVersion", version: opt(a, "textVersion"),
+          get next() { return parts.every((k) => a[k] === now[`${k}Saved`]) ? promptText(now) : ""; },
+          get free() { return parts.every((k) => !now[`${k}Saved`] || a[k] === now[`${k}Saved`]); },
+          present: async () => promptText(now = await call(getTemplate, "GET", path, { params: { id }, query: { app } }) as WorkPrompt),
+          save: async () => {
+            const saved = await call(putTemplate, "PUT", path, { params: { id }, body: { app, ...Object.fromEntries(parts.flatMap((k) => [[k, a[k]], [`${k}Was`, now[`${k}Saved`]]])) } }) as WorkPrompt;
+            return { textVersion: textVersion(promptText(saved)), ...saved };
+          },
+        });
       },
     },
     {
@@ -834,10 +862,21 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_set_cheatsheet",
       title: "Write a cheatsheet",
-      description: "Write the project's cheatsheet for one library: the methods that matter, for the exact version in use. Replaces the cheatsheet for that library.",
+      description: "Write the project's cheatsheet for one library: the methods that matter, for the exact version in use. Replaces the cheatsheet for that library, so pass the `textVersion` of the one you began with: if it has changed since, nothing is saved and you get the present text to put your change into.",
       destructive: true,
-      inputSchema: schema({ projectId: PROJECT, library: s.text("the library's name", 120), content: s.text("the cheatsheet (markdown)", 40_000), version: s.str("the version it is written for") }, ["projectId", "library", "content"]),
-      run: async (a) => { const id = await pid(a); return call(setCheatsheet, "POST", `/api/projects/${id}/cheatsheets`, { params: { id }, body: { library: need(a, "library"), content: need(a, "content"), version: opt(a, "version") } }); },
+      inputSchema: schema({
+        projectId: PROJECT, library: s.text("the library's name", 120), content: s.text("the cheatsheet (markdown)", 40_000), version: s.str("the version of the library it is written for; leave out to keep the one that is there"),
+        textVersion: s.str("needed when that library has a cheatsheet already: the textVersion that came with it (phd_list_cheatsheets)"),
+      }, ["projectId", "library", "content"]),
+      run: async (a) => {
+        const id = await pid(a), library = need(a, "library"), content = need(a, "content"), store = await getStore();
+        let now: Cheatsheet | null;
+        return replaceText({
+          what: "The cheatsheet", field: "textVersion", version: opt(a, "textVersion"), next: content,
+          present: async () => (now = await store.getCheatsheet(id, library))?.content ?? "",
+          save: async (was) => cheatsheet(await call(setCheatsheet, "POST", `/api/projects/${id}/cheatsheets`, { params: { id }, body: { library, content, version: opt(a, "version") ?? now?.version, was } })),
+        });
+      },
     },
     {
       name: "phd_set_feature_docs",
@@ -990,10 +1029,19 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_set_resource_doc",
       title: "Write cloud product notes",
-      description: "Write a cloud product's notes (markdown). Keep the headings: What it is (in plain language), When to use it, When NOT to use it, What we use it for here. Replaces the product's notes.",
+      description: "Write a cloud product's notes (markdown). Keep the headings: What it is (in plain language), When to use it, When NOT to use it, What we use it for here. Replaces the product's notes, so pass the `textVersion` that phd_resource_doc gave: if they have changed since, nothing is saved and you get the present text to put your change into.",
       destructive: true,
-      inputSchema: schema({ code: s.str("the product code, like \"gcp:cloud_run\""), markdown: s.text("the notes", 200_000) }, ["code", "markdown"]),
-      run: (a) => { const code = need(a, "code"); return call(putResource, "PUT", `/api/resources/${encodeURIComponent(code)}`, { params: { code }, body: { markdown: need(a, "markdown") } }); },
+      inputSchema: schema({ code: s.str("the product code, like \"gcp:cloud_run\""), markdown: s.text("the notes", 200_000), textVersion: s.str("needed when the product has notes already: the textVersion in the first line of phd_resource_doc") }, ["code", "markdown"]),
+      run: async (a) => {
+        const code = need(a, "code"), markdown = need(a, "markdown"), path = `/api/resources/${encodeURIComponent(code)}`;
+        let now!: ProductNotes;
+        return replaceText({
+          what: "The text of the notes", field: "textVersion", version: opt(a, "textVersion"), next: markdown,
+          present: async () => ((now = await call(getResource, "GET", path, { params: { code } }) as ProductNotes).hasDoc ? now.markdown : ""),
+          // `was` is what GET gave, also when that is the form: the route compares with the same.
+          save: async () => { const saved = await call(putResource, "PUT", path, { params: { code }, body: { markdown, was: now.markdown } }) as ProductNotes; return { textVersion: textVersion(saved.markdown), ...saved }; },
+        });
+      },
     },
     {
       name: "phd_delete_files",

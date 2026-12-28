@@ -6,7 +6,7 @@ Claude changes the dashboard through the tools at `/api/mcp`. An answer can get 
 | --- | --- |
 | A repeated call counts once | `src/lib/mcp/once.ts`, and `adds` in `src/app/api/mcp/tools.ts` |
 | Moves and edits | `src/app/api/mcp/edits.ts` |
-| The same check in the write itself | `moveCard`, `updateCard` and `updateSopStep` in `src/lib/store/rowStore.ts` |
+| The same check in the write itself | `moveCard`, `updateCard` and `updateSopStep` in `src/lib/store/rowStore.ts`, `saveTemplate` in `src/lib/promptTemplate.ts`, and the routes of cheatsheets and resources |
 | A computer that is marked offline | `principalForToken` in `src/lib/auth/authenticate.ts`, `pausedStatus` in `policy.ts` beside it |
 
 ## A call that adds something
@@ -38,13 +38,19 @@ A call that broke, or whose server stopped, may have stored its thing without te
 | `phd_update_card` with a new `body` | `bodyVersion` | Every answer that shows one card |
 | `phd_update_sop` with a new `text` | `textVersion` | `phd_list_sop`, or the answer of the last change |
 | `phd_update_project` with a new description, setup guide or philosophy | `textVersion`, one for all four texts | `phd_get_project`, or the answer of the last change. Not `phd_project_context`: it shortens a long text |
+| `phd_set_cheatsheet` for a library that has a cheatsheet | `textVersion` | `phd_list_cheatsheets`, or the answer of the last change |
+| `phd_set_work_prompt` when somebody has rewritten the prompt | `textVersion`, one for both parts | The first line of `phd_work_prompt`, or the answer of the last change |
+| `phd_set_resource_doc` for a product that has notes | `textVersion` | The first line of `phd_resource_doc`, or the answer of the last change |
 
 A version is twelve characters of the SHA-256 of the text. When things have changed, nothing is written. The answer says where the card is, who moved it last and when. For a text it holds the present one and its version, so Claude can put both together and send the call again.
 
-The tool looks first. The route compares once more in the write (`fromColumnId`, `bodyWas`, `textWas`, `was`), because a person can be quicker by a moment. Its 409 means: look again.
+The tool looks first. The route compares once more in the write (`fromColumnId`, `bodyWas`, `textWas`, `was`, `beforeWas`, `afterWas`), because a person can be quicker by a moment. Its 409 means: look again.
 
 - **A card that is in the new lane already is no fault,** and neither is a text that is there already. The note is kept once, and the order of the lane stays.
-- **Not checked:** title, kind, tags, priority and app of a card; name, addresses, framework and colour of a project. There the last change of Claude's counts. A person's form names all its fields ([Releases](Releases.md)).
+- **An empty place asks for no version,** because there are no words to lose. When Claude names a version and a person has emptied the text since, Claude is told.
+- **A part of the work prompt that nobody has rewritten** is the dashboard's own text. It counts as empty: the version does not change with it, and the answer says so in place of the text.
+- **A cheatsheet keeps the version of its library** when the call names none. Before, it was lost with every change (#card1797).
+- **Not checked:** title, kind, tags, priority and app of a card; name, addresses, framework and colour of a project; the descriptions of features, the palette, an icon and the tags of a picture. There the last change of Claude's counts. A person's form names all its fields ([Releases](Releases.md)).
 - **One version for the four texts of a project,** because one call can bring several. When a person changed another of the four meanwhile, Claude is asked too, and sends the call again with the new version (#card1562).
 - **A late copy of a move is carried out** when the card is back in the lane it names. Nothing in the call tells the two apart.
 
@@ -65,7 +71,7 @@ Four of Claude’s tools run on the computer, inside `phd mcp` (`lib/mcp.mjs` of
 The list of tools comes from the dashboard, so `phd` needs no update. A session that began before the release keeps the old list until it is started again:
 
 - A move without `from` works as before, except that it takes no card out of the last lane.
-- A new description, step or project text without its version is refused. The answer names the field and holds the present text.
+- A new text without its version is refused when it would replace another one. The answer names the field, and holds the present text and its version. The server takes the field although the old list does not have it, so Claude can go on at once.
 
 ## When no answer comes
 

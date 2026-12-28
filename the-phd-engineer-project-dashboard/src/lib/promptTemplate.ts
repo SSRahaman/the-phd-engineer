@@ -455,10 +455,10 @@ export async function resetTemplate(projectId: string, app?: string | null): Pro
 /**
  * Compose the full three-part prompt. `requirement` fills §2 — free text from the user,
  * or a task / bug / rework request the AI picked up. This is what makes a terse ticket
- * carry the project's full standard.
+ * carry the project's full standard. `known`: the template, when the caller has read it already.
  */
-export async function composePrompt(projectId: string, requirement: string, app?: string | null): Promise<string> {
-  const t = await getTemplate(projectId, app);
+export async function composePrompt(projectId: string, requirement: string, app?: string | null, known?: Awaited<ReturnType<typeof getTemplate>>): Promise<string> {
+  const t = known ?? await getTemplate(projectId, app);
   const p = t.project;
   // Header path follows the app in scope, so a copied Frappe prompt names the app's own folder.
   const headerPath = appCodeRoot(p, t.app);

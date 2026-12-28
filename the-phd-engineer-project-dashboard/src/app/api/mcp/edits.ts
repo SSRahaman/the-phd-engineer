@@ -90,7 +90,7 @@ export async function moveCard(call: Call, id: string, args: Record<string, unkn
 /** Which text this is, in twelve characters. It comes with every text that Claude can replace. */
 export const textVersion = (text: string | null): string => createHash("sha256").update(text ?? "").digest("hex").slice(0, 12);
 
-/** One text that Claude replaces as a whole: a card's description, or an SOP step. */
+/** One text that Claude replaces as a whole: a card's description, an SOP step, a cheatsheet. */
 export interface TextEdit<T> {
   /** what it is, as a sentence begins with it: "The description" */
   what: string;
@@ -99,17 +99,23 @@ export interface TextEdit<T> {
   version: string | undefined;
   /** the new text, as it will be stored */
   next: string;
+  /** Nobody has written what this call replaces. Left out: the present text is empty. */
+  free?: boolean;
   present(): Promise<string>;
   /** hands `was` to the route, which compares it once more */
   save(was: string): Promise<T>;
 }
 
-/** Saves the new text when it began with the present one. If not, nothing is saved, and the answer brings the present text. */
+/**
+ * Saves the new text when it began with the present one. If not, nothing is saved, and the answer brings the present text.
+ * An empty place asks for no version, because nothing can be lost there. One that a person has emptied since Claude read it is said back.
+ */
 export async function replaceText<T>(edit: TextEdit<T>): Promise<T> {
   for (let look = 1; ; look++) {
     const text = await edit.present(), version = textVersion(text);
+    const free = !edit.version && (edit.free ?? !text);
     // The new text can be there already, when the call came twice. That is no fault.
-    if (edit.version !== version && text !== edit.next) {
+    if (edit.version !== version && text !== edit.next && !free) {
       const why = edit.version ? `${edit.what} is another one by now.` : `Say in \`${edit.field}\` which text you began with.`;
       throw new ToolError(`Nothing was saved. ${why} The present text is below, ${edit.field} "${version}". Put your change into it and send the call again with that version.\n\n${text || "(empty)"}`);
     }

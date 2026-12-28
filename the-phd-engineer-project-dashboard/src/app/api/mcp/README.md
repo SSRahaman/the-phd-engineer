@@ -68,9 +68,11 @@ access token made under **Access**: `Authorization: Bearer phd_…`.
   as before. Every write tool either says `adds` in `tools.ts` or stands in the list in
   `test/mcpOnce.test.ts`. The dev page `Claude calls.md` has the whole behaviour.
 - **A move or an edit names what it started from** (`edits.ts`): `from` for a move, `bodyVersion` for a
-  card's description, `textVersion` for an SOP step or a project's texts. If that is not how things are now, nothing is
-  written and the answer says how they are. The tool looks first, and the route compares once more as
-  it writes, because someone can write in between.
+  card's description, `textVersion` for an SOP step, a project's texts, a cheatsheet, the work prompt or the notes
+  on a cloud product. If that is not how things are now, nothing is written and the answer says how they are. The
+  tool looks first, and the route compares once more as it writes, because someone can write in between. An empty
+  place, or the words that are there already, ask for no version. A new tool that replaces a text goes through
+  `replaceText()`, and the tool that reads the text gives its version.
 - **A refusal of the whole request carries the id of the call** (`refused` in `lib/mcp/rpc.ts`). A
   computer that is marked offline gets 403 with a JSON-RPC error: `phd mcp` hands it to Claude Code as
   it is, and an answer without the id reaches no call. Only a 401 points to the sign-in.
