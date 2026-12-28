@@ -32,6 +32,8 @@ test("remote URLs are stripped of credentials before they can leave the machine"
   for (const url of ["https://sam:pa/55word@github.com/org/app.git", "https://sam:pa?55word@github.com/org/app.git", "https://github.com/ghp_SECRET123456@github.com/org/app.git", "https:ghp_SECRET123456@github.com/org/app.git", "https:/ghp_SECRET123456@github.com/org/app.git", "x-access-token:ghp_SECRET123456@github.com:org/app.git", "ssh://git:pa/55word@host.example/org/repo.git"]) assert.equal(sanitizeRemote(url), null, url);
   assert.deepEqual(describeRemote("git@github.com:org/repo.git"), { host: "github", webUrl: "https://github.com/org/repo" });
   assert.deepEqual(describeRemote("https://x:y@gitlab.example.com/a/b/c.git"), { host: "gitlab", webUrl: "https://gitlab.example.com/a/b/c" });
+  assert.deepEqual(describeRemote("ssh://git@gitlab.example.com:2222/a/b.git"), { host: "gitlab", webUrl: "https://gitlab.example.com/a/b" }, "the port of SSH");
+  assert.deepEqual(describeRemote("git@github.com:2222/repo.git"), { host: "github", webUrl: "https://github.com/2222/repo" }, "an owner of digits only");
 });
 
 test("porcelain -z parsing keeps leading-space codes, spaces in names, and skips a rename's old path", () => {

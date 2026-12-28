@@ -547,6 +547,10 @@ test("repoUrl (round three): real hosts with an underscore, an international nam
   assert.deepEqual(normalizeRepoUrl("https://[::1]/o/r"), { host: "other", webUrl: "https://[::1]/o/r" });
   assert.deepEqual(normalizeRepoUrl("https://tok@[fd00::5]:8443/o/r.git"), { host: "other", webUrl: "https://[fd00::5]:8443/o/r" });
   assert.deepEqual(normalizeRepoUrl("git@my_host.local:o/r.git"), { host: "other", webUrl: "https://my_host.local/o/r" });
+  // The port of SSH is not one of the web page: with it in the path, no pull request of such a server was found (#card1795).
+  for (const [ssh, web] of [["ssh://git@gitlab.example.com:2222/g/s/r.git", "gitlab.example.com/g/s/r"], ["ssh://git@[fd00::5]:22/o/r", "[fd00::5]/o/r"], ["ssh://git@gitlab.example.com/g/r", "gitlab.example.com/g/r"], ["git@github.com:2222/r.git", "github.com/2222/r"]]) {
+    assert.equal(normalizeRepoUrl(ssh).webUrl, `https://${web}`, ssh);
+  }
   // Still no link for a host a browser would read as another one.
   for (const bad of ["https://github.com\\.attacker.example/o/r", "https://github.com%2f.evil/o/r", "https://git hub.com/o/r", "https://a<b/o/r", "https://[evil]/o/r", "https://[ab]/o/r", "https://evil.example#@github.com/o/r"]) {
     assert.equal(normalizeRepoUrl(bad).webUrl, null, bad);

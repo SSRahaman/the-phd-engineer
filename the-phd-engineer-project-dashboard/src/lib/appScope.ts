@@ -65,7 +65,7 @@ export async function wrongApp(id: string | null, app: string | null | undefined
   const project = await (await getStore()).getProjectInfo(id), apps = project ? await everyApp(project, bench) : [];
   if (!project || apps.includes(name)) return null;
   const known = apps.slice(0, NAMED).join(", ") + (apps.length > NAMED ? ` and ${apps.length - NAMED} more` : "");
-  if (listed.length) return fail(`The app "${name}" is not in ${of}. Nothing was saved. It has ${known}. Is the app new? Then run \`phd index\` in its bench, or leave the app out.`);
+  if (listed.length) return fail(`The app "${name}" is not in ${of}. Nothing was saved. It has ${known}. Is the app new? Then run phd index in its bench, or leave the app out.`);
   return project.framework && !hasFramework(project.framework, "frappe") ? fail(`The app "${name}" is not in ${of}, because it has no apps. Leave the app out. Nothing was saved.`) : null;
 }
 

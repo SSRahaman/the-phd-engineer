@@ -4,6 +4,7 @@ import { ExternalLink, Pencil } from "lucide-react";
 import type { Project } from "@/lib/store/types";
 import { frameworkLabel, hasFramework } from "@/lib/frameworks";
 import { humanBytes } from "@/lib/fmt";
+import { normalizeRepoUrl } from "@/lib/repoUrl";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { ConnectionsPanel } from "../ConnectionsPanel";
 import { LoadFailed } from "../ui/LoadFailed";
@@ -25,8 +26,11 @@ import { ProjectForm } from "./ProjectForm";
 
 const isHex = (v: string | null | undefined): v is string => !!v && /^#[0-9a-f]{3,8}$/i.test(v);
 
+/** An address that was copied for SSH (`git@…`) opens its page on the web. One that no browser can open is only text. */
 function Out({ href }: { href: string }) {
-  return <a className="link" href={href} target="_blank" rel="noreferrer">{href.replace(/^https?:\/\//, "")} <ExternalLink size={12} aria-label="opens in a new tab" /></a>;
+  const web = /^https?:\/\//i.test(href) ? href : normalizeRepoUrl(href).webUrl;
+  if (!web) return <span>{href}</span>;
+  return <a className="link" href={web} target="_blank" rel="noreferrer">{href.replace(/^https?:\/\//, "")} <ExternalLink size={12} aria-label="opens in a new tab" /></a>;
 }
 
 export function OverviewTab({ project: p, canAssignAccounts, index, openCards, onChanged }: { project: Project; canAssignAccounts?: boolean; index: IndexInfo | null; openCards: number; onChanged: () => void }) {

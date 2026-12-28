@@ -23,7 +23,8 @@ export type RepoHost = "github" | "gitlab" | "bitbucket" | "other";
   one `new URL` accepts.
 */
 const HOST = String.raw`\[[0-9A-Fa-f:.]+\]|[\p{L}\p{M}\p{N}._-]+`;
-const SSH = new RegExp(String.raw`^(?:ssh:\/\/)?git@(${HOST})[:/]([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$`, "u");
+/** A number after `ssh://git@host:` is the port of SSH, which the web page does not have. After `git@host:` it is the owner. */
+const SSH = new RegExp(String.raw`^(?:ssh:\/\/git@(${HOST}):\d+\/|(?:ssh:\/\/)?git@(${HOST})[:/])([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$`, "u");
 const HTTPS = new RegExp(String.raw`^https?:\/\/(?:[^/?#]*@)?((?:${HOST})(?::\d+)?)\/([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$`, "u");
 const parsesAsHost = (host: string) => { try { return !!new URL(`https://${host}/`).hostname; } catch { return false; } };
 
@@ -32,8 +33,8 @@ export function normalizeRepoUrl(url: string | null | undefined): { host: RepoHo
   if (!raw) return { host: null, webUrl: null };
   const ssh = SSH.exec(raw);
   const https = HTTPS.exec(raw);
-  const host = ssh?.[1] ?? https?.[1];
-  const path = ssh?.[2] ?? https?.[2];
+  const host = ssh?.[1] ?? ssh?.[2] ?? https?.[1];
+  const path = ssh?.[3] ?? https?.[2];
   if (!host || !path || !parsesAsHost(host)) return { host: "other", webUrl: null };
   const kind: RepoHost = /github\./i.test(host) ? "github" : /gitlab\./i.test(host) ? "gitlab" : /bitbucket\./i.test(host) ? "bitbucket" : "other";
   return { host: kind, webUrl: `https://${host}/${path}` };

@@ -51,15 +51,16 @@ export function withoutAlias(url) {
 
 /**
  * Host kind + browsable URL — the same reduction the server does (`normalizeRepoUrl`), so a
- * snapshot is already in its stored shape when it arrives.
+ * snapshot is already in its stored shape when it arrives. A number after `ssh://git@host:` is the
+ * port of SSH, which the web page does not have. After `git@host:` it is the owner.
  */
 export function describeRemote(url) {
   const raw = sanitizeRemote(url);
   if (!raw) return { host: null, webUrl: null };
-  const ssh = /^(?:ssh:\/\/)?[A-Za-z0-9._-]+@([^:/]+)(?::\d+\/|[:/])(.+?)(?:\.git)?\/?$/.exec(raw);
+  const ssh = /^(?:ssh:\/\/[A-Za-z0-9._-]+@([^:/]+):\d+\/|(?:ssh:\/\/)?[A-Za-z0-9._-]+@([^:/]+)[:/])(.+?)(?:\.git)?\/?$/.exec(raw);
   const https = /^https?:\/\/(?:[^@/]+@)?([^/]+)\/(.+?)(?:\.git)?\/?$/.exec(raw);
-  const host = ssh?.[1] ?? https?.[1];
-  const repoPath = ssh?.[2] ?? https?.[2];
+  const host = ssh?.[1] ?? ssh?.[2] ?? https?.[1];
+  const repoPath = ssh?.[3] ?? https?.[2];
   if (!host || !repoPath) return { host: "other", webUrl: null };
   const kind = /github\./i.test(host) ? "github" : /gitlab\./i.test(host) ? "gitlab" : /bitbucket\./i.test(host) ? "bitbucket" : "other";
   return { host: kind, webUrl: `https://${host}/${repoPath}` };

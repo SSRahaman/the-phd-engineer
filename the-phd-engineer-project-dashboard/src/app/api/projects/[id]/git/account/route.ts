@@ -40,7 +40,7 @@ export async function PUT(req: Request, ctx: Ctx) {
     const holder = pair ?? p.frappeApp;
     if (app && app !== p.frappeApp) {
       const known = apps.find((a) => a.name === app);
-      if (!known) return fail(`No computer has sent an app with the name ${app}. Run \`phd index\` in the bench folder first.`, 404);
+      if (!known) return fail(`No computer has sent an app with the name ${app}. Run phd index in the bench folder first.`, 404);
       if (known.stock && account) return fail(`${app} is an app of Frappe itself. It is only read, so it needs no account.`);
       if (!account && !entry && app !== holder && forgeRepo(p, { ...normalizeRepoUrl(known.webUrl), holder }, app).forgeCredentialId) {
         return fail(`${app} is in the repository of the project and uses its account. Change it for ${pair ?? "the project"}.`);
