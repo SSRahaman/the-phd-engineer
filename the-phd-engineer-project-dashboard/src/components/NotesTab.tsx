@@ -18,7 +18,7 @@ import { failure, send } from "./board/api";
 import { Badge } from "./ui/Badge";
 import { EmptyState } from "./ui/EmptyState";
 import { LoadFailed } from "./ui/LoadFailed";
-import { keepFocus } from "./ui/keepFocus";
+import { keepFocus, takeFocus } from "./ui/keepFocus";
 import { MenuButton } from "./ui/Menu";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
@@ -354,7 +354,8 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
         {d.tags.map((t) => (
           <span key={t} className="tag">{t}<button type="button" aria-label={`Remove tag ${t}`} onClick={() => update((w) => ({ ...w, tags: w.tags.filter((x) => x !== t) }))}><X size={10} /></button></span>
         ))}
-        {d.tags.length < NOTE_LIMITS.tags ? <TagField label="Add a tag" onAdd={addTag} /> : <span className="meta">A note takes up to {NOTE_LIMITS.tags} tags.</span>}
+        {/* >>> WHY the sentence takes the keyboard: it went on to the last tag, and one more Enter took that tag away. */}
+        {d.tags.length < NOTE_LIMITS.tags ? <TagField label="Add a tag" onAdd={addTag} /> : <span ref={takeFocus} tabIndex={-1} className="meta">A note takes up to {NOTE_LIMITS.tags} tags.</span>}
       </div>
 
       {format === "doc" ? (

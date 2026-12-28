@@ -57,9 +57,15 @@ test("a tag: Enter and leaving the field both take it, and a refused one stays i
   await go(() => field().onKeyDown(key("Enter")));
   assert.deepEqual([asked, field().value], [["shop"], " shop "]);
   takes = true;
-  await go(() => field().onBlur());
+  // The browser says "blur" for the whole window too. The field is then still the one that has the keyboard on this page.
+  const input = {}, page = document as unknown as { activeElement: unknown }, blur = () => go(() => field().onBlur({ currentTarget: input }));
+  page.activeElement = input;
+  await blur();
+  assert.deepEqual([asked, field().value], [["shop"], " shop "], "another window is in front: half a word is no tag");
+  page.activeElement = null;
+  await blur();
   assert.deepEqual([asked, field().value], [["shop", "shop"], ""]);
-  await go(() => field().onBlur());
+  await blur();
   assert.equal(asked.length, 2, "an empty field is no tag");
   await leave();
 });
