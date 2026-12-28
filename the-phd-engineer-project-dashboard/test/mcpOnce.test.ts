@@ -158,11 +158,18 @@ for (const backend of BACKENDS) {
 
   test(`${backend}: three copies at the same moment, and the first one breaks after it was stored: still one card, and all three say so`, async (t) => {
     const { project, store, cards, claude } = await dashboard(backend), args = { projectId: project.id, title: "Round the totals" };
-    const time = clock(t), createCard = store.createCard.bind(store);
-    // Slow enough for the other two to look at it, and all of it within one millisecond.
-    store.createCard = async (input) => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); await createCard(input); throw new Error("the connection was cut"); };
-    const { value: answers } = await outside(() => time.until(Promise.all([1, 2, 3].map(() => claude("phd_add_card", args))))) as { value: Awaited<ReturnType<typeof claude>>[] };
+    const time = clock(t), createCard = store.createCard.bind(store), docs = await getDocStore(), { get } = docs;
+    let looks = 0, go = () => {};
+    const gate = new Promise<void>((r) => { go = r; });
+    docs.get = (async (coll: string, id: string) => { const row = await get.call(docs, coll, id); if (coll === MCP_CALLS) looks++; return row; }) as typeof get;
+    store.createCard = async (input) => { await gate; await createCard(input); throw new Error("the connection was cut"); };
+    const all = Promise.all([1, 2, 3].map(() => claude("phd_add_card", args)));
+    // The first one breaks when the other two have looked at it. The clock stands still until then, so each of them looks once.
+    while (looks < 2) await new Promise((r) => setImmediate(r));
+    go();
+    const { value: answers } = await outside(() => time.until(all)) as { value: Awaited<ReturnType<typeof claude>>[] };
     store.createCard = createCard;
+    docs.get = get;
     assert.deepEqual(await cards(), [args.title]);
     for (const a of answers) assert.equal(a.text, "phd_add_card broke off on the server. It may have been carried out or not. Look with phd_search before you send it again.");
     // Claude has been told. The next call is meant, and a real attempt, also within the same millisecond.
