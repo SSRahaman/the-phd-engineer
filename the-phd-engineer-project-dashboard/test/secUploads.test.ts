@@ -251,14 +251,15 @@ test("uploads: html is refused; a pasted PNG displays inline; any SVG spelling i
 
 test("gcp icons: shipped and replaced artwork are both served locked down", async () => {
   const code = "gcp:cloud_run";
-  const shipped = await gcpIcon.GET(get(`/api/gcp-icons/${encodeURIComponent(code)}`), ctx("code", encodeURIComponent(code)));
+  // The page encodes the code in the address, and Next hands the route the decoded one (#card1720).
+  const shipped = await gcpIcon.GET(get(`/api/gcp-icons/${encodeURIComponent(code)}`), ctx("code", code));
   assert.equal(shipped.status, 200);
   assert.equal(shipped.headers.get("content-type"), "image/svg+xml");
   assertLockedDown(shipped, "gcp icon");
 
   const put = await gcpOverrides.POST(post(`/api/gcp-icons/overrides?code=${encodeURIComponent(code)}`, EVIL_SVG, "text/html"));
   assert.equal(put.status, 201);
-  const custom = await gcpIcon.GET(get(`/api/gcp-icons/${encodeURIComponent(code)}`), ctx("code", encodeURIComponent(code)));
+  const custom = await gcpIcon.GET(get(`/api/gcp-icons/${encodeURIComponent(code)}`), ctx("code", code));
   assert.doesNotMatch(await custom.text(), /<script|onload=/i);
   assertLockedDown(custom, "gcp override");
   assert.ok(isAttachment(custom));
