@@ -30,6 +30,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
+import { findLink, onlyOnBranch } from "./project.mjs";
 import { canRead, fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
@@ -180,6 +181,7 @@ export function applySop(root, projectId, briefing, env = process.env) {
   const markdown = briefing?.sopMarkdown;
   const hash = typeof briefing?.sopHash === "string" ? briefing.sopHash : "";
   if (typeof markdown !== "string" || !markdown.trim()) return out;
+  if (onlyOnBranch(findLink(root, env))) return out;      // the rules reach Claude in the brief there
   try {
     const stored = readState(env).projects[projectId]?.sop?.[root];
     if (stored !== hash || !existsSync(path.join(root, SOP_REL))) {

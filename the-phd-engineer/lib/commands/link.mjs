@@ -17,7 +17,7 @@ import { syncByHand } from "./docs.mjs";
 import { isWorktreeOf, repoRoot, remoteOf } from "../git.mjs";
 import { benchContext, isBench } from "../index/frappe.mjs";
 import { b, dim, Fail, ok, printable, say, warn } from "../log.mjs";
-import { activeLink, detectFramework, detectRoot, findLink, LINK_FILE, rememberLink, writeLink } from "../project.mjs";
+import { activeLink, branchOf, bringsLink, detectFramework, detectRoot, findLink, LINK_FILE, onlyOnBranch, rememberLink, writeLink } from "../project.mjs";
 import { applySop, SOP_REL } from "../sop.mjs";
 import { missingMemory } from "../benchMemory.mjs";
 import { noteTakenOut, projectState, readState, updateState } from "../state.mjs";
@@ -86,6 +86,13 @@ function belongs(env, root, { project, root: bench }, leftover) {
   say(`  For a project of its own:      phd link --create "${printable(app.charAt(0).toUpperCase() + app.slice(1).replace(/[_-]+/g, " "))}"\n`);
 }
 
+/** `phd link` on a branch from before the link (`onlyOnBranch`): there is nothing to link. Whoever wants another project (`linked` false) writes that on the branch that has the file. */
+function byBranch(env, link, linked) {
+  if (!linked) throw new Fail(`The link of this folder is on ${branchOf(link)}, not on this one. Nothing was changed`, { fix: "run this command on that branch" });
+  const known = readState(env).projects[link.project];
+  say(`\n  This folder is linked${known?.name ? ` to ${label(known)}` : ""} already, by ${branchOf(link)}. There is nothing to do here.\n  To have the file ${LINK_FILE} on this branch too, ${bringsLink(link)}.\n`);
+}
+
 /**
  * >>> RULE (#card1610): a project has one folder on each computer, so a repository inside a linked folder never takes the project of
  * that folder. It would take its place in Devices, in the report of Git and in the code index.
@@ -129,12 +136,12 @@ export async function link(argv, ctx) {
   const root = await detectRoot(cwd);
 
   if (args.unlink) {
-    const cur = findLink(root);
+    const cur = findLink(root, env);
     if (!cur || cur.root !== root) throw new Fail(`${root} has no ${LINK_FILE}`);
-    const locked = whyLocked(root);
+    const locked = whyLocked(root, env);
     if (locked) throw new Fail(`${locked}. ${root} is still linked`);
-    const above = activeLink(path.dirname(root), cfg0).link, home = above?.project === cur.project ? above.root : null;      // who took the place of the folder around gives it back
-    const where = { cfg: cfg0, api, env, root, projectId: cur.project }, goes = written(root), here = !!activeLink(root, cfg0).link, heir = here ? await heirOf(where) : null;
+    const above = activeLink(path.dirname(root), cfg0, env).link, home = above?.project === cur.project ? above.root : null;      // who took the place of the folder around gives it back
+    const where = { cfg: cfg0, api, env, root, projectId: cur.project }, goes = written(root), here = !!activeLink(root, cfg0, env).link, heir = here ? await heirOf(where) : null;
     let unheard = null;
     if (here) try { await leaveDevices({ ...where, heir }); } catch (e) { unheard = explain(e); }      // the local unlink still stands
     if (above && !home) noteTakenOut(env, above.root, path.relative(above.root, root).split(path.sep).join("/"), cur.project);
@@ -151,14 +158,16 @@ export async function link(argv, ctx) {
   if (!await repoRoot(root)) throw new Fail("Git is required to link this project.", {fix: await holdsServices(cwd, env)
     ? "phd link --all     links this folder and what is in it. It shows the plan and asks first"
     : "Open a Git checkout or initialise this project with git init, then run phd link."});
-  const around = await linkedBench(root, cfg0), own = around && ownLink(root, cfg0)?.project;
+  const there = findLink(root, env);
+  if (there?.root === root && onlyOnBranch(there)) return byBranch(env, there, args.project === undefined && args.create === undefined && activeLink(root, cfg0, env).link);
+  const around = await linkedBench(root, cfg0, env), own = around && ownLink(root, cfg0, env)?.project;
   if (around && !args.project && args.create === undefined && (!own || own === around.project)) return belongs(env, root, around, !!own);
   const cfg = await withDevice(ctx, cfg0, api);
   const remoteUrl = await remoteOf(root);
   const bench = await benchContext(root);
   let project = null, via = null;
 
-  const prior = activeLink(root,cfg).link, inside = insideOf(root, cwd), above = activeLink(path.dirname(root),cfg).link;
+  const prior = activeLink(root,cfg,env).link, inside = insideOf(root, cwd), above = activeLink(path.dirname(root),cfg,env).link;
   if (!args.project && args.create === undefined && prior?.root === root) {
     project = (await api.get("/api/projects")).find(p=>p.id === prior.project);
     if (!project) throw new Fail(GONE.what, { fix: GONE.way });

@@ -13,7 +13,7 @@ import { ApiError, isGone } from "./api.mjs";
 import { betweenSyncs, forgetContext, removeEmptyDocs } from "./documentation.mjs";
 import { isWorktreeOf } from "./git.mjs";
 import { sameFolder } from "./masterRepo.mjs";
-import { activeLink, knownLinks, LINK_FILE, ownKeys, placeOf, removeLink } from "./project.mjs";
+import { activeLink, branchOf, findLink, knownLinks, LINK_FILE, onlyOnBranch, ownKeys, placeOf, removeLink } from "./project.mjs";
 import { fileState } from "./safeFiles.mjs";
 import { hasSop, importedIn, removeImport, removeSop, SOP_REL } from "./sop.mjs";
 import { readState, updateState } from "./state.mjs";
@@ -27,8 +27,9 @@ export const written = (root) => [
 ].filter(Boolean);
 
 /** Why phd cannot take the link out of this folder, or null. Asked before the dashboard hears anything, or only half of it would be done. */
-export function whyLocked(root) {
-  const file = path.join(root, LINK_FILE);
+export function whyLocked(root, env) {
+  const file = path.join(root, LINK_FILE), link = findLink(root, env);
+  if (onlyOnBranch(link)) return `The link of this folder is on ${branchOf(link)}, not on this one, so phd cannot take it out here. Run this command on that branch`;
   // One that Git knows is read, so the folder counts as linked. `removeLink` changes nothing through it
   if (fileState(file, root) === "link") return `The ${LINK_FILE} of this folder is a symbolic link, and phd changes nothing through one. Put the file itself in its place`;
   // What is deleted needs its folder, and a file with keys of the person is written
@@ -43,13 +44,13 @@ export function whyLocked(root) {
  * A second working copy (`git worktree`) never gets it from its own repository. `leaving`: the folders that go in the same run.
  */
 export async function heirOf({ cfg, env, root, projectId }, leaving = []) {
-  const above = activeLink(path.dirname(root), cfg).link;
+  const above = activeLink(path.dirname(root), cfg, env).link;
   if (above?.project === projectId) return above.root;
   // A worktree leaves it to the repository's own folder, also on a computer that has only the worktree in its notes: without a folder
   // the dashboard refuses every page of the project (#card1674)
   const own = await placeOf({ cfg, env, root, projectId, leaving: true });
   if (![root, ...leaving].some((dir) => sameFolder(dir, own))) return own;
-  for (const l of knownLinks(readState(env), cfg)) {
+  for (const l of knownLinks(readState(env), cfg, env)) {
     if (l.projectId === projectId && ![root, ...leaving].some((dir) => sameFolder(dir, l.root)) && !await isWorktreeOf(l.root, root)) return l.root;
   }
   return null;

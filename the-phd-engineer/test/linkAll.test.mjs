@@ -502,6 +502,8 @@ test("what is left over, skipped or a link in a bench is named with its place, a
   assert.match(stdout, /shop-bench\/apps\/hr_tools +left out: a link to a folder somewhere else\. Move the folder itself into apps/);
   assert.match(stdout, /shop-bench: stock_app has a project of its own, Stock #proj2\./);
   assert.equal(fake.projects.length, 2);
+  fake.projects = fake.projects.filter((p) => p.name !== "Stock");      // it is in the Bin
+  assert.match((await run(["--all", "--check"], shop)).stdout, /shop-bench: stock_app is left out: its \.phd\.json names a project that is not in this dashboard\./);
 });
 
 test("a folder that holds nothing but one bench is no product, and beside a folder without a repository it is one", async () => {

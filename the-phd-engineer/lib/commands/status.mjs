@@ -14,7 +14,7 @@ import { askHere } from "../gitAccount.mjs";
 import { findOnPath, installedSkill, mcpRegistered, olderVersion, versionOfCli } from "../install.mjs";
 import { ago, b, bad, dim, ok, printable, say, warn } from "../log.mjs";
 import { configFile } from "../paths.mjs";
-import { activeLink, placeOf } from "../project.mjs";
+import { activeLink, branchOf, LINK_FILE, onlyOnBranch, placeOf } from "../project.mjs";
 import { backgroundSync, receiverRuns } from "../receiver.mjs";
 import { masterFolder } from "../services.mjs";
 import { transcriptsForRoot, waitingSessions } from "../sessions.mjs";
@@ -64,18 +64,19 @@ export async function status(argv, { env, cwd }) {
   const background = backgroundWords(env, cfg);
   say(`  background  ${background.text}  ${dim(`(${background.more})`)}`);
 
-  const { link, reason, found } = activeLink(cwd, cfg);
+  const { link, reason, found } = activeLink(cwd, cfg, env);
   if (!link) {
     say(`  this folder ${reason === "other-dashboard" ? warn(`linked to another dashboard (${shownUrl(found.url)})`) : dim("not linked")}  → ${b(found ? "phd link" : await linkCommand(cwd, env))}\n`);
   } else {
     const p = state.projects[link.project] ?? {};
     say(`  this folder ${b(printable(p.name ?? link.project))}${p.ref ? dim(` #${printable(p.ref)}`) : ""}  ${dim(link.root)}`);
+    if (onlyOnBranch(link)) say(`    link        from ${branchOf(link)}. This branch has no ${LINK_FILE}, and it needs none`);
     const asked = await askHere({ api: me && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
     if (asked.gone) say(`    ${bad(GONE.what)}\n      ${GONE.way}`);      // a link that leads nowhere looks right from here
     say(`    index       ${ago(p.indexedAt)}`);
     say(`    git state   ${ago(p.gitPushedAt)}`);
     if (asked.uses) say(`    account     ${warn(`Git uses ${asked.uses} in this folder, and the project uses ${asked.chosen}`)}  → ${b(`phd git account ${asked.chosen}`)}`);
-    const open = await openPoints(link.root, link.project, cfg);
+    const open = await openPoints(link.root, link.project, cfg, env);
     if (open) say(`    bench       ${warn(open.what)}  → ${b("phd link --all")}`);
     const later = await laterServices({ root: link.root, cwd, cfg, env });
     if (later) say(`    new         ${warn(later.here ?? later.what)}  → ${b(`phd link --all in ${printable(later.root)}`)}`);
@@ -97,7 +98,7 @@ export async function status(argv, { env, cwd }) {
     for (const [id, s] of elsewhere.slice(0, 10)) say(warn(`      ${id.slice(0, 8)} ${printable(s.blocked.reason)}`));
     if (elsewhere.length > 10) say(dim(`      … and ${elsewhere.length - 10} more`));
   }
-  const waiting = waitingSessions(state, cfg).length;
+  const waiting = waitingSessions(state, cfg, { env }).length;
   if (waiting) say(`  waiting     ${waiting === 1 ? "1 session is" : `${waiting} sessions are`} not sent yet  ${dim(`(${waiting === 1 ? "it goes" : "they go"} with the next Claude session, or now: phd sync)`)}`);
   const w = state.lastWorker;
   if (w) say(`  last hook   ${w.kind} ${ago(w.at)} — ${w.ok ? ok("ok") : bad(printable(w.error ?? "failed"))}${w.did?.length ? dim(`  (${w.did.join(", ")})`) : ""}`);
@@ -172,19 +173,19 @@ export async function doctor(argv, { env, cwd }) {
   else line(false, `MCP server "phd" is not registered at user scope${projectMcp ? " (this folder has a .mcp.json — a project-scoped server may cover it)" : ""}`, "phd setup     (in a normal terminal, not inside a Claude Code session)");
   if (mcp?.url && cfg.url && !mcp.url.startsWith(cfg.url)) note(`the registered MCP server points at ${mcp.url}, not at ${cfg.url} — run: phd setup`);
 
-  const { link, reason, found } = activeLink(cwd, cfg), how = link || found ? "phd link" : await linkCommand(cwd, env);
+  const { link, reason, found } = activeLink(cwd, cfg, env), how = link || found ? "phd link" : await linkCommand(cwd, env);
   if (link) {
     const name = printable(readState(env).projects[link.project]?.name ?? link.project);
     const asked = await askHere({ api: signedIn && clientFor(cfg, env, { timeoutMs: 8000 }), env, cwd, link });
     if (asked.gone) line(false, `${GONE.what}: ${name} (${link.root}). Nothing that is done here reaches it`, GONE.way);
-    else line(true, `this folder is linked to project ${name} (${link.root})`);
+    else line(true, `this folder is linked to project ${name} (${link.root})${onlyOnBranch(link) ? `, by ${branchOf(link)}` : ""}`);
     // In a second working copy the branch brings the file or it does not, and `phd link` there would make that copy the folder of the project (#card1717)
     const rules = existsSync(path.join(link.root, SOP_REL));
-    if (rules || await placeOf({ cfg, env, root: link.root, projectId: link.project }) === link.root) line(rules, `${SOP_REL} is ${rules ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
+    if (rules || !onlyOnBranch(link) && await placeOf({ cfg, env, root: link.root, projectId: link.project }) === link.root) line(rules, `${SOP_REL} is ${rules ? "present" : "missing"}`, "phd link     (rewrites it from the dashboard)");
     // a memory file phd may not change: say what it is, and stop saying it once the line is there
     const imp = importState(link.root);
     if (asked.uses) note(`Git uses the account ${asked.uses} in this folder, and the project uses ${asked.chosen}. To use ${asked.chosen} here: phd git account ${asked.chosen}`);
-    const open = await openPoints(link.root, link.project, cfg);
+    const open = await openPoints(link.root, link.project, cfg, env);
     if (open) line(false, open.what, "phd link --all     (it changes nothing before you say yes)");
     const later = await laterServices({ root: link.root, cwd, cfg, env });
     if (later) note(`${later.here ?? later.what}. ${linkNew(later)}`);      // no fault: a folder may stay without a project

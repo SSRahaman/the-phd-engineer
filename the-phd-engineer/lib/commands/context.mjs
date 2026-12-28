@@ -22,8 +22,8 @@ export async function withDevice({ env, cwd }, cfg, api) {
 }
 
 /** The link for this folder, or a Fail explaining why there is none. */
-export function linked({ cwd }, cfg) {
-  const { link, reason, found } = activeLink(cwd, cfg);
+export function linked({ env, cwd }, cfg) {
+  const { link, reason, found } = activeLink(cwd, cfg, env);
   if (link) return link;
   // >>> the other URL came from a file in the repository: name it, never hand it over as the command to run
   if (reason === "other-dashboard") throw new Fail(`this folder's .phd.json names another dashboard (${shownUrl(found.url)}) — this machine is signed in to ${cfg.url}`, { fix: `phd link     (link this folder to a project on ${cfg.url})\n       To use the other dashboard instead, sign in to it only if you know it is your team's: phd login --url <that dashboard>` });

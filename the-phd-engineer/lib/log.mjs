@@ -47,6 +47,12 @@ function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v
 export const printable = (s) => String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b\u200c\u200e\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu, "");
 
 /**
+ * A name, a folder or an address in a command that a person or Claude may copy: in quotes when it has to be.
+ * >>> RESTRICTION: it can come from a repository that somebody else wrote. In single quotes a shell starts nothing.
+ */
+export const spoken = (s) => (/^[\p{L}\p{N}\p{M}._/:@+-][\p{L}\p{N}\p{M}._/~:@+-]*$/u.test(s) ? s : /["$`\\!]/.test(s) ? `'${s.replaceAll("'", "'\\''")}'` : `"${s}"`);
+
+/**
  * JSON for a terminal or a pipe: the same value as `JSON.stringify(value, null, 2)`, with every
  * character `printable()` would strip written as a JSON escape instead.
  *

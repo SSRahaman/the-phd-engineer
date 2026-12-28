@@ -19,7 +19,7 @@ export async function receiveAll(ctx) {
   const {api,cfg} = signedIn(ctx);
   const state = readState(env);
   let checked = 0;
-  for (const {root,projectId} of knownLinks(state,cfg)) {
+  for (const {root,projectId} of knownLinks(state,cfg,env)) {
     const remembered = state.links[root];
     if (remembered.projectId !== projectId || remembered.url !== cfg.url || !remembered.posted) continue;
     // Up to 0.3.7 a session in a worktree made it one of these folders. Each minute asked for it, and pages came into it that nobody wrote there (#card1717)
@@ -158,7 +158,7 @@ export async function docs(argv,ctx) {
     return err(`  ${warn("○")} This is the copy on this computer, from ${ago(asOf)}. To bring it up to date: phd context sync${there}`);
   }
   if (mode === "start") {
-    if (!initial.skillsAuto && !knownLinks(readState(ctx.env),initial).length) throw new Fail("Link a Git project with phd link first.");
+    if (!initial.skillsAuto && !knownLinks(readState(ctx.env),initial,ctx.env).length) throw new Fail("Link a Git project with phd link first.");
     chooseBackgroundSync(ctx.env,true);
     startReceiver(ctx.env,initial,true);
     say("Background sync is on. This computer looks for changes in linked projects every minute, and for marked skills every five, also while nobody works. phd context stop switches it off.");

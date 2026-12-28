@@ -77,6 +77,9 @@ export function noteTakenOut(env, root, rel, projectId) {
     const link = (s.links ??= {})[root] ??= {};
     link.leftOut = { ...link.leftOut, [rel]: new Date().toISOString() };
     link.connected = link.connected?.filter((id) => id !== projectId);      // linked again later, it is connected again
+    // the note that it has a link of its own goes too: another branch can still have the file, and it would count (`findLink` in lib/project.mjs)
+    const known = s.projects[link.projectId];
+    if (known?.apart) known.apart = known.apart.filter((at) => at !== rel.normalize("NFC"));
   }, env);
 }
 

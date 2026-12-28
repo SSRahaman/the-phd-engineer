@@ -15,7 +15,7 @@ import { installBundledSkills, installedSkill, installSkill, manualMcpSteps, old
 import { b, bad, dim, err, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
 import { CLI_PATH, PACKAGE_ROOT } from "../paths.mjs";
 import { liveLine } from "../progress.mjs";
-import { findLink, knownLinks } from "../project.mjs";
+import { findLink, knownLinks, onlyOnBranch } from "../project.mjs";
 import { linkedBench } from "../services.mjs";
 import { HOOK_EVENTS, hooksStatus, installHooks, uninstallHooks } from "../settings.mjs";
 
@@ -107,7 +107,7 @@ async function update(env, cfg) {
 async function linkedFolders(env, cfg) {
   const links = [];
   // an app with the `.phd.json` of its bench in it is no folder of its own: the bench has the line
-  for (const l of knownLinks(readState(env), cfg)) if ((await linkedBench(l.root, cfg))?.project !== l.projectId) links.push(l);
+  for (const l of knownLinks(readState(env), cfg, env)) if ((await linkedBench(l.root, cfg, env))?.project !== l.projectId) links.push(l);
   if (!links.length) return;
   const api = clientFor(cfg, env), line = liveLine(), open = [], later = [];
   const nameOf = (l) => printable(path.basename(l.root)), wide = Math.max(...links.map((l) => shownWidth(nameOf(l))));
@@ -135,7 +135,7 @@ async function linkedFolders(env, cfg) {
     }
     line.clear();
     say(`  ${mark} ${nameOf(l)}${" ".repeat(wide - shownWidth(nameOf(l)))}   ${printable(p.name ?? projectId)}${p.ref ? ` #${printable(p.ref)}` : ""} · ${text}`);
-    const o = await openPoints(root, projectId, cfg), n = await newIn({ root, projectId, cfg, env });
+    const o = await openPoints(root, projectId, cfg, env), n = await newIn({ root, projectId, cfg, env });
     if (o) open.push(o);
     if (n) later.push(n);
   }
@@ -165,8 +165,8 @@ export async function setup(argv, { env, cwd }) {
   }
 
   // Only where a project is linked. The command runs in any folder, and left an empty "phd documentation" in whatever repository Terminal was in
-  const link = findLink(cwd);
-  if (link) say("  Documentation folders ready in " + setupDocs(link.root));
+  const link = findLink(cwd, env);
+  if (link && !onlyOnBranch(link)) say("  Documentation folders ready in " + setupDocs(link.root));
   if (endUnaskedSync(env, cfg)) say(warn(`  ! ${SWITCHED_OFF.join("\n    ")}`));
   startReceiver(env, cfg);
   // 1. the skill

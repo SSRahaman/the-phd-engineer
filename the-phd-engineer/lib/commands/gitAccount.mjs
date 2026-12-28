@@ -12,10 +12,10 @@ import { parseArgs } from "../args.mjs";
 import { clientFor } from "../client.mjs";
 import { loadConfig } from "../config.mjs";
 import { closedRepository, commonGitDir, repoRoot, repoState } from "../git.mjs";
-import { addressFor, askAccounts, chosenFor, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, spoken, whyAskedAgain } from "../gitAccount.mjs";
+import { addressFor, askAccounts, chosenFor, fewAtATime, isLogin, knownAccounts, otherAccount, ownIdentity, placeIn, readAccount, sameRepository, setAccount, whyAskedAgain } from "../gitAccount.mjs";
 import { benchContext, isBench, scanBench } from "../index/frappe.mjs";
 import { findOnPath } from "../install.mjs";
-import { ago, b, dim, Fail, ok, printable, say, shownWidth, warn } from "../log.mjs";
+import { ago, b, dim, Fail, ok, printable, say, shownWidth, spoken, warn } from "../log.mjs";
 import { sameFolder } from "../masterRepo.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { activeLink, benchScope } from "../project.mjs";
@@ -94,17 +94,17 @@ function typed(args) {
  *   it has many apps, and none after the first without an answer: thirty services would wait thirty times
  */
 async function ofProject({ env, cwd }, dir, asked = { answers: new Map() }) {
-  const cfg = loadConfig({ env, cwd }), { link } = activeLink(dir, cfg);
+  const cfg = loadConfig({ env, cwd }), { link } = activeLink(dir, cfg, env);
   if (!cfg.url || !cfg.token || !link) return null;
   const id = link.project;
   const kept = () => { asked.silent = true; const last = knownAccounts(readState(env), id); return last && { ...last, old: ago(last.at) }; };
   if (!asked.answers.has(id)) asked.answers.set(id, asked.silent ? kept() : askAccounts({ api: clientFor(cfg, env, { timeoutMs: 8000 }), env, projectId: id }).catch(kept));
   const line = liveLine();
   line.show("  asking the dashboard…");
-  const accounts = await asked.answers.get(id), { bench, app: at } = await benchScope(link.root, dir);
+  const accounts = await asked.answers.get(id), { bench, app: at } = await benchScope(link.root, dir, env);
   line.clear();
   if (!accounts?.answered) return null;
-  const app = at && sameFolder(path.join(bench, "apps"), path.dirname(dir)) ? at : null, above = activeLink(path.dirname(link.root), cfg).link;
+  const app = at && sameFolder(path.join(bench, "apps"), path.dirname(dir)) ? at : null, above = activeLink(path.dirname(link.root), cfg, env).link;
   // a second working copy inside the project has the same link rightly
   const astray = !app && above?.project === id && await commonGitDir(link.root) !== await commonGitDir(above.root), linked = !astray && sameFolder(link.root, dir);
   const apart = !app && bench && bench !== link.root && holds(link.root, bench) ? await whereToLink(link.root, bench, env) : null;      // a bench in a master folder that is not linked yet

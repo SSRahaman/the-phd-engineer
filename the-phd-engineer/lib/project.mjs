@@ -15,13 +15,13 @@
  * (lib/safeFiles.mjs): `phd link` would otherwise overwrite whatever file the link points to. When
  * a linked `.phd.json` already names the project and dashboard, `phd link` has nothing to write.
  */
-import { lstatSync, unlinkSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { sameDashboard } from "./config.mjs";
-import { ownFolder, repoRoot } from "./git.mjs";
+import { onBranches, ownFolder, repoRoot } from "./git.mjs";
 import { appOf, benchContext, isBenchOrApp } from "./index/frappe.mjs";
 import { detectStacks, frameworkOf } from "./stacks.mjs";
-import { Fail } from "./log.mjs";
+import { Fail, printable, spoken } from "./log.mjs";
 import { sameFolder } from "./masterRepo.mjs";
 import { fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
 import { readState, updateState } from "./state.mjs";
@@ -32,31 +32,93 @@ const there = (file) => { try { lstatSync(file); return true; } catch { return f
 /** >>> WHY without the mark: some editors on Windows put one before the first letter. The folder counted as not linked then, and nothing said why (#card1797). */
 const parseJson = (text) => { try { return JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return null; } };
 
-/** The nearest `.phd.json` at or above `startDir`. → `{ root, file, project, url }` or null. */
-export function findLink(startDir) {
-  let cur = path.resolve(startDir || ".");
+/** What a `.phd.json` says: `{ project, url }`, or null when phd can use nothing in it. */
+function claimIn(text) {
+  const j = text === null ? null : parseJson(text);
+  return j && typeof j.project === "string" && PROJECT_ID.test(j.project) ? { project: j.project, url: typeof j.url === "string" ? j.url : "" } : null;
+}
+/** Do two links name the same project? The same id at another dashboard is another project. */
+export const sameLink = (a, b) => a?.project === b?.project && (!a?.url || !b?.url || sameDashboard(a.url, b.url));
+
+/**
+ * The link of the nearest folder at or above `startDir` that has one. → `{ root, file, project, url }` or null.
+ *
+ * >>> RULE (#card1798): the link belongs to the repository, not to the branch that is checked out. A branch from before it does not have the file, and
+ * what was done there went to the project of the folder around, also from a client's folder that is linked to another dashboard. So with `env`
+ * the link of another branch counts, and has `branch`: its name, or null when Git did not say which one (`onlyOnBranch`).
+ * `project` is null when nobody can say more than that this folder has a link of its own. It is never the folder around it.
+ */
+export function findLink(startDir, env) {
+  let state = null;
+  return nearest(path.resolve(startDir || "."), env && (() => (state ??= readState(env))));
+}
+function nearest(dir, notes) {
   for (let i = 0; i < 40; i++) {
-    const file = path.join(cur, LINK_FILE);
-    if (there(file)) {
-      const text = readOwnFile(file, cur);    // null for a link out of this folder: "not linked", like an unreadable file
-      const j = text === null ? null : parseJson(text);
-      if (j && typeof j.project === "string" && PROJECT_ID.test(j.project)) return { root: cur, file, project: j.project, url: typeof j.url === "string" ? j.url : "" };
-      return null;   // an unreadable link file is "not linked", not "keep looking in the parent repo"
-    }
-    const up = path.dirname(cur);
-    if (up === cur) break;
-    cur = up;
+    const link = linkIn(dir, notes), up = path.dirname(dir);
+    if (link !== undefined) return link;   // an unreadable link file is "not linked" (null), not "keep looking in the parent repo"
+    if (up === dir) break;
+    dir = up;
   }
   return null;
 }
 
 /**
- * The link this machine will ACT on.
- * @returns {{ link: object | null, reason: null | "not-linked" | "other-dashboard", found?: object }}
+ * The link of this very folder. Undefined: it has none. Null: it has one that says nothing.
+ * >>> RULE (#card1715): Git is asked only about a folder that had a link, as the notes of this computer say. An app of a bench and a service
+ * without a project of its own have none either, and there no hook waits for Git before its request.
  */
-export function activeLink(dir, cfg) {
-  const link = findLink(dir);
-  if (!link) return { link: null, reason: "not-linked" };
+function linkIn(dir, notes) {
+  const file = path.join(dir, LINK_FILE);
+  if (there(file)) {
+    const claim = claimIn(readOwnFile(file, dir));    // null for a link out of this folder: "not linked", like an unreadable file
+    return claim && { root: dir, file, ...claim };
+  }
+  const noted = notes && there(path.join(dir, ".git")) ? noteOf(notes(), dir) ?? noteOf(notes(), homeOf(dir)) : null;
+  if (!noted) return undefined;
+  const found = onBranches(dir, LINK_FILE);
+  if (!found) return { root: dir, file, ...noted, branch: null };
+  if (!found.length) return undefined;
+  const claims = found.map((b) => ({ ...b, ...claimIn(b.text) })).filter((c) => c.project), link = claims.find((c) => sameLink(c, noted)) ?? claims[0];
+  if (!link) return null;
+  // one that names the project of the folder around it is no link of its own: a worktree, or an app of a bench that an older phd linked (#card1657)
+  const up = path.dirname(dir);
+  if (up !== dir && sameLink(link, nearest(up, notes))) return undefined;
+  const { branch } = claims.find((c) => c.usual && sameLink(c, link)) ?? link;
+  return { root: dir, file, project: link.project, url: link.url, branch };
+}
+
+/** One text for one folder: the disk of a Mac can write "é" as two signs. */
+export const one = (dir) => dir.normalize("NFC");
+/** What this computer noted about the link of this very folder, or null. `project` is null when only the code index of the folder around it says that there was one. */
+function noteOf({ links, projects }, dir) {
+  const [, own] = Object.entries(links ?? {}).find(([at, l]) => l.projectId && one(at) === one(dir)) ?? [];
+  if (own) return { project: own.projectId, url: own.url ?? "" };
+  return Object.values(projects).some((p) => foldersApart(p).some((at) => one(at) === one(dir))) ? { project: null, url: "" } : null;
+}
+/** The folders that the last code index of a project left out, because they had a link of their own (`pushIndex` in lib/push.mjs). */
+export const foldersApart = ({ told, apart } = {}) => (told?.root && apart ? apart.map((rel) => path.join(told.root, rel)) : []);
+/** The notes name the repository's own folder. In a second working copy (`git worktree`) `.git` is a file that says where that one is. */
+function homeOf(dir) {
+  try { return path.resolve(dir, /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+\s*$/.exec(readFileSync(path.join(dir, ".git"), "utf8"))?.[1] ?? "."); } catch { return dir; }
+}
+
+/**
+ * Is the file of this link on another branch only?
+ * >>> RULE (#card1798): then phd writes nothing into the folder: no `.phd.json`, no `.phd/SOP.md`, no line in `CLAUDE.md` and no page. The other branch has
+ * these files, and `git switch` stops at each one that Git does not know here, also when it says the very same.
+ */
+export const onlyOnBranch = (link) => link?.branch !== undefined;
+/** For a sentence: where that link is, and what a person does to have its file here. */
+export const branchOf = ({ branch }) => (branch ? `the branch ${printable(branch)}` : "another branch");
+export const bringsLink = ({ branch }) => (branch ? `run git merge ${spoken(printable(branch))}` : "merge that branch");
+
+/**
+ * The link this machine will ACT on.
+ * @returns {{ link: object | null, reason: null | "not-linked" | "other-dashboard", found?: object }}   `found`: the link that it does not act on. Without a `url` nobody can say what it names
+ */
+export function activeLink(dir, cfg, env) {
+  const link = findLink(dir, env);
+  if (!link?.project) return { link: null, reason: "not-linked", ...(link && { found: link }) };
   if (link.url && cfg.url && !sameDashboard(link.url, cfg.url)) return { link: null, reason: "other-dashboard", found: link };
   return { link, reason: null };
 }
@@ -136,12 +198,12 @@ export async function detectProjectStacks(root) {
  * >>> WHY not the name of the folder: in a second working copy beside its app (`apps/hr_fix`) Claude heard none of the app's rules and
  * cards, and what it wrote down for an app `hr_fix` stood on no page (#card1717).
  */
-export async function benchScope(linkRoot, cwd) {
+export async function benchScope(linkRoot, cwd, env) {
   const ctx = await benchContext(cwd);
   if (!ctx) return { bench: null, app: null, folder: null };
-  const root = path.resolve(linkRoot), whole = findLink(ctx.bench);
+  const root = path.resolve(linkRoot), whole = findLink(ctx.bench, env);
   // `phd link` up to 0.3.6 wrote the project of the bench into the folder of an app too: that is still one app of it (#card1658)
-  const part = root === ctx.bench || (whole?.root === ctx.bench && whole.project === findLink(root)?.project);
+  const part = root === ctx.bench || (whole?.root === ctx.bench && whole.project === findLink(root, env)?.project);
   const name = ctx.app && await appOf(ctx.bench, ctx.app);
   return { bench: ctx.bench, app: part ? name : null, folder: name };
 }
@@ -158,8 +220,8 @@ export async function placeOf({ cfg, env, root, projectId, leaving = false }) {
   if (!leaving && names(root).some((at) => links[at].byHand)) return root;      // also over a symbolic link: what a person decided is about the folder, not about its name
   const own = await ownFolder(root);
   if (!own) return root;
-  const { link } = activeLink(own, cfg), linked = link?.project === projectId;
-  const { bench, app } = linked ? await benchScope(link.root, own) : {};
+  const { link } = activeLink(own, cfg, env), linked = link?.project === projectId;
+  const { bench, app } = linked ? await benchScope(link.root, own, env) : {};
   if (app) return bench;      // an app with the `.phd.json` of its bench: the bench has the place
   // As this computer calls that folder already: another way to it is another folder for the dashboard. And the branch there can be older than its `.phd.json`
   return names(own)[0] ?? (linked ? link.root : root);
@@ -184,15 +246,13 @@ export function forgetLink(env, root) {
   updateState((s) => { if (s.links) delete s.links[root]; }, env);
 }
 
-/** Roots in state that are STILL linked on disk to this dashboard. → [{ root, projectId }] */
-export function knownLinks(state, cfg) {
+/** Roots in state that are STILL linked to this dashboard: on the disk, and with `env` also on another branch (`branch`, as in `findLink`). → [{ root, projectId }] */
+export function knownLinks(state, cfg, env) {
   const out = [];
   for (const root of Object.keys(state.links ?? {})) {
-    const text = readOwnFile(path.join(root, LINK_FILE), root);
-    const j = text === null ? null : parseJson(text);
-    if (typeof j?.project !== "string" || !PROJECT_ID.test(j.project)) continue;
-    if (j.url && cfg.url && !sameDashboard(j.url, cfg.url)) continue;
-    out.push({ root, projectId: j.project });
+    const link = linkIn(root, env && (() => state));
+    if (!link?.project || (link.url && cfg.url && !sameDashboard(link.url, cfg.url))) continue;
+    out.push({ root, projectId: link.project, ...(onlyOnBranch(link) && { branch: link.branch }) });
   }
   return out;
 }

@@ -49,7 +49,7 @@
  * `--worktree` (every git since 2.20), never `--show-scope` (2.26+): on an older git that fallback
  * once read the person's GLOBAL credential helper as the repository's.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { appsAmong } from "./index/frappe.mjs";
@@ -305,6 +305,63 @@ export async function leftOutAmong(root, paths) {
   // "./" in front: a name can begin with ":", which means something else to Git
   const out = await git(root, ["check-ignore", "--no-index", "--stdin", "-z"], { raw: true, emptyOn: [1], input: paths.map((p) => `./${asGitReads(p)}\0`).join("") });
   return out === null ? null : among(paths, out.split("\0").map((p) => p.slice(2)));
+}
+
+/** What Git said about other branches in these 5 seconds, and what is left of its one second (`onBranches`). */
+const moment = { began: 0, left: 0, said: new Map() };
+
+/**
+ * For a folder that has the file `name` not: the branches of its repository that have it, `[{ branch, text, usual }]`, the newest first. `usual`: the
+ * one that the others are made from. Empty: none has it, or it was taken out here, in this folder or by a commit that those branches do not have.
+ * Null: Git does not say.
+ *
+ * >>> RULE (#card1798): all folders that are asked about within 5 seconds share one second, and an answer counts for these 5 seconds. A hook asks
+ * about the same folder several times before its request, and Git on a disk in the network can need longer than the whole hook has.
+ * >>> WHY it waits, unlike the other calls here: the link of a folder is looked up in the middle of everything (`findLink` in lib/project.mjs).
+ */
+export function onBranches(root, name) {
+  const now = Date.now(), file = path.join(root, name);
+  if (now - moment.began > 5000) Object.assign(moment, { began: now, left: 1000, said: new Map() });
+  if (!moment.said.has(file)) {
+    moment.said.set(file, askBranches(root, name, now + moment.left));
+    moment.left -= Date.now() - now;
+  }
+  return moment.said.get(file);
+}
+
+function askBranches(root, name, until) {
+  // >>> RESTRICTION: only what lies in this folder. Where its `.git` is broken, Git would answer for the repository around it. And from a clone
+  // without all of its files (`--filter`) it would fetch them, with the programs that this repository's own config names.
+  const env = { ...gitEnv(), GIT_CEILING_DIRECTORIES: path.dirname(root), GIT_ALLOW_PROTOCOL: "none" };
+  const ask = (args, input) => {
+    const timeout = until - Date.now();
+    const r = timeout > 0 && spawnSync("git", [...SAFE_CONFIG, ...args], { cwd: root, env, input, timeout, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
+    return r && r.status === 0 ? r.stdout : null;
+  };
+  const list = ask(["for-each-ref", "--sort=-committerdate", "--format=%(refname) %(symref)", "refs/heads", "refs/remotes"]);
+  if (!list) return null;
+  const refs = list.toString().split("\n").filter(Boolean).map((line) => line.split(" ")), tips = refs.filter(([, to]) => !to).map(([ref]) => ref);
+  // `origin/HEAD` names the branch that a clone began with
+  const first = refs.flatMap(([, to]) => (to ? [to, to.replace(/^refs\/remotes\/[^/]+\//, "refs/heads/")] : [])), usual = first.length ? first : ["refs/heads/main", "refs/heads/master"];
+  const out = ask(["cat-file", "--batch"], ["HEAD", ...tips].map((at) => `${at}:${name}\n`).join(""));
+  if (!out) return null;
+  const [here, ...there] = texts(out), have = here === null ? tips.map((ref, i) => ({ ref, text: there[i] ?? null })).filter((b) => b.text !== null) : [];
+  if (!have.length) return [];
+  // `--ignore-missing`: a new branch without a commit has no HEAD
+  const taken = ask(["rev-list", "-1", "--ignore-missing", "--stdin"], ["HEAD", ...have.map((b) => `^${b.ref}`), "--", name, ""].join("\n"));
+  if (!taken) return null;
+  return taken.length ? [] : have.map(({ ref, text }) => ({ branch: ref.replace(/^refs\/(heads|remotes)\//, ""), text, usual: usual.includes(ref) }));
+}
+
+/** The answers of `git cat-file --batch`, one for each line that it was asked: the text, or null where there is no such file. */
+function texts(out) {
+  const found = [];
+  for (let at = 0, end; (end = out.indexOf("\n", at)) >= 0;) {
+    const [, kind, size] = out.toString("utf8", at, end).split(" ");
+    found.push(kind === "blob" ? out.toString("utf8", end + 1, end + 1 + Number(size)) : null);
+    at = end + 1 + (size ? Number(size) + 1 : 0);
+  }
+  return found;
 }
 
 const notARepo = (dir, app) => ({

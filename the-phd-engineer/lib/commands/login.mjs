@@ -61,7 +61,7 @@ export async function login(argv, { env, cwd }) {
   const args = parseArgs(argv, { string: ["url", "name"], boolean: ["token-stdin", "no-browser"] });
   const cfg = loadConfig({ env, cwd });
 
-  const url = await chooseDashboard({ argUrl: args.url, configured: cfg.url, hint: findLink(cwd)?.url ?? "", tty: interactive(), ask });
+  const url = await chooseDashboard({ argUrl: args.url, configured: cfg.url, hint: findLink(cwd, env)?.url ?? "", tty: interactive(), ask });
 
   let token = "", how = "", approvedName = "";
   if (args.tokenStdin) { token = (await readStdin(30_000)).trim(); how = "from stdin"; if (!token) throw new Fail("--token-stdin: nothing arrived on stdin"); }
