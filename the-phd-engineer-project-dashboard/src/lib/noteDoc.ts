@@ -27,6 +27,12 @@ export interface NotePage {
 }
 export interface NoteTab { id: string; title: string; pages: NotePage[] }
 export interface NoteDoc { tabs: NoteTab[] }
+/**
+ * How many tabs a note takes, pages a tab, and tags a note.
+ * >>> RULE: the server refuses more (`noteTooLong` in noteFields.ts), so no button makes more (#card1796). test/noteEditor.test.ts
+ * holds both to the same numbers.
+ */
+export const NOTE_LIMITS = { tabs: 20, pages: 200, tags: 20 };
 
 export const UNTITLED_PAGE = "Untitled page";
 

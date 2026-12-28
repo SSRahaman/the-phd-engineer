@@ -113,6 +113,10 @@ See [Guest Portal](10-access.md) to check what a reader sees or to stop sharing.
 
 **All notes** leads back to the list. A note without a title is called **Untitled** there. A note marked **Some words are not saved yet** has words that only this browser knows. Open it and choose **Save now** once you are online.
 
+**A red line above the title** says why the note is not saved, for example which page of it is too long. The line stays until the note is saved, and nothing you wrote is lost meanwhile. Shorten that page, or move a part of it to a new one with **Add page**.
+
+**A tag** is taken when you press Return, and when you go on to another field. A note takes up to 20 tags and 20 tabs, and a tab up to 200 pages. When one of them is full, the page says so where the button was.
+
 ## Plan a larger goal
 
 1. Choose **Roadmap**. In **A feature or milestone**, enter a goal and choose **Add item**.
