@@ -9,7 +9,7 @@ import { saveConfig } from "../lib/config.mjs";
 import { handleMessage, LOCAL_TOOLS } from "../lib/mcp.mjs";
 import { CLI, cleanup, makeRepo, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
-import { SESSION_A, writeTranscript } from "./helpers/transcripts.mjs";
+import { SESSION_A, SESSION_B, writeTranscript } from "./helpers/transcripts.mjs";
 
 let fake, box, repo;
 before(async () => { fake = await startFakeDashboard(); });
@@ -119,6 +119,32 @@ test("the three local tools of a project run on this machine and push to the das
   const elsewhere = await handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "phd_git_sync", arguments: { path: box.root } } }, ctx);
   assert.equal(elsewhere.result.isError, true);
   assert.match(elsewhere.result.content[0].text, /not linked to a dashboard project.*phd link/);
+});
+
+test("a local tool says back an argument that it does not know or cannot use, and sends nothing (#card1797)", async () => {
+  writeTranscript(box.claudeDir, { cwd: repo, count: 3 });
+  const ctx = { env: { ...box.env, CLAUDE_PROJECT_DIR: repo }, cwd: repo };
+  const call = async (name, args) => { const { result } = await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, ctx); return [result.isError ?? false, result.content[0].text]; };
+  for (const [name, args, said] of [
+    ["phd_git_sync", { Fetch: true }, 'Unknown argument "Fetch". This tool takes path and fetch. Nothing was sent.'],
+    ["phd_git_sync", { fetch: "yes" }, "fetch must be true or false. Nothing was sent."],
+    ["phd_index_project", { application: "shop" }, 'Unknown argument "application". This tool takes path and app. Nothing was sent.'],
+    ["phd_index_project", { app: ["shop"] }, "app must be text. Nothing was sent."],
+    ["phd_index_project", ["shop"], "The arguments must be an object with path and app. Nothing was sent."],
+    ["phd_sync_session", { sesion: SESSION_A }, 'Unknown argument "sesion". This tool takes path and session. Nothing was sent.'],
+    ["phd_sync_session", { path: 7 }, "path must be text. Nothing was sent."],
+  ]) assert.deepEqual(await call(name, args), [true, said]);
+  assert.equal(fake.requests.length, 0);
+
+  const [refused, said] = await call("phd_sync_session", { session: SESSION_B });
+  assert.equal(refused, true);
+  assert.equal(said, `Session "${SESSION_B}" is not on this computer, so nothing was sent. Leave session out to send every session of this project. A session of another computer is sent from there.`);
+  assert.equal(fake.sessions.size, 0);
+
+  // null is "left out" for a client that names every argument
+  const [failed, all] = await call("phd_sync_session", { path: null, session: null });
+  assert.deepEqual([failed, JSON.parse(all).sessions.map((s) => s.session)], [false, [SESSION_A]]);
+  assert.ok(LOCAL_TOOLS.every((t) => t.inputSchema.additionalProperties === false), "and a client that checks for itself knows it before the call");
 });
 
 test("dashboard unreachable, token refused, not signed in: the proxy still starts and says what to do", async () => {

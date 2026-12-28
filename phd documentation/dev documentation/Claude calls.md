@@ -48,6 +48,18 @@ The tool looks first. The route compares once more in the write (`fromColumnId`,
 - **One version for the four texts of a project,** because one call can bring several. When a person changed another of the four meanwhile, Claude is asked too, and sends the call again with the new version (#card1562).
 - **A late copy of a move is carried out** when the card is back in the lane it names. Nothing in the call tells the two apart.
 
+## An argument that a local tool does not know
+
+Four of Claude’s tools run on the computer, inside `phd mcp` (`lib/mcp.mjs` of the agent). Before, `fetch` written as `Fetch` was passed over: the tool answered `ok`, and Claude believed that it had fetched. Since 28 Dec 2026 such a call is said back, and nothing is sent (#card1797):
+
+| The call has | Claude reads |
+| --- | --- |
+| A name the tool does not know | `Unknown argument "Fetch". This tool takes path and fetch. Nothing was sent.` |
+| A value of another kind | `fetch must be true or false. Nothing was sent.` |
+| A `session` that is not on this computer | The id, that nothing was sent, and to leave `session` out for every session of the project |
+
+`wrongArguments()` reads the tool’s own `inputSchema`, so a new argument needs its line there and nothing else. `null` counts as left out. `phd_save_skill` has its own check in `lib/skillsSave.mjs`, because it also looks into its files.
+
 ## An older client
 
 The list of tools comes from the dashboard, so `phd` needs no update. A session that began before the release keeps the old list until it is started again:
