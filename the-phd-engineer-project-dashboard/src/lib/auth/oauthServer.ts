@@ -105,7 +105,7 @@ export async function getClient(id: string): Promise<OAuthClient | null> {
   return (await getDocStore()).get<OAuthClientDoc>(OAUTH_CLIENTS, id);
 }
 
-/** Words that programs send by themselves: those of OpenID, and Claude on the web its own. They ask for nothing that this server has. */
+/** Words that programs send by themselves: those of OpenID, and one that claude.ai is reported to send. They ask for nothing that this server has. */
 const NO_PERMISSION = ["openid", "profile", "email", "offline_access", "claudeai"];
 const UNKNOWN_SCOPE = "The app asked for a permission that this dashboard does not have. It can ask for read or write.";
 
