@@ -14,7 +14,7 @@ import path from "node:path";
 import { commonGitDir, documentationGit, holdsRepository, remoteOf, repoRoot, submodulesAmong } from "./git.mjs";
 import { isBench, isCoreApp, scanBench } from "./index/frappe.mjs";
 import { IGNORE } from "./index/walk.mjs";
-import { Fail, printable } from "./log.mjs";
+import { Fail, printable, wholeLetters } from "./log.mjs";
 import { sameFolder } from "./masterRepo.mjs";
 import { home } from "./paths.mjs";
 import { activeLink, knownLinks } from "./project.mjs";
@@ -281,7 +281,21 @@ export function ownLink(dir, cfg) {
 /** Two names that differ only in capital letters and signs are one name to the dashboard (`slugify` in its projects route). */
 export const nameKey = (name) => name.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || name.toLowerCase();
 /** A folder's name as a person reads it: no signs that a terminal would act on, one space between words. */
-export const plainName = (name) => printable(name.normalize("NFC").replace(/\s+/g, " ")).trim().slice(0, 200);
+export const plainName = (name) => printable(name.normalize("NFC").replace(/\s+/g, " ")).trim();
+/** The dashboard takes 200 characters as the name of a project or a group and as a role (its src/lib/projectTexts.ts). A folder's name can have 255. */
+const MOST_NAME = 200;
+/**
+ * A name that phd makes from the names of folders: the product, then the service (`role`), then a number when somebody has that name.
+ *
+ * >>> RULE: never longer than the dashboard takes. Nobody typed it, so a refusal would leave the folder without a project, on every run
+ * (#card1797). `first` gives way, because the end tells two services apart. What a person types is not cut: the dashboard answers it.
+ */
+export function madeName(first, role = "", no = "") {
+  const end = plainName(`${wholeLetters(plainName(role), MOST_NAME - 10)} ${no}`);
+  return plainName(`${wholeLetters(plainName(first), MOST_NAME - (end ? end.length + 1 : 0))} ${end}`);
+}
+/** How a person reads that a name was cut. What is cut comes after it. */
+export const NAME_CUT = `${MOST_NAME} characters is the most for a name, so`;
 /** `github.com/demo-work/backend`: how two spellings of one address are known as one, here and in the dashboard (`repoSlug`). */
 export const shortAddress = (url) => describeRemote(url).webUrl?.replace(/^https:\/\//, "") ?? null;
 const addressKey = (url) => shortAddress(url)?.toLowerCase() ?? null;
@@ -313,8 +327,8 @@ function rolesOf(services) {
  * @param {Map<string, object>} o.choices   dir → `{ out }`, `{ project }` (an id), `{ name }` or `{ back }`: what the person typed
  * @param {(project: string, dir: string) => string | null} o.elsewhere   the other folder on this computer that has the project
  * @returns {{ product: string, folders: object[] }}   each folder with `role`, `does` ("linked", "join", "new" or "out"), and with it
- *   `project` and `by`, `name`, or `why` with `of` (the folder that has it) or `at` (its path). `astray`: its own `.phd.json` names the
- *   project of the master folder
+ *   `project` and `by`, `name` (`cut`: it is shorter than the names of the folders), or `why` with `of` (the folder that has it) or `at`
+ *   (its path). `astray`: its own `.phd.json` names the project of the master folder
  */
 export function planFolders({ folders, projects, choices = new Map(), elsewhere = () => null }) {
   const [master, ...services] = folders, roles = rolesOf(services);
@@ -364,24 +378,25 @@ export function planFolders({ folders, projects, choices = new Map(), elsewhere 
   }
 
   const planned = new Set(plan.filter((f) => f.does === "new").map((f) => nameKey(f.name)));
-  const settle = (f, wanted, others) => {
-    const same = projects.find((p) => nameKey(p.name) === nameKey(wanted));
-    if (same && !planned.has(nameKey(wanted)) && fits(f, same) && !elsewhere(same.id, f.dir)) return give(f, same, "join", "name");
-    const free = (name) => !planned.has(nameKey(name)) && !projects.some((p) => nameKey(p.name) === nameKey(name));
-    let name = wanted;
-    for (let i = 0; !free(name); i++) name = others(i);
+  /** `parts(0)` is what `madeName` makes the wanted name of, `parts(1)` and higher the next one while somebody has it. */
+  const settle = (f, parts) => {
+    let i = 0, name = madeName(...parts(0));
+    const same = projects.find((p) => nameKey(p.name) === nameKey(name));
+    if (same && !planned.has(nameKey(name)) && fits(f, same) && !elsewhere(same.id, f.dir)) return give(f, same, "join", "name");
+    const taken = () => planned.has(nameKey(name)) || projects.some((p) => nameKey(p.name) === nameKey(name));
+    while (taken()) name = madeName(...parts(++i));
     planned.add(nameKey(name));
-    return Object.assign(f, { does: "new", name });
+    return Object.assign(f, { does: "new", name, cut: name !== plainName(parts(i).join(" ")) });
   };
   const folder = plainName(path.basename(master.dir)) || "My product", first = plan[0];
-  if (!first.does) settle(first, folder, (i) => `${folder} master folder${i ? ` ${i + 1}` : ""}`);
+  if (!first.does) settle(first, (i) => [folder, i ? "master folder" : "", i > 1 ? i : ""]);
   const product = first.does === "new" ? first.name : first.project && first.does !== "out" ? plainName(first.project.name) : folder;
   for (const f of open()) {
     // "shop-backend" in the folder "shop" has the name of the product already
-    const name = nameKey(f.role).startsWith(`${nameKey(product)}-`) ? f.role : `${product} ${f.role}`;
-    settle(f, name, (i) => `${name} ${i + 2}`);
+    const twice = nameKey(f.role).startsWith(`${nameKey(product)}-`);
+    settle(f, (i) => [twice ? "" : product, f.role, i ? i + 1 : ""]);
   }
-  return { product, folders: plan };
+  return { product: madeName(product), folders: plan };
 }
 
 /**

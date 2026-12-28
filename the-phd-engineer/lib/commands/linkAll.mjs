@@ -26,7 +26,7 @@ import { knownLinks } from "../project.mjs";
 import { IGNORE } from "../index/walk.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
 import { startReceiver } from "../receiver.mjs";
-import { appLinks, elsewhereIn, few, findApps, findServices, hasNoBranch, holdsProgram, LEFT, listed, masterFolder, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, shortAddress, withBenches } from "../services.mjs";
+import { appLinks, elsewhereIn, few, findApps, findServices, hasNoBranch, holdsProgram, LEFT, listed, madeName, masterFolder, NAME_CUT, nameKey, otherRepository, ownLink, plainName, planFolders, planGroup, shortAddress, withBenches } from "../services.mjs";
 import { noteLeftOut, projectState, readState, updateState } from "../state.mjs";
 import { ask, interactive, signedIn, withDevice } from "./context.mjs";
 import { createProject, notImported, pick, tieFolder } from "./link.mjs";
@@ -293,6 +293,8 @@ function show(seen, plan, asks) {
   if (stock.length) more.push(`${listed(stock, 6)} ${stock.length === 1 ? "comes" : "come"} from Frappe and ${stock.length === 1 ? "stays as it is" : "stay as they are"}.`);
   for (const f of benches) if (f !== master && f.does !== "out") for (const a of ownOf(f)) if (withOwn(f, a)) more.push(`${inIt(f)}${printable(a.name)} ${projectOf(a) ? `has a project of its own, ${shown(projectOf(a))}` : `is left out: ${WHY.gone()}`}.`);
   for (const f of benches) if (f.app) more.push(`${inIt(f)}${printable(f.app)} becomes the project app: the pull requests and the code index are its own.`);
+  const cut = plan.folders.flatMap((f, i) => (f.cut ? [i] : [])), many = cut.length > 1;      // the numbers in the list above
+  if (cut.length) more.push(`${NAME_CUT} the new ${many ? "names in lines" : "name in line"} ${listed(cut, 9)} ${many ? "are" : "is"} cut. To give ${many ? "one of them" : "it"} another name, type its number${asks ? "" : " in phd link --all"}.`);
   const joins = plan.group?.joins ?? [], group = plan.group?.id ? ` the group ${plan.group.name}` : "";
   if (joins.length) more.push(`${group && joins.every((f) => f.does === "linked") ? `${listed(joins.map(nameOf))} ${joins.length > 1 ? "join" : "joins"}${group}` : `The projects are connected${group && ` in${group}`}`}, so Claude knows that they belong together.`);
   const going = plan.folders.filter((f) => f.does !== "out"), sent = going.filter((f) => /link|index/.test(plan.todo.get(f))), told = going.filter((f) => String(plan.todo.get(f)) === "git");
@@ -474,7 +476,7 @@ async function carryOut(seen, plan, ctx, cfg0, api) {
         // The others then hear of the folder of that app, not of the bench (`endPath` in the dashboard's src/lib/connections.ts).
         const app = f.bench && !f.project.groupAppRef && f.project.frappeApp;
         try {
-          await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group.id, ...(f.project.groupRole ? {} : { groupRole: f.role }), ...(app && { groupAppRef: app }), was: { groupId: "" } });
+          await api.patch(`/api/projects/${encodeURIComponent(f.project.id)}`, { groupId: group.id, ...(f.project.groupRole ? {} : { groupRole: madeName(f.role) }), ...(app && { groupAppRef: app }), was: { groupId: "" } });
           f.project.groupId = plan.group.id = group.id;      // for `noteOut`
         }
         catch (e) { if (e?.code !== "changed") throw e; }      // somebody connected it meanwhile: that stays

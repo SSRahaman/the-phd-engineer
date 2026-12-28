@@ -31,7 +31,7 @@ A session in a second working copy (`git worktree`) neither sends nor downloads 
 ## How one run goes
 
 1. Ask the dashboard for its list of pages with their hashes, and the project context.
-2. Read and hash every file here. A file over the limit is set aside and named. It does not stop the run.
+2. Read and hash every file here. A file over the limit is set aside and named. It does not stop the run. So is a file that is never sent ([below](#files-that-are-never-sent)).
 3. Compare three versions of each file: here, the dashboard, and the last one both had (the journal, `versions.json`). `compare()` changes nothing. It returns what to download, what to send, and what a person has to decide.
 4. Move the files. Each finished one is reported to `onProgress`.
 5. Ask for the list again if anything moved, check both copies, save the context, and report to **Knowledge → Docs**.
@@ -52,6 +52,27 @@ The hook's worker is stopped after a fixed time, so it makes one attempt and lea
 - **A lost answer is not a conflict.** If a page arrived and only the answer was lost, the second attempt gets a 409. After the run both sides are compared again, and a page that is now the same is counted as sent.
 - **A dead connection ends the run.** After three files in a row without an answer, or 100 seconds without any (`SILENCE_MS`), it stops with exit code 1, says how many files are done and names the others. A dashboard that took requests and never answered used to hold it for eleven minutes (#card1410). Only silence counts, so a slow line and any number of files go on. The limit is under two minutes because Claude's shell ends a command then, before it can say how far it got.
 - **Progress goes to stderr, and only to a terminal.** Scripts, pipes and Claude read stdout, which holds the result and every name.
+
+## Files that are never sent
+
+The dashboard takes pages (`.md`) from the two folders and pictures from `user documentation/screen shots`. Everything else stays on the computer, and before 28 Dec 2026 nobody was told (#card1797). Now a sync by hand and `phd docs status` name the first five with the reason, and how many more there are:
+
+```text
+  Not sent to the dashboard (6)
+    dev documentation/flow.png — a picture belongs in user documentation/screen shots
+    dev documentation/notes.txt — a page needs a name that ends in .md
+    dev documentation/what next?.md — a name cannot have ?
+    old/ — only dev documentation and user documentation are sent
+    user documentation/screen shots/list.md — only pictures are sent from screen shots: .png, .jpg, .gif or .webp
+    and 1 more
+    Rename or move a file to send it.
+```
+
+- **It is nothing to decide.** The result stays **Synced**, and the exit code stays 0.
+- **The hooks and background sync say nothing.** They run after every answer, and the same lines each time would be noise.
+- **Five for a script too.** An exported website in the folder has thousands of such files.
+- **Hidden files and `node_modules` are not named.** Nobody expects them in the dashboard.
+- `scan()` in `lib/documentation.mjs` collects them (`leftOut`), and `whyNotSent()` has the words. A new rule in `allowed()` needs its words there.
 
 ## Which folder of a computer stands for the project
 

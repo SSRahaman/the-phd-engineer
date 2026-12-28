@@ -171,13 +171,13 @@ test("a bench reports one repository per app, the project's app first; a sub-fol
   makeRepo(path.join(bench, "apps", "frappe"), env);
   makeRepo(path.join(bench, "apps", "shop"), env, { "shop/api/x.py": "" });
   writeFileSync(path.join(bench, "apps", "shop", "shop", "api", "y.py"), "");
-  const repos = await projectRepos({ root: bench, bench, frappeApp: "shop" });
+  const { repos } = await projectRepos({ root: bench, bench, frappeApp: "shop" });
   assert.deepEqual(repos.map((r) => r.app), ["shop", "frappe"]);
   assert.equal(repos[0].dirty, true);
   assert.equal(repos[1].dirty, false);
   assert.equal(repos[0].root, path.join(bench, "apps", "shop"));
 
-  const [single] = await projectRepos({ root: path.join(bench, "apps", "shop", "shop", "api") });
+  const { repos: [single] } = await projectRepos({ root: path.join(bench, "apps", "shop", "shop", "api") });
   assert.equal(single.app, null);
   assert.equal(single.root, path.join(bench, "apps", "shop"));
 });

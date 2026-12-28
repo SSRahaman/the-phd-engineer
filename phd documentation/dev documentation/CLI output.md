@@ -34,6 +34,19 @@ A person who stops a run gets `○`, not `✗`, and exit code 130, as after Ctrl
 
 Never write "failed" for a request whose answer is missing: the dashboard may have carried it out. `ApiError.neverLeft` says when it surely has not.
 
+## What a report leaves out
+
+The dashboard refuses a text that is too long. What a computer reports by itself is not refused, because the project would then have no report at all. So the other half of the rule holds here: **whoever asked for the report reads what is not in it, and why** (#card1797). The rest is sent, and the exit code stays 0. The hooks send the same reports and say nothing.
+
+| Command | Says | Made in |
+| --- | --- | --- |
+| `phd docs sync`, `phd docs status` | The first five files that are never sent, and how many more: a page without `.md`, a picture in the wrong folder, a name with `?` ([more](Documentation%20sync.md#files-that-are-never-sent)) | `scan` in `lib/documentation.mjs`, `sayLeftOut` in `lib/commands/docs.mjs` |
+| `phd sync` | Which file of Claude was sent without its end (200,000 characters) or without its text (6 MB for all). “400 of 404 files were sent”, with how many memory files and skills are missing. A file that is not whole says so in its `description` too, for who reads it in the dashboard | `report` in `lib/claudeFiles.mjs` |
+| `phd index`, and `leftOut` in the answer of Claude’s tool `phd_index_project` | The entries of `.phd-features.json` that have no name or no list `dirs`. The line of a mistake, because one comma too many hides all features of that file | `declared` in `lib/index/features.mjs` |
+| | “The index names 500 of 812 documents and 200 of 345 folders without a README” | `walkProject` counts them, `lib/index/build.mjs` says it |
+| | An index over 7 MB keeps two levels of folders, because the dashboard reads 8 MB at once. An app that is a link is not walked | `fitting` and `linkedApp` in `lib/push.mjs` |
+| `phd git`, and `leftOut` in the answer of `phd_git_sync` | “40 of 45 apps were sent”, with the names of the others. The project app is always among the 40 | `projectRepos` in `lib/git.mjs`, `pushGit` in `lib/push.mjs` |
+
 ## Tests
 
-Run `node --test test/cli.test.mjs` from the agent directory. The test closes a real child process pipe and then checks full output with a second reader. The words of a run that breaks off are in `test/documentation-size.test.mjs` and `test/bad-line.test.mjs`, and the two keys at every question in `test/questions.test.mjs`.
+Run `node --test test/cli.test.mjs` from the agent directory. The test closes a real child process pipe and then checks full output with a second reader. The words of a run that breaks off are in `test/documentation-size.test.mjs` and `test/bad-line.test.mjs`, and the two keys at every question in `test/questions.test.mjs`. What `phd index` leaves out is in `test/js-py-index.test.mjs` and `test/mcp.test.mjs`, a bench with more than 40 apps in `test/bench-index.test.mjs`, the files that are never sent are in `test/documentation-size.test.mjs`, and the report of the files of Claude is in `test/sync.test.mjs`.

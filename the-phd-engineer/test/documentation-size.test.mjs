@@ -232,6 +232,34 @@ test("a pipe gets the result and no progress, with what to do about each kind of
   assert.doesNotMatch(r.stderr, /\r|\x1b\[K|    at /);
 });
 
+test("a file that is never sent is named with the reason, the first five and then how many more, and nothing else changes (#card1797)", async () => {
+  const t = await linkedProject(1), run = async (...args) => { const r = await runCli(["docs", ...args], { cwd: t.root, env: t.box.env }); assert.equal(r.code, 0, r.stdout + r.stderr); return r.stdout; };
+  assert.doesNotMatch(await run("sync"), /Not sent/);
+  t.write(`${DEV}/flow.png`, "x");
+  t.write(`${DEV}/notes.txt`, "x");
+  t.write(`${DEV}/what next?.md`, "x");
+  t.write(`${SHOTS}/list.md`, "x");
+  t.write("old/plan.md", "x");
+  t.write(`${DEV}/.DS_Store`, "x");
+  const said = [
+    "", "  Not sent to the dashboard (5)",
+    `    ${DEV}/flow.png — a picture belongs in ${SHOTS}`,
+    `    ${DEV}/notes.txt — a page needs a name that ends in .md`,
+    `    ${DEV}/what next?.md — a name cannot have ?`,
+    `    old/ — only ${DEV} and user documentation are sent`,
+    `    ${SHOTS}/list.md — only pictures are sent from screen shots: .png, .jpg, .gif or .webp`,
+    "    Rename or move a file to send it.", "",
+  ].join("\n");
+  for (const mode of ["status", "sync"]) { const out = await run(mode); assert.match(out, /^Synced · 1 files · 0 uploaded/); assert.ok(out.endsWith(said), out); }
+
+  for (const name of ["a:b.md", "plan.markdown", "end .", "tab\there.md"]) t.write(`${DEV}/${name}`, "x");
+  const more = await run("sync");
+  assert.match(more, /Not sent to the dashboard \(9\)\n(?: {4}.* — .*\n){5} {4}and 4 more\n {4}Rename or move a file to send it\.\n$/);
+  assert.match(more, /\/a:b\.md — a name cannot have : \(Finder shows it as \/\)\n/);
+  assert.deepEqual((await t.sync()).leftOut.map((l) => l.why).filter((w) => /cannot end|not shown/.test(w)), ["a name cannot end with a dot or a space", "its name has a sign that is not shown"]);
+  assert.deepEqual([...t.fake.docs.keys()], [pageName(0)]);
+});
+
 test("the terminal shows each step on one line that never wraps", () => {
   const written = [];
   const out = { isTTY: true, columns: 80, write: (s) => written.push(s) };
@@ -239,6 +267,7 @@ test("the terminal shows each step on one line that never wraps", () => {
   const p = syncProgress(out, () => clock);
   p.onProgress({ step: "ask" });
   p.onProgress({ step: "plan", files: 1350, others: 2, same: 1230, send: 120, sendBytes: 3_000_000, take: 1, remove: 0 });
+  assert.match(written.join(""), /Read 1,350 files on this computer {2}\(2 files left out\)/);
   clock = 60_000;
   p.onProgress({ step: "move", done: 30, of: 121, bytes: 1_000_000, ofBytes: 3_000_000, path: `${DEV}/${"long name ".repeat(12)}.md` });
   p.onProgress({ step: "move", done: 31, of: 121, bytes: 1_000_000, ofBytes: 3_000_000, path: "too soon to draw.md" });

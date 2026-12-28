@@ -87,6 +87,8 @@ Number 4 and 5 do not count when the folder and the project both have a Git addr
 
 A project that another folder of this computer is linked to is not taken. The plan says so instead.
 
+**A name that `phd` makes has at most 200 characters** (`madeName`, #card1797). The dashboard refuses a longer name of a project or a group and a longer role, and a folder's name can have 255. The product and the service together have more still. Without this such a folder got no project, on every run. The name of the product gives way first, because the end tells two services apart, and a cut never goes through an emoji or a letter with its accent. The plan names the lines with a name that was cut. `phd link` makes its suggestion the same way and says so before the question. **What a person types is not cut:** it is sent as it is, and the person reads the answer of the dashboard.
+
 > **Why not `POST /api/agent/resolve`.** It answers with the project of the nearest linked folder above. For a new service in a master folder that is linked already, that is the project of the master folder, and all services would end up in it. `phd link --all` reads the list of projects once and compares here.
 
 ### Nothing before the answer, and a run that is cut off
@@ -276,6 +278,7 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 - **A bench with one app of one's own is that app** until somebody chooses the project app. That holds also when the last report of the bench is from before the app was made. An older `phd` sends its list of the apps after the index, so a refusal would keep that list old and refuse for good. When the list has another app of one's own, the two cannot be told apart. The sentence then says to update `phd`.
 - **A folder called `apps` alone proves nothing.** A bench can lie in one (`/srv/apps/frappe-bench`), and so can a clone of the project app under another name (`~/apps/sales`). Both report as before.
 - **`phd index --app hr_tools` in the bench still shows that app.** `phd` sends the bench with it (`bench`). An older version does not, and its index is refused: choose **Set as project app** instead. An older version also goes on with the project app that it heard at its last `phd link`. After another choice it is refused in the bench too, so the sentence names both commands: `phd link`, then `phd index`.
+- **`phd index --app shpo` in a bench without that app sends nothing** (#card1797). Before, it indexed the whole bench, and that took the place of the index of the shop. The answer names the apps of the bench, and Claude’s tool `phd_index_project` gets the same sentence. Only a name that was given is checked (`notAnApp` in `lib/push.mjs`). The project app that this computer remembers can be gone, and then the index falls back as before.
 - **Somebody who deleted the bench and kept a clone** runs `phd link --unlink` in the clone, then `phd link --project proj7`. The answer to `phd link` says so. A bench that was moved takes its new place at once, because it is no clone of an app.
 - **A computer that this happened to before** has the app's folder in Devices until somebody runs `phd link` in the bench once. The same holds for a computer that never sent a Git report of its bench: nothing tells the server there that the folder is one.
 - **An app that is a link** (`bench get-app --soft-link`) is in no report, because `phd` follows no link. `phd index` names it.
@@ -285,7 +288,7 @@ Somebody links the bench, then runs `phd link`, `phd index` or `phd git` in `app
 
 ## Tests
 
-`the-phd-engineer/test/linkAll.test.mjs` covers `phd link --all`. "a run that is cut off at any moment …" ends the run before and after every single write, and lets the next run finish it. `test/projectNames.test.ts` in the dashboard covers the names.
+`the-phd-engineer/test/linkAll.test.mjs` covers `phd link --all`. "a run that is cut off at any moment …" ends the run before and after every single write, and lets the next run finish it. "a folder's name can be longer than a project's" is there for `phd link --all` and in `test/cli.test.mjs` for `phd link`. `test/projectNames.test.ts` in the dashboard covers the names.
 
 `the-phd-engineer/test/unlink.test.mjs` covers `phd unlink`: every reason for which a project stays out of the Bin, the files of the person byte for byte, a run that is killed before and after every single write for each answer, and that a folder stays taken out. `test/questions.test.mjs` has Ctrl+C and Ctrl+D at its questions.
 

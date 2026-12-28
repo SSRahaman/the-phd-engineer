@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { renameSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { isBench, scanBench } from "../lib/index/frappe.mjs";
+import { handleMessage } from "../lib/mcp.mjs";
 import { readState } from "../lib/state.mjs";
 import { cleanup, git, makeRepo, runCli, sandbox, writeTree } from "./helpers/fixtures.mjs";
 import { startFakeDashboard, TEST_TOKEN } from "./helpers/fake-dashboard.mjs";
@@ -182,6 +183,44 @@ test("phd index --app says that it was asked for in the bench", async () => {
   const { bench, run, index } = await linkedBench("Asked for");
   await run("index", "--app", "hr_tools");
   assert.deepEqual([index().root, index().bench], [path.join(bench, "apps", "hr_tools"), bench]);
+});
+
+test("an app that the bench does not have is refused with the names of those it has, and the index that is stored stays (#card1797)", async () => {
+  const { bench, env, project, run, index } = await linkedBench("A slip of the pen"), app = (name) => path.join(bench, "apps", name);
+  await run("index", "--app", "sales_app");
+  const from = fake.requests.length, sent = () => fake.requests.slice(from).filter((r) => r.method === "PUT").map((r) => r.path);
+  const asked = async (name, cwd = bench) => { const r = await runCli(["index", "--app", name], { env, cwd }); assert.equal(r.code, 1, r.stdout); return r.stderr; };
+  const none = 'There is no app "shpo" in this bench, so nothing was sent. Its apps are hr_tools, sales_app and frappe';
+  assert.ok((await asked("shpo")).includes(none));
+  const { result } = await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_index_project", arguments: { app: "shpo" } } }, { env: { ...env, CLAUDE_PROJECT_DIR: bench }, cwd: bench });
+  assert.deepEqual([result.isError, result.content[0].text], [true, none]);
+
+  const kept = path.join(env.HOME, "hr_tools");
+  renameSync(app("hr_tools"), kept);
+  symlinkSync(kept, app("hr_tools"));
+  assert.match(await asked("hr_tools"), /hr_tools: a link to a folder somewhere else, so it is not in the index\. Move the folder itself into apps, then run phd index again/);
+  assert.deepEqual([sent(), index().root], [[], app("sales_app")]);
+
+  const shop = makeRepo(path.join(env.HOME, "shop"), env, { "src/a.js": "x\n", ".phd.json": JSON.stringify({ project: project.id, url: fake.url }) });
+  assert.ok((await asked("shpo", shop)).includes(`${shop} is not a Frappe bench, so it has no app "shpo". Nothing was sent. Leave the app out to index the whole folder`));
+  assert.deepEqual(sent(), []);
+});
+
+test("an app that is only remembered and is gone is no fault: the index falls back, or the hooks would stop (#card1797)", async () => {
+  const { bench, project, run, index } = await linkedBench("An app that was removed");
+  project.frappeApp = "gone_app";
+  await run("index");
+  assert.equal(index().root, bench);
+});
+
+test("of a bench with more than 40 apps phd git and Claude's tool say how many are in the report, and which are not (#card1797)", async () => {
+  const { bench, env, run, project } = await linkedBench("Very many apps");
+  for (let i = 1; i <= 42; i++) writeTree(path.join(bench, "apps", `z${String(i).padStart(2, "0")}`), { ".git/HEAD": "" });
+  const said = "40 of 45 apps were sent, the most that the dashboard takes of one bench. Not sent: z38, z39, z40, z41 and z42";
+  assert.ok((await run("git")).includes(`\n    ${said}\n`));
+  assert.equal(fake.git.get(project.id).at(-1).repos.length, 40);
+  const { result } = await handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "phd_git_sync" } }, { env: { ...env, CLAUDE_PROJECT_DIR: bench }, cwd: bench });
+  assert.deepEqual(JSON.parse(result.content[0].text).leftOut, [said]);
 });
 
 test("an app that is linked to another dashboard keeps its commits and its changed files for that one (#card1715)", async () => {

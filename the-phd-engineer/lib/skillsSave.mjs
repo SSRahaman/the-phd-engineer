@@ -46,8 +46,8 @@ const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const there = (file) => { try { return lstatSync(file); } catch (e) { if (e?.code === "ENOENT") return null; throw new Refused(`${path.basename(file)} cannot be read (${e?.code ?? "error"})`, [], PERMISSIONS); } };
 /** The first ten of a list of files, and how many more there are. */
 const some = (paths) => `${paths.slice(0, 10).map((p) => printable(p)).join(", ")}${paths.length > 10 ? ` and ${paths.length - 10} more` : ""}`;
-const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const shown = (v) => JSON.stringify(printable(String(v)).slice(0, 200));
+export const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+export const shown = (v) => JSON.stringify(printable(String(v)).slice(0, 200));
 
 /** One path of the call, or a refusal. */
 function safePath(input) {

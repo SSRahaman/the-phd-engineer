@@ -6,7 +6,7 @@
  * shows about the code — tree, tech, crates, branch, changed files — was computed HERE and sent
  * with the device's id and name, so it can say "as of 3 min ago, from Work laptop".
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -19,6 +19,7 @@ import { benchContext, isAppName, isCoreApp, loneApp, scanBench } from "./index/
 import { cacheDir } from "./paths.mjs";
 import { Fail, printable } from "./log.mjs";
 import { findLink, LINK_FILE, placeOf } from "./project.mjs";
+import { listed } from "./services.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
 const who = (cfg) => ({ deviceId: cfg.deviceId, deviceName: cfg.deviceName });
@@ -57,6 +58,7 @@ function heardApp(env, projectId, answer) {
 /**
  * `PUT /api/projects/{id}/git/snapshot` — one repo, or one per app when `root` is a bench.
  * `kept`: why nothing changed there, for the person. `root` is one app of the bench that this project is (#card1657).
+ * `leftOut`: the apps that the report had no room for, in a sentence, as in `pushIndex`.
  * `changedOnly` is for a bench that a session in the folder around it looks after: `same`, and no request, when the last report from here
  * said all of this. A report is one row on the server, and that folder has one of its own to send after every answer.
  */
@@ -64,7 +66,7 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   const ctx = await benchContext(root);
   const bench = ctx && ctx.app === null ? ctx.bench : null;
   const frappeApp = projectApp(env, projectId);
-  const repos = await projectRepos({ root, bench, frappeApp, fetch, elsewhere: (dir) => onOtherDashboard(dir, cfg.url) });
+  const { repos, left } = await projectRepos({ root, bench, frappeApp, fetch, elsewhere: (dir) => onOtherDashboard(dir, cfg.url) });
   await fewAtATime(repos.filter((r) => r.isRepo && !r.elsewhere), async (r) => { r.account = await reportedLogin(r); });
   const at = new Date().toISOString();
   // `fetchError` is for the person at the terminal, not part of a GitRepoState
@@ -79,7 +81,27 @@ export async function pushGit({ api, cfg, env = process.env, root, projectId, fe
   const own = projectApp(env, projectId);
   if (bench && own) repos.sort((a, b) => Number(b.app === own) - Number(a.app === own));
   stamp(env, projectId, "gitPushedAt");
-  return { at, repos, kept: answer?.kept ? `The dashboard keeps its report of the whole bench. Run phd git in ${ctx?.bench ?? "the folder of the bench"}` : null };
+  const leftOut = left.length ? [`${repos.length} of ${repos.length + left.length} apps were sent, the most that the dashboard takes of one bench. Not sent: ${listed(left, 5)}`] : [];
+  return { at, repos, leftOut, kept: answer?.kept ? `The dashboard keeps its report of the whole bench. Run phd git in ${ctx?.bench ?? "the folder of the bench"}` : null };
+}
+
+const isLink = (p) => { try { return lstatSync(p).isSymbolicLink(); } catch { return false; } };
+/** An app that `bench get-app --soft-link` put into `apps/`: the walk follows no link. */
+const linkedApp = (name) => `${name}: a link to a folder somewhere else, so it is not in the index. Move the folder itself into apps, then run phd index again`;
+
+/**
+ * Why the app that a person or Claude named cannot be indexed, or null.
+ * >>> RULE (#card1797): a name that is no app is refused before anything is sent. "shpo" indexed the whole bench, and that took the
+ * place of the index of the shop. Only a name that was given now: the project app that this computer remembers can be gone, and then
+ * the index falls back (`indexTarget`), or the hooks would stop.
+ */
+async function notAnApp(app, root, facet) {
+  const name = printable(app);
+  if (!facet) return (await loneApp(root))?.name === app ? null : `${printable(root)} is not a Frappe bench, so it has no app "${name}". Nothing was sent. Leave the app out to index the whole folder`;
+  if (facet.apps.some((a) => a.name === app)) return null;
+  if (isAppName(app) && isLink(path.join(root, "apps", app))) return linkedApp(name);
+  const names = [...ownApps(facet), ...facet.apps.filter((a) => a.core).map((a) => a.name)];
+  return `There is no app "${name}" in this bench, so nothing was sent. ${names.length ? `Its apps are ${listed(names, 12)}` : "It has no app yet"}`;
 }
 
 /** Which folder `phd index` walks: the project folder, or — in a bench (`facet`) — the app that IS the project. */
@@ -161,9 +183,21 @@ export async function pushAppApis({ api, cfg, env = process.env, root, projectId
 }
 
 /**
+ * The index as the dashboard can take it, and what that cost, in a sentence. Its JSON bodies may have 8 MB, and an index that big is all
+ * tree: the sizes of the folders below the second level are in those above.
+ */
+function fitting(index) {
+  if (Buffer.byteLength(JSON.stringify(index)) <= 7_000_000) return { index, tooLarge: [] };
+  const shallow = (n, d) => ({ ...n, children: d >= 2 ? [] : n.children.map((c) => shallow(c, d + 1)) });
+  return { index: { ...index, dirTree: shallow(index.dirTree, 0) }, tooLarge: ["The index is larger than 7 MB, so it shows the first two levels of folders. Their sizes count everything inside"] };
+}
+
+/**
  * Walk the project and `PUT /api/projects/{id}/index`, with the facets that apply
  * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests), and what its Frappe apps offer.
  * `changedOnly` is about that last part alone, as in `pushAppApis`: the worker after an answer has sent it a moment ago (#card1717).
+ * → `leftOut`: what is not in the index and why, a sentence each. A computer's own report is never refused, so whoever asked for it is told
+ * (#card1797). The hooks say nothing.
  */
 export async function pushIndex({ api, cfg, env = process.env, root, projectId, app = null, changedOnly = false, onPhase = () => {}, timeoutMs = 120_000 }) {
   // >>> RULE (#card1674): the code of a branch that nobody merged is not that of the project. `SKILL.md` tells Claude to run `phd index` after
@@ -172,6 +206,8 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   if (place !== root) throw new Fail(`This is a second working copy (git worktree) of ${printable(place)}, and the code index of the project comes from there. Merge this branch, then run phd index there.`);
   const id = encodeURIComponent(projectId), sent = [];
   const facet = await scanBench(root);
+  const wrong = app ? await notAnApp(app, root, facet) : null;
+  if (wrong) throw new Fail(wrong);
   if (facet) {
     // The bench goes first: the answer names the project app of now, and that app is what is walked.
     await pushBench({ api, cfg, env, root, projectId, facet, timeoutMs });
@@ -189,12 +225,7 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   try { mkdirSync(path.dirname(cacheFile), { recursive: true }); writeFileSync(cacheFile, JSON.stringify(built.cache)); } catch { /* a cache is optional */ }
 
   onPhase("sending");
-  let index = built.index;
-  // The server takes JSON bodies up to 8 MB. An index that big is all tree: keep two levels.
-  if (Buffer.byteLength(JSON.stringify(index)) > 7_000_000) {
-    const shallow = (n, d) => ({ ...n, children: d >= 2 ? [] : n.children.map((c) => shallow(c, d + 1)) });
-    index = { ...index, dirTree: shallow(index.dirTree, 0), docs: { files: index.docs.files.slice(0, 500), undocumentedDirs: index.docs.undocumentedDirs.slice(0, 200) } };
-  }
+  const { index, tooLarge } = fitting(built.index);
   // `bench`: asked for in the bench, so an app in `root` is what the person wants to see. Without it the dashboard keeps what it has.
   await api.put(`/api/projects/${id}/index`, { index, ...who(cfg), root: t.target, ...(t.bench && { bench: t.bench }) }, { timeoutMs });
   sent.push("index");
@@ -207,5 +238,6 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, changedOnly, timeoutMs });
   if (apis.some((a) => !a.failed)) sent.push("app-api");
-  return { target: t.target, app: t.app ?? null, linked: t.linked ?? [], apart: built.apart, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
+  const linked = t.linked ?? [], leftOut = [...built.leftOut, ...tooLarge, ...linked.map(linkedApp)];
+  return { target: t.target, app: t.app ?? null, linked, apart: built.apart, leftOut, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }

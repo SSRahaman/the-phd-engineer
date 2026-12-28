@@ -38,8 +38,8 @@ Then just work in Claude Code. Useful by hand:
 |---|---|
 | `phd status` | who am I, which project is this folder, when things last synced |
 | `phd doctor` | checks URL, token, hooks, skill version, MCP, Node — prints the exact fix for each problem |
-| `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets). On a bench: the project app chosen in the dashboard, else your only own app, else all your own apps. For each Frappe app of your own also what it offers: its functions and DocTypes |
-| `phd git [--fetch]` | git state of the repo (per app on a bench). **Never fetches unless `--fetch`.** |
+| `phd index [--app <frappe app>]` | walk the project → index (+ Rust / Frappe facets). On a bench: the project app chosen in the dashboard, else your only own app, else all your own apps. With `--app` that app, and a name the bench does not have is refused with the names of its apps. For each Frappe app of your own also what it offers: its functions and DocTypes. What a large project has too much of is left out, and a yellow line says how much |
+| `phd git [--fetch]` | git state of the repo (per app on a bench, up to 40 apps: with more it names those that were not sent). **Never fetches unless `--fetch`.** |
 | `phd git account` · `<login name> [--name "…"] [--email "…"]` · `--all` | which GitHub or GitLab account Git uses in this folder and which one the project uses; with a login name, use that one in this folder and nowhere else; every service or app at once — see below |
 | `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally: those of this folder, or of every linked folder with `--all`. A service in a master folder has its own. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
@@ -74,7 +74,8 @@ phd link --all              # shows the plan, asks, and does it
   because the folder `sites` holds the passwords of the databases. A bench that you linked before gets the lines for that too.
 - **A bench beside a phone app or a website** is a service like the others, and gets the same. With one app of your own,
   that one becomes the project app. With several, you are asked for one. Claude in the phone app then hears which app it calls.
-- In the plan you can type the number of a folder to give it another name, to choose a project, or to leave it out.
+- In the plan you can type the number of a folder to give it another name, to choose a project, or to leave it out. A name
+  has at most 200 characters. What `phd` makes of longer folder names is cut, and the plan says so.
 - Nothing is changed before you answer. The same command later links what is new, tells the dashboard when a service got
   its address on GitHub, or goes on after a run that was cut off. `--yes` does it without the question, for scripts.
 
@@ -433,7 +434,8 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
   auto-memory for linked projects; for skills only the name and description. Your own
   `~/.claude/CLAUDE.md` and memory files may be links into your home folder (a dotfiles folder);
   one that really lives outside your home folder is left out, and so is a project's file that is a
-  link out of the project.
+  link out of the project. At most 400 files of one computer, 200,000 characters of each and 6 MB of
+  text in all: `phd sync` names what is cut or left out.
 - **Your prompts** in linked projects (so the log shows what was asked), and the absolute path of
   each linked checkout.
 

@@ -29,7 +29,7 @@ export async function index(argv, ctx) {
   say(`    ${plural(i.features.length, "feature")} · ${i.libraries.length} libraries · ${i.depGraph.edges.length} dependency edges from ${i.depGraph.sourceFiles} source files`);
   if (r.rust) say(`    Rust: ${r.rust.crates.length} crate${r.rust.crates.length === 1 ? "" : "s"}${r.rust.toolchain ? ` · toolchain ${r.rust.toolchain}` : ""}${r.rust.edition ? ` · edition ${r.rust.edition}` : ""} · ${r.rust.dependencies.length} dependencies`);
   if (r.frappe) say(`    Frappe bench: ${plural(r.frappe.apps.length, "app")} (${r.frappe.apps.filter((a) => a.core).length} core, read-only) · ${plural(r.frappe.sites.length, "site")}${r.app ? ` · indexed app: ${r.app}` : ""}`);
-  for (const name of r.linked) say(warn(`    ${name}: a link to a folder somewhere else, so it is not in the index. Move the folder itself into apps, then run phd index again`));
+  for (const line of r.leftOut) say(warn(`    ${line}`));
   for (const a of r.apis) {
     if (a.failed) { say(warn(`    ${a.app}: what it offers was not sent (${printable(a.failed)})${a.refused ? "" : ". The next answer of Claude in this folder sends it, or run phd index again"}`)); continue; }
     if (a.kept) { say(warn(`    ${a.app}: the dashboard keeps the list from ${printable(a.from ?? "another computer")}, which has something that is missing here. Get the newest code (git pull) or commit your change, then run phd index again`)); continue; }
@@ -58,6 +58,7 @@ export async function git(argv, ctx) {
     say(`  ${ok("✓")} ${name}${where}  ↑${g.ahead} ↓${g.behind}  ${g.changedCount ? warn(`${g.changedCount} changed`) : "clean"}${g.lastCommit ? dim(`  ${g.lastCommit.short} ${g.lastCommit.subject.slice(0, 60)}`) : ""}`);
     if (g.fetchError) say(`    ${bad(g.fetchError)}`);
   }
+  for (const line of r.leftOut) say(warn(`    ${line}`));
   if (r.kept) return say(warn(`    ${printable(r.kept)}`));
   say(dim(`    ${args.fetch ? "fetched, then " : "local state only (no fetch — pass --fetch to refresh ↓), "}sent ${r.repos.length} repo${r.repos.length === 1 ? "" : "s"} to the dashboard`));
 }
@@ -118,6 +119,7 @@ export async function sync(argv, ctx) {
   if (!args.noFiles) {
     const f = await reportClaudeFiles({ api, env, deviceId: cfg.deviceId, links: knownLinks(readState(env), cfg) });
     say(dim(`  .claude files reported: ${f.memory} memory file${f.memory === 1 ? "" : "s"} (with content), ${f.skills} skill${f.skills === 1 ? "" : "s"} (name + description only)`));
+    for (const line of f.leftOut) say(warn(`    ${line}`));
   }
   if (problems) process.exitCode = 1;
 }

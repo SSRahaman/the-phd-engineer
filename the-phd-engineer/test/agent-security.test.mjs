@@ -387,7 +387,7 @@ test("detectLibraries never sends a credential from a dependency spec, a require
   writeFileSync(path.join(box.home, "feat.json"), JSON.stringify([{ name: "from-home", dirs: ["x"] }]));
   symlinkSync(path.join(box.home, "feat.json"), path.join(linked, ".phd-features.json"));
   assert.deepEqual(await detectLibraries(linked), []);
-  const features = await deriveFeatures(linked, { name: "linked", path: "", size: 0, files: 0, children: [] });
+  const { features } = await deriveFeatures(linked, { name: "linked", path: "", size: 0, files: 0, children: [] });
   assert.ok(!features.some((f) => f.name === "from-home"));
 });
 
