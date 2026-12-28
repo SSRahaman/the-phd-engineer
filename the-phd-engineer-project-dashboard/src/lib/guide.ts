@@ -987,6 +987,8 @@ Does the website ask the backend who is signed in? Do the apps use the names tha
 
 Claude knows the other services and tells you when a change here needs one there. If Claude wants to send code with another account than you chose, Claude Code asks you first and names both.
 
+A **branch** is a separate line of work in one repository. Do you work on one that began before you linked the service? There is nothing to do. The service keeps its project there too.
+
 ### Later
 
 - **Which account does each folder use?** Run \`phd git account --all\` in the master folder.

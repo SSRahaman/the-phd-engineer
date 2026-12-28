@@ -93,7 +93,8 @@ end to end; anything only written is listed under **Not verified**.
   it found, asks once, then links and connects them. **Overview → Connected projects** lists each
   service with its folder, repository, GitHub account, branch and open cards. A Frappe bench in the
   folder of a product is one of these services, and the group remembers which of its apps the others
-  build on. What the projects share is one text that a person changes on the page.
+  build on. What the projects share is one text that a person changes on the page. A service keeps its
+  project on every Git branch, also on one that is older than its link.
 - A service that is added later is noticed: one line where a person looks anyway, never a question
   about a folder that somebody left out. What was linked by mistake goes out with `phd unlink`, or
   with a question on the page, and stays out. From the terminal only an empty project goes to the Bin.
