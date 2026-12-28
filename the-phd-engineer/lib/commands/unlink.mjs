@@ -102,7 +102,8 @@ const nameIn = (f) => (f.rel ? f.name : "this folder");
 const namesIn = (folders) => listed(folders.map(nameIn));
 /** The same folders again, for a terminal. */
 const commandFor = ({ product, linked }, chosen) => (!product ? "phd unlink" : chosen.length > 1 && chosen.length === linked.length ? "phd unlink --all" : `phd unlink ${chosen.map((f) => (f.rel ? `"${printable(f.rel)}"` : ".")).join(" ")}`);
-const isLinkedTo = (f, env) => (f.project ? `is linked to ${shown(f.project)}` : f.own.other ? `is linked to another dashboard, ${shownUrl(findLink(f.dir, env).url)}` : "is linked to a project that is not in the dashboard any more") + (onlyOnBranch(f.own) ? `, by ${branchOf(f.own)}` : "");
+const isLinkedTo = (f, env) => (f.project ? `is linked to ${shown(f.project)}` : f.own.other ? otherLink(findLink(f.dir, env)) : "is linked to a project that is not in the dashboard any more") + (onlyOnBranch(f.own) ? `, by ${branchOf(f.own)}` : "");
+const otherLink = ({ url }) => (url ? `is linked to another dashboard, ${shownUrl(url)}` : "has a link of its own");      // Git did not say in time what it names
 
 /* ── which folders ────────────────────────────────────────────────────────────────────────────── */
 

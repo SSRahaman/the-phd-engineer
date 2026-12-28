@@ -19,7 +19,7 @@
 import { execFile } from "node:child_process";
 import { appendFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { asGitReads, gitEnv, leftOutAmong, repoRoot, SAFE_CONFIG, submodulesAmong, trackedBelow } from "./git.mjs";
+import { asGitReads, gitEnvHere, leftOutAmong, repoRoot, SAFE_CONFIG, submodulesAmong, trackedBelow } from "./git.mjs";
 import { Fail, printable } from "./log.mjs";
 import { fileState, readOwnFile, whyNot } from "./safeFiles.mjs";
 
@@ -188,11 +188,9 @@ export async function passwordsInGit(bench) {
   return [...found.values()];
 }
 
-/** With one of these set, as inside a Git hook, `git init` would make or change ANOTHER repository. */
-const ELSEWHERE = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"];
+/** With `gitEnvHere`: inside a Git hook, `git init` would make or change another repository. */
 const run = (cwd, args) => new Promise((resolve) => {
-  const env = Object.fromEntries(Object.entries(gitEnv()).filter(([k]) => !ELSEWHERE.includes(k)));
-  execFile("git", [...SAFE_CONFIG, ...args], { cwd, env, timeout: 15_000, windowsHide: true }, (error, stdout, stderr) => resolve({ ok: !error, out: String(stdout).trim(), why: String(stderr).trim() || error?.message }));
+  execFile("git", [...SAFE_CONFIG, ...args], { cwd, env: gitEnvHere(), timeout: 15_000, windowsHide: true }, (error, stdout, stderr) => resolve({ ok: !error, out: String(stdout).trim(), why: String(stderr).trim() || error?.message }));
 });
 
 /** `git init` in this folder. Nothing is committed: that is for the person. → its path as Git writes it */

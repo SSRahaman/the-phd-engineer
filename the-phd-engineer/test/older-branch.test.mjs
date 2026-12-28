@@ -114,6 +114,10 @@ test("a client's folder on a branch from before its link stays on this computer,
 
   assert.match((await pc.phd(at(), "sync", "--all")).said, / 0 sessions checked/);
   assert.equal(fake.sessions.size, 0, "phd sync in the folder around");
+  // a Git hook of the product that starts phd sets these for every Git below it, and Git spoke of the product then
+  pc.commit(at());
+  await runCli(["sync"], { env: { ...pc.env, GIT_DIR: at(".git"), GIT_WORK_TREE: at() }, cwd: at() });
+  assert.equal(fake.sessions.size, 0, "nor when a Git hook of that folder runs it");
   const asked = await pc.phd(at(), "sync", "--session", sessionId);
   assert.match(asked.said, /linked to another dashboard \(https:\/\/client-dashboard\.example\.com\), so nothing was sent/);
   assert.equal(fake.sessions.size, 0);
@@ -195,6 +199,11 @@ test("Git that does not answer costs a second at most: the note of this computer
   assert.equal(fake.sessions.get(sessionId), undefined);
   await runCli(["index"], { env, cwd: at() });
   assert.deepEqual(folders(fake.index.get(id())), []);
+  const plan = (await runCli(["link", "--all", "--check"], { env, cwd: at() })).stdout;
+  assert.match(plan, /backend +is linked to Shop backend #proj\d, by another branch /);
+  assert.match(plan, /client +left out: Git did not say in time what its link names\. Run phd link --all again/);
+  assert.doesNotMatch(plan, /a new project/);
+  assert.match((await runCli(["unlink", "--check"], { env, cwd: at() })).stdout, /client +has a link of its own, by another branch /);
   assert.deepEqual(readState(pc.env).projects[id()].apart.sort(), ["backend", "client", "website"]);
 });
 

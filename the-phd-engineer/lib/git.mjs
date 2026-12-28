@@ -90,6 +90,11 @@ export const gitEnv = () => ({
   GIT_PROXY_COMMAND: process.env.GIT_PROXY_COMMAND ?? "",
 });
 
+/** With one of these set, as inside a Git hook, Git speaks of ANOTHER repository than the one of the folder. */
+const ELSEWHERE = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"];
+/** `gitEnv()` for a call that must not leave the folder it runs in. */
+export const gitEnvHere = () => Object.fromEntries(Object.entries(gitEnv()).filter(([k]) => !ELSEWHERE.includes(k)));
+
 /**
  * Run git; resolve with stdout, or null when it fails for any reason (not a repo, no upstream, no git).
  * `emptyOn`: exit codes that mean "nothing found" rather than failure (`git config --get-regexp` exits 1).
@@ -332,7 +337,7 @@ export function onBranches(root, name) {
 function askBranches(root, name, until) {
   // >>> RESTRICTION: only what lies in this folder. Where its `.git` is broken, Git would answer for the repository around it. And from a clone
   // without all of its files (`--filter`) it would fetch them, with the programs that this repository's own config names.
-  const env = { ...gitEnv(), GIT_CEILING_DIRECTORIES: path.dirname(root), GIT_ALLOW_PROTOCOL: "none" };
+  const env = { ...gitEnvHere(), GIT_CEILING_DIRECTORIES: path.dirname(root), GIT_ALLOW_PROTOCOL: "none" };
   const ask = (args, input) => {
     const timeout = until - Date.now();
     const r = timeout > 0 && spawnSync("git", [...SAFE_CONFIG, ...args], { cwd: root, env, input, timeout, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024, windowsHide: true });
