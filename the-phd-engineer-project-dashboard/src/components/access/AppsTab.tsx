@@ -28,7 +28,7 @@ export function AppsTab() {
 
   async function disconnect(app: ConnectedApp) {
     const r = await request("DELETE", `/api/access/clients/${encodeURIComponent(app.clientId)}`);
-    if (!r.ok) { setFailure(explain(r, `${app.name} was not disconnected.`)); return; }
+    if (!r.ok && r.status !== 404) { setFailure(explain(r, `${app.name} was not disconnected.`)); return; }      // 404: disconnected already, as this person wanted
     setFailure("");
     toast(`Disconnected ${app.name}.`, "success");
     apps.reload();

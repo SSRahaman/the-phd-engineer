@@ -16,6 +16,7 @@ const skillMd = "---\nname: till-rules\ndescription: How the till counts. Use it
 
 refuses([
   // A picture that lost its project: `noProject` keeps the search for its place from putting it back.
+  ["a word for where it comes from that does not exist", "POST", "uploads", "none", "GIF89a", /^source must be one of: paste, drop, pick, api\. Nothing was saved\.$/, "?name=a.gif&source=clipboard"],
   ["a move without a project", "PATCH", "attachments/[id]", "picture", {}, /^projectId must be the id of a project, or null for no project\. Nothing was saved\.$/],
   ["a project that is no text", "PATCH", "attachments/[id]", "picture", { projectId: 5 }, SAVED],
   ["an empty project", "PATCH", "attachments/[id]", "picture", { projectId: " " }, SAVED],
@@ -179,6 +180,8 @@ test("DELETE of what is not there answers 404 with a sentence, and changes nothi
     assert.equal(r.status, 404, `${route} answered ${r.status}`);
     assert.match(r.error, /^[A-Z].*\.$/, route);
   }
+  // "Delete unused" for a project that is not there: "ok", and nothing was deleted.
+  assert.deepEqual(await ask("POST", "files/clean", "", { olderThanDays: 0, project: "no-such-project" }).then((r) => [r.status, r.error]), [404, "There is no such project. Nothing was deleted."]);
   assert.equal(await everything(), was);
   // A folder that every project has said "ok" as well, and stayed.
   const icons = (await store.listFolders(at.site)).find((f) => f.path === "icons")!;

@@ -332,6 +332,13 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual([await at(), await moves()], [both[0].status === "fulfilled" ? working.id : testing.id, 3]);
   });
 
+  t("a card is not moved to another board: its number and its history are of the project it is in", async (store) => {
+    const [near, far] = await Promise.all(["Orbit", "Comet"].map(async (name) => store.listColumns((await store.listBoards((await store.createProject({ name, slug: name.toLowerCase() })).id))[0].id)));
+    const card = await store.createCard({ columnId: near[0].id, title: "Login" }), now = async () => [await store.getCard(card.id), await store.listCardMoves(card.id)], was = await now();
+    for (const to of [0, 3, "end"] as const) await assert.rejects(store.moveCard(card.id, far[1].id, to, { note: "Go on", by: "you" }), /on another board/);
+    assert.deepEqual(await now(), was);
+  });
+
   // ── two at the same time ───────────────────────────────────────────────────
 
   /** Both at once. The quick one starts a little later in each round, so it meets the slow one at every point of its way. */
@@ -1070,7 +1077,7 @@ export function storeSuite(h: StoreHarness): void {
     assert.equal((await driver.readAll("project_items", 0, 10)).length, 2);
 
     assert.deepEqual(await store.purgeTrash(entry.id as string), { keys: [], projects: [atlas.id] }, "its files go by folder (lib/bin.ts)");
-    assert.deepEqual(await store.purgeTrash(entry.id as string), { keys: [], projects: [] }, "a second click finds nothing");
+    assert.deepEqual(await store.purgeTrash(entry.id as string), { keys: [], projects: [], none: true }, "a second click finds nothing");
     // A log line that was under way when the project was deleted.
     await driver.writeAll("project_log", [{ id: "late", project_id: atlas.id, actor: "ai", action: "late", created_at: ISO }]);
     assert.equal(await store.forgetProject(atlas.id), true);

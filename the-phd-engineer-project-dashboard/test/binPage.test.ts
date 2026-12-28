@@ -107,12 +107,15 @@ test("what goes with a project that is deleted for good leaves the page too", as
   assert.deepEqual(told, ["Atlas was deleted for good, with 1 item that you deleted in it before."]);
 });
 
-test("Restore of something that has left the Bin says so, and the row goes", async () => {
-  const rows = await open();
-  await store.purgeTrash((await store.listTrash(500)).filter((e) => e.label === "Draw the logo").map((e) => e.id));   // another window
-  await rows().find((r) => r.label === "Draw the logo")!.press("Restore");
-  assert.deepEqual(told, ["Draw the logo is no longer in the Bin. It was restored or deleted for good meanwhile."]);
-  assert.deepEqual(rows().map((r) => r.label), await inBin());
+test("Restore of something that has left the Bin says so, and the row goes. So does Delete forever", async () => {
+  for (const button of ["Restore", "Delete forever"] as const) {
+    await deleted("Elm", "Water the tree");
+    const rows = await open();
+    await store.purgeTrash((await store.listTrash(500)).filter((e) => e.label === "Water the tree").map((e) => e.id));   // another window
+    await rows().find((r) => r.label === "Water the tree")!.press(button);
+    assert.deepEqual(told, ["Water the tree is no longer in the Bin. It was restored or deleted for good meanwhile."], button);
+    assert.deepEqual(rows().map((r) => r.label), await inBin());
+  }
 });
 
 test("each line names the project, and the folder of the Drive, that the thing came from (#card1655)", async () => {

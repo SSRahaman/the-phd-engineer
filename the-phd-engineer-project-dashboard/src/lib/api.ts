@@ -41,12 +41,13 @@ export function fail(message: string, status = 400): Response {
 export const savedSince = (was: unknown, now: string, next: string): boolean => typeof was === "string" && was !== now && next !== now;
 
 /**
- * The id a browser gave a new page or note (`Edit.id` in components/useDraft.ts), or undefined.
+ * The answer to an own id for a new page or note that has not the form of one (`Edit.id` in components/useDraft.ts), or null.
  * >>> WHY it chooses one: the answer to a save can be late or lost. The person presses Save again, and there were two
  * pages (#card1574). A second save under the same id is answered with the page that is there, or refused when that
  * one holds other words.
  */
-export const chosenId = (id: unknown): string | undefined => (typeof id === "string" && /^new-[0-9a-f]{24}$/.test(id) ? id : undefined);
+export const wrongId = (id: unknown): Response | null =>
+  id == null || (typeof id === "string" && /^new-[0-9a-f]{24}$/.test(id)) ? null : fail('id must be "new-" and 24 characters of 0 to 9 and a to f. Leave it out, and one is made. Nothing was saved.');
 
 /**
  * Authorise a request. Returns null if allowed, a 401/403 Response otherwise.
@@ -357,7 +358,8 @@ export const tooMany = (of: string, count: number, most: number): Response | nul
 export function wrongTags(tags: unknown, most: number, each: number): Response | null {
   if (tags == null) return null;
   if (!Array.isArray(tags) || tags.some((t) => typeof t !== "string")) return fail("tags must be a list of texts. Nothing was saved.");
-  return tooMany("tags", tags.length, most) ?? tags.map((t: string) => tooLong(`The tag "${t.slice(0, 20)}…"`, t, each)).find(Boolean) ?? null;
+  if (tags.some((t: string) => !t.trim())) return fail("A tag is empty. To take all tags away, send an empty list. Nothing was saved.");
+  return tooMany("tags", tags.length, most) ?? tags.map((t: string) => tooLong(`The tag "${cut(t, 20)}…"`, t, each)).find(Boolean) ?? null;
 }
 
 /**
@@ -374,6 +376,7 @@ export async function projectGone(id: string): Promise<Response | null> {
 export async function laneGone(move: () => Promise<Card | null>): Promise<Response | null> {
   try { return await move() ? null : fail("card not found", 404); }
   catch (e) {
+    if (/on another board/.test(String(e))) return fail("That lane is on another board. Nothing was saved.");
     if (/FOREIGN KEY/.test(String(e))) return fail("That lane no longer exists. Open the board again.", 404);
     if (isStaleDoc(e)) return fail("The card is in another lane by now. Open the board again.", 409);
     throw e;

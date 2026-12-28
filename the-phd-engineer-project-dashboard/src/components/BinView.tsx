@@ -54,6 +54,8 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
   const projectInBin = (e: Entry) => entries.some((x) => x.kind === "project" && x.entityId === e.projectId);
   const drop = (...those: Entry[]) => setData((list) => (list ?? []).map((e) => (those.some((x) => x.id === e.id) ? { ...e, gone: true } : e)));
 
+  const notThere = (e: Entry) => { drop(e); toast(`${e.label} is no longer in the Bin. It was restored or deleted for good meanwhile.`, "error"); };
+
   const wait = (id: string) => setBusy((now) => new Set(now).add(id));
   const free = (id: string) => setBusy((now) => new Set([...now].filter((x) => x !== id)));
 
@@ -67,7 +69,7 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
       toast(`${e.label} was restored ${atTop ? "to the top of the Drive, because its folder was deleted for good" : "to where it was"}.${as ? ` Its name is taken there, so it is called ${as} now.` : ""}`, "success");
       return;
     }
-    if (reply.status === 404) { drop(e); toast(`${e.label} is no longer in the Bin. It was restored or deleted for good meanwhile.`, "error"); return; }
+    if (reply.status === 404) return notThere(e);
     // The server knows WHY (its board is gone, its place is taken) — say that.
     toast(refusal("It was not restored.", reply), "error");
   }
@@ -80,6 +82,7 @@ export function BinView({ initial, most }: { initial: Entry[]; most: number }) {
       drop(e, ...along);
       toast(`${e.label} was deleted for good${along.length ? `, with ${plural(along.length, "item")} that you deleted in it before` : ""}.`, "success");
     }
+    else if (reply.status === 404) notThere(e);
     else toast(refusal("It was not deleted.", reply), "error");
   }
   async function empty() {

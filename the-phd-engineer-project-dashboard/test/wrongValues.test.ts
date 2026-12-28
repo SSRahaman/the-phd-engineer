@@ -129,7 +129,7 @@ test("an app of any computer counts, and so does the project's own one: two peop
   }
   // The second computer sent its list last. `till` is the project's own app, and no list names it: `phd` lists no link to a folder elsewhere.
   for (const app of ["hr_tools", "shop", "till", "loans"]) assert.equal((await fact(app)).status, 201, app);
-  assert.equal((await fact("Shop")).error, 'The app "Shop" is not in this project. Nothing was saved. It has till, hr_tools, frappe, shop, loans. Is the app new? Then run `phd index` in its bench, or leave the app out.');
+  assert.equal((await fact("Shop")).error, 'The app "Shop" is not in this project. Nothing was saved. It has till, hr_tools, frappe, shop, loans. Is the app new? Then run phd index in its bench, or leave the app out.');
   await store.updateProject(two.id, { framework: "nextjs" });
   assert.equal((await fact("shop")).status, 201, "the apps are still there after the kind of the project was changed by mistake");
 });

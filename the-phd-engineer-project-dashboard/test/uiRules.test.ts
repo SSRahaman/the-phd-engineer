@@ -201,7 +201,7 @@ test("every rule has a line that says how to fix it", () => {
 
 test("what somebody else took away first is no failure in a list of Access: its row goes (#card1797)", () => {
   const read = (f: string) => readFileSync(join(ROOT, "src/components/access", f), "utf8");
-  for (const f of ["TokensTab.tsx", "DevicesTab.tsx", "PersonSignIns.tsx", "PeopleTab.tsx"]) assert.match(read(f), /if \(!r\.ok && r\.status !== 404\)/, f);
+  for (const f of ["TokensTab.tsx", "DevicesTab.tsx", "PersonSignIns.tsx", "PeopleTab.tsx", "AppsTab.tsx"]) assert.match(read(f), /if \(!r\.ok && r\.status !== 404\)/, f);
   assert.equal(read("PeopleTab.tsx").match(/was not changed\.`\)\); if \(r\.status === 404\) people\.reload\(\); return;/g)?.length, 2, "a role, and turning off or on");
 });
 

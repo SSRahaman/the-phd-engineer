@@ -33,6 +33,8 @@ export async function POST(req: Request, ctx: Ctx) {
 /** Purge ONE entry — permanent. This is where an asset/drive file's BYTES are finally removed. 409 while the thing is still being deleted, and when it is there in part. */
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
-  try { return json({ ok: true, objectsRemoved: await deleteForGood((await ctx.params).id) }); }
-  catch (e) { if (isRestoreBlocked(e)) return fail(e.message, e.status); throw e; }
+  try {
+    const objectsRemoved = await deleteForGood((await ctx.params).id);
+    return objectsRemoved === null ? fail("There is no such entry in the Bin. Nothing was deleted.", 404) : json({ ok: true, objectsRemoved });
+  } catch (e) { if (isRestoreBlocked(e)) return fail(e.message, e.status); throw e; }
 }

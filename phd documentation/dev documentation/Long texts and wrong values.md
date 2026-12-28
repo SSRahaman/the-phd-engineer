@@ -53,10 +53,11 @@ All of them answer `null` when everything is right, so they stand in one line: `
 | `notWhole(field, value, from, to)` | Anything but a whole number in that range. Digits in quotes are one |
 | `notSwitch(field, value)` | Anything but true or false. `"false"` in quotes counted as true |
 | `wrongWas(was, …fields)` | A `was` that is no object of texts. It switched the guard off, and a newer text of somebody else was gone |
+| `wrongId(id)` | An `id` for a new page or note that has not the form of one |
 | `wrongApp(projectId, app)` in `src/lib/appScope.ts` | An app that the project does not have on any computer. When no computer has reported the bench yet, every name of the right form is taken |
 | `wrongProjectText` in `projectTexts.ts`, `wrongNote` and `noteTooLong` in `noteFields.ts`, `wrongPaths` in `devices.ts`, `checkNote` in `skills/service.ts` | The texts of a project, a note with its tabs and pages, the folders of a computer, the note of a skill |
 
-The first eight are in `src/lib/api.ts`. `wrongApp` and `wrongPaths` read the database, so they need `await`. `wrongPaths` gets the folders that the computer has: an id among them passes, because its project can be in the Bin.
+The first nine are in `src/lib/api.ts`. `wrongApp` and `wrongPaths` read the database, so they need `await`. `wrongPaths` gets the folders that the computer has: an id among them passes, because its project can be in the Bin.
 
 A call that can be sent again after a lost answer must not be refused the second time. So `putText` in `src/lib/skills/ingest.ts` refuses a file that is not there only when the newest version is not what the call makes.
 
@@ -93,7 +94,9 @@ What a computer sends by itself is shortened as before: the code index, the stat
 
 A folder is the exception, because its beginning is another folder. One with more than 4,096 characters is left out of **Devices** and of every report, and `phd link` says so. Of a project with more than 12,000 folders the code index keeps the upper levels of every folder and leaves out the deepest.
 
-A name that becomes part of an address gets the form of one, and the answer shows it: the folder of an asset, the file name of an upload, the vendor of a cloud product. The page says it when the name is another one than what was typed.
+A name that becomes part of an address gets the form of one, and the answer shows it: the folder of an asset, the file name of an upload, the vendor of a cloud product. The page says it when the name is another one than what was typed. The name of a folder has at most 120 characters, and one without a letter or a number is refused, also for a move and an upload.
+
+A picture that is uploaded for a project that is not there is stored without a project, and the answer says so: `projectId` is `null`.
 
 ## A new route or tool
 

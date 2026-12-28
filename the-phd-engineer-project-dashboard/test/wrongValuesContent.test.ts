@@ -24,7 +24,7 @@ test("a note, a group, a connection and a file are there", async () => {
   const step = await store.addSopStep({ projectId: at.bench, text: "Read the rules", appRef: null });
   const fact = await store.addMemory({ projectId: at.bench, content: "A fact", author: "you", appRef: null });
   const foreign = await store.upsertAsset({ projectId: at.site, folder: "assets", name: "site.png", key: "k2", contentType: "image/png", size: 1 });
-  Object.assign(at, { note: note.id, plain: plain.id, group: group.id, link: link.id, step: step.id, fact: fact.id, foreign: foreign.id, board: (await store.listBoards(at.bench))[0].id, sites: (await store.listBoards(at.site))[0].id, product: "gcp:cloud_run" });
+  Object.assign(at, { note: note.id, plain: plain.id, group: group.id, link: link.id, step: step.id, fact: fact.id, foreign: foreign.id, board: (await store.listBoards(at.bench))[0].id, sites: (await store.listBoards(at.site))[0].id, away: (await store.listColumns((await store.listBoards(at.site))[0].id))[0].id, product: "gcp:cloud_run" });
   const file = await ask("POST", "drive/doc", "", { name: "Plan", content: "Old words" }); assert.equal(file.status, 201, file.error);
   at.file = file.body.id as string;
   for (const [method, route, id, body] of [
@@ -92,6 +92,9 @@ refuses([
   ["a board of another project", "POST", "cards", "none", { boardId: "BOARD", projectId: "SITE", title: "New" }, /^That board is not in this project\. Nothing was saved\.$/],
   ["an app that the bench of the lane does not have", "POST", "cards", "none", { columnId: "LANE", title: "New", app: "Shop" }, /^The app "Shop" is not in this project\./],
   ["an app that the bench of the board does not have", "POST", "cards", "none", { boardId: "BOARD", title: "New", app: "Shop" }, /^The app "Shop" is not in this project\./],
+  // Its number, its app and its history stayed behind with the project it came from.
+  ["a move into a lane of another project", "PATCH", "cards/[id]", "card", { toColumnId: "AWAY", note: "Go on" }, /^That lane is on another board\. Nothing was saved\.$/],
+  ["rework in a lane of another project", "POST", "cards/[id]/feedback", "card", { note: "Not yet", rework: true, toColumnId: "AWAY" }, /^That lane is on another board\. Nothing was saved\.$/],
   ["a note without a move", "PATCH", "cards/[id]", "card", { note: "Please look at the till" }, /^A note goes with a move: send toColumnId too, or send it to \/feedback\. Nothing was saved\.$/],
   ["a note beside a new title", "PATCH", "cards/[id]", "card", { title: "New", note: "Please look at the till" }, /^A note goes with a move: .* Nothing was saved\.$/],
   ["a place without a move", "PATCH", "cards/[id]", "card", { toPosition: 0 }, /^toPosition goes with a move: send toColumnId too\. Nothing was saved\.$/],
@@ -101,6 +104,14 @@ refuses([
 
   // 6. A picture. That one is not there, or is another project's, is not found: see below.
   ["a logo without saying which", "POST", "projects/[id]/logo", "bench", {}, /^assetId is missing: the id of a picture, or null to take the logo away\. Nothing was saved\.$/],
+  // An own id that has not the form of one was left out, and the thing got another. Sent twice, it was there twice.
+  ...(["docs", "notes"] as const).flatMap((of) => ["my-page", "", `new-${"A1".repeat(12)}`, 5].map((id): Row =>
+    [`the own id ${JSON.stringify(id)}`, "POST", `projects/[id]/${of}`, "bench", { title: "New", content: "Words", id }, /^id must be "new-" and 24 characters of 0 to 9 and a to f\. .* Nothing was saved\.$/])),
+  ...["", false, 0].map((kind): Row => [`the audience ${JSON.stringify(kind)}, which became "dev"`, "POST", "projects/[id]/docs", "bench", { title: "New", content: "Words", kind }, /^kind must be dev or user\. Nothing was saved\.$/]),
+  ...([["POST", "cards", "none", { columnId: "LANE", title: "New" }], ["PATCH", "cards/[id]", "card", {}], ["PATCH", "assets/[id]", "logo", {}], ["POST", "projects/[id]/notes", "bench", { title: "New", content: "Words" }], ["PATCH", "notes/[id]", "plain", {}]] as const)
+    .map(([method, route, id, body]): Row => ["an empty tag", method, route, id, { ...body, tags: ["till", "  "] }, /^A tag is empty\. To take all tags away, send an empty list\. Nothing was saved\.$/]),
+  // The number of a pull request and the way to merge it. An empty way was "squash", and a list of one number that number.
+  ...["", false].map((method): Row => [`the way to merge ${JSON.stringify(method)}`, "POST", "projects/[id]/git", "bench", { action: "pr-merge", number: 7, method }, /^method must be one of: squash, merge, rebase\. Nothing was saved\.$/]),
   // 7. The one name that an object swallows.
   ["a feature called __proto__", "PUT", "projects/[id]/features", "bench", '{"docs":{"__proto__":{"purpose":"Words"},"till":{"purpose":"Counts"}}}', /^A feature cannot be called "__proto__"\. Nothing was saved\.$/],
   // 9. The roadmap, and the word that says where an icon is.
@@ -261,6 +272,8 @@ test("what is deleted twice is deleted, and what never was there is not found", 
     ["roadmap", "roadmap item", () => store.addRoadmapItem({ ...p, title: "Twice", status: "planned" })],
     ["connections", "connection", () => store.addAppConnection({ ...p, appRef: "shop", connectedId: at.site, connectedApp: "twice", role: null, note: null })],
     ["columns", "lane", () => store.createColumn({ boardId: at.board, title: "Twice" })],
+    // For good. The page of the Bin says then that it was restored or deleted meanwhile, as after Restore.
+    ["trash", "entry in the Bin", async () => { const { id } = await store.createCard({ columnId: lane, title: "Once" }); await store.deleteCard(id); return (await store.listTrash()).find((e) => e.entityId === id)!; }, 404],
     ["boards", "board", () => store.createBoard({ title: "Twice" })],
     ["projects", "project", () => store.createProject({ name: "Twice", slug: "twice" })],
     ["assets", "file", () => store.upsertAsset({ ...p, folder: "icons", name: "twice.png", key: "assets/twice", contentType: "image/png", size: 1 })],
@@ -296,4 +309,16 @@ test("a lane, a library and an icon are found by their names with blanks around 
   assert.deepEqual((await store.listCheatsheets(at.bench)).filter((c) => c.library.trim() === "frappe").map((c) => [c.library, c.content]), [["frappe", 'Words of " frappe "']]);
   for (const key of ["stock", " stock "]) assert.equal((await ask("POST", "projects/[id]/icons", at.bench, { scope: "module", key, assetId: at.logo })).status, 201);
   assert.deepEqual((await store.listIconConfig(at.bench)).filter((i) => i.key.trim() === "stock").map((i) => i.key), ["stock"]);
+});
+
+test("a version, a session, a folder, a skill and a colour are stored without the blanks around them", async () => {
+  const of = (route: string, body: object) => ask("POST", route, at.bench, body), said = async (route: string, body: object, field: string) => { const r = await of(route, body); assert.equal(r.status, 201, `${route}: ${r.error}`); return r.body[field]; };
+  assert.equal(await said("projects/[id]/log", { action: "Did it", sessionId: " 6f305d00 " }, "sessionId"), "6f305d00");
+  assert.equal(await said("projects/[id]/log", { action: "Did it", sessionId: "  " }, "sessionId"), null);
+  assert.equal(await said("projects/[id]/cheatsheets", { library: "vue", content: "Words", version: " 3.5 " }, "version"), "3.5");
+  const step = await of("projects/[id]/sop", { text: "Test it", dirRef: " src/till ", skillRef: " till-rules " });
+  assert.deepEqual([step.body.dirRef, step.body.skillRef], ["src/till", "till-rules"], step.error);
+  const now = await ask("PATCH", "sop/[id]", String(step.body.id), { dirRef: " src ", skillRef: "  " });
+  assert.deepEqual([now.body.dirRef, now.body.skillRef], ["src", null], now.error);
+  assert.equal(await said("columns", { boardId: at.board, title: "Colours", color: " #2f6fed " }, "color"), "#2f6fed");
 });

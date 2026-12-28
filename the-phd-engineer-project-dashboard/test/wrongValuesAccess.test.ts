@@ -138,6 +138,12 @@ test("a person who was removed meanwhile: a change and a second removal say so, 
   assert.equal(await atRest(), was);
 });
 
+test('an app that nobody connected is not disconnected: the answer was "ok", with a line in the list of what was done', async () => {
+  const was = await atRest();
+  for (const query of ["", "?all=1"]) assert.deepEqual(await ask("DELETE", "access/clients/[clientId]", "no-such-app", undefined, query).then((r) => [r.status, r.error]), [404, "There is no such app. Nothing was done."]);
+  assert.equal(await atRest(), was);
+});
+
 test("a member who ends an app for everybody is refused, and it is not ended for the member alone", async () => {
   const { DELETE } = await import("../src/app/api/access/clients/[clientId]/route"), was = await atRest();
   const bob = signPrincipal({ kind: "user", userId: at.bob, name: "Bob", email: "bob@example.com", role: "member", scopes: scopesForRole("member"), tokenId: null, deviceId: null });

@@ -579,6 +579,8 @@ export interface Purged {
   projects: string[];
   /** How many of the entries stay, because their thing is still being deleted or is there in part. When that is all of them, the purge is refused. */
   left?: number;
+  /** None of the entries that were asked for is there. */
+  none?: true;
   /** Some files are not among `keys`: their thing came back meanwhile, and rows that are still to come may name them. The nightly run looks once more. */
   later?: true;
 }

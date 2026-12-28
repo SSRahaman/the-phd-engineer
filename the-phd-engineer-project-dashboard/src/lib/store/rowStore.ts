@@ -144,7 +144,7 @@ const UNIQUES: Record<string, string[][]> = {
   app_connections: [["project_id", "app_ref", "connected_id", "connected_app"]],
 };
 
-/** Where the id can come from outside (`syncId`, `chosenId`), so that a new thing can get the id of a deleted one. */
+/** Where the id can come from outside (`syncId`, `wrongId`), so that a new thing can get the id of a deleted one. */
 const ID_COMES_AGAIN = new Set(["project_docs", "project_notes"]);
 /** No deletion takes this long. After it, one that is not finished was cut off. */
 const DELETION_MS = 10 * 60_000;
@@ -172,6 +172,8 @@ const PROJECT_OWNED = [
 const uniqueErr = (table: string, cols: string[]) => new Error(`UNIQUE constraint failed: ${cols.map((c) => `${table}.${c}`).join(", ")}`);
 /** The lane a card should go to is not there. `laneGone` in lib/api.ts makes the answer of it. */
 const noLane = () => new Error("FOREIGN KEY constraint failed: cards.column_id");
+/** The lane belongs to another board, and with it to another project as a rule. The same function answers it. */
+const otherBoard = () => new Error("This lane is on another board than the card");
 /** The Drive folder that something should go into is not there. `intoFolder` in lib/api.ts makes the answer of it. */
 const noFolder = () => new Error("FOREIGN KEY constraint failed: drive_nodes.parent_id");
 
@@ -699,7 +701,7 @@ export class RowStore implements DataStore {
     const a = trimOrNull(input.appRef);
     const row: Row = {
       id: id(), project_id: input.projectId, position: RowStore.nextPos(await this.d.find("project_sop", { project_id: input.projectId, app_ref: a })),
-      text: input.text, dir_ref: input.dirRef ?? null, skill_ref: input.skillRef ?? null, app_ref: a, created_at: now(), updated_at: now(),
+      text: input.text, dir_ref: trimOrNull(input.dirRef), skill_ref: trimOrNull(input.skillRef), app_ref: a, created_at: now(), updated_at: now(),
     };
     await this.d.write([{ op: "insert", table: "project_sop", row }]);
     return toSop(row);
@@ -709,8 +711,8 @@ export class RowStore implements DataStore {
   async updateSopStep(sid: string, patch: { text?: string; dirRef?: string | null; skillRef?: string | null }, textWas?: string) {
     const set: Row = { updated_at: now() };
     if (patch.text !== undefined) set.text = patch.text;
-    if (patch.dirRef !== undefined) set.dir_ref = patch.dirRef;
-    if (patch.skillRef !== undefined) set.skill_ref = patch.skillRef;
+    if (patch.dirRef !== undefined) set.dir_ref = trimOrNull(patch.dirRef);
+    if (patch.skillRef !== undefined) set.skill_ref = trimOrNull(patch.skillRef);
     const next = await this.patch("project_sop", sid, set, textWas === undefined ? undefined : { text: textWas });
     return next ? toSop(next) : null;
   }
@@ -1067,9 +1069,9 @@ export class RowStore implements DataStore {
     }
     return [...ids, ...above];
   }
-  async purgeTrash(ids: string | string[], before?: (all: Purged) => Promise<void>) {
-    const entries = await Promise.all([ids].flat().map((tid) => this.d.get("trash", tid)));
-    return this.purge(entries.filter((t) => t !== null), before);
+  async purgeTrash(ids: string | string[], before?: (all: Purged) => Promise<void>): Promise<Purged> {
+    const entries = (await Promise.all([ids].flat().map((tid) => this.d.get("trash", tid)))).filter((t) => t !== null);
+    return entries.length ? this.purge(entries, before) : { keys: [], projects: [], none: true };
   }
   async emptyTrash(before?: (all: Purged) => Promise<void>) { return this.purge(await this.d.find("trash"), before); }
   /** One row for a project that is there, which nearly every caller asks about. */
@@ -1331,7 +1333,7 @@ export class RowStore implements DataStore {
   }
   async setCheatsheet(input: { projectId: string; library: string; content: string; version?: string | null }): Promise<Cheatsheet> {
     const have = (await this.d.find("project_cheatsheets", { project_id: input.projectId, library: input.library }, { limit: 1 }))[0];
-    const set = { content: input.content, version: input.version ?? null, updated_at: now() };
+    const set = { content: input.content, version: trimOrNull(input.version), updated_at: now() };
     if (have) {
       await this.d.write([{ op: "update", table: "project_cheatsheets", id: have.id as string, patch: set }]);
       return toCheatsheet({ ...have, ...set });
@@ -1621,7 +1623,7 @@ export class RowStore implements DataStore {
   async createColumn(input: { boardId: string; title: string; color?: string | null; kind?: string | null }): Promise<BoardColumn> {
     // A lane names its board and nothing else. One for a board that is gone would be on no page, and stay when the project goes (#card1576).
     if (!(await this.d.get("boards", input.boardId))) throw new Error("FOREIGN KEY constraint failed: board_columns.board_id");
-    const row: Row = { id: id(), board_id: input.boardId, title: input.title, position: RowStore.nextPos(await this.d.find("board_columns", { board_id: input.boardId })), color: input.color ?? null, kind: input.kind ?? null };
+    const row: Row = { id: id(), board_id: input.boardId, title: input.title, position: RowStore.nextPos(await this.d.find("board_columns", { board_id: input.boardId })), color: trimOrNull(input.color), kind: input.kind ?? null };
     await this.d.write([{ op: "insert", table: "board_columns", row }]);
     return toColumn(row);
   }
@@ -1751,6 +1753,8 @@ export class RowStore implements DataStore {
     const changesLane = fromColumnId !== toColumnId;
     const [from, to] = changesLane ? await Promise.all([this.d.get("board_columns", fromColumnId), this.d.get("board_columns", toColumnId)]) : [];
     if (changesLane && !to) throw noLane();
+    // >>> RULE: a card stays on its board. Its number, its app and its history are of that project (#card1797).
+    if (from && to && from.board_id !== to.board_id) throw otherBoard();
     const ops: RowOp[] = to ? [RowStore.laneStays(to)] : [];
     let set: Row = {};
     const moved = (position: number) => { set = { column_id: toColumnId, position, updated_at: now() }; ops.push({ op: "update", table: "cards", id: cid, patch: set, expectedUpdatedAt }); };

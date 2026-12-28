@@ -85,6 +85,8 @@ To test, let a card go in the middle of an empty lane, slowly, near its top. Put
 
 Cards dropped on the same spot again and again leave no number between two neighbours, after 14 to 53 of them. Then up to 64 cards on each side get new numbers (`makeRoom`), in one commit, and not the whole lane: Firestore commits 400 rows at a time, and a lane cut in two came out scrambled. It reaches further, four times as far with each step, only when the cards further out share one number as well.
 
+**A card stays on its board.** A lane of another board is refused, because the number, the app and the history of a card belong to its project (#card1797).
+
 A lane or a card that does not exist is refused with 404, also when somebody deletes it in that very moment, and for **Request rework** as well: its panel empties the text on success, so an answer that nothing was stored must not be one. Whatever writes a line into a card’s history (a new card, an edit, a note, a move to another lane) also sets the board’s `updatedAt`: Home does not read finished cards, and learns only from it that one of them has changed. When a card is already in the lane, for example because another tab moved it, the comment is kept as feedback. See `moveCard` in `src/lib/store/rowStore.ts`.
 
 **A lane that is deleted takes along the cards that are in it when the deletion begins.** They go into the Bin with it. A card that comes in after that, moved or new, must not end up on no board, where nobody finds it again (#card1567):

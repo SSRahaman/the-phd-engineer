@@ -57,7 +57,7 @@ async function act(req: Request, ctx: Ctx) {
   const actor = actorOf(req);
   const who = actor === "ai" ? "Claude" : "You";
 
-  const wrong = notText(body, "title", "prBody", "base", "head", "app") ?? notOneOf("method", body.method || undefined, ["squash", "merge", "rebase"]); if (wrong) return wrong;
+  const wrong = notText(body, "title", "prBody", "base", "head", "app") ?? notOneOf("method", body.method ?? undefined, ["squash", "merge", "rebase"]); if (wrong) return wrong;
   if (body.action !== "pr-create" && body.action !== "pr-merge") {
     return fail("unknown action — this endpoint opens and merges pull requests. fetch / pull / push / commit / checkout run in your terminal, on the machine that has the code.");
   }
@@ -81,9 +81,9 @@ async function act(req: Request, ctx: Ctx) {
     return json(res, res.ok ? 201 : 400);
   }
   // >>> The number becomes part of the API path: only a plain whole number may get there.
-  const number = /^\d{1,9}$/.test(String(body.number ?? "")) ? Number(body.number) : 0;
+  const number = ["number", "string"].includes(typeof body.number) && /^\d{1,9}$/.test(String(body.number)) ? Number(body.number) : 0;
   if (number < 1) return fail("number is required: the pull request's number, like 12");
-  const res = await mergePR(info, repo.webUrl, auth, number, body.method || "squash");
+  const res = await mergePR(info, repo.webUrl, auth, number, body.method ?? "squash");
   if (res.ok) tell({ by: actor, area: "git", projectId: id, text: `${who} merged pull request #${number} on ${p.name}` });
   return json(res, res.ok ? 200 : 400);
 }

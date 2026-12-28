@@ -39,7 +39,7 @@ On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search box
 Use the hooks in `src/components/useDraft.ts`, never `localStorage` itself:
 
 - `useEdit(thing, there)` for something that exists. `there` is what the server has. Show `edit.value`, give each change to `edit.type`, and send `edit.read()` with what it began from (`was`). After a save make the answer the new `there` in the same step and call `edit.saved(sent, answer)`. While `there` is the older text, words typed on look like a conflict with somebody else. After a refusal call `edit.wait()`. After a 409 read the thing again as well: `edit.changed` is then true, and the field shows `OtherText` in place of the save.
-- For something new that a second save must not make twice, send `edit.read().id` as `id`. The route takes it with `chosenId` (`src/lib/api.ts`) and answers a taken one as `POST /api/projects/[id]/docs` does.
+- For something new that a second save must not make twice, send `edit.read().id` as `id`. The route checks it with `wrongId` (`src/lib/api.ts`) and answers a taken one as `POST /api/projects/[id]/docs` does.
 - `useDraft(thing)` for something new, with `addWords` for a field that is used for the next one too.
 - `Unsaved` is the line. Do not write another one.
 - Open the editor when `edit.now` is there, so that a person finds the words without looking for them.

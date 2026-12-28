@@ -209,16 +209,16 @@ async function finish({ keys, projects, later }: Purged, notes: string[]): Promi
 }
 
 /** Let `purge` take entries out of the Bin, noted before, and do what is left to do after it. */
-async function removeForGood(purge: (before: (all: Purged) => Promise<void>) => Promise<Purged>): Promise<{ files: number; left: number }> {
+async function removeForGood(purge: (before: (all: Purged) => Promise<void>) => Promise<Purged>): Promise<{ files: number; left: number; none?: true }> {
   let notes: string[] = [];
   const gone = await purge(async (all) => { notes = await noteUnfinished(all); });
-  return { files: await finish(gone, notes), left: gone.left ?? 0 };
+  return { files: await finish(gone, notes), left: gone.left ?? 0, none: gone.none };
 }
 
-/** Delete one entry of the Bin for good, or several at once. Resolves how many files went with them. */
-export async function deleteForGood(entries: string | string[]): Promise<number> {
-  const store = await getStore();
-  return (await removeForGood((before) => store.purgeTrash(entries, before))).files;
+/** Delete one entry of the Bin for good, or several at once. Resolves how many files went with them, or null when none of them is there. */
+export async function deleteForGood(entries: string | string[]): Promise<number | null> {
+  const store = await getStore(), gone = await removeForGood((before) => store.purgeTrash(entries, before));
+  return gone.none ? null : gone.files;
 }
 
 /** Delete everything in the Bin for good. Resolves how many files went with it, and how many entries are left (`Purged.left`). */
@@ -270,13 +270,13 @@ export async function cleanBin(retentionDays: number): Promise<{ purged: number;
     const due = oldest.filter((e) => e.deletedAt <= cutoff), files = due.filter((e) => HAS_FILE.has(e.kind)).map((e) => e.id);
     let together = files.length > 1;
     if (together) {
-      try { done.objects += await deleteForGood(files); done.purged += files.length; }
+      try { done.objects += await deleteForGood(files) ?? 0; done.purged += files.length; }
       catch (e) { together = false; console.error("[bin] entries:", e instanceof Error ? e.message : e); }   // one of them cannot go: each on its own
     }
     for (const entry of due) {
       if (together && HAS_FILE.has(entry.kind)) continue;
       try {
-        done.objects += await deleteForGood(entry.id);
+        done.objects += await deleteForGood(entry.id) ?? 0;
         done.purged++;
       } catch (e) {
         stuck.add(entry.id);

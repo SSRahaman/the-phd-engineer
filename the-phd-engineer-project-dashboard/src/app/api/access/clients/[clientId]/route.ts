@@ -14,6 +14,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ clientId: st
   if (everyone && !hasScope(p, "admin")) return fail('forbidden — the access of other people needs the "admin" permission', 403);
   const revoked = await disconnectClient(clientId, everyone ? undefined : p.userId);
   const c = await getClient(clientId);
+  if (!c && !revoked) return fail("There is no such app. Nothing was done.", 404);
   audit("oauth.disconnect", { actor: p.name, userId: p.userId, detail: `${c?.name ?? clientId} (${revoked} token(s))` });
   publish({ area: "access", action: "delete", projectId: null, entityId: clientId, by: p.name });
   return json({ ok: true, revoked });

@@ -1,6 +1,7 @@
 import { caller, fail, json, readJson, withBody, notWhole } from "@/lib/api";
 import { getFileSettings, MAX_DAYS } from "@/lib/attachments";
 import { publish } from "@/lib/live";
+import { getStore } from "@/lib/store";
 import { cleanAttachments, UsageUnknown } from "@/lib/files";
 
 /**
@@ -20,6 +21,7 @@ export async function POST(req: Request) {
     const days = body.olderThanDays === undefined ? (await getFileSettings()).attachmentRetentionDays : Number(body.olderThanDays);
     if (body.olderThanDays === undefined && days === 0) return json({ deleted: 0, bytes: 0, olderThanDays: days });
     const projectId = body.project === "_none" ? null : body.project as string | undefined;
+    if (projectId && !(await (await getStore()).getProjectInfo(projectId))) return fail("There is no such project. Nothing was deleted.", 404);
     let r;
     try { r = await cleanAttachments({ projectId, olderThanDays: days }); } catch (e) {
       if (e instanceof UsageUnknown) return fail(e.message, 503);
