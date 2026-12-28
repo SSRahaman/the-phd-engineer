@@ -1,10 +1,11 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ClipboardCopy, Pencil, Plus, Trash2 } from "lucide-react";
 import { clearDrafts } from "@/lib/drafts";
 import { refused } from "@/lib/liveConnection";
 import { standingRules, type RuledProject } from "@/lib/standingRules";
 import type { SopStep } from "@/lib/store/types";
+import { onceFree, useLive } from "@/lib/useLive";
 import { MarkdownViewer } from "@/components/MarkdownViewer";
 import { AppScopePicker, useBenchApps } from "../AppScope";
 import { ConfirmButton } from "../ConfirmButton";
@@ -77,6 +78,13 @@ export function SopTab({ projectId, project }: { projectId: string; project: Rul
   const owner = useDraftOwner();
   const [busy, setBusy] = useState(false);
 
+  // What Claude changed meanwhile, as in Memory (#card1721).
+  // >>> RULE: not while a step is being edited. One that Claude has deleted would go away with the words in it.
+  const list = useRef<HTMLOListElement>(null);
+  const [owed, setOwed] = useState(false);
+  useLive({ areas: ["sop"], projectId }, () => setOwed(true));
+  useEffect(() => (owed ? onceFree(() => { setOwed(false); reload(); reloadShared(); }, () => !!list.current?.querySelector("[data-editing]")) : undefined), [owed, reload, reloadShared]);
+
   async function send(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<Reply<SopStep>> {
     setBusy(true);
     const reply = await request<SopStep>(method, url, body);
@@ -138,7 +146,7 @@ export function SopTab({ projectId, project }: { projectId: string; project: Rul
         </div>
       )}
       {steps && steps.length > 0 && (
-        <ol className="list card">
+        <ol ref={list} className="list card">
           {steps.map((s, i) => <Step key={s.id} step={s} n={i + 1} projectId={projectId} busy={busy} send={send} onDelete={() => void remove(s)} />)}
         </ol>
       )}
@@ -176,7 +184,7 @@ function Step({ step, n, projectId, busy, send, onDelete }: {
     <li className="row is-top">
       <span className="step-n" aria-hidden>{n}</span>
       {open || edit.now ? (                     // unsaved words open the editor by themselves
-        <div className="row-main"><div className="stack-sm">
+        <div className="row-main" data-editing><div className="stack-sm">
           {edit.changed && <OtherText what="the step" onKeep={edit.keep} onUse={() => { edit.discard(); setOpen(false); }}><StepText step={step} /></OtherText>}
           <StepFields draft={edit.value} onChange={(d) => { setOpen(true); edit.type(d); }} projectId={projectId} />
           <div className="cluster">

@@ -43,10 +43,11 @@ export const mayBeWriting = (): boolean =>
 /**
  * Calls `fn` once, as soon as nobody may be writing: now, or when the window is closed or the field is left.
  * Returns the way out. >>> WHY it watches the page: a window closes without an event, often in another part of the page.
+ * `writing` is for a list that asks for its own editors only. Words in a form beside it do not hold it back then.
  */
-export function onceFree(fn: () => void): () => void {
+export function onceFree(fn: () => void, writing: () => boolean = mayBeWriting): () => void {
   let over = false;
-  const look = () => { if (over || mayBeWriting()) return; leave(); fn(); };
+  const look = () => { if (over || writing()) return; leave(); fn(); };
   const page = new MutationObserver(look);
   const left = () => { setTimeout(look); };          // the next field has the focus a moment later
   const leave = () => { over = true; page.disconnect(); document.removeEventListener("focusout", left); };

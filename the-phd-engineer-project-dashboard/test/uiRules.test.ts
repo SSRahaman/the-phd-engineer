@@ -226,8 +226,10 @@ test("a button with nothing left to save is dimmed and not switched off, so it k
 });
 
 test("what Claude writes to a project comes into the open list by itself (#card1675)", () => {
-  for (const [tab, area] of [["ActivityTab", "log"], ["MemoryTab", "memory"]]) {
-    const code = readFileSync(new URL(`../src/components/project/${tab}.tsx`, import.meta.url), "utf8");
-    assert.ok(code.includes(`useLive({ areas: ["${area}"], projectId }, reload)`), tab);
-  }
+  const code = (tab: string) => readFileSync(new URL(`../src/components/project/${tab}.tsx`, import.meta.url), "utf8");
+  for (const [tab, area] of [["ActivityTab", "log"], ["MemoryTab", "memory"], ["RoadmapTab", "roadmap"]]) assert.ok(code(tab).includes(`useLive({ areas: ["${area}"], projectId }, reload)`), tab);
+  // A step can be edited in the list itself. It stays as it is until its editor closes, also when Claude has deleted it (#card1721).
+  assert.ok(code("SopTab").includes('useLive({ areas: ["sop"], projectId }, () => setOwed(true))'));
+  assert.match(code("SopTab"), /onceFree\(\(\) => \{ setOwed\(false\); reload\(\); reloadShared\(\); \}, \(\) => !!list\.current\?\.querySelector\("\[data-editing\]"\)\)/);
+  assert.match(code("SopTab"), /open \|\| edit\.now \? \( .*\n\s+<div className="row-main" data-editing>/);
 });
