@@ -20,6 +20,7 @@ It needs Chrome, Chromium, Edge or Brave on the computer (`PHD_BROWSER` names an
 | `workspace.mjs` | The made-up workspace: projects, cards, computers, conversations |
 | `app.mjs`, `outside.mjs` | Starts the app with data in memory, files in a temporary folder and a made-up owner. A made-up GitHub and a made-up Google answer in place of the real ones |
 | `terminal.mjs`, `terminal/*.txt` | A window of Terminal. Its words are what the command really printed in a test run |
+| `site.mjs` | A page of a practice Frappe site, for the one picture that shows Frappe itself (`site:` in a shot) |
 
 ## Add or change a picture
 
@@ -39,6 +40,19 @@ Three things that save time:
 
 A picture whose name is gone from the text is removed by the next run. `test/guidePictures.test.ts` finds a section or a page without
 a picture, a picture that is missing, and one that nothing uses.
+
+## The picture that shows Frappe
+
+`mobile-oauth` shows a form in Frappe's own desk. Frappe is not part of this repository, so this picture needs a site that runs. It has to be
+a practice site with made-up data, with the setup finished and with a role `Customer Shop`:
+
+```bash
+PHD_PICTURE_SITE=http://localhost:8000 PHD_PICTURE_SITE_PASSWORD='…' npm run pictures -- mobile-oauth
+```
+
+The password is the one of **Administrator**. The form is filled in and not saved, so the site stays as it was and no secret is in the picture.
+Without `PHD_PICTURE_SITE` the run says `kept` and leaves the picture as it is. Take it again when Frappe changes the form, for a new major
+version at the latest.
 
 ## Rules
 
