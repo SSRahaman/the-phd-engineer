@@ -206,10 +206,11 @@ There are no separate "tasks", "issues" or "items" any more. **Every** piece of 
 | | |
 |---|---|
 | find the board / a card | `phd_get_board` (lanes, cards, per-lane counts) · `phd_get_card` · `phd_card_history` |
-| create | `phd_add_card` — title = the outcome, `kind`, a real description, `app` on a Frappe bench |
-| edit | `phd_update_card` (title, description, kind, app…) — a new description goes with the `bodyVersion` you read |
+| create | `phd_add_card { projectId, title, body, kind, app }` — `title` = the outcome, `body` = a real description, `app` on a Frappe bench |
+| edit | `phd_update_card { card, title, body, kind, priority, tags, app }` — only what changes; a new `body` goes with the `bodyVersion` you read |
 | move | `phd_move_card { card, lane, from, note }` — `lane` and `from` are a lane title or id; `from` is the lane you saw it in; `note` says why |
-| read what the person said | `phd_card_feedback`, and the `feedback` in the brief / digest |
+| read what the person said | `phd_card_history`, and the `feedback` in the brief / digest |
+| leave a note without a move | `phd_card_feedback { card, note }` — a question for the person, a finding, what blocks the card |
 
 Before you touch anything:
 
