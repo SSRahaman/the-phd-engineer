@@ -19,7 +19,7 @@ async function save(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const gone = await projectGone(id); if (gone) return gone;
   const b = await readJson<{ library?: string; content?: string; version?: string; was?: string }>(req, { library: 1, content: 1, version: 1, was: 1 });
-  const wrong = notText(b, "library", "content", "version"); if (wrong) return wrong;
+  const wrong = notText(b, "library", "content", "version", "was"); if (wrong) return wrong;
   if (!b.library?.trim() || !b.content?.trim()) return fail("library and content are required");
   const long = tooLong("The name", b.library, 120) ?? tooLong("The cheatsheet", b.content, 40_000) ?? tooLong("The version", b.version, 120); if (long) return long;
   const store = await getStore(), { library, content } = b;

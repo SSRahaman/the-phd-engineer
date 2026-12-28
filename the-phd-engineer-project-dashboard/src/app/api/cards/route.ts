@@ -32,13 +32,24 @@ async function add(req: Request) {
     ?? notOneOf("kind", b.kind, CARD_KINDS, true) ?? notOneOf("priority", b.priority, CARD_PRIORITIES, true); if (long) return long;
   const store = await getStore();
 
-  let columnId = b.columnId?.trim() || "";
-  if (!columnId) {
-    const boardId = b.boardId?.trim() || (b.projectId ? (await store.listBoards(b.projectId.trim()))[0]?.id : "");
-    if (!boardId) return fail(b.projectId ? "that project has no board" : "say where the card goes: columnId, or projectId (optionally with lane)");
-    const lanes = await store.listColumns(boardId);
-    if (!lanes.length && !(await store.listBoards()).some((x) => x.id === boardId)) return fail("board not found", 404);
-    const want = b.lane?.trim().toLowerCase();
+  let columnId = b.columnId?.trim() || "", projectId = b.projectId?.trim() || null;
+  const askedBoard = b.boardId?.trim() || "", app = (b.app ?? "").trim() || null;
+  // >>> RULE: every place that was named holds, or the card is refused (#card1797). One in the lane Done stood in To do, one for a project on the board of another.
+  if (columnId) {
+    if (b.lane?.trim()) return fail("Send columnId or lane, and not both. Nothing was saved.");
+    const at = projectId || askedBoard || app ? await store.laneAt(columnId) : null;      // null also when the lane is gone: `laneGone` says so
+    if (at && askedBoard && at.boardId !== askedBoard) return fail("That lane is not on this board. Nothing was saved.");
+    if (at && projectId && at.projectId !== projectId) return fail("That lane is not in this project. Nothing was saved.");
+    projectId = at ? at.projectId : projectId;
+  } else {
+    if (!projectId && !askedBoard) return fail("say where the card goes: columnId, or projectId (optionally with lane)");
+    const boards = projectId ? await store.listBoards(projectId) : null, boardId = askedBoard || boards?.[0]?.id;
+    if (!boardId) return fail("that project has no board");
+    if (boards && !boards.some((x) => x.id === boardId)) return fail("That board is not in this project. Nothing was saved.");
+    const board = boards ? { projectId, columns: await store.listColumns(boardId) } : await store.getBoardInfo(boardId, () => []);      // without a card
+    if (!board) return fail("board not found", 404);
+    projectId = board.projectId;
+    const lanes = board.columns, want = b.lane?.trim().toLowerCase();
     const lane = want ? lanes.find((c) => c.title.toLowerCase() === want) : backlogLane(lanes);
     if (!lane) return fail(want ? `no lane called "${b.lane}" — lanes are: ${lanes.map((c) => c.title).join(", ")}` : "that board has no lanes");
     columnId = lane.id;
@@ -46,8 +57,7 @@ async function add(req: Request) {
 
   // >>> The app becomes a PATH segment (`<bench>/apps/<app>`) in the briefing a card hands back,
   // so it is format-checked here exactly like every other route that names an app.
-  const app = (b.app ?? "").trim() || null;
-  const strange = await wrongApp(b.projectId?.trim() || null, app); if (strange) return strange;
+  const strange = await wrongApp(projectId, app); if (strange) return strange;
   const kind = (b.kind || null) as CardKind | null;
   const actor = actorOf(req);
   let card!: Card;

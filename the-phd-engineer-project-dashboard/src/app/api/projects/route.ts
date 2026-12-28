@@ -1,8 +1,8 @@
-import { frameworkInput, hasFramework } from "@/lib/frameworks";
+import { frameworkInput } from "@/lib/frameworks";
 import { assignmentError } from "@/lib/forgeAuth";
 import { getStore } from "@/lib/store";
 import { json, fail, guard, readJson, withBody } from "@/lib/api";
-import { wrongProjectText } from "@/lib/projectTexts";
+import { storedText, wrongProjectText } from "@/lib/projectTexts";
 import { freeName } from "@/lib/fileName";
 import { seedStandardSop } from "@/lib/sopSeed";
 import { servedProject } from "@/lib/projectIndex";
@@ -62,15 +62,10 @@ async function add(req: Request) {
     let project = await store.createProject({ repoUrl, forgeCredentialId, name, slug, rootPath: b.rootPath?.trim() || null });
     // >>> RULE: a Frappe project's `rootPath` is the BENCH; which app is "the project" is chosen
     // afterwards, so `frappeApp` is only set when the caller names one — never guessed from a folder.
+    // Every one that was sent is stored, whatever the project is built on, as in an edit (#card1797).
     const meta: { framework?: string; frappeApp?: string; benchPath?: string; description?: string } = {};
     if (frameworks) meta.framework = frameworks;
-    if (b.description?.trim()) meta.description = b.description.trim();
-    if (hasFramework(meta.framework, "frappe")) {
-      const bench = (b.benchPath ?? "").trim();
-      if (bench) meta.benchPath = bench;
-      const app = (b.frappeApp ?? "").trim();
-      if (app) meta.frappeApp = app;
-    }
+    for (const k of ["description", "benchPath", "frappeApp"] as const) { const text = storedText(k, b[k] ?? null); if (text) meta[k] = text; }
     if (Object.keys(meta).length) project = (await store.updateProject(project.id, meta)) ?? project;
     // >>> RULE (user directive): every project follows the the-phd-engineer discipline from the
     // start, so its SOP is seeded with the standard (plus the steps its framework adds). Non-fatal

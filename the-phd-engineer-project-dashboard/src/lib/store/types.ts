@@ -741,7 +741,7 @@ export interface DataStore {
   deleteAppConnection(id: string, who?: DoneBy): Promise<void>;
 
   /** `id`: chosen by the caller. One that is taken is refused (`isTaken`). */
-  createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }): Promise<Note>;
+  createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean; pinned?: boolean }): Promise<Note>;
   /** With `base`, the `updatedAt` the edit started from, it throws `StaleDoc` when the note is another one by now. */
   updateNote(id: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }, base?: string): Promise<Note | null>;
   deleteNote(id: string, who?: DoneBy): Promise<void>;
@@ -853,6 +853,8 @@ export interface DataStore {
   getBoardInfo(id: string, lanes?: (columns: BoardColumn[]) => BoardColumn[]): Promise<BoardInfo | null>;
   /** The lanes of a board in order, without a single card. To find a lane, ask this and not `getBoard`. */
   listColumns(boardId: string): Promise<BoardColumn[]>;
+  /** The board and the project of one lane, or null when it is gone. Two rows. */
+  laneAt(id: string): Promise<{ boardId: string; projectId: string | null } | null>;
   createBoard(input: { projectId?: string | null; title: string }): Promise<Board>;
   /** Rename a board (its title). Returns null when the board does not exist. */
   updateBoard(id: string, patch: { title: string }): Promise<Board | null>;

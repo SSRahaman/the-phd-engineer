@@ -37,6 +37,8 @@ async function save(req: Request, ctx: Ctx) {
   const many = tooMany("features", Object.keys(b.docs).length, 200); if (many) return many;
   const docs: Record<string, FeatureDoc> = {};
   for (const [tag, doc] of Object.entries(b.docs)) {
+    // An object takes this name for its prototype: the description was gone, and the answer did not say so.
+    if (tag === "__proto__") return fail('A feature cannot be called "__proto__". Nothing was saved.');
     const of = `of the feature "${tag.slice(0, 80)}"`;
     const odd = !doc || typeof doc !== "object" || Array.isArray(doc) ? null : Object.keys(doc).filter((key) => !FIELDS.includes(key));
     if (!odd || odd.length) return fail(`The description ${of} takes ${FIELDS.join(", ")}${odd?.length ? `, and not ${odd.join(", ").slice(0, 80)}` : ""}. Nothing was saved.`);

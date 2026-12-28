@@ -1,6 +1,6 @@
 import { getStore } from "@/lib/store";
 import { tell } from "@/lib/live";
-import { json, fail, guard, laneGone, readJson, doneBy, notText, withBody, longCardText } from "@/lib/api";
+import { json, fail, guard, laneGone, readJson, doneBy, notSwitch, notText, withBody, longCardText } from "@/lib/api";
 import { cardText } from "@/lib/sanitize";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -19,13 +19,14 @@ async function add(req: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const store = await getStore();
   const b = await readJson<{ note?: string; rework?: boolean; toColumnId?: string }>(req, { note: 1, rework: 1, toColumnId: 1 });
-  const wrong = notText(b, "note", "toColumnId"); if (wrong) return wrong;
+  const wrong = notText(b, "note", "toColumnId") ?? notSwitch("rework", b.rework); if (wrong) return wrong;
   const note = b.note ? cardText(b.note) : "";
   if (!note.trim()) return fail("note is required");
   const long = longCardText("The feedback", note); if (long) return long;
   const who = doneBy(req);
 
   if (b.rework && !b.toColumnId) return fail("toColumnId is required to request rework");
+  if (b.toColumnId && !b.rework) return fail("toColumnId goes with rework. Nothing was saved.");
   // The panel empties its field on success, so an answer that nothing was stored must not be one.
   const feedback = b.rework ? undefined : await store.addCardFeedback({ cardId: id, note, ...who });
   if (feedback === null) return fail("card not found", 404);

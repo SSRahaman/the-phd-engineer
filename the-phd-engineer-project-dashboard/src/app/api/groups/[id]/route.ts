@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { json, fail, guard, notText, readJson, withBody, tooLong } from "@/lib/api";
+import { json, fail, guard, notText, readJson, withBody, tooLong, wrongWas } from "@/lib/api";
 import { cleanText } from "@/lib/sanitize";
 import { isStaleDoc } from "@/lib/store/rows";
 import { MAX_GROUP_TEXT } from "@/lib/connections";
@@ -21,8 +21,8 @@ export const PATCH = (req: Request, ctx: Ctx) => withBody(() => edit(req, ctx));
 async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ name?: unknown; description?: unknown; was?: { description?: unknown } | null }>(req, { name: 1, description: 1, was: 1 });
-  const wrong = notText(b, "name", "description"); if (wrong) return wrong;
+  const b = await readJson<{ name?: unknown; description?: unknown; was?: { description?: string | null } | null }>(req, { name: 1, description: 1, was: 1 });
+  const wrong = notText(b, "name", "description") ?? wrongWas(b.was, "description"); if (wrong) return wrong;
   const patch: { name?: string; description?: string | null } = {};
   if (b.name !== undefined) {
     if (typeof b.name !== "string" || !b.name.trim()) return fail("name cannot be empty");
@@ -35,7 +35,7 @@ async function edit(req: Request, ctx: Ctx) {
   const long = tooLong("The name", patch.name, 200) ?? tooLong("The text", patch.description, MAX_GROUP_TEXT); if (long) return long;
   const was = b.was?.description;
   try {
-    const g = await (await getStore()).updateGroup(id, patch, typeof was === "string" ? { description: was } : undefined);
+    const g = await (await getStore()).updateGroup(id, patch, was != null ? { description: was } : undefined);
     return g ? json(g) : fail("group not found", 404);
   } catch (e) {
     if (isStaleDoc(e)) return fail("This text has changed. Keep your text and open the latest version.", 409);

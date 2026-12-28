@@ -725,12 +725,12 @@ export class RowStore implements DataStore {
     const r = await this.d.get("project_notes", nid);
     return r ? toNote(r) : null;
   }
-  async createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }) {
+  async createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean; pinned?: boolean }) {
     const ts = now();
     const row: Row = {
       id: input.id ?? id(), project_id: input.projectId, app_ref: trimOrNull(input.appRef), title: input.title, content: input.content,
       format: input.format === "doc" ? "doc" : "md", doc_json: input.doc ? JSON.stringify(input.doc) : null,
-      header: input.header ?? null, footer: input.footer ?? null, tags: JSON.stringify(input.tags ?? []), page_numbers: input.pageNumbers ? 1 : 0, pinned: 0, created_at: ts, updated_at: ts,
+      header: input.header ?? null, footer: input.footer ?? null, tags: JSON.stringify(input.tags ?? []), page_numbers: input.pageNumbers ? 1 : 0, pinned: input.pinned ? 1 : 0, created_at: ts, updated_at: ts,
     };
     await this.d.write([{ op: "insert", table: "project_notes", row }]);
     return toNote(row);
@@ -1538,6 +1538,10 @@ export class RowStore implements DataStore {
   }
   async listColumns(boardId: string) {
     return sortRows(await this.d.find("board_columns", { board_id: boardId }), ["position", "asc"]).map(toColumn);
+  }
+  async laneAt(cid: string) {
+    const lane = await this.d.get("board_columns", cid), board = lane && await this.d.get("boards", lane.board_id as string);
+    return board ? { boardId: board.id as string, projectId: str(board.project_id) } : null;
   }
   /*
     >>> RESTRICTION: no card history here. Firestore bills every row, and a board of 1,300 cards has

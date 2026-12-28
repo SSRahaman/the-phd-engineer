@@ -22,6 +22,7 @@ export async function textRoutes(store: DataStore): Promise<{ project: string; r
   const step = await store.addSopStep({ projectId: p.id, text: "Read first" });
   const page = await store.createDoc({ projectId: p.id, kind: "dev", title: "A page", content: "Words", appRef: null });
   const note = await store.createNote({ projectId: p.id, title: "A note", content: "Words", format: "md" });
+  const picture = await store.upsertAsset({ projectId: p.id, folder: "icons", name: "shop.png", key: "shop", contentType: "image/png", size: 1 });
   const folder = await store.createDriveFolder({ parentId: null, name: "Plans", color: null, addedBy: "you" });
   return { project: p.id, rows: [
     ["POST", "projects/[id]/memory", p.id, { content: "A fact" }, ["content", "author", "app"]],
@@ -36,7 +37,7 @@ export async function textRoutes(store: DataStore): Promise<{ project: string; r
     ["PATCH", "projects/[id]", p.id, { name: "Atlas" }, ["name", "rootPath", "description", "repoUrl", "forgeCredentialId", "githubUrl", "gitlabUrl", "homepage", "setupGuide", "aiPhilosophy", "uiPhilosophy", "brandColor", "frappeApp", "benchPath", "groupId", "groupRole", "groupAppRef"]],
     ["POST", "projects", "", { name: "New one" }, ["name", "rootPath", "repoUrl", "forgeCredentialId", "description", "benchPath", "frappeApp"]],
     ["POST", "projects/[id]/folders", p.id, { path: "plans" }, ["path"]],
-    ["POST", "projects/[id]/icons", p.id, { scope: "module", key: "shop", assetId: "a-picture" }, ["key", "assetId"]],
+    ["POST", "projects/[id]/icons", p.id, { scope: "module", key: "shop", assetId: picture.id }, ["key", "assetId"]],
     ["POST", "projects/[id]/logo", p.id, { assetId: null }, ["assetId"]],
     ["PATCH", "docs/[id]", page.id, { title: "A page" }, ["title", "content"]],
     ["PATCH", "sop/[id]", step.id, { text: "Read first" }, ["dirRef", "skillRef"]],

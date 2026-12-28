@@ -33,7 +33,7 @@ const answer = async (r: Response) => ({ status: r.status, error: ((await r.json
 const MOST: Record<string, number> = {
   "projects/[id]/memory content": 20_000, "projects/[id]/memory author": 80,
   "projects/[id]/log action": 20_000, "projects/[id]/log actor": 80, "projects/[id]/log sessionId": 120,
-  "projects/[id]/roadmap title": 300, "projects/[id]/roadmap detail": 20_000,
+  "projects/[id]/roadmap title": 300, "projects/[id]/roadmap detail": 100_000,
   "projects/[id]/sop dirRef": 1000, "projects/[id]/sop skillRef": 200, "sop/[id] dirRef": 1000, "sop/[id] skillRef": 200,
   "projects/[id]/docs title": 200, "projects/[id]/docs content": 100_000,
   "docs/[id] title": 200, "docs/[id] content": 100_000,
@@ -53,8 +53,8 @@ const MOST: Record<string, number> = {
   "drive/folder name": 160, "drive/[id] name": 160, "drive/doc name": 160 /* with its ".md" */, "drive/doc content": 500_000, "resources name": 80,
 };
 const NAMES = new Set(["app", "columnId", "boardId", "projectId", "lane", "toColumnId", "connectedId", "connectedApp", "forgeCredentialId", "frappeApp", "benchPath", "groupId", "groupAppRef", "brandColor", "assetId", "parentId", "id", "color", "vendor"]);
-/** Left out by the route with the body of the list: a card goes to its `columnId`, a note is no rework, and a document that is gone comes back as a new one. */
-const UNUSED = ["POST cards boardId", "POST cards projectId", "POST cards lane", "POST cards/[id]/feedback toColumnId", "POST drive/doc id"];
+/** Left out by the route with the body of the list: a document that is gone comes back as a new one. */
+const UNUSED = ["POST drive/doc id"];
 
 test("a text that is far too long is refused everywhere, and nothing of it is stored", async () => {
   const long = "q".repeat(600_000), taken: string[] = [];

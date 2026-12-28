@@ -72,7 +72,7 @@ async function save(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<{ before?: string; after?: string; beforeWas?: string; afterWas?: string; app?: string }>(req, { before: 1, after: 1, beforeWas: 1, afterWas: 1, app: 1 });
-  const wrong = notText(b, "before", "after", "app"); if (wrong) return wrong;
+  const wrong = notText(b, "before", "after", "beforeWas", "afterWas", "app"); if (wrong) return wrong;
   if (b.before === undefined && b.after === undefined) return fail("nothing to save — send `before` and/or `after`");
   const long = tooLong("The part before the request", b.before, 100_000) ?? tooLong("The part after the request", b.after, 100_000) ?? await wrongApp(id, b.app); if (long) return long;
   try {

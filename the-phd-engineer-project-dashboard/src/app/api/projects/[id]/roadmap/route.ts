@@ -1,6 +1,6 @@
 import { entriesOf, scopeOf, wrongApp } from "@/lib/appScope";
 import { getStore } from "@/lib/store";
-import { json, fail, guard, projectGone, notText, readJson, withBody, tooLong } from "@/lib/api";
+import { json, fail, guard, projectGone, notOneOf, notText, readJson, withBody, tooLong } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
 const STATUS = ["planned", "in_progress", "done"] as const;
@@ -21,9 +21,10 @@ async function add(req: Request, ctx: Ctx) {
   const b = await readJson<{ title?: string; detail?: string; status?: string; app?: string }>(req, { title: 1, detail: 1, status: 1, app: 1 });
   const wrong = notText(b, "title", "detail", "app"); if (wrong) return wrong;
   if (!b.title?.trim()) return fail("title is required");
-  const long = tooLong("The title", b.title, 300) ?? tooLong("The detail", b.detail, 20_000) ?? await wrongApp(id, b.app); if (long) return long;
+  // As much as a page of the documentation has: a whole plan is written here, and it had no limit before (#card1797).
+  const long = tooLong("The title", b.title, 300) ?? tooLong("The detail", b.detail, 100_000) ?? await wrongApp(id, b.app); if (long) return long;
   const status = (b.status || "planned") as typeof STATUS[number];
-  if (!STATUS.includes(status)) return fail("status must be planned, in_progress, or done");
+  const strange = notOneOf("status", status, STATUS); if (strange) return strange;
   const r = await (await getStore()).addRoadmapItem({ projectId: id, title: b.title, detail: b.detail ?? null, status, appRef: b.app ?? null });
   return json(r, 201);
 }
