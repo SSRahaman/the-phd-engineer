@@ -144,4 +144,6 @@ test("a page says Claude and You, never the word the server keeps for them", () 
 test("a long app name or tag breaks inside its card, as in every list", () => {
   const styles = readFileSync(path.join(root, "src/app/globals.css"), "utf8");
   for (const line of ["row-meta", "card-meta"]) assert.match(styles, new RegExp(`^\\.${line} \\{[^}]*overflow-wrap: anywhere`, "m"), line);
+  // On a phone a long name lay over the word Feedback in the history of a card (#card1676).
+  assert.match(styles, /^\.history-head \{[^}]*flex-wrap: wrap/m);
 });
