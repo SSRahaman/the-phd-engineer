@@ -1084,7 +1084,8 @@ export class RowStore implements DataStore {
     const far = new Map((farIds.length ? await this.d.find("projects", { id: farIds }, { omit: PROJECT_HEAVY }) : []).map((p) => [p.id as string, p]));
     return rows
       .map((r): AppConnectionView | null => {
-        const inboundRow = r.project_id !== projectId, c = toAppConnection(r, inboundRow);
+        // Two apps of one bench: for the second one, the first is the far end. It was told that it is connected to itself (#card1718).
+        const inboundRow = r.project_id !== projectId || (!!a && r.app_ref !== a), c = toAppConnection(r, inboundRow);
         const other = far.get(inboundRow ? c.projectId : c.connectedId);
         if (!other) return null;                    // the far end is gone — the connection means nothing
         // The folder to actually OPEN — resolved exactly as lib/connections.ts does it, so the

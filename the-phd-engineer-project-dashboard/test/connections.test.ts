@@ -163,3 +163,20 @@ test("the role beside a name is the role of that project, from whichever page th
   await ask("PATCH", "connections/[id]", at.id, { role: "app for customers", was: { role: "mobile app" } });
   assert.deepEqual(await both(), ["app for customers", "shop server", null]);
 });
+
+test("two apps of one bench that are linked are the far end for each other, and none is connected to itself (#card1718)", async () => {
+  const { bench } = await product("Depot");
+  await ask("POST", "projects/[id]/connections", bench.id, { app: "shop_api", connectedId: bench.id, connectedApp: "stock_app", role: "counts the stock" });
+  const from = async (app: string) => {
+    const { connections, connected } = await connectionsAt(bench.id, `?app=${app}&all=1`), far = connected!.filter((r) => r.name === "Depot bench") as unknown as { fromApp: string; app: string; path: string; role: string | null }[];
+    return { page: connections.map((c) => [(c as unknown as { otherRootPath: string }).otherRootPath, c.role, c.inbound]), claude: far.map((r) => [r.fromApp, r.app, r.path, r.role]) };
+  };
+  assert.deepEqual(await from("shop_api"), { page: [["/Depot/bench/apps/stock_app", "counts the stock", false]], claude: [["shop_api", "stock_app", "/Depot/bench/apps/stock_app", "counts the stock"]] });
+  assert.deepEqual(await from("stock_app"), { page: [["/Depot/bench/apps/shop_api", null, true]], claude: [["stock_app", "shop_api", "/Depot/bench/apps/shop_api", null]] }, "nobody has said yet what shop_api is to it");
+
+  // Its page writes the role of the other app, and that one keeps the role it has.
+  const [row] = (await connectionsAt(bench.id, "?app=stock_app")).connections;
+  await ask("PATCH", "connections/[id]", row.id, { role: "takes the orders", was: { role: "" }, inbound: row.inbound });
+  assert.deepEqual([(await from("stock_app")).claude[0][3], (await from("shop_api")).claude[0][3]], ["takes the orders", "counts the stock"]);
+  assert.equal((await connectionsAt(bench.id)).connections.length, 1, "the whole bench has the link once");
+});

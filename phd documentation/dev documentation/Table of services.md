@@ -92,6 +92,7 @@ Two ways connect projects: the group, which `phd link --all` makes for a whole p
 - The link of an app has one for each end: `role` is what the connected project is to the app, and `app_role` what the app is to that project. `toAppConnection` picks the one that belongs beside the name.
 - `POST /api/projects/ID/connections` takes both, as `role` and `appRole`. The form on Overview is filled in on the page of the connected project, so what is typed there is the role of the bench. It was stored as the role of the other one, and the bench read that its mobile app is the backend.
 - **A link from before release 5 has one role, and nobody can tell whose it is.** It is not changed: both ends show it, as before. When a person changes it at one end, the other end keeps what it showed.
+- **Two apps of one bench can be linked with each other.** The project is the same at both ends, so `listAppConnections` goes by the app that is asked about: for each of the two, the other one is the far end.
 - `phd_connect_app` says what the other project is to the app. The other project then shows no role for the app until a person writes one there.
 
 ## On a small screen
