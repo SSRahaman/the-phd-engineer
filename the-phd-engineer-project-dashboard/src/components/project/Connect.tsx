@@ -17,8 +17,8 @@ import { useEdit } from "../useDraft";
 /*
   What both connection panels share: one row, and the apps of a picked bench.
 
-  >>> A connection can be changed and ended from EITHER end. It is one row with one role and one note, and a relationship
-  you can see and cannot change is worse than one you cannot see.
+  >>> A connection of a single app can be changed and ended from EITHER end: a relationship you can see and cannot change is
+  worse than one you cannot see. Both ends have the same note, and each shows the role of the other one (#card1718).
 */
 
 /** What a person says about a connection. */
@@ -89,7 +89,7 @@ export function ConnectionRow({ id, role, note, projectId, onSaved, onStale, onR
     const sent = edit.read();
     if (!sent) { close(); return; }
     setBusy(true);
-    const reply = await send<ConnectionWords>("PATCH", `/api/connections/${id}`, { ...sent.value, was: sent.was });
+    const reply = await send<ConnectionWords>("PATCH", `/api/connections/${id}`, { ...sent.value, was: sent.was, inbound: far.inbound });
     setBusy(false);
     if (reply.data) {
       onSaved(reply.data);
@@ -108,7 +108,7 @@ export function ConnectionRow({ id, role, note, projectId, onSaved, onStale, onR
         {!editing ? shared : (
           <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); void save(); }}>
             {edit.changed && <OtherText what="this connection" onKeep={edit.keep} onUse={close}>{role && <p>{role}</p>}{shared}</OtherText>}
-            <Field label="Role"><input className="input" autoFocus={open} maxLength={80} value={edit.value.role} onChange={(e) => { const typed = e.target.value; setOpen(true); edit.type((now) => ({ ...now, role: typed })); }} /></Field>
+            <Field label="Role" hint={`What ${name} is. For example: backend, mobile app, cloud service.`}><input className="input" autoFocus={open} maxLength={80} value={edit.value.role} onChange={(e) => { const typed = e.target.value; setOpen(true); edit.type((now) => ({ ...now, role: typed })); }} /></Field>
             <Field label="What they share"><MarkdownEditor rows={3} projectId={projectId} value={edit.value.note} onChange={(typed) => { setOpen(true); edit.type((now) => ({ ...now, note: typed })); }} /></Field>
             <div className="cluster">
               <button type="submit" className="btn btn-primary" disabled={busy || edit.changed}>Save connection</button>

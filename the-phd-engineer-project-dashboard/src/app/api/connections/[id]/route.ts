@@ -9,11 +9,12 @@ type Ctx = { params: Promise<{ id: string }> };
 /**
  * Edit what a connection IS (role) or what the two share (note). Body: subset of { role, note, was }.
  * `was` holds the words the edit started from: 409, and nothing saved, when one is another by now (#card1673).
+ * `inbound`, as the list says it of the row: the edit is made on the page of the connected project, and the role is the app's.
  */
 export async function PATCH(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  const b = await readJson<{ role?: unknown; note?: unknown; was?: { role?: unknown; note?: unknown } | null }>(req);
+  const b = await readJson<{ role?: unknown; note?: unknown; inbound?: unknown; was?: { role?: unknown; note?: unknown } | null }>(req);
   const wrong = notText(b, "role", "note"); if (wrong) return wrong;
   const note = cleanText(b.note);
   if (note.length > MAX_APP_NOTE) return fail("That note is too long.", 413);
@@ -24,7 +25,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
     }, {
       ...(typeof b.was?.role === "string" ? { role: b.was.role } : {}),
       ...(typeof b.was?.note === "string" ? { note: b.was.note } : {}),
-    });
+    }, b.inbound === true);
     return c ? json(c) : fail("connection not found", 404);
   } catch (e) {
     if (isStaleDoc(e)) return fail("This connection has changed. Keep your text and open the latest version.", 409);

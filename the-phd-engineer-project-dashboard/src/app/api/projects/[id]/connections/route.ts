@@ -40,8 +40,9 @@ export async function POST(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const store = await getStore();
-  const b = await readJson<{ app?: string; connectedId?: string; connectedApp?: string; role?: string; note?: string }>(req);
-  const wrong = notText(b, "app", "connectedId", "connectedApp", "role", "note"); if (wrong) return wrong;
+  // `role` is what the other project is to this app, `appRole` what this app is to that one.
+  const b = await readJson<{ app?: string; connectedId?: string; connectedApp?: string; role?: string; appRole?: string; note?: string }>(req);
+  const wrong = notText(b, "app", "connectedId", "connectedApp", "role", "appRole", "note"); if (wrong) return wrong;
 
   const note = cleanText(b.note);
   if (note.length > MAX_APP_NOTE) return fail("That note is too long.", 413);
@@ -81,7 +82,7 @@ export async function POST(req: Request, ctx: Ctx) {
   try {
     const c = await store.addAppConnection({
       projectId: id, appRef: b.app.trim().slice(0, 80), connectedId: b.connectedId,
-      connectedApp: farApp, role: b.role?.trim().slice(0, 80) || null,
+      connectedApp: farApp, role: b.role?.trim().slice(0, 80) || null, appRole: b.appRole?.trim().slice(0, 80) || null,
       note: note || null,
     });
     return json(c, 201);

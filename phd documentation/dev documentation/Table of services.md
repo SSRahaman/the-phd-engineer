@@ -62,7 +62,7 @@ Below the table of a group stands one text for all its projects (`GroupText.tsx`
 
 - **It is the `description` of the group.** `PATCH /api/groups/ID` takes `{ description, was: { description } }`. `was` is the text that the edit began from: when it is another one by now, the answer is 409 and nothing is saved ([Drafts](Drafts.md)). More than 40,000 characters are 413 and never cut, in `POST /api/groups` too. A caller without `was`, such as an older open tab, saves as before.
 - **The form that connects a project adds one line** (`addToText` in `ConnectionsPanel.tsx`). It reads the text first, and again when somebody saved it in that moment. It took the text that the page had loaded, so a tab from yesterday wrote over everything since.
-- **A single app of a bench has a role and a note of its own**, in its row (`ConnectionRow` in `project/Connect.tsx`), and either end can change them. `PATCH /api/connections/ID` takes `{ role, note, was: { role, note } }` in the same way. A note has at most 4,000 characters. A longer one is refused when it is made as when it is changed, so Claude hears of it (`phd_connect_app`).
+- **A single app of a bench has roles and a note of its own**, in its row (`ConnectionRow` in `project/Connect.tsx`), and either end can change them. `PATCH /api/connections/ID` takes `{ role, note, was: { role, note } }` in the same way, and `inbound: true` from the page of the connected project ([Whose role it is](#whose-role-it-is)). A note has at most 4,000 characters. A longer one is refused when it is made as when it is changed, so Claude hears of it (`phd_connect_app`).
 - **Claude is told the text once** (`shared` in `src/lib/connections.ts`). It stood beside each project and was cut there, so with six services Claude read its first words six times and its end never.
 
 | Where Claude reads it | How much |
@@ -84,6 +84,16 @@ Two ways connect projects: the group, which `phd link --all` makes for a whole p
 - The answer keeps `frappe` and `connections`, which an older session and an older open tab read.
 - **Code → Frappe** is about one app. It lists the projects of the group when the group names this app (`groupAppRef`), or when the bench has no other app of its own. Else it says that they are on **Overview**. There is no **Disconnect** beside them: that takes a whole project out of the product, and has one place, on **Overview**.
 
+### Whose role it is
+
+> The role beside a name is the role of **that** project, on every page and for Claude.
+
+- In a group, each project has its own (`group_role`).
+- The link of an app has one for each end: `role` is what the connected project is to the app, and `app_role` what the app is to that project. `toAppConnection` picks the one that belongs beside the name.
+- `POST /api/projects/ID/connections` takes both, as `role` and `appRole`. The form on Overview is filled in on the page of the connected project, so what is typed there is the role of the bench. It was stored as the role of the other one, and the bench read that its mobile app is the backend.
+- **A link from before release 5 has one role, and nobody can tell whose it is.** It is not changed: both ends show it, as before. When a person changes it at one end, the other end keeps what it showed.
+- `phd_connect_app` says what the other project is to the app. The other project then shows no role for the app until a person writes one there.
+
 ## On a small screen
 
 The table turns into one block for each service when it has less than 860px. It goes by its own width and not by that of the window, because the sidebar takes 240px, 64px or nothing. It does not scroll inside itself, as other tables do: the list of accounts opens in it and would be cut off.
@@ -94,5 +104,5 @@ An address and a folder break behind a slash (`Place`). The columns may break an
 
 - `test/appAccounts.test.ts` tries the ways around the rules: a report with another address, another app's name, a computer without the app, a member, a key, a guest, an account of another server, a deleted account, a project from before.
 - `test/services.test.ts` holds what the rows say, `test/pageReads.test.ts` what they read.
-- `test/staleSaves.test.ts` saves the text and a note from an older page, `test/connections.test.ts` holds what Claude is told of them, and who is connected.
+- `test/staleSaves.test.ts` saves the text and a note from an older page, `test/connections.test.ts` holds what Claude is told of them, who is connected, and the roles at both ends.
 - `test/storeSuite.ts` saves, changes and deletes accounts of apps on all databases, also while the release before saves the same project. `test/backupRestore.test.ts` takes them through a backup.

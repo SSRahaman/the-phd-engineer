@@ -140,7 +140,7 @@ export function AppConnectionsPanel({ projectId, app, only }: { projectId: strin
                   : <MultiSelect values={form.apps} onChange={(apps) => setForm({ ...form, apps })} noun="apps" placeholder="Choose apps" ariaLabel={`Apps of ${picked?.name ?? "the bench"}`} options={offered.map((a) => ({ value: a, label: a }))} />}
               </Field>
             )}
-            <Field label="Its role" hint="Optional. For example: cloud service, mobile app, shared backend.">
+            <Field label="Its role" hint="Optional. What the project you choose is to this app. For example: cloud service, mobile app, shared backend.">
               <input className="input" maxLength={80} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} />
             </Field>
             <Field label="What they share" hint="Optional. Claude reads this before changing anything that crosses the boundary.">

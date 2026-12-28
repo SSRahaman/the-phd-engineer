@@ -123,3 +123,27 @@ test("a phone app that `phd link --all` connected is there for the app of the be
   await store.updateProject(alone.id, { groupId: group.id });
   assert.deepEqual(Object.keys(await connectionsAt(alone.id)), ["frappe", "connections"], "Overview has the group in its table, and does not pay for it twice");
 });
+
+test("the role beside a name is the role of that project, from whichever page the two were connected (#card1718)", async () => {
+  const { agentBriefing } = await import("../src/lib/agentBriefing");
+  const { bench, phone } = await product("Market");
+  /** On the page of the app, then on the page of the phone app, which lists both links. */
+  const both = async (app = "shop_api") => [...(await connectionsAt(bench.id, `?app=${app}`)).connections, ...(await connectionsAt(phone.id)).connections].map((c) => c.role);
+  // From the page of the phone app: the person says what the bench is.
+  await ask("POST", "projects/[id]/connections", bench.id, { app: "shop_api", connectedId: phone.id, role: "mobile app", appRole: "backend" });
+  assert.deepEqual(await both(), ["mobile app", "backend"]);
+  const line = async (id: string, name: string) => (await agentBriefing(id))!.text.split("\n").find((l) => l.startsWith(`- ${name} (`));
+  assert.match((await line(bench.id, "Market phone"))!, / — mobile app$/);
+  assert.match((await line(phone.id, "Market bench"))!, / — backend$/);
+
+  // Claude, or the page of the bench, says what the phone app is. Nobody has said what the bench is to it.
+  await ask("POST", "projects/[id]/connections", bench.id, { app: "stock_app", connectedId: phone.id, role: "scanner" });
+  assert.deepEqual(await both("stock_app"), ["scanner", "backend", null]);
+
+  // Either page changes the role that it shows, and never the other one.
+  const row = async (id: string) => (await connectionsAt(id)).connections[0], at = await row(phone.id);
+  const saved = await ask<{ role: string; note: string }>("PATCH", "connections/[id]", at.id, { role: "shop server", note: "orders", was: { role: "backend", note: "" }, inbound: true });
+  assert.deepEqual([saved.role, saved.note, await both()], ["shop server", "orders", ["mobile app", "shop server", null]]);
+  await ask("PATCH", "connections/[id]", at.id, { role: "app for customers", was: { role: "mobile app" } });
+  assert.deepEqual(await both(), ["app for customers", "shop server", null]);
+});

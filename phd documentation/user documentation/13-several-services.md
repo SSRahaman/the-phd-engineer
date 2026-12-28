@@ -277,7 +277,7 @@ If somebody else changed the text while you wrote, the page keeps both. Look at 
 
 With **Connect a project** you connect one more project by hand. What you write there under **What they share** becomes one more line of this text.
 
-**An app of a Frappe bench** can be connected alone. It then stands under **Single apps of a bench**, or under **Code → Frappe** in the project of the bench. It has a role and a text of its own. To change them, choose the pencil beside it, then **Save connection**.
+**An app of a Frappe bench** can be connected alone. It then stands under **Single apps of a bench**, or under **Code → Frappe** in the project of the bench. The role beside a project says what that project is, and what they share is a text of its own. To change them, choose the pencil beside it, then **Save connection**.
 
 In the project of a bench, **Code → Frappe** also shows the other projects of the product, under **Connected through My product**. You connect and disconnect those under **Overview → Connected projects**.
 

@@ -761,6 +761,22 @@ export function storeSuite(h: StoreHarness): void {
     assert.deepEqual([await store.updateGroup("gone", { description: "x" }, { description: "" }), await store.updateAppConnection("gone", { note: "x" }, { note: "" })], [null, null]);
   });
 
+  t("a connection has a role for each end, and one from before that shows its only role at both until a person changes it at one (#card1718)", async (store) => {
+    for (const [inbound, want] of [[true, ["backend", "server"]], [false, ["server", "backend"]]] as const) {
+      const [bench, phone] = [await store.createProject({ name: `Bench ${inbound}`, slug: `bench-${inbound}` }), await store.createProject({ name: `Phone ${inbound}`, slug: `phone-${inbound}` })];
+      const both = async () => (await Promise.all([store.listAppConnections(bench.id), store.listAppConnections(phone.id)])).map((all) => all[0].role);
+      const now = new Date().toISOString(), id = `old-${inbound}`;
+      await store.rawWrite("app_connections", [{ id, project_id: bench.id, app_ref: "shop", connected_id: phone.id, connected_app: "", role: "backend", note: null, created_at: now, updated_at: now }]);
+      assert.deepEqual(await both(), ["backend", "backend"], "nobody knows whose role it was");
+      await assert.rejects(store.updateAppConnection(id, { role: "server" }, { role: "website" }, inbound), StaleDoc);
+      for (let i = 0; i < 2; i++) await store.updateAppConnection(id, { role: "server" }, { role: "backend" }, inbound);   // the answer to the first one was lost
+      assert.deepEqual(await both(), want, "the other end keeps what it showed");
+      await assert.rejects(store.updateAppConnection(id, { role: "late" }, { role: "backend" }, inbound), StaleDoc);
+      await store.updateAppConnection(id, { role: null }, { role: "backend" }, !inbound);
+      assert.deepEqual(await both(), want.map((r) => (r === "backend" ? null : r)), "no role is no reason to show the other one");
+    }
+  });
+
   t("under a key that cannot be, a read finds nothing and a write is refused (#card1675)", async (store, driver) => {
     const { id } = await store.createProject({ name: "Atlas", slug: "atlas" }), strange = ["", "a/b", ".", "..", "__x__", "x".repeat(1_600)];
     for (const key of strange) {
