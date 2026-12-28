@@ -257,7 +257,9 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     const forPerson = async () => {
       const [o, l] = await Promise.all([open, later].map(inTime));
       // the day is taken when it is said: a folder that comes at noon is named at the next start
-      return [line, ...(o || []).filter(Boolean).map((p) => `PhD Engineer: ${p.what}. Run phd link --all in ${printable(p.bench)}. It says what to do.`), l && claimSlot(l.projectId, "newAt", OPEN_GAP_MS, env) && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
+      // >>> RULE: where the day cannot be written down, as on a full disk, this line is lost and never the brief.
+      const says = l && await (async () => claimSlot(l.projectId, "newAt", OPEN_GAP_MS, env))().catch((e) => debug("note:", e?.message));
+      return [line, ...(o || []).filter(Boolean).map((p) => `PhD Engineer: ${p.what}. Run phd link --all in ${printable(p.bench)}. It says what to do.`), says && `PhD Engineer: ${l.what}. ${linkNew(l)}.`].filter(Boolean).join(" ");
     };
     const text = typeof brief?.text === "string" ? brief.text.trim() : "";
     if (!text) return context(event, "", await forPerson());

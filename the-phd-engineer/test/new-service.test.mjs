@@ -4,7 +4,7 @@
  */
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLI_PATH } from "../lib/paths.mjs";
 import { installHooks } from "../lib/settings.mjs";
@@ -180,6 +180,18 @@ test("a slow Git costs the line, never the brief, and it is said at the next sta
   mkdirSync(bin);
   writeFileSync(path.join(bin, "git"), `#!/bin/sh\ncase "$*" in *git-common-dir*) sleep 3;; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
   assert.deepEqual({ ...await start(at(), { PATH: `${bin}${path.delimiter}${process.env.PATH}`, PHD_HOOK_BUDGET_MS: "1500" }), ms: 0 }, { line: "", text, ms: 0 });
+  assert.match((await start(at())).line, /admin panel is new/);
+});
+
+test("where phd cannot write, as on a full disk, a new service costs the line and never the brief", { skip: process.platform === "win32" || process.getuid() === 0 }, async () => {
+  const pc = await product(), { at, start } = pc, { configDir } = pc.box;
+  const { text } = await start(at());
+  const panel = pc.service("admin panel");
+  chmodSync(configDir, 0o500);
+  try {
+    assert.deepEqual({ ...await start(at()), ms: 0 }, { line: "", text, ms: 0 });
+    assert.match((await start(panel)).text, /no project of its own yet/, "and Claude hears all the same where its cards go");
+  } finally { chmodSync(configDir, 0o700); }
   assert.match((await start(at())).line, /admin panel is new/);
 });
 
