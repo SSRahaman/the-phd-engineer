@@ -175,8 +175,9 @@ phd documentation/
 
    The dashboard shows the same folders and writes `sales_app` as **Sales app**. Pages follow their file names, so start a name with `01-`, `02-` to set the order. `README.md` always comes first in its folder.
 5. Run `phd docs sync` in the linked Git folder. Terminal says **Synced** and how many files were uploaded.
-6. Open **Knowledge → Docs**. Check the page under **For developers**, then the one under **For users**. **Refresh status** shows the latest report of each computer.
-7. Open the same project on another linked computer. The new pages arrive when you start Claude Code there. Use `phd docs pull` to get them at once.
+6. Look for **Not sent to the dashboard** below it. Each line names a file that stays on your computer, and why. A page needs a name that ends in `.md`, a picture belongs in **screen shots**, and a name cannot have `?` or `:`. Rename or move the file, then run the command again.
+7. Open **Knowledge → Docs**. Check the page under **For developers**, then the one under **For users**. **Refresh status** shows the latest report of each computer.
+8. Open the same project on another linked computer. The new pages arrive when you start Claude Code there. Use `phd docs pull` to get them at once.
 
 Use Markdown text and PNG, JPEG, GIF or WebP screenshots. Keep each page under 100,000 characters and each picture under 5.5 MB. A larger file is left out and named, and the others still sync. Remove sensitive details from pictures first.
 

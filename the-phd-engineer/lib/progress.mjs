@@ -70,7 +70,7 @@ export function syncProgress(out = process.stderr, now = Date.now) {
     ask: () => show("Asking the dashboard what it has…", true),
     read: ({ files }) => show(`Reading phd documentation on this computer…  ${plural(files, "file")}`),
     plan({ files, others, same, send, sendBytes, take, remove }) {
-      done(`Read ${plural(files, "file")} on this computer${others ? dim(`  (${plural(others, "file")} of another kind left out)`) : ""}`);
+      done(`Read ${plural(files, "file")} on this computer${others ? dim(`  (${plural(others, "file")} left out)`) : ""}`);
       const todo = [send && `${plural(send, "file")} to send (${bytes(sendBytes)})`, take && `${plural(take, "change")} to download`, remove && `${plural(remove, "page")} to remove from the dashboard`].filter(Boolean);
       done(`Compared: ${[`${plural(same, "file")} already the same`, ...todo].join(", ")}`);
       since = now();

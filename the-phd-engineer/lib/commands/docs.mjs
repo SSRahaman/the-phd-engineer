@@ -117,6 +117,16 @@ function sayIssues(issues) {
   }
 }
 
+const FEW = 5;
+/** The files that no sync ever sends. >>> WHY only a few, for a script too: nobody has to decide about them, and an exported site is thousands. */
+function sayLeftOut(files) {
+  if (!files.length) return;
+  say(`\n  ${b("Not sent to the dashboard")} (${files.length})`);
+  for (const {path,why} of files.slice(0,FEW)) say(`    ${printable(path)} — ${why}`);
+  if (files.length > FEW) say(dim(`    and ${files.length - FEW} more`));
+  say("    Rename or move a file to send it.");
+}
+
 /** Devices in the dashboard says whether background sync is on. Without an answer the next session tells it. → why it was refused */
 async function tellDevices(ctx) {
   const cfg = loadConfig(ctx);
@@ -166,6 +176,7 @@ export async function docs(argv,ctx) {
   if (result.backup) say("Previous copies saved in " + printable(result.backup));
   const {send,take} = result.waiting;
   if (send || take) say([send && `${plural(send,"file")} to send`, take && `${plural(take,"change")} to download`].filter(Boolean).join(" · ") + " · run phd context sync");
+  sayLeftOut(result.leftOut);
   sayIssues(result.issues);
   if (result.issues.length) throw new Fail(`${plural(result.issues.length,"file")} ${result.issues.length === 1 ? "needs" : "need"} a decision. The lines above say what to do. Everything else is done.`);
 }

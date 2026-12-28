@@ -64,12 +64,23 @@ export function removeEmptyDocs(root, {look = false} = {}) {
   return gone.size > 0;
 }
 
+const ODD = /[\\:<>"|?*\x00-\x1f\x7f]/u;
 function allowed(p) {
-  if (typeof p !== "string" || p.length > 512 || p !== p.normalize("NFC") || /[\\:<>"|?*\x00-\x1f\x7f]/u.test(p)) return false;
+  if (typeof p !== "string" || p.length > 512 || p !== p.normalize("NFC") || ODD.test(p)) return false;
   const parts = p.split("/");
   if (parts.length < 2 || parts.length > 16 || parts.some(s => !s || s.startsWith(".") || /[. ]$/.test(s) || s.toLowerCase() === "node_modules")) return false;
   if (parts[0] !== folders[0] && parts[0] !== folders[1]) return false;
   return p.startsWith(folders[2] + "/") ? /\.(png|jpe?g|gif|webp)$/i.test(p) : /\.md$/i.test(p);
+}
+
+/** Why `allowed` says no to a file of this folder, in words for the person whose file it is. */
+function whyNotSent(p) {
+  const parts = p.split("/"), odd = ODD.exec(p)?.[0];
+  if (odd) return printable(odd) ? `a name cannot have ${odd}${odd === ":" ? " (Finder shows it as /)" : ""}` : "its name has a sign that is not shown";
+  if (parts.some(s => /[. ]$/.test(s))) return "a name cannot end with a dot or a space";
+  if (p.length > 512 || parts.length > 16) return "its path is longer than 512 characters or 16 folders";
+  if (p.startsWith(folders[2] + "/")) return "only pictures are sent from screen shots: .png, .jpg, .gif or .webp";
+  return /\.(png|jpe?g|gif|webp)$/i.test(p) ? `a picture belongs in ${folders[2]}` : "a page needs a name that ends in .md";
 }
 
 function target(base, relative, create = false) {
@@ -94,11 +105,11 @@ function read(file) {
   } finally { fs.closeSync(fd); }
 }
 
-/** Every file that syncs, and beside it what does not: `large` by name with its size, `others` counted.
- * >>> WHY a large file is set aside and does not stop the scan: one picture must not keep every page here. */
+/** Every file that syncs, and beside it what does not: `large` by name with its size, `leftOut` with the reason, `{path,why}`.
+ * >>> WHY a large file is set aside and does not stop the scan: one picture must not keep every page here.
+ * >>> RULE (#card1797): a file that is never sent is in `leftOut`. Its owner believes that it is in the dashboard. */
 function scan(base, onFile = () => {}) {
-  const files = new Map(), large = new Map(), names = new Set();
-  let others = 0;
+  const files = new Map(), large = new Map(), names = new Set(), leftOut = [];
   function visit(rel) {
     const dir = folder(path.join(base,rel),false);
     for (const ent of fs.readdirSync(dir,{withFileTypes:true})) {
@@ -107,7 +118,7 @@ function scan(base, onFile = () => {}) {
       if (ent.isSymbolicLink()) throw new Error("Remove the symbolic link at " + raw);
       if (ent.isDirectory()) { visit(raw); continue; }
       const p = raw.normalize("NFC");
-      if (!allowed(p)) { others++; continue; }
+      if (!allowed(p)) { leftOut.push({path:p,why:whyNotSent(p)}); continue; }
       if (names.has(p.toLowerCase()) || !ent.isFile() || (!stat(path.join(base,p)) && p !== raw))
         throw new Error("Check for duplicate or incompatible filenames at " + raw);
       const file = target(base,p), full = stat(file).size;
@@ -119,7 +130,14 @@ function scan(base, onFile = () => {}) {
     }
   }
   visit(folders[0]); visit(folders[1]);
-  return { files, large, others };
+  // What lies beside the two folders is not looked into. A disk that takes "User documentation" for the same name has it once.
+  const beside = fs.readdirSync(base,{withFileTypes:true}), there = new Set(beside.map(ent => ent.name));
+  for (const ent of beside) {
+    const same = ent.name.toLowerCase();
+    if (ent.name.startsWith(".") || folders.includes(ent.name) || (folders.includes(same) && !there.has(same))) continue;
+    leftOut.push({path:ent.name.normalize("NFC") + (ent.isDirectory() ? "/" : ""),why:`only ${folders[0]} and ${folders[1]} are sent`});
+  }
+  return { files, large, leftOut:leftOut.sort((a,b) => a.path < b.path ? -1 : 1) };
 }
 
 function cloudFiles(summary) {
@@ -348,7 +366,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
       heard = Date.now();
       return found;
     };
-    let {files:local,large,others} = readFolder();
+    let {files:local,large,leftOut} = readFolder();
     const oldFingerprint = state.fingerprint;
 
     const found = compare({local,large,remote,known:state.files,remove,accept});
@@ -362,7 +380,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
     const jobs = [...take,...send], ofBytes = send.reduce((n,j) => n + (j.here?.size ?? 0),0);
     of = jobs.length;
     open = new Set(jobs.map(j => j.p));
-    onProgress({step:"plan",files:local.size + large.size,others,same:found.same.filter(f => f.there).length,
+    onProgress({step:"plan",files:local.size + large.size,others:leftOut.length,same:found.same.filter(f => f.there).length,
       send:send.filter(j => j.here).length,sendBytes:ofBytes,take:take.length,remove:send.filter(j => !j.here).length});
 
     const download = async (there,o) => {
@@ -453,7 +471,7 @@ export async function syncDocs({api,cfg,env,root,projectId,mode="sync",remove=fa
       status:issues.length ? "Review needed" : equal ? "Synced" : "Pending",
       detail:issues.map(i => i.text).join(" · ").slice(0,500)});
     await ask(o => api.post(url,report,o));
-    return {...report,contextPath,cloudAt:summary.latest,uploaded,downloaded,removed,issues,backup:stat(backup) ? backup : null,
+    return {...report,contextPath,cloudAt:summary.latest,uploaded,downloaded,removed,issues,leftOut,backup:stat(backup) ? backup : null,
       waiting:{send:found.send.length - send.length,take:found.take.length - take.length}};
   } catch (e) {
     if (passing(e)) throw lost(e,{of,open,uploaded,downloaded,removed});      // nobody is there to be told
