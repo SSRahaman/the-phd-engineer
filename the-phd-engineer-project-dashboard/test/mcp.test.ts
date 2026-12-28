@@ -173,6 +173,10 @@ test("the real tools: each has a short plain title, and the ones that replace, r
   for (const t of tools.filter((x) => x.scope === "read")) assert.deepEqual(Object.keys(toolAnnotations(t)).sort(), ["openWorldHint", "readOnlyHint", "title"], t.name);
 });
 
+test("Claude hears that a pull request from a git worktree needs its branch: the reports name the one of the repository's own folder (#card1674)", () => {
+  assert.match(buildTools({ origin: ORIGIN, headers: {} }).find((t) => t.name === "phd_git_create_pr")?.description ?? "", /In a git worktree always give `head`/);
+});
+
 test("every tool is well formed: unique name, a description, an object schema whose required fields exist", () => {
   const tools = buildTools({ origin: ORIGIN, headers: {} });
   assert.ok(tools.length >= 55, `only ${tools.length} tools`);

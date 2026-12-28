@@ -162,9 +162,9 @@ function typed(prompt) {
  * For Claude, at the start in a second working copy of the folder that stands for the project (`placeOf`). "" in one of an app: the pages
  * of a bench are in the bench. NEVER rejects: it runs beside the brief, un-awaited.
  */
-async function worktreeNote(cwd, place) {
+async function worktreeNote(cwd, placed) {
   try {
-    const own = await ownFolder(cwd);
+    const [own, place] = await Promise.all([ownFolder(cwd), placed]);
     return own && sameFolder(own, place) ? `This folder is a second working copy (git worktree) of ${printable(place)}: pages written here reach the dashboard after the merge.` : "";
   } catch (e) { debug("worktree:", e?.message); return ""; }
 }
@@ -219,7 +219,12 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     const line = endUnaskedSync(env, cfg) ? SWITCHED_OFF.join(" ") : "";
     startReceiver(env, cfg);                              // only where a person switched background sync on
     const { app, bench } = await benchScope(root, cwd);
-    const state = readState(env), place = await placeOf({ cfg, env, root, projectId });
+    const inTime = (promise) => within(Promise.resolve(promise).catch((e) => debug("note:", e?.message)), deadline - Date.now());
+    // >>> RULE: the brief is asked for before anything that waits for Git, and what Git says gets the time that is left. Git can be slow, and
+    // waiting for it once cost the whole brief (#card1612). Without its answer the worker looks for the place itself.
+    const asked = api.get("/api/agent/briefing", { query: { project: projectId, app, session: sessionId, event: START_EVENT[input?.source] ?? "start" } });
+    asked.catch(() => {});      // looked at below
+    const state = readState(env), placed = placeOf({ cfg, env, root, projectId }), inWorktree = worktreeNote(cwd, placed), place = await inTime(placed) || root;
     // housekeeping that must not cost the hook anything: make sure the dashboard knows this device and this checkout
     const unknown = !isRegistered(state, cfg, env) || state.links?.[place]?.projectId !== projectId || !state.links[place].posted;
     if (unknown) detach({ ...job, kind: "start" }, env);      // that worker looks at the skills as well, once the device exists
@@ -230,10 +235,8 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     // model is waiting for. A slow or failing answer costs at most SKILLS_GRACE_MS, then it is dropped
     // (the next session start asks again).
     const skills = !unknown && cfg.skillsAuto ? skillsBehind(api, cfg, env, root, state) : null;
-    const inTime = (promise) => within(Promise.resolve(promise).catch((e) => debug("note:", e?.message)), deadline - Date.now());
-    const inWorktree = worktreeNote(cwd, place);
     let brief;
-    try { brief = await api.get("/api/agent/briefing", { query: { project: projectId, app, session: sessionId, event: START_EVENT[input?.source] ?? "start" } }); }
+    try { brief = await asked; }
     catch (e) {
       debug("brief:", e?.message);
       if (look && passing(e) && !e.neverLeft) detach({ ...job, kind: "docs" }, env);      // it may only be waking up, and a worker can wait
@@ -252,7 +255,6 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (!text) return context(event, "", await forPerson());
     // >>> The notes are about THIS disk, so the dashboard cannot send them.
     // The one about memory points at the rule in the brief, so without that rule (an older dashboard, a project not marked Frappe) it is not sent.
-    // >>> RULE: they get the time that is left. Git can be slow, and waiting for it once cost the whole brief (#card1612).
     const notes = (await Promise.all([
       inWorktree,
       accountNote({ api, env, root: app ? bench : root, app, projectId, project: brief.project }),

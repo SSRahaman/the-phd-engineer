@@ -64,7 +64,7 @@ async function appVersion(appDir, name) {
  * that names the folder, and a worktree keeps `config` in the main repository (`commondir`).
  * → `{ own, shared }`: `HEAD` is in `own`, `config` in `shared`.
  */
-async function gitDirs(appDir) {
+export async function gitDirs(appDir) {
   const at = path.join(appDir, ".git");
   let own = at;
   try { const m = /^gitdir:\s*(.+)$/m.exec(await readFile(at, "utf8")); if (m) own = path.resolve(appDir, m[1].trim()); } catch { /* a folder, or not a repository */ }

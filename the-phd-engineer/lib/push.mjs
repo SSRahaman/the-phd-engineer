@@ -17,7 +17,8 @@ import { fewAtATime, reportedLogin } from "./gitAccount.mjs";
 import { buildProjectIndex } from "./index/build.mjs";
 import { benchContext, isAppName, isCoreApp, loneApp, scanBench } from "./index/frappe.mjs";
 import { cacheDir } from "./paths.mjs";
-import { findLink, LINK_FILE } from "./project.mjs";
+import { Fail, printable } from "./log.mjs";
+import { findLink, LINK_FILE, placeOf } from "./project.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
 const who = (cfg) => ({ deviceId: cfg.deviceId, deviceName: cfg.deviceName });
@@ -154,6 +155,10 @@ export async function pushAppApis({ api, cfg, env = process.env, root, projectId
  * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests), and what its Frappe apps offer.
  */
 export async function pushIndex({ api, cfg, env = process.env, root, projectId, app = null, onPhase = () => {}, timeoutMs = 120_000 }) {
+  // >>> RULE (#card1674): the code of a branch that nobody merged is not that of the project. `SKILL.md` tells Claude to run `phd index` after
+  // new folders, so it is refused here for the command and for Claude's tool, as `phd docs sync` is.
+  const place = await placeOf({ cfg, env, root, projectId });
+  if (place !== root) throw new Fail(`This is a second working copy (git worktree) of ${printable(place)}, and the code index of the project comes from there. Merge this branch, then run phd index there.`);
   const id = encodeURIComponent(projectId), sent = [];
   const facet = await scanBench(root);
   if (facet) {
