@@ -125,7 +125,7 @@ export function RichEditor({ value, onChange, placeholder, projectId, autoFocus 
     for (const f of files.filter((x) => x.type.startsWith("image/"))) {
       const r = await uploadImage(f, { projectId, via });
       if ("error" in r) { toast(r.error, "error"); continue; }
-      if (!ed || ed.isDestroyed) return;
+      if (!ed || ed.isDestroyed) { toast("The upload finished after you left this page. Insert the image again.", "warning"); return; }
       ed.chain().focus().setImage({ src: r.url, alt: f.name }).run();
     }
     setUploads((n) => n - 1);

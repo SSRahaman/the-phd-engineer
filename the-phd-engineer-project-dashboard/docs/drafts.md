@@ -7,6 +7,7 @@ What a person types stays in their browser from the first key until the server h
 - **Kept with every key**, under `phd:draft:PERSON:THING` in the browser’s `localStorage`, with the time. Nothing is sent. Two tabs of one browser see the same words.
 - **Shown again.** The field opens with the words and the line **Not saved yet.** Its second button says **Discard** instead of **Cancel**. While words are typed for the first time there is no line.
 - **Typed on while a save is under way.** The answer settles only the words that were sent. What was typed since stays and goes on from the text the server has now.
+- **The reason stays.** A note saves itself, and somebody who types on does not see a message that is gone after eight seconds. So the server’s sentence stands above the title until the note is saved: *The note was not saved. The page "Costs" in the tab "Plan" is too long: 200,194 characters, and 200,000 is the most.*
 - **Somebody saved another text meanwhile.** An edit remembers what it began with and sends that along. The server then answers 409 and saves nothing. The person sees both texts and chooses: **Keep my text** or **Use the other text**. The same words sent again are no conflict: the answer to the first save was lost.
 - **A new page or note is made once.** Its id is chosen in the browser with the first word (`Edit.id`), and every save names it. When an answer is late or lost and the person saves again, the server answers with the page that is there. With other words by then it answers 409, and the person chooses as above. Before, there were two pages (#card1574).
 - **A browser that cannot keep them** (storage full or forbidden): the typing goes on, the words stay on the page, the line says so, and the browser asks before the page is left.
@@ -31,7 +32,7 @@ What a person types stays in their browser from the first key until the server h
 | What the projects of a group share, the role and note of a connected app | `group/ID/text`, `connection/ID` |
 | The request of the prompt | the address it is saved at |
 
-On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search boxes, one line in a small form (a new project, a folder, a pull request, an abbreviation, the note of a skill upload) and passwords.
+On a Frappe bench the name of a new thing ends with `?APP`. Not kept: search boxes, one line in a small form (a new project, a folder, a pull request, an abbreviation, the note of a skill upload) and passwords. Such a line stays in its field until the server has it, also after a refusal or a lost connection (`PromptButton`, `TagField`, the names in the Drive and of a lane, the forms that connect projects, #card1796). A reload loses it.
 
 ## Add it to a field
 
@@ -59,4 +60,4 @@ Use the hooks in `src/components/useDraft.ts`, never `localStorage` itself:
 
 ## Tests
 
-`test/drafts.test.ts` holds the store and the hooks, `test/promptDraftPage.test.ts` the request in the browser, `test/promptDraft.test.ts` its route, `test/staleSaves.test.ts` and `test/notes.test.ts` the refusals. By hand, for a field you add: type, close the editor in every way there is, reload, and open it again. Switch the network off in the browser’s tools and save. Type on while a slow save is under way. Change the text on another computer before you save. Sign in as somebody else.
+`test/drafts.test.ts` holds the store and the hooks, `test/promptDraftPage.test.ts` the request in the browser, `test/promptDraft.test.ts` its route, `test/staleSaves.test.ts` and `test/notes.test.ts` the refusals, `test/keptForms.test.ts` the small forms. By hand, for a field you add: type, close the editor in every way there is, reload, and open it again. Switch the network off in the browser’s tools and save. Type on while a slow save is under way. Change the text on another computer before you save. Sign in as somebody else.

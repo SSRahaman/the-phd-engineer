@@ -104,7 +104,7 @@ export function SharedReader({ id }: { id: string }) {
         </div>}
         {item.type === "docs" && <SharedDocs item={item} id={id} shownRef={shown} />}
         {item.type === "project" && <>
-          {item.description && <p>{item.description}</p>}
+          {item.description && <MarkdownViewer value={item.description} rich restricted="shared" title={item.title} />}
           {item.boards.map((board,i) => <section key={i} className="panel stack">
             <h2 className="section-title">{board.title}</h2>
             {board.columns.map((column,j) => <div key={j} className="stack-sm">

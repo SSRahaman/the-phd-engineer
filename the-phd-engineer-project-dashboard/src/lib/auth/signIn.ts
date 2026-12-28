@@ -362,7 +362,8 @@ export const SIGN_IN_MESSAGE: Record<SignInError | string, string> = {
   email_unverified: "Your provider has no verified email for that account.",
   already_claimed: "This workspace already has an owner. Sign in instead.",
   setup_code: "That setup code is not right.",
-  weak_password: `Use a password of at least ${MIN_PASSWORD} characters.`,
+  // Also for one that is too long: "at least 10" was the answer to 300 characters (#card1796).
+  weak_password: `Use a password of ${MIN_PASSWORD} to ${MAX_PASSWORD} characters.`,
   invalid_email: "Enter a valid email address.",
   name_taken: NAME_TAKEN,
   invite_invalid: "That invitation link is not valid any more. Ask for a new one.",

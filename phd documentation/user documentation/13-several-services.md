@@ -340,7 +340,7 @@ Does the website ask the backend who is signed in? Do the apps use the names tha
 
 If somebody else changed the text while you wrote, the page keeps both. Look at **See the other text**, then choose **Keep my text** or **Use the other text**.
 
-With **Connect a project** you connect one more project by hand. What you write there under **What they share** becomes one more line of this text.
+With **Connect a project** you connect one more project by hand. What you write there under **What they share** becomes one more line of this text. If a part of it could not be saved, the form stays open with what is left and says why. Change it, then choose the button again. What is connected already is not connected twice.
 
 **An app of a Frappe bench** can be connected alone. It then stands under **Single apps of a bench**, or under **Code → Frappe** in the project of the bench. The role beside a project says what that project is, and what they share is a text of its own. To change them, choose the pencil beside it, then **Save connection**.
 

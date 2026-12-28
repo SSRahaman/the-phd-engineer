@@ -50,15 +50,21 @@ export async function sendFile<T = unknown>(url: string, file: File, type = file
   } catch { return { ok: false, status: 0, data: null, error: null }; }
 }
 
+/** A reason for a person is a whole sentence ("This folder was deleted meanwhile. Choose another folder."). "card not found" is for programs. */
+const forPerson = (reason: string | null): reason is string => !!reason && /^[A-Z].*\.$/.test(reason);
+
 /**
- * `failure`, or the server's own reason where it has one for a person: a name is taken, the folder was deleted.
- * What it says of an ended sign-in is meant for programs. So are most of its answers "not allowed" and "not found",
- * and there a reason for a person is a whole sentence ("This folder was deleted meanwhile. Choose another folder.").
+ * `failure`, or the server's own reason alone where it has one: a name is taken, the folder was deleted. What it says of an ended
+ * sign-in is meant for programs, and so are most of its answers "not allowed" and "not found".
  */
 export const refusal = (what: string, reply: Reply): string =>
-  reply.error && reply.status !== 401 && (![403, 404].includes(reply.status) || /^[A-Z].*\.$/.test(reply.error)) ? reply.error : failure(what, reply);
+  reply.error && reply.status !== 401 && (![403, 404].includes(reply.status) || forPerson(reply.error)) ? reply.error : failure(what, reply);
 
-/** What to tell the person when a request did not go through: what happened, then what to do. */
+/**
+ * What to tell the person when a request did not go through: what happened, then what to do.
+ * >>> RULE: what the server refused as it stands is told in its own words (#card1796). They name the text and say by how much it is
+ * too long. "It is too large" left the person guessing which of ten fields to shorten.
+ */
 export function failure(what: string, reply: Reply): string {
   if (reply.error === PROJECT_GONE) return PROJECT_GONE;
   if (reply.status === 0) return `${what} The server could not be reached. Check the connection and try again.`;
@@ -66,6 +72,8 @@ export function failure(what: string, reply: Reply): string {
   if (reply.status === 403) return `${what} You do not have permission for this.`;
   if (reply.status === 404) return `${what} This was deleted meanwhile. Copy any text you need, then load the page again.`;
   if (reply.status === 409) return `${what} Someone changed it after you began. Choose which text to keep.`;
+  // `what` has said already that nothing was saved.
+  if ([400, 413].includes(reply.status) && forPerson(reply.error)) return `${what} ${reply.error.replace(" Nothing was saved.", "")}`;
   if (reply.status === 413) return `${what} It is too large to save. Shorten it or remove an image.`;
   return `${what} Try again.`;
 }

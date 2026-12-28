@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Pencil, Unlink } from "lucide-react";
-import { failure, send } from "../board/api";
+import { sentence } from "../auth/api";
+import { failure, refusal, send, type Reply } from "../board/api";
 import { ConfirmButton } from "../ConfirmButton";
 import { MarkdownEditor } from "../MarkdownEditor";
 import { MarkdownViewer } from "../MarkdownViewer";
@@ -128,6 +129,24 @@ export function ConnectionRow({ id, role, note, projectId, onSaved, onStale, onR
       )}
     </li>
   );
+}
+
+/**
+ * Connects one app after the other. `left` are the ones that the server did not take, and `why` says it of each.
+ * >>> RULE: the form stays open with those chosen, and with the role and the note. It closed when one of them was connected, and a
+ * person had to type all of it again for the others (#card1796).
+ */
+export async function connectEach<App extends string | undefined>(apps: App[], nameOf: (app: App) => string, connect: (app: App) => Promise<Reply>): Promise<{ left: App[]; why: string }> {
+  const left: App[] = [], why: string[] = [];
+  for (const [i, app] of apps.entries()) {
+    const reply = await connect(app);
+    if (reply.ok) continue;
+    // The next app would get the same answer.
+    if (reply.status === 0 || reply.status === 401) return { left: [...left, ...apps.slice(i)], why: [...why, failure(`${nameOf(app)} was not connected.`, reply)].join(" ") };
+    left.push(app);
+    why.push(sentence(`${nameOf(app)}: ${refusal("It was not connected.", reply)}`));
+  }
+  return { left, why: why.join(" ") };
 }
 
 /**

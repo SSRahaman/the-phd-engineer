@@ -7,7 +7,7 @@ import type { StoredTurn } from "@/lib/claude/sync";
 import { NO_PROJECT, plural, sessionTitle } from "@/lib/fmt";
 import { useLive } from "@/lib/useLive";
 import { usePageShown } from "@/lib/useRefresh";
-import { failure, send } from "@/components/board/api";
+import { failure, refusal, send } from "@/components/board/api";
 import { toast } from "@/components/Toaster";
 import { Tooltip } from "@/components/Tooltip";
 import { Dialog } from "@/components/ui/Dialog";
@@ -152,7 +152,7 @@ export function SessionView({ session: initial, project, initialTurns }: {
     leaving.current = true;
     const reply = await send("DELETE", `/api/claude/sessions/${id}`);
     setBusy(false);
-    if (!reply.ok) { leaving.current = false; toast(reply.error || failure("The session was not deleted.", reply), "error"); return; }
+    if (!reply.ok) { leaving.current = false; toast(refusal("The session was not deleted.", reply), "error"); return; }
     toast("The synced copy of the session was deleted.", "success");
     router.push("/sessions");
   }

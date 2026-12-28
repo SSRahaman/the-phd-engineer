@@ -45,11 +45,12 @@ export function PasswordTab({ email, minPassword, providers }: { email: string |
       <h2 className="section-title">Password</h2>
       {email && <input className="sr-only" type="email" name="email" autoComplete="username" value={email} readOnly tabIndex={-1} aria-hidden />}
       <Field label="Current password" error={err("current")} hint={providers ? "Leave it empty if you only sign in with Google or GitHub and have not set one." : undefined}>
-        <input className="input" type="password" name="current-password" autoComplete="current-password" maxLength={256}
+        <input className="input" type="password" name="current-password" autoComplete="current-password"
+          maxLength={256} /* >>> WHY only here: a new one was cut at 256 until 28 December 2026, and the whole one would not match it (#card1796). */
           value={current} onChange={(e) => { setCurrent(e.target.value); setProblem(null); }} />
       </Field>
       <Field label="New password" error={err("next")} hint={`At least ${minPassword} characters. Changing it signs out your other browsers.`}>
-        <input className="input" type="password" name="new-password" autoComplete="new-password" maxLength={256}
+        <input className="input" type="password" name="new-password" autoComplete="new-password"
           value={next} onChange={(e) => { setNext(e.target.value); setProblem(null); }} />
       </Field>
       {problem?.field === "form" && <p className="error-text" role="alert">{problem.text}</p>}

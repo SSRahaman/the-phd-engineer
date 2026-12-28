@@ -1974,6 +1974,8 @@ Something else? Look for the words you see.
 | The project is called a Frappe one and is none | \`phd\` older than 0.3.7 took its folder \`apps\` for a part of Frappe. Update it with the first command from [Connect](/connect) and run \`phd git\` in the project folder. Then open **Overview → Edit** and untick **Frappe** under **Built on** |
 | A document shows a conflict | See [Control background sync](/guide?section=sync), under **If two copies differ** |
 | **Not saved yet** beside a text | Your words are kept in this browser for 30 days, but the dashboard does not have them. Check the connection and save again |
+| Something **is too long** | Nothing was cut and nothing is lost. The message names the text and says how many characters fit. Shorten it, or put a part of it somewhere else, and save again |
+| What you **pasted** is too long for this field | The field took the beginning only, and the message counts what is missing. Shorten the text before you paste it |
 | **Someone changed** a text **after you began** | Open **See the other text**. Then choose **Keep my text** and save, or **Use the other text** |
 | **This project was deleted for good** when you save | Somebody deleted the project, and it left the Bin too. This page is an old copy of it. Copy the text you still need before you close it |
 | A card, file or project is gone | Look in the [Bin](/bin) |

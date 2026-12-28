@@ -66,6 +66,8 @@ test("the project form sends what the person changed and nothing else", async ()
   assert.deepEqual(changedFields(opened, { ...opened, name: "Shop " }), {}, "a space at the end is none");
   const form = readFileSync(join(ROOT, "src/components/project/ProjectForm.tsx"), "utf8");
   assert.match(form, /changedFields\(sent\.was as Form, sent\.value as Form\)/, "compared with what each field was when the person began with it");
+  assert.match(form, /area\("description", 3/, "a field of one line made one of the lines that Claude wrote (#card1796)");
+  for (const f of ["project/OverviewTab.tsx", "SharedReader.tsx"]) assert.match(readFileSync(join(ROOT, "src/components", f), "utf8"), /<MarkdownViewer value=\{(p|item)\.description\} rich/, `${f}: its lines are shown as lines`);
   assert.match(form, /\{ \.\.\.body, was: sent!\.was \}/, "and the server is told, so that it can refuse");
   assert.match(form, /status === 401 \|\| status === 404 \? plain/, "the answers to a sign-in that ended and to a deleted project are written for programs");
   assert.match(form, /: answer\?\.error \|\| plain\)/, "why only an admin may change this is said in the server's words");

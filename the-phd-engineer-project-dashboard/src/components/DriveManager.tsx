@@ -84,7 +84,7 @@ export function DriveManager() {
   const [sortBy, setSortBy] = useState("name");
   const [sortDir, setSortDir] = useState<1 | -1>(1);
   const [chosenView, setChosenView] = useState<"grid" | "list" | null>(null);
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; name: string; busy?: boolean } | null>(null);
   const [preview, setPreview] = useState<OpenFile | null>(null);
   const owner = useDraftOwner();
   const picker = useRef<HTMLInputElement>(null);
@@ -149,13 +149,18 @@ export function DriveManager() {
     if (done) setReceipt(done);
     reload();
   }
-  async function addFolder(name: string) { if ((await send("/api/drive/folder", { parentId, name })).ok) reload(); }
+  async function addFolder(name: string) {
+    const { ok } = await send("/api/drive/folder", { parentId, name });
+    if (ok) reload();
+    return ok;
+  }
   async function addDoc(name: string) {
     const file = /\.md$/i.test(name) ? name : `${name}.md`;
     const { data } = await send<Node>("/api/drive/doc", { parentId, name: file, content: `# ${file.replace(/\.md$/i, "")}\n`, was: "" });
-    if (!data) return;
+    if (!data) return false;
     reload();
     void open(data);
+    return true;
   }
   async function open(n: Node) {
     if (n.kind === "folder") { go(n.id); return; }
@@ -164,11 +169,15 @@ export function DriveManager() {
     if (!d) { toast(failure("The file could not be opened.", { ok: false, status: status ?? 0, data: null, error: null }), "error"); return; }
     setPreview({ ...d, content: d.content ?? "" });
   }
-  async function rename() {
-    const r = renaming;
-    setRenaming(null);
-    if (!r || !r.name.trim()) return;
-    if ((await send(`/api/drive/${r.id}`, { name: r.name.trim() }, "PATCH")).ok) reload();
+  /** Enter and leaving the field both save. >>> RULE: the field stays with the name until the server has it (#card1796). */
+  async function rename(n: Node) {
+    const r = renaming, name = r?.name.trim();
+    if (!r || r.busy) return;
+    if (!name || name === n.name) { setRenaming(null); return; }
+    setRenaming({ ...r, busy: true });
+    const { ok } = await send(`/api/drive/${r.id}`, { name }, "PATCH");
+    setRenaming((now) => (now?.id !== r.id ? now : ok ? null : r));
+    if (ok) reload();
   }
   async function remove(n: Node) {
     const reply = await request("DELETE", `/api/drive/${n.id}`, undefined, LONG_MS);
@@ -179,9 +188,9 @@ export function DriveManager() {
   }
 
   const nameOf = (n: Node) => renaming?.id === n.id ? (
-    <input autoFocus className="input input-sm" aria-label={`New name for ${n.name}`} value={renaming.name}
-      onChange={(e) => setRenaming({ id: n.id, name: e.target.value })} onBlur={() => void rename()}
-      onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") setRenaming(null); }} />
+    <input autoFocus className="input input-sm" aria-label={`New name for ${n.name}`} value={renaming.name} readOnly={renaming.busy}
+      onChange={(e) => setRenaming({ id: n.id, name: e.target.value })} onBlur={() => void rename(n)}
+      onKeyDown={(e) => { if (e.key === "Enter") void rename(n); if (e.key === "Escape") setRenaming(null); }} />
   ) : null;
   const actions = (n: Node) => (
     <span className="cluster">
@@ -208,8 +217,8 @@ export function DriveManager() {
         actions={
           <>
             {parentId && !searching && <ShareAccess type="folder" targetId={parentId} />}
-            <PromptButton className="btn" label="Folder name" placeholder="Folder name" submitLabel="Create" onSubmit={(v) => void addFolder(v)}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
-            <PromptButton className="btn" label="File name" placeholder="File name" defaultValue="Untitled.md" submitLabel="Create" onSubmit={(v) => void addDoc(v)}><Plus size={14} aria-hidden /> New markdown file</PromptButton>
+            <PromptButton className="btn" label="Folder name" placeholder="Folder name" submitLabel="Create" onSubmit={addFolder}><FolderPlus size={14} aria-hidden /> New folder</PromptButton>
+            <PromptButton className="btn" label="File name" placeholder="File name" defaultValue="Untitled.md" submitLabel="Create" onSubmit={addDoc}><Plus size={14} aria-hidden /> New markdown file</PromptButton>
             <button type="button" className="btn btn-primary" onClick={() => picker.current?.click()}><Upload size={14} aria-hidden /> Upload</button>
             <input ref={picker} type="file" hidden multiple onChange={(e) => { const files = Array.from(e.target.files ?? []); if (files.length) void upload(files); e.target.value = ""; }} />
           </>

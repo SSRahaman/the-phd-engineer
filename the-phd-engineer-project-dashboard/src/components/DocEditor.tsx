@@ -93,8 +93,8 @@ export function DocEditor({ value, onChange, placeholder, projectId }: {
           live.current.editor?.chain().focus().insertContent(markdownToHtml(text)).run();
           return true;
         }
-        const file = Array.from(event.clipboardData?.files ?? [])[0];
-        if (file?.type.startsWith("image/")) { event.preventDefault(); void insertImages([file], "paste"); return true; }
+        const files = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+        if (files.length) { event.preventDefault(); void insertImages(files, "paste"); return true; }
         return false;
       },
     },

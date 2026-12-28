@@ -5,7 +5,7 @@ import { clearDrafts } from "@/lib/drafts";
 import { plural } from "@/lib/fmt";
 import { stripTags } from "@/lib/longText";
 import {
-  type NoteDoc, type NotePage, newPageId, headingOf, isIndexPage, flatPages, noteTitle, resolveIndex, flattenDoc,
+  type NoteDoc, type NotePage, NOTE_LIMITS, newPageId, headingOf, isIndexPage, flatPages, noteTitle, resolveIndex, flattenDoc,
 } from "@/lib/noteDoc";
 import { AppScopePicker, useBenchApps } from "./AppScope";
 import { ConfirmButton } from "./ConfirmButton";
@@ -22,6 +22,7 @@ import { keepFocus } from "./ui/keepFocus";
 import { MenuButton } from "./ui/Menu";
 import { RelativeTime } from "./ui/RelativeTime";
 import { Spinner } from "./ui/Spinner";
+import { TagField } from "./ui/TagField";
 import { OtherText, Unsaved } from "./Unsaved";
 import { useDraft, useDraftOwner, useEdit, type Edit } from "./useDraft";
 import { getJson, useFetched } from "./ui/useFetched";
@@ -41,6 +42,8 @@ import { getJson, useFetched } from "./ui/useFetched";
   >>> RULE: what is typed in a note stays in this browser until the server has it (docs/drafts.md, #card1372).
   Another tab, a reload, a lost line and a refused save lose nothing, and a note somebody else has changed
   meanwhile is never written over without a question.
+  >>> RULE: the editor changes none of it without a word (#card1796). What is too long goes to the server whole, which says where it is
+  and by how much, and that stands in the editor until the note is saved. No button makes more than fits (`NOTE_LIMITS`).
 */
 
 type Format = "doc" | "md";
@@ -207,6 +210,8 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
   const [at, setAt] = useState<Place>({ tab: 0, page: 0 });
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** Why the words are not saved. A message at the corner of the screen is gone after some seconds. */
+  const [why, setWhy] = useState("");
 
   /*
     >>> Every change starts from the NEWEST words, not from those of this render: typing and then at once clicking
@@ -228,8 +233,17 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
   };
   const setPage = (fn: (page: NotePage) => void) => setDoc((doc, p) => { const page = doc.tabs[p.tab]?.pages[p.page]; if (page) fn(page); });
   const goTo = (tab: number, page: number) => setAt({ tab, page });
-  const addPage = (seed: Partial<NotePage>) =>
+  /** With the last tab or page that fits, its button goes away. The control beside it has the keyboard then. */
+  const holdFocus = () => { const at = document.activeElement; if (at instanceof HTMLElement) keepFocus(at); };
+  const addTab = () => {
+    holdFocus();
+    setDoc((doc) => { doc.tabs.push({ id: `t${doc.tabs.length + 1}${Math.random().toString(36).slice(2, 6)}`, title: `Tab ${doc.tabs.length + 1}`, pages: [{ id: newPageId(), html: "" }] }); return { tab: doc.tabs.length - 1, page: 0 }; });
+  };
+  const addPage = (seed: Partial<NotePage>) => {
+    holdFocus();
     setDoc((doc, p) => { doc.tabs[p.tab].pages.push({ id: newPageId(), html: "", ...seed }); return { page: doc.tabs[p.tab].pages.length - 1 }; });
+  };
+  const addTag = (tag: string) => { update((w) => (w.tags.includes(tag) ? w : { ...w, tags: [...w.tags, tag] })); return true; };
 
   /** Brings what is typed so far to the server. Returns whether nothing is left. */
   async function write(asked: boolean): Promise<boolean> {
@@ -241,6 +255,7 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
     const reply = await send<Note>("PATCH", `/api/notes/${from.id}`, { ...bodyOf(sent.value, format), base: from.updatedAt });
     setSaving(false);
     if (reply.data) {
+      setWhy("");
       now.current.note = reply.data;
       setSentAs({ words: sent.value, version: reply.data.updatedAt });
       onSaved(reply.data, from.id);
@@ -252,11 +267,11 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
       // Only its pin was changed. That is no other text.
       if (other && same(sent.was, wordsOf(other, format))) return write(asked);
     }
-    // After the first refusal the line beside the title says it. A message after every pause would be noise.
-    if (asked || !edit.waiting) {
-      toast(reply.status === 404 ? "The note was deleted, so it was not saved. Your text is still here. Copy it, or look for the note in the Bin."
-        : failure("The note was not saved.", reply), "error");
-    }
+    const reason = reply.status === 404 ? "The note was deleted, so it was not saved. Your text is still here. Copy it, or look for the note in the Bin."
+      : failure("The note was not saved.", reply);
+    setWhy(reply.status === 409 ? "" : reason);      // for that one there is a question of its own (`OtherText`)
+    // After the first refusal the editor says it. A message after every pause would be noise.
+    if (asked || !edit.waiting) toast(reason, "error");
     edit.wait();
     return false;
   }
@@ -292,9 +307,12 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
     setBusy(false);
     if (!reply.data) {
       if (made) { edit.saved(null, there, `note/${made.id}`); onSaved(made, null); } else edit.wait();
-      toast(failure("The note was not saved.", reply), "error");
+      const reason = failure("The note was not saved.", reply);
+      setWhy(made ? "" : reason);
+      toast(reason, "error");
       return;
     }
+    setWhy("");
     // The editor stays open on the note that exists now, so saving itself takes over from here.
     setSentAs({ words: sent.value, version: reply.data.updatedAt });
     onSaved(reply.data, null);
@@ -307,7 +325,7 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
     setBusy(false);
     if (ok) onClose();
   }
-  function discard() { edit.discard(); setSentAs(null); if (!note) onClose(); }
+  function discard() { edit.discard(); setSentAs(null); setWhy(""); if (!note) onClose(); }
 
   const tab = d.doc.tabs[at.tab];
   const page: NotePage | undefined = tab?.pages[at.page];
@@ -322,6 +340,7 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
         {edit.changed ? null : edit.waiting || !edit.kept ? <Unsaved waiting={edit.waiting} kept={edit.kept} />
           : note && <span className="meta" aria-live="polite">{saving ? "Saving" : sentAs && !edit.now ? "Saved" : "Saves as you type"}</span>}
       </div>
+      {why && edit.now && !edit.changed && <p className="error-text" role="status">{why}</p>}
       <input className="input" autoFocus aria-label="Note title" placeholder="Title" value={d.title} onChange={(e) => update((w) => ({ ...w, title: e.target.value }))} />
       {edit.changed && (
         <OtherText what="the note" onKeep={() => { edit.keep(); setTyped((n) => n + 1); }} onUse={discard}>
@@ -335,14 +354,7 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
         {d.tags.map((t) => (
           <span key={t} className="tag">{t}<button type="button" aria-label={`Remove tag ${t}`} onClick={() => update((w) => ({ ...w, tags: w.tags.filter((x) => x !== t) }))}><X size={10} /></button></span>
         ))}
-        <input className="tag-input" aria-label="Add a tag" placeholder="Add tag"
-          onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            const t = e.currentTarget.value.trim().slice(0, 40);
-            e.currentTarget.value = "";
-            if (t) update((w) => (w.tags.includes(t) ? w : { ...w, tags: [...w.tags, t] }));
-          }} />
+        {d.tags.length < NOTE_LIMITS.tags ? <TagField label="Add a tag" onAdd={addTag} /> : <span className="meta">A note takes up to {NOTE_LIMITS.tags} tags.</span>}
       </div>
 
       {format === "doc" ? (
@@ -352,12 +364,10 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
               <button key={t.id} type="button" className="nav-item" aria-current={i === at.tab ? "true" : undefined} onClick={() => goTo(i, 0)}>{t.title}</button>
             ))}
             <span className="cluster">
-              <button type="button" className="btn btn-sm btn-ghost"
-                onClick={() => setDoc((doc) => { doc.tabs.push({ id: `t${doc.tabs.length + 1}${Math.random().toString(36).slice(2, 6)}`, title: `Tab ${doc.tabs.length + 1}`, pages: [{ id: newPageId(), html: "" }] }); return { tab: doc.tabs.length - 1, page: 0 }; })}>
-                <Plus size={12} aria-hidden /> Tab
-              </button>
+              {d.doc.tabs.length < NOTE_LIMITS.tabs ? <button type="button" className="btn btn-sm btn-ghost" onClick={addTab}><Plus size={12} aria-hidden /> Tab</button>
+                : <span className="meta">A note takes up to {NOTE_LIMITS.tabs} tabs.</span>}
               <PromptButton key={tab?.id} className="btn btn-sm btn-ghost" label="Tab name" defaultValue={tab?.title ?? ""} submitLabel="Rename"
-                onSubmit={(name) => setDoc((doc, p) => { if (doc.tabs[p.tab]) doc.tabs[p.tab].title = name.slice(0, 200); })}>Rename</PromptButton>
+                onSubmit={(name) => setDoc((doc, p) => { if (doc.tabs[p.tab]) doc.tabs[p.tab].title = name; })}>Rename</PromptButton>
               {d.doc.tabs.length > 1 && (
                 <ConfirmButton className="btn btn-sm btn-ghost" question={`Delete the tab ${tab?.title ?? ""} and its pages?`} confirmLabel="Delete"
                   onConfirm={() => setDoc((doc, p) => { doc.tabs.splice(p.tab, 1); return { tab: Math.max(0, p.tab - 1), page: 0 }; })}>Delete tab</ConfirmButton>
@@ -370,12 +380,14 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
               <span className="meta">Page {at.page + 1} of {pageCount}</span>
               <button type="button" className="icon-btn icon-btn-sm" aria-label="Previous page" disabled={at.page <= 0} onClick={() => goTo(at.tab, at.page - 1)}><ChevronLeft size={14} /></button>
               <button type="button" className="icon-btn icon-btn-sm" aria-label="Next page" disabled={at.page >= pageCount - 1} onClick={() => goTo(at.tab, at.page + 1)}><ChevronRight size={14} /></button>
-              <MenuButton className="btn btn-sm" label="Add page" showLabel align="start"
-                items={[
-                  { id: "blank", label: "Blank page", onSelect: () => addPage({}) },
-                  { id: "refs", label: "References page", onSelect: () => addPage({ heading: "References", html: "<h1>References</h1><ol><li>Author, <em>Title</em>, source or URL</li><li></li></ol>" }) },
-                  { id: "index", label: "Index page", onSelect: () => addPage({ heading: "Index", index: [] }) },
-                ]}><Plus size={12} aria-hidden /></MenuButton>
+              {pageCount < NOTE_LIMITS.pages ? (
+                <MenuButton className="btn btn-sm" label="Add page" showLabel align="start"
+                  items={[
+                    { id: "blank", label: "Blank page", onSelect: () => addPage({}) },
+                    { id: "refs", label: "References page", onSelect: () => addPage({ heading: "References", html: "<h1>References</h1><ol><li>Author, <em>Title</em>, source or URL</li><li></li></ol>" }) },
+                    { id: "index", label: "Index page", onSelect: () => addPage({ heading: "Index", index: [] }) },
+                  ]}><Plus size={12} aria-hidden /></MenuButton>
+              ) : <span className="meta">A tab takes up to {NOTE_LIMITS.pages} pages.</span>}
               {pageCount > 1 && (
                 <ConfirmButton className="btn btn-sm btn-ghost" question="Delete this page?" confirmLabel="Delete"
                   onConfirm={() => setDoc((doc, p) => { doc.tabs[p.tab].pages.splice(p.page, 1); return { page: Math.max(0, p.page - 1) }; })}>Delete page</ConfirmButton>
@@ -386,7 +398,7 @@ function NoteEditor({ projectId, app, format, note, onSaved, newest, onClose, on
               <label className="doc-strip">
                 <span className="label">Main heading</span>
                 <input className="input input-sm" value={page.heading ?? ""} placeholder={headingOf(page)}
-                  onChange={(e) => { const v = e.target.value; setPage((pg) => { if (v.trim()) pg.heading = v.slice(0, 200); else delete pg.heading; }); }} />
+                  onChange={(e) => { const v = e.target.value; setPage((pg) => { if (v.trim()) pg.heading = v; else delete pg.heading; }); }} />
                 <span className="ref">#{page.id}</span>
               </label>
             )}

@@ -44,7 +44,7 @@ To stop sharing, open [Access → Guest Portal](https://phd-engineer-32270786284
 2. For a file attached to work, open [Files](https://phd-engineer-322707862847.asia-south1.run.app/files). Clear old filters before trying a new search.
 3. The names are there at once. Where each file is used can take some seconds more, because the dashboard looks through everything ever written. Meanwhile a line above the list says **Looking up where each file is used**. You can already search, filter and open files.
 4. Open the matching result. **Used in** helps you find where it appears. Choose **Open original** to open the file itself, or download a copy if needed.
-5. Inside a project, choose **Files** in the row below its name. On a phone, swipe that row sideways to find it. **Attachments** has the files added to work, and **Assets** beside it has the logos and icons of the project.
+5. Inside a project, choose **Files** in the row below its name. On a phone, swipe that row sideways to find it. **Attachments** has the files added to work, and **Assets** beside it has the logos and icons of the project. A folder that you make there gets a name without spaces: “My pictures” is called “Mypictures”, and a message says so.
 6. A pasted file is listed under the project that uses it. To list it under another one, open the menu with the three dots beside it and choose **Move to a project**. Choose **No project** when it belongs to none, such as a logo for everything. Your choice stays.
 
 For a folder of instructions and examples that Claude should use, follow [Upload a skill](04-skills.md).

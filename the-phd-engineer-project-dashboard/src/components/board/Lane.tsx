@@ -44,13 +44,18 @@ export function Lane({ lane, lanes, cards, matching, total, filtered, dropTarget
   const { setNodeRef } = useDroppable({ id: lane.id });
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState(lane.title);
+  const [busy, setBusy] = useState(false);
 
+  /** Enter and leaving the field both save. >>> RULE: the field stays with the name until the server has it (#card1796). */
   async function rename() {
     const title = name.trim();
-    setRenaming(false);
-    if (!title || title === lane.title) return;
+    if (busy) return;
+    if (!title || title === lane.title) { setRenaming(false); return; }
+    setBusy(true);
     const reply = await send("PATCH", `/api/columns/${lane.id}`, { title });
+    setBusy(false);
     if (!reply.ok) { toast(failure("The lane was not renamed.", reply), "error"); return; }
+    setRenaming(false);
     onChanged();
   }
 
@@ -65,9 +70,9 @@ export function Lane({ lane, lanes, cards, matching, total, filtered, dropTarget
     <section className={`lane${dropTarget ? " is-over" : ""}`} data-lane={lane.id} aria-label={`${lane.title}, ${total} ${total === 1 ? "card" : "cards"}`}>
       <header className="lane-head">
         {renaming ? (
-          <input className="input input-sm grow" autoFocus aria-label="Lane name" value={name} maxLength={120}
+          <input className="input input-sm grow" autoFocus aria-label="Lane name" value={name} maxLength={120} readOnly={busy}
             onChange={(e) => setName(e.target.value)} onBlur={() => void rename()}
-            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.stopPropagation(); setName(lane.title); setRenaming(false); } }} />
+            onKeyDown={(e) => { if (e.key === "Enter") void rename(); if (e.key === "Escape") { e.stopPropagation(); setName(lane.title); setRenaming(false); } }} />
         ) : (
           <>
             <h2 className="lane-title truncate">{lane.title}</h2>
