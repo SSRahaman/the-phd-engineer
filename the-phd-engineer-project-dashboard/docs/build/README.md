@@ -3,6 +3,57 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
+## 28 Dec 2026 — the open cards, fifth release: projects that look after themselves, a mobile app in front of a Frappe app, services that come and go, agent 0.3.8 (live since 12:24)
+
+**Live:** commit `14b69f68`, revision `phd-engineer-00063-dak`, agent **0.3.8**. To go back: `phd-engineer-00061-xub`, and reload open tabs. Both releases ran side by side on one database and read what the other one wrote, also from the Bin and from a backup. An entry that the older one writes names no person.
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card1668 | A linked Frappe project keeps itself up to date: after an update of `phd`, at a session start and after an answer, the list of its apps, branches, versions and sites and its code index go up when something there changed. No timer, no process that stays, and nothing changed means no request. What only a person can decide is said once a day, with the command | `Linking a folder.md`, `../the-phd-engineer/lib/upkeep.mjs`, `../the-phd-engineer/test/upkeep.test.mjs` |
+| #card1669 | `phd link --all` in the folder of a product takes a Frappe bench along as one service, and the group remembers which of its apps the others build on | `Linking a folder.md`, `../the-phd-engineer/lib/commands/linkAll.mjs`, `docs/designs/frappe-product.md` |
+| #card1670 | What a Frappe app offers: its whitelisted functions with their arguments and its DocTypes with their fields, read by `phd` from the code. **Code → Frappe** shows them, Claude asks with `phd_app_api`, also from the project of a mobile app that is connected with it, and hears of a change that breaks something | `What a Frappe app offers.md`, `src/lib/appApi.ts`, `../the-phd-engineer/lib/index/frappeApi.mjs` |
+| #card1671 | A Guide for a mobile app with a Frappe app behind it, each step tried on a real bench | Guide section `mobile`, user page 15, `Guide.md` |
+| #card1715 | A service that is added later is noticed: one line at the start of Claude Code, in `phd status`, `phd doctor` and after an update. The Guide has steps with pictures for it. A bench in the folder of a product is looked after from there too | `Linking a folder.md`, Guide section `services`, user page 13 |
+| #card1716 | What was linked by mistake can be taken out: `phd unlink` in the terminal, a question with words on the page, one or several projects at once. It stays out until a person links it again. Before a project goes to the Bin the question names what is in it, also conversations and entries of **Activity** | `Linking a folder.md`, `../the-phd-engineer/lib/unlink.mjs`, `src/components/project/DisconnectDialog.tsx`, `src/lib/projectContents.ts` |
+| #card1673 | What the projects of a product share is one text that a person reads and changes on the page, and that Claude reads once and whole | `Table of services.md`, `src/lib/connections.ts` |
+| #card1674 | Work in a second copy of a repository (`git worktree`) reaches the dashboard after the merge. Its conversation is stored as always. The code index leaves out every worktree | `Documentation sync.md`, `placeOf` in `../the-phd-engineer/lib/project.mjs`, `../the-phd-engineer/test/worktree.test.mjs` |
+| #card1676 | The history, the log, Memory, the Bin and the Drive say which person did something. An entry keeps the account beside `you`, never in its place | **ADR-025** in `ARCHITECTURE.md`, `Who did it.md`, `src/lib/whoDidIt.ts` |
+| #card1677, #card1721 | A button that waits for the server, a form that closes, also with **Cancel**, and a question after a save keep the place of the keyboard. Roadmap and SOP follow what Claude changes | `docs/ui-spec.md`, `src/components/ui/keepFocus.ts`, `test/keepFocus.test.ts` |
+| #card1718 | Who is connected through a product shows on every page and in Claude's tool, not only the links of single apps. The role beside a name is the role of that project, and a link of one app has one for each end. A bench with several own apps lists the projects of its product under the project app, and links keep their order on every database | `Table of services.md` (section "Who is connected"), `connectionsOf` in `src/lib/connections.ts` |
+| #card1719 | A person's name can be changed, and nobody can be called Claude or You. The id of an account left the status of the documentation, and leaves the copy of a project for conversations from 1 January 2027 on | `Who did it.md`, `src/lib/auth/users.ts`, `NO_ACCOUNT_SINCE` in `src/lib/projectContext.ts` |
+| #card1720 | A request that cannot be read gets a sentence, on all routes. An id that cannot exist is answered like one that is not there, and a page with such an address says **Not found**. Claude's tools refuse a text where a list belongs, and a needed list that is missing. **Home** calls a conversation what **Sessions** calls it | `src/app/api/README.md`, `src/app/api/mcp/README.md`, `test/unreadableBody.test.ts`, `test/strangeIds.test.ts`, `sessionTitle` in `src/lib/fmt.ts` |
+| #card1675, #card1717 | What the readers of releases 4 and 5 left open, among them: a large deletion on Firestore that stopped half way when the project got a new logo in that moment, `.phd/SOP.md` in a second working copy that stopped a merge, conversations in a folder with an accent in its name that `phd sync` did not find, and an option that was taken as the value of the one before it | the cards, `Deleting for good.md`, `Documentation sync.md` |
+
+**Rules that hold from now on**
+
+- One folder speaks for a project on a computer: `placeOf` for a second copy of a repository, `speaker` for two clones. Nothing else decides which folder reports.
+- An update of `phd` never replaces what another computer sent later, and a bench on a disk that is not there is never reported as empty.
+- From the terminal only a project goes to the Bin that holds nothing a person wrote. `phd` links nothing, makes no project and takes nothing out before a person said yes.
+- What a person left out or took out stays out: `leftOut` in `state.json` is the one memory for it.
+- A route reads JSON with `readJson` inside `withBody`, and asks `notText` before it stores a text. It never decodes a part of its address again, because Next has done that. Tests go through every route by its file.
+- `connectionsOf` alone says who is connected with whom. The role beside a name belongs to that project.
+- `phd` writes no `.phd/SOP.md` in a second working copy. The brief there brings the rules and says which ones count.
+- The row of a project is deleted only as it was read. A write to Firestore in several commits is never begun again once a part of it is stored.
+- A sort of links or rows ends with the id: without it PostgreSQL gives equal rows in another order after an edit.
+- `person_id` stands beside `actor`. The id of an account is made from the e-mail address and never leaves the server; an answer holds a name.
+- A default that is a text is never sent with what a Frappe app offers: somebody may have put a key there.
+
+**Checked before the release**
+
+- The whole suite at that commit: agent 1,062 pass; dashboard 2,417 in memory, 2,417 on SQLite, 2,542 on PostgreSQL 19. Types clean, lint 0 errors.
+- Each part had a fresh reader who tried to break it and to refute its repairs. They found and mended 25 more faults in the first six parts, 24 in the next five and 3 in the last small points.
+- A real Frappe bench in Docker: the update of `phd` from 0.3.6 and from 0.3.7 brought a new app, branch, version, address and site to the dashboard at once. Later changes came with the next answer of Claude. An app linked without its bench, a product with a bench in it, a service that was added later, and `phd unlink` for an app, a service and the bench.
+- Every section of the Guide at 1,200 pixels in light and at 390 in dark: 22 sections, 74 pictures, 362 steps, nothing too wide, no broken picture, none without a description. All 246 picture files were taken again from the build of that commit, and 45 of them changed.
+- The candidate on the real data: the checks of releases 3, 4 and 5 (sign-in, all pages, tables of all projects, made-up services, a bench and a mobile app, unlinking, connections, requests that cannot be read and addresses that cannot exist, uploads with the release before beside it, the kept lists after each change), the packed `phd` byte for byte, and **Devices** offers 0.3.8 to older installations. It answers as fast as the release before. After the traffic moved: the same on the live address, an update of `phd` with the command on **Connect** on an older and on a new computer, and no error in the log.
+
+**Known and not fixed.** What a person left out is remembered at the place of the master folder: after that folder moved it is named once more, and so is what was left out with 0.3.7. In a branch in which an older `phd` wrote `.phd/SOP.md`, the first merge after the update can stop there; the help page has the way out.
+In a bare Git folder every new worktree takes the place of the project on **Devices**, and between two ordinary clones the last one in which Claude started has it. Two worktrees in `apps/` of a repository that lies somewhere else both count as apps. A link of a single app from before this release has one role, and both ends show it until somebody edits it;
+`phd_connect_app` cannot say what the app is for the other project. An account that is called Claude or You keeps that name until somebody changes it, and a name with a letter of another alphabet that looks the same is accepted. The Bin says **Deleted by Claude** for what a person deleted with `phd unlink`, because everything with a token counts as Claude.
+**Discard** after a refused save throws the text away without another question. `phd link --all` on a computer that never ran it connects a project again that somebody disconnected on the page; its plan says so. `phd unlink` offers an empty project from before the link for deletion like a new one (it can be restored). A `.phd.json` that is locked in the Finder is noticed only after the project is in the Bin; the next run finishes the rest. `phd unlink` and `phd link --all` in the same moment both report success; run one of them again. A line `@.phd/SOP.md` that a person typed into the file behind a linked `CLAUDE.md` stays without a hint. A conversation that is open while its folder is unlinked goes on under the project of the folder around it.
+An address with a broken percent sign (`/projects/%zz`) shows the plain error page of Next. A conversation that began in a folder with an accent, went on at another computer and came back with `phd pull` 0.3.7 or older is called *diverged* once; `phd pull` with its number mends it. What release 4 lists below still holds, except the worktree, the buttons and the keyboard, the names in the history, Memory with live updates on, and the odd project id. Not tried: Safari, Firefox, a real phone or its simulator, Windows, real accounts of GitHub and GitLab, a real screen reader, the large deletion in several commits on the real Firestore.
+
+**To resume after a stop:** briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `reports5/`, `scripts/`).
+
 ## 28 Dec 2026 — the open cards, fourth release: services, Git accounts, pictures in every guide, agent 0.3.7 (live since 05:37)
 
 **Live:** commit `b52ad444`, revision `phd-engineer-00061-xub`, agent **0.3.7**. To go back: `phd-engineer-00059-yaz`, and reload open tabs. The release before reads all that this one writes: over one set of data it answered 791 requests, and this one 819 over data of the older one, also after edits, a restore from the Bin and a backup. It shows no account for a single app of a bench, and keeps it.
@@ -62,7 +113,7 @@ worktree that a person linked by hand with 0.3.6 loses its place once after the 
 With live updates on, Memory does not show a new entry by itself. A card title that begins with a bare HTML tag such as `<table>` loses that word in Claude's brief. On Firestore an address with an odd project id (`a/b`) answers with an error of the server instead of "not found"; no page and no program of ours sends one.
 Not tried: Safari, Firefox, a real phone, Windows, real accounts of GitHub and GitLab, a real bucket for the newest repairs of the Bin.
 
-**Being built since then:** release 5, #card1668 to #card1671 and #card1673 to #card1677: a linked Frappe project stays up to date by itself after every update, a mobile app knows what the Frappe app behind it offers, and what the last readers left open. The plan is in `docs/designs/frappe-product.md` on the local branch `part-5-join`, which joins `part-5-upkeep`, `part-5-api`, `part-5-guide`, `part-5-worktree`, `part-5-pages` and `part-5-who`.
+**Built since then:** release 5, above.
 
 **To resume after a stop:** briefs, reports, scripts and the readers' tests lie in the session's folder under `~/.claude/projects` (`brief/`, `scripts/`, `review-24dec/`).
 
