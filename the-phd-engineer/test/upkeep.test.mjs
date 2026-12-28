@@ -157,6 +157,44 @@ test("of two folders of one project only the one the dashboard shows is sent", a
   assert.equal((await look(site, "p_site")).sent, "index");
 });
 
+/** Another computer sends the code index of a project, `minutes` from now. */
+const fromOffice = (id, minutes = 1) => fake.index.set(id, { deviceId: "dev_office0123456789abcdef", deviceName: "Office Mac", root: "/home/alex/code", at: new Date(Date.now() + minutes * 60_000).toISOString() });
+
+test("an update of phd never puts the copy of this computer in the place of what another computer sent later", async () => {
+  // An old clone at home: its update took the place of the newest code from the office, and no answer there brought it back.
+  const site = folder("website", "p_site");
+  for (const dir of [site, bench]) assert.equal((await runCli(["index"], { env: box.env, cwd: dir })).code, 0);
+  for (const marks of ["0.3.6", "told"]) for (const [dir, id] of [[site, "p_site"], [bench, "p_bench"]]) {
+    fromOffice(id);
+    change(id, (p) => { if (marks === "told") p.told.phd = OLD; else delete p.told; });
+    sent();
+    assert.deepEqual(await look(dir, id), { sent: null, shown: "Office Mac" }, `${id}, ${marks}`);
+    assert.deepEqual(sent(), [], `${id}, ${marks}`);
+    assert.equal((await look(dir, id)).sent, null);
+    assert.deepEqual(fake.requests, [], "it asks once, and not at every answer");
+  }
+  // What changes here is news, whoever sent last: somebody works on this computer now.
+  git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "-c", "version-16");
+  assert.equal((await look()).sent, "list");
+  app(bench, "stock_tools");
+  assert.equal((await look()).sent, "index");
+  // also when phd is updated between the change and the look
+  fromOffice("p_bench");
+  git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "main");
+  change("p_bench", (p) => { p.told.phd = OLD; });
+  assert.equal((await look()).sent, "list");
+  assert.equal((await look()).sent, null);
+  // This computer was the last one: its update sends what the new phd reads.
+  fromOffice("p_site", -60);
+  change("p_site", (p) => { p.told.phd = OLD; });
+  assert.equal((await look(site, "p_site")).sent, "index");
+  // and a person who asks for it is not asked back
+  fromOffice("p_site");
+  sent();
+  assert.equal((await runCli(["index"], { env: box.env, cwd: site })).code, 0);
+  assert.deepEqual(sent(), ["index"]);
+});
+
 test("a bench that is not there at the moment is never reported as empty", async () => {
   await look(); sent();
   const away = path.join(box.root, "disk");
@@ -260,13 +298,40 @@ test("the project app that a person chooses in the dashboard has its code index 
   assert.equal(fake.index.get("p_bench").root, bench);
 });
 
+test("a session in the folder of a product hears of the project app of its bench once a day, without a question more", async () => {
+  const shop = makeRepo(path.join(box.root, "Shop"), box.env, { "README.md": "Shop\n", ".phd.json": linkFile("p_shop") });
+  fake.projects.push({ id: "p_shop", ref: "proj4", name: "Shop", framework: "other", frappeApp: null, repoUrl: null });
+  linked(shop, "p_shop");
+  bench = makeBench("Shop/shop-bench");
+  fake.accounts = {};
+  try {
+    await look();
+    await worker("SessionStart", shop);
+    assert.equal(fake.index.get("p_bench").root, bench, "nobody chose one: the whole bench");
+    fake.projects.find((p) => p.id === "p_bench").frappeApp = "sales_app";
+    sent();
+    await worker("SessionStart", shop);
+    assert.deepEqual(fake.requests.filter((q) => q.path === "/api/agent/accounts"), [], "it was asked today");
+    for (const id of ["p_shop", "p_bench"]) change(id, (p) => { p.gitAccounts.at = new Date(Date.now() - 25 * 3_600_000).toISOString(); });
+    await worker("SessionStart", shop);
+    assert.equal(fake.requests.filter((q) => q.path === "/api/agent/accounts").length, 2, "each project once, as before");
+    assert.equal(fake.index.get("p_bench").root, path.join(bench, "apps", "sales_app"));
+    // a dashboard from before that does not name it: the choice stays
+    fake.tellsApp = false;
+    for (const id of ["p_shop", "p_bench"]) change(id, (p) => { p.gitAccounts.at = new Date(Date.now() - 25 * 3_600_000).toISOString(); });
+    await worker("SessionStart", shop);
+    assert.equal(known().frappeApp, "sales_app");
+  } finally { fake.accounts = null; }
+});
+
 test("a session in the folder of a product looks after the bench in it, and after nothing else", async () => {
   // the way `phd link --all` leaves it: the product, a phone app and the bench each have a project
   const shop = makeRepo(path.join(box.root, "Shop"), box.env, { "README.md": "Shop\n", ".phd.json": linkFile("p_shop") });
   fake.projects.push(...[["p_shop", "proj4", "Shop"], ["p_other_bench", "proj5", "Other bench"]].map(([id, ref, name]) => ({ id, ref, name, framework: "other", frappeApp: null, repoUrl: null })));
   linked(shop, "p_shop");
   bench = makeBench("Shop/shop-bench");
-  folder("Shop/mobile", "p_site");
+  const mobile = folder("Shop/mobile", "p_site");
+  change("p_site", (p) => { p.told = { root: mobile, phd: OLD }; });
   const outside = makeBench("other-bench", "p_other_bench");
   await look(); sent();
   git(path.join(bench, "apps", "sales_app"), box.env, "switch", "-q", "-c", "version-16");
@@ -370,6 +435,10 @@ test("phd setup --update brings every linked folder up to date, with one line fo
   out = await update();
   assert.match(out, /✓ shop-bench +Shop bench #proj2 · nothing has changed\n/);
   assert.deepEqual(sent(), []);
+  fromOffice("p_site");
+  change("p_site", (p) => { p.told.phd = OLD; });
+  assert.match(await update(), /- website +Website #proj3 · the dashboard shows it as it is on Office Mac\. phd index in that folder sends this one\n/);
+  assert.deepEqual(sent(), []);
 });
 
 test("phd setup --update says why a folder was not sent, and stops when nobody answers", async () => {
@@ -382,9 +451,25 @@ test("phd setup --update says why a folder was not sent, and stops when nobody a
   await fake.close();
   const out = await update();
   assert.match(out, /Devices was not told/);
-  assert.doesNotMatch(out, /shop-bench/, "one sentence about the line is enough");
+  assert.doesNotMatch(out, /shop-bench|Your linked folders|The others were not looked at/, "one sentence about the line is enough");
   await fake.comeBack();
   assert.equal(fake.url, url);
+});
+
+test("phd setup --update asks a dashboard that does not answer for three folders and not for thirty, and says all the same what is open", async () => {
+  installed();
+  neglect();
+  for (const n of [1, 2, 3, 4, 5]) { fake.projects.push({ id: `p_${n}`, ref: `proj1${n}`, name: `Site ${n}`, framework: null, frappeApp: null, repoUrl: null }); folder(`site-${n}`, `p_${n}`); change(`p_${n}`, (p) => { p.indexedAt = "2026-12-20T10:00:00.000Z"; }); }
+  fake.failNext.push({ match: /projects\/p_\d\/index$/, status: 503, body: { error: "busy" }, times: 99 });
+  let out = await update();
+  assert.deepEqual(out.split("Your linked folders")[1].match(/^ {2}[✓○-] \S+/gmu), ["  ✓ shop-bench", "  ○ site-1", "  ○ site-2", "  ○ site-3"]);
+  assert.match(out, /! The others were not looked at: the dashboard does not answer\. Run phd setup --update again later\n/);
+  assert.match(out, OPEN);
+  // signed out half way: the same for what was found before
+  fake.failNext.length = 0;
+  fake.failNext.push({ match: /projects\/p_\d\/index$/, status: 401, body: { error: "unauthorized" }, times: 99 });
+  out = await update();
+  assert.match(out, /! The others were not looked at: .*phd login/); assert.match(out, OPEN);
 });
 
 /* ── what only a person decides ── */

@@ -3,7 +3,8 @@ import { agentAccounts } from "@/lib/services";
 
 /**
  * Which account works on which repository, for `phd git account` and the word before a push. `?project=<id>`
- * → `{ project: { repository, account }, apps: { "<app>": { repository, account } } }`.
+ * → `{ frappeApp, project: { repository, account }, apps: { "<app>": { repository, account } } }`.
+ * `frappeApp` is the project app of a bench: a computer whose sessions run in the folder of a product hears of it here.
  * `account` is a login name, or null when none is chosen. >>> Never an id, a name from the vault or a key (lib/services.ts).
  */
 export async function GET(req: Request) {

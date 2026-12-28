@@ -56,7 +56,7 @@ export async function startFakeDashboard(opts = {}) {
     /** behaviour knobs a test can turn */
     delayMs: 0,              // added to every answer
     slowPaths: new Map(),    // path → ms: ONE route answers late while the others are quick
-    tellsApp: true,          // the answer to the Git state and to a facet names the project app; `false`: a dashboard from before #card1659
+    tellsApp: true,          // the answers to the Git state, to a facet and about the accounts name the project app; `false`: a dashboard from before #card1659
     down: false,             // answer nothing at all (socket left hanging) — "the server is unreachable"
     failNext: [],            // [{ match: RegExp, status, body, times, skip? }]; `text` instead of `body` is sent as it is
     cutNext: [],             // [{ match: RegExp, times }]: the request IS carried out, and its answer breaks off half way
@@ -369,9 +369,9 @@ export async function startFakeDashboard(opts = {}) {
       return send(res, 200, briefing(project, event, url.searchParams.get("app")));
     }
     if (path === "/api/agent/accounts" && req.method === "GET" && fake.accounts) {
-      const id = url.searchParams.get("project");
-      if (!fake.projects.some((p) => p.id === id)) return fail(res, 404, "no such project");
-      return send(res, 200, { project: NOBODY, apps: {}, ...fake.accounts[id] });
+      const id = url.searchParams.get("project"), project = fake.projects.find((p) => p.id === id);
+      if (!project) return fail(res, 404, "no such project");
+      return send(res, 200, { ...(fake.tellsApp && { frappeApp: project.frappeApp }), project: NOBODY, apps: {}, ...fake.accounts[id] });
     }
     if (path === "/api/agent/prompt" && req.method === "POST") {
       const project = fake.projects.find((p) => p.id === body?.projectId);
@@ -389,7 +389,7 @@ export async function startFakeDashboard(opts = {}) {
       const own = fake.tellsApp ? { frappeApp: project.frappeApp } : {};
       if (what === "index") {
         if (!body?.index || typeof body.index !== "object") return fail(res, 400, "index (an object) is required");
-        fake.index.set(id, body);
+        fake.index.set(id, { ...body, at: new Date().toISOString() });
         return send(res, 200, { ok: true, indexedAt: new Date().toISOString() });
       }
       if (what === "git/snapshot") {
@@ -405,6 +405,10 @@ export async function startFakeDashboard(opts = {}) {
       if (what === "app-api") { fake.appApis.push({ projectId: id, body }); return send(res, 200, { ok: true }); }
       fake.facets.set(`${id}:${what.slice(7)}`, body);
       return send(res, 200, { ok: true, ...own });
+    }
+    if (proj?.[2] === "index" && req.method === "GET") {
+      const { deviceId = null, deviceName = null, at, root } = fake.index.get(proj[1]) ?? {};
+      return send(res, 200, at ? { indexed: true, deviceId, deviceName, at, root } : { indexed: false });
     }
 
     if (path === "/api/claude/sync" && req.method === "POST") {

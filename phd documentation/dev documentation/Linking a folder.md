@@ -156,15 +156,16 @@ A bench changes without anybody telling `phd`: an app is fetched, a branch or a 
 | What is missing | How it is known | What goes up |
 | --- | --- | --- |
 | The list of the bench: apps, versions, branches, addresses, sites | A mark of everything `scanBench` reads (`benchMark`) differs from the one of the last list | The list, one request |
-| The code index | A newer `phd` than the one that sent it. In a bench also: an app of one's own came or went, or somebody chose another project app in the dashboard | The code index, and in a bench the list with it |
+| The code index | A newer `phd` than the one that sent it, when no other computer sent it since. In a bench also: an app of one's own came or went, or somebody chose another project app in the dashboard | The code index, and in a bench the list with it |
 
 The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every command that sends something leaves them (`lib/push.mjs`), so nothing goes up twice. The file is a cache. Without it everything goes up once more.
 
 **When it looks:**
 
 - At a session start, after the pages. After an answer, with the state of Git, so once a minute at most. Both in the worker that the hooks start anyway.
-- At the end of `phd setup --update`, which the command on **Connect** runs. There each linked folder gets one line, and a person sees what was sent.
+- At the end of `phd setup --update`, which the command on **Connect** runs. There each linked folder gets one line, and a person sees what was sent. After three folders in a row without an answer it says so and leaves the others, as each would wait for its whole time.
 - A session in the folder of a product also looks after the benches in it (`lookedAfter`). Nobody opens a session in the bench then.
+- **Which app is the project app,** a computer hears in the answer to the state of Git of the bench, so with the next answer of Claude in the bench. From the folder of a product that state does not go up. There the question about the Git accounts names it (`askAccounts`), which goes out for each service once a day anyway. So a choice in the dashboard counts from the first session of the next day on, or at once after `phd index` in the bench.
 
 **What must stay so:**
 
@@ -174,7 +175,7 @@ The marks are `told` in `state.json`: `{ root, bench, phd, own, app }`. Every co
 - **Only a newer `phd` sends the index again,** never an older one. The hooks can run from an older copy than the command, and by turns both would send.
 - **An index that does not get through** is tried again after a day, or by hand (`indexTriedAt`). Else every answer would walk the code again. So is a list that the dashboard refuses, as for a project in the Bin (`refusedAt`). A list that only got lost goes with the next look.
 - **A folder that never sent a code index** gets none by itself.
-- **On two computers** the last report wins, as with `phd index` by hand.
+- **On two computers the last change wins,** and a newer `phd` is no change. Before the index goes up only for that, the dashboard is asked once which computer sent the last one (`sentLater`, `GET /api/projects/ID/index`). When another one did after this one, nothing goes up. Else the update of a computer at home, with an old copy, took the place of the newest code from the office, and no answer in the office brought that back. What changes in a bench here still goes up, and so does what `phd index` sends.
 
 **What only a person decides is said, never done** (`openPoints`): passwords that are in the repository of the bench, a repository that would take them, and a `.phd.json` that is left over in an app. The line names `phd link --all`. It stands in `phd status`, in `phd doctor`, after `phd setup --update`, and once a day at a session start. That last look runs beside the brief and stops when the time of the hook is over, so it never holds up a session.
 

@@ -20,7 +20,7 @@ import { printable } from "./log.mjs";
 import { passwordsInGit, sameFolder, takesTooMuch } from "./masterRepo.mjs";
 import { lockDir } from "./paths.mjs";
 import { knownLinks } from "./project.mjs";
-import { appsTold, benchMark, importCache, ownApps, pushBench, pushIndex } from "./push.mjs";
+import { appsTold, benchMark, importCache, ownApps, pushBench, pushIndex, told as note } from "./push.mjs";
 import { holds, linkedBench, ownLink } from "./services.mjs";
 import { claimSlot, projectState, readState, updateState } from "./state.mjs";
 
@@ -54,6 +54,16 @@ async function speaker(env, cfg, projectId) {
   return last?.root ?? (indexedAt && roots.length === 1 ? roots[0] : null);      // the folder was moved
 }
 
+/**
+ * The computer that sent the code index after this one, by its name, or null.
+ * >>> WHY: a newer `phd` is no news of the folder. Sent from an old copy at home, it took the place of the newest code from the office, and
+ * no answer there brought that back. By the time as well: a computer that is registered again has another id.
+ */
+async function sentLater({ api, cfg, projectId, since }) {
+  const last = await api.get(`/api/projects/${encodeURIComponent(projectId)}/index`);
+  return last?.deviceId && last.deviceId !== cfg.deviceId && !(Date.parse(last.at) <= Date.parse(since)) ? last.deviceName || "another computer" : null;
+}
+
 /** The folders that a session in `root` looks after: this one, and the benches in it. Who works in the folder of a product opens no session in its bench (#card1669). */
 export async function lookedAfter({ cfg, env, root, projectId }) {
   const folders = [{ root, projectId }];
@@ -64,8 +74,8 @@ export async function lookedAfter({ cfg, env, root, projectId }) {
 /**
  * Look, and send what is missing: "list" (the apps and sites of a bench), "index" (the code index, and with it the list) or null.
  * `byHand`: a person waits for the answer.
- * → `{ sent }`, with `other` (the folder that speaks for the project), `never` (no index ever went up from here), `away` (a bench without its
- *   apps) or `busy` (another `phd` is at it)
+ * → `{ sent }`, with `other` (the folder that speaks for the project), `shown` (the computer that does), `never` (no index ever went up from
+ *   here), `away` (a bench without its apps) or `busy` (another `phd` is at it)
  */
 export async function upkeep({ api, cfg, env = process.env, root: from, projectId, byHand = false, onPhase }) {
   const bench = await benchOf(from, projectId, cfg), root = bench ?? from;
@@ -85,15 +95,24 @@ export async function upkeep({ api, cfg, env = process.env, root: from, projectI
     // Only from an older `phd` to a newer one: the hooks run from a copy that can be older than the command, and by turns both would send.
     // The index of a bench is that of its project app, or of all own apps. A person chooses the project app in the dashboard, and the answer
     // to the state of Git names it (`heardApp`).
-    const due = olderVersion(told?.phd, agentVersion()) || (!!facet && (String(told.own) !== String(ownApps(facet)) || told.app !== (known.frappeApp ?? null)));
+    const news = !!facet && !!told?.phd && (String(told.own) !== String(ownApps(facet)) || told.app !== (known.frappeApp ?? null));
+    const due = news || olderVersion(told?.phd, agentVersion());
+    let shown = null, mark = told?.bench;
     // >>> RULE: an index that fails is not walked and sent again at every answer. After a day, or by hand.
-    if (due && (byHand || claimSlot(projectId, "indexTriedAt", DAY_MS, env))) { await pushIndex({ api, cfg, env, root, projectId, onPhase }); return { sent: "index", bench: !!facet }; }
-    if (!facet || told?.bench === benchMark(facet)) return { sent: null };
+    if (due && (byHand || claimSlot(projectId, "indexTriedAt", DAY_MS, env))) {
+      if (!news) shown = await sentLater({ api, cfg, projectId, since: known.indexedAt });
+      if (!shown) { await pushIndex({ api, cfg, env, root, projectId, onPhase }); return { sent: "index", bench: !!facet }; }
+      // Without a mark nobody knows what changed here. So what is here now counts as sent, and only news go up from here on.
+      if (facet) mark ??= benchMark(facet);
+      note(env, projectId, root, { phd: agentVersion(), ...(facet && { bench: mark, own: ownApps(facet), app: known.frappeApp ?? null }) });
+      updateState((s) => { delete projectState(s, projectId).indexTriedAt; }, env);
+    }
+    if (!facet || mark === benchMark(facet)) return { sent: null, ...(shown && { shown }) };
     // Nor a list that the dashboard refuses, as for a project in the Bin. One that only got lost goes with the next look.
     if (!byHand && Date.now() - Date.parse(known.refusedAt) < DAY_MS) return { sent: null };
     try { await pushBench({ api, cfg, env, root, projectId, facet }); }
     catch (e) { if (!passing(e) && !hopeless(e)) updateState((s) => { projectState(s, projectId).refusedAt = new Date().toISOString(); }, env); throw e; }
-    if (!due) appsTold(env, projectId, facet);
+    if (!due || shown) appsTold(env, projectId, facet);
     return { sent: "list" };
   } finally { clearInterval(beat); lock.release(); }
 }

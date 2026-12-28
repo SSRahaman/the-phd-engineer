@@ -274,7 +274,12 @@ export async function askAccounts({ api, env, projectId }) {
   catch (e) { if (e?.status !== 404) throw e; gone = isGone(e); }
   const apps = Object.entries(r?.apps && typeof r.apps === "object" ? r.apps : {}).filter(([name]) => isAppName(name)).slice(0, 80).map(([name, v]) => [name, pair(v)]);
   const accounts = { at: new Date().toISOString(), project: pair(r?.project), apps: Object.fromEntries(apps), answered: !!r };
-  updateState((s) => { projectState(s, projectId).gitAccounts = accounts; }, env);
+  updateState((s) => {
+    const kept = projectState(s, projectId);
+    kept.gitAccounts = accounts;
+    // From the folder of a product no state of Git of its bench goes up, whose answer names the project app (`heardApp` in push.mjs). This does, once a day.
+    if (r && "frappeApp" in r) kept.frappeApp = r.frappeApp ?? null;
+  }, env);
   return { ...accounts, gone };
 }
 

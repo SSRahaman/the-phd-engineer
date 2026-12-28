@@ -612,13 +612,13 @@ test("GET /api/agent/accounts names the repository and the login name of the pro
   const work = await account("demo-work", "ghp_AGENT_1"), school = await account("demo-school", "ghp_AGENT_2");
   const read = async (q = `?project=${id}`) => agentAccounts.GET(req(`/api/agent/accounts${q}`, MEMBER_LAPTOP));
   assert.deepEqual(await (await read()).json(), {
-    project: { repository: "github.com/demo-work/sales_app", account: null },
+    frappeApp: "sales_app", project: { repository: "github.com/demo-work/sales_app", account: null },
     apps: { sales_app: { repository: "github.com/demo-work/sales_app", account: null }, school_app: { repository: "github.com/demo-school/school_app", account: null } },
   });
   await choose(id, { app: "sales_app", repoUrl: SALES, forgeCredentialId: work.id });
   await choose(id, { app: "school_app", repoUrl: SCHOOL, forgeCredentialId: school.id });
   assert.deepEqual(await (await read()).json(), {
-    project: { repository: "github.com/demo-work/sales_app", account: "demo-work" },
+    frappeApp: "sales_app", project: { repository: "github.com/demo-work/sales_app", account: "demo-work" },
     apps: { sales_app: { repository: "github.com/demo-work/sales_app", account: "demo-work" }, school_app: { repository: "github.com/demo-school/school_app", account: "demo-school" } },
   });
   assert.equal((await read("?project=nobody")).status, 404);
@@ -630,12 +630,12 @@ test("a project of one repository answers with its own, and with no apps", async
   const store = await getStore();
   const p = await store.createProject({ name: `Demo backend ${++n}`, slug: `demo-backend-${n}`, repoUrl: "git@github.com:demo-work/backend.git" });
   const read = async () => (await agentAccounts.GET(req(`/api/agent/accounts?project=${p.id}`, READER))).json();
-  assert.deepEqual(await read(), { project: { repository: "github.com/demo-work/backend", account: null }, apps: {} });
+  assert.deepEqual(await read(), { frappeApp: null, project: { repository: "github.com/demo-work/backend", account: null }, apps: {} });
   const work = await account("demo-work", "ghp_AGENT_3");
   await choose(p.id, { app: null, repoUrl: "https://github.com/demo-work/backend", forgeCredentialId: work.id });
-  assert.deepEqual(await read(), { project: { repository: "github.com/demo-work/backend", account: "demo-work" }, apps: {} });
+  assert.deepEqual(await read(), { frappeApp: null, project: { repository: "github.com/demo-work/backend", account: "demo-work" }, apps: {} });
   await store.deleteForgeCredential(work.id);
-  assert.deepEqual(await read(), { project: { repository: "github.com/demo-work/backend", account: null }, apps: {} });
+  assert.deepEqual(await read(), { frappeApp: null, project: { repository: "github.com/demo-work/backend", account: null }, apps: {} });
 });
 
 test("the brief of a session holds the login name for the project, or for the app it was asked for", async () => {
