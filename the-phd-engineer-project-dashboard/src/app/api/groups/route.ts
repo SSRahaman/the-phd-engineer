@@ -1,6 +1,7 @@
 import { getStore } from "@/lib/store";
 import { json, fail, guard, notText, readJson } from "@/lib/api";
 import { cleanText } from "@/lib/sanitize";
+import { MAX_GROUP_TEXT } from "@/lib/connections";
 
 /**
  * Project groups — a product/system of related projects that share services with each other
@@ -20,7 +21,8 @@ export async function POST(req: Request) {
   const b = await readJson<{ name?: string; description?: string }>(req);
   const wrong = notText(b, "name", "description"); if (wrong) return wrong;
   if (!b.name?.trim()) return fail("name is required");
-  const description = b.description ? cleanText(b.description).slice(0, 40000) : null;
-  const group = await (await getStore()).createGroup({ name: b.name.trim().slice(0, 200), description });
+  const description = cleanText(b.description);
+  if (description.length > MAX_GROUP_TEXT) return fail("That text is too long.", 413);
+  const group = await (await getStore()).createGroup({ name: b.name.trim().slice(0, 200), description: description || null });
   return json(group, 201);
 }

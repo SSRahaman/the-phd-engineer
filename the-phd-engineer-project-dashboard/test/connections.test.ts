@@ -63,3 +63,23 @@ test("a long text about a group does not take the connected projects out of what
   assert.match(told.group.description, /^The mill grinds slowly\./);
   assert.match(told.leftOut.group, /page/);
 });
+
+test("a text about what projects share that is too long is refused, when it is made as when it is changed (#card1673)", async () => {
+  const store = await getStore(), bench = await store.createProject({ name: "Mill", slug: "mill" }), shop = await store.createProject({ name: "Mill shop", slug: "mill-shop" });
+  await store.updateProject(bench.id, { framework: "frappe" });
+  const group = await store.createGroup({ name: "Mill" }), link = await store.addAppConnection({ projectId: bench.id, appRef: "flour", connectedId: shop.id });
+  const ask = async (method: "POST" | "PATCH", route: string, id: string, body: Record<string, unknown>) => {
+    const handler = ((await import(`../src/app/api/${route}/route`)) as Record<string, (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>>)[method];
+    return (await handler(new Request("http://localhost:4300/api", { method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) })).status;
+  };
+  const app = { app: "bran", connectedId: shop.id };
+  for (const [method, route, id, body, field, longest] of [
+    ["POST", "groups", "", { name: "Another" }, "description", 40_000], ["PATCH", "groups/[id]", group.id, {}, "description", 40_000],
+    ["POST", "projects/[id]/connections", bench.id, app, "note", 4_000], ["PATCH", "connections/[id]", link.id, {}, "note", 4_000],
+  ] as const) {
+    assert.equal(await ask(method, route, id, { ...body, [field]: "x".repeat(longest + 1) }), 413, `${method} ${route}`);
+    assert.ok((await ask(method, route, id, { ...body, [field]: "x".repeat(longest) })) < 300, `${method} ${route}: the longest that fits`);
+  }
+  assert.deepEqual((await store.listGroups()).filter((g) => g.name === "Another").map((g) => g.description?.length), [40_000]);
+  assert.deepEqual((await store.listAppConnections(bench.id)).map((c) => c.note?.length), [4_000, 4_000]);
+});

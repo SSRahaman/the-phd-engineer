@@ -2,11 +2,9 @@ import { getStore } from "@/lib/store";
 import { json, fail, guard, notText, readJson } from "@/lib/api";
 import { cleanText } from "@/lib/sanitize";
 import { isStaleDoc } from "@/lib/store/rows";
+import { MAX_GROUP_TEXT } from "@/lib/connections";
 
 type Ctx = { params: Promise<{ id: string }> };
-
-/** The longest text. A longer one is refused: cut to this length, its end would be gone without a word. */
-const LONGEST = 40_000;
 
 /** One group + its member projects. */
 export async function GET(_req: Request, ctx: Ctx) {
@@ -31,7 +29,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   }
   if (b.description !== undefined) {
     const text = cleanText(b.description);
-    if (text.length > LONGEST) return fail("That text is too long.", 413);
+    if (text.length > MAX_GROUP_TEXT) return fail("That text is too long.", 413);
     patch.description = text.trim() ? text : null;
   }
   const was = b.was?.description;

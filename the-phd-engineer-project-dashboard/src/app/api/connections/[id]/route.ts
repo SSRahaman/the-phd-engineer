@@ -1,12 +1,10 @@
 import { getStore } from "@/lib/store";
 import { isStaleDoc } from "@/lib/store/rows";
 import { cleanText } from "@/lib/sanitize";
+import { MAX_APP_NOTE } from "@/lib/connections";
 import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
-
-/** The longest note. A longer one is refused: cut to this length, its end would be gone without a word. */
-const LONGEST = 4_000;
 
 /**
  * Edit what a connection IS (role) or what the two share (note). Body: subset of { role, note, was }.
@@ -18,7 +16,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const b = await readJson<{ role?: unknown; note?: unknown; was?: { role?: unknown; note?: unknown } | null }>(req);
   const wrong = notText(b, "role", "note"); if (wrong) return wrong;
   const note = cleanText(b.note);
-  if (note.length > LONGEST) return fail("That note is too long.", 413);
+  if (note.length > MAX_APP_NOTE) return fail("That note is too long.", 413);
   try {
     const c = await (await getStore()).updateAppConnection(id, {
       ...(b.role !== undefined ? { role: cleanText(b.role).trim().slice(0, 80) || null } : {}),

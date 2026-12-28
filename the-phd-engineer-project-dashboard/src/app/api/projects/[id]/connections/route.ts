@@ -2,6 +2,7 @@ import { hasFramework } from "@/lib/frameworks";
 import { getStore } from "@/lib/store";
 import { knownApps } from "@/lib/deviceData";
 import { cleanText } from "@/lib/sanitize";
+import { MAX_APP_NOTE } from "@/lib/connections";
 import { json, fail, guard, notText, readJson } from "@/lib/api";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -39,6 +40,9 @@ export async function POST(req: Request, ctx: Ctx) {
   const b = await readJson<{ app?: string; connectedId?: string; connectedApp?: string; role?: string; note?: string }>(req);
   const wrong = notText(b, "app", "connectedId", "connectedApp", "role", "note"); if (wrong) return wrong;
 
+  const note = cleanText(b.note);
+  if (note.length > MAX_APP_NOTE) return fail("That note is too long.", 413);
+
   const p = await store.getProjectInfo(id);
   if (!p) return fail("project not found", 404);
   if (!hasFramework(p.framework, "frappe")) return fail("app-wise connections are for Frappe bench projects — use project groups instead", 400);
@@ -75,7 +79,7 @@ export async function POST(req: Request, ctx: Ctx) {
     const c = await store.addAppConnection({
       projectId: id, appRef: b.app.trim().slice(0, 80), connectedId: b.connectedId,
       connectedApp: farApp, role: b.role?.trim().slice(0, 80) || null,
-      note: b.note ? cleanText(b.note).slice(0, 4000) : null,
+      note: note || null,
     });
     return json(c, 201);
   } catch (e) {
