@@ -199,6 +199,12 @@ test("every rule has a line that says how to fix it", () => {
   for (const r of rules) assert.ok(RULE_HELP[r].length > 15, r);
 });
 
+test("what somebody else took away first is no failure in a list of Access: its row goes (#card1797)", () => {
+  const read = (f: string) => readFileSync(join(ROOT, "src/components/access", f), "utf8");
+  for (const f of ["TokensTab.tsx", "DevicesTab.tsx", "PersonSignIns.tsx", "PeopleTab.tsx"]) assert.match(read(f), /if \(!r\.ok && r\.status !== 404\)/, f);
+  assert.equal(read("PeopleTab.tsx").match(/was not changed\.`\)\); if \(r\.status === 404\) people\.reload\(\); return;/g)?.length, 2, "a role, and turning off or on");
+});
+
 test("a screen asks the server through the helpers, which notice that the sign-in has ended (#card1655)", async () => {
   assert.deepEqual(rulesOf("src/components/New.tsx", 'const res = await fetch("/api/x", { method: "DELETE" });'), ["own-fetch"]);
   assert.deepEqual(rulesOf("src/components/New.tsx", "notes.refetch(); store.fetch(1);\n// fetch(url)"), []);

@@ -30,7 +30,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const denied = p.userId === id && Object.keys(body ?? {}).join() === "name" ? null : await person(req, "admin");
     if (denied instanceof Response) return denied;
     const user = await getUser(id);
-    if (!user) return fail("no such person", 404);
+    if (!user) return fail("This person has no account any more. Nothing was saved.", 404);
     const wrong = notOneOf("role", body.role, ["owner", "member"]) ?? notSwitch("disabled", body.disabled) ?? notText(body, "name") ?? tooLong("The name", body.name?.trim(), 80);
     if (wrong) return wrong;
     const patch: Partial<UserDoc> = {};
@@ -71,7 +71,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   if (p instanceof Response) return p;
   const { id } = await ctx.params;
   const user = await getUser(id);
-  if (!user) return fail("no such person", 404);
+  if (!user) return fail("This person has no account any more. Nothing was deleted.", 404);
   if (await lastOwner(id)) return fail("this is the only owner — make someone else an owner first", 409);
   await endAllSessions(id);
   await revokeTokensWhere("userId", id);
