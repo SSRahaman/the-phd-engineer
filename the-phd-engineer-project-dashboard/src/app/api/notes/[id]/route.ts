@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { NOTE_FIELDS, noteFields, noteTooLong, wrongDoc, type NoteBody } from "@/lib/noteFields";
+import { NOTE_FIELDS, noteFields, noteTooLong, wrongNote, type NoteBody } from "@/lib/noteFields";
 import { doneBy, json, fail, guard, readJson, notText, withBody } from "@/lib/api";
 import { isStaleDoc } from "@/lib/store/rows";
 
@@ -15,8 +15,11 @@ async function edit(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
   const b = await readJson<NoteBody & { base?: string }>(req, { ...NOTE_FIELDS, base: 1 });
-  const wrong = notText(b, "title", "content", "header", "footer") ?? wrongDoc(b); if (wrong) return wrong;
-  const existing = b.content !== undefined || b.doc != null ? await (await getStore()).findNote(id) : null;
+  const wrong = notText(b, "title", "content", "header", "footer", "base") ?? wrongNote(b); if (wrong) return wrong;
+  const existing = b.content != null || b.doc != null ? await (await getStore()).findNote(id) : null;
+  // Stored where no page shows them, the words were back in the answer and gone with the next save (#card1797). The editor sends both.
+  if (existing?.format === "doc" && b.doc == null) return fail("This note has pages: send them in doc. Nothing was saved.");
+  if (existing?.format === "md" && b.doc != null) return fail("This note is Markdown and has no pages: send its text in content. Nothing was saved.");
   const patch = noteFields(b, existing?.format), long = noteTooLong(patch); if (long) return long;
   try {
     const note = await (await getStore()).updateNote(id, patch, b.base);

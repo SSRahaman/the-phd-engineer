@@ -1,5 +1,5 @@
-import { fail, tooLong, tooMany, wrongTags, type Takes } from "./api";
-import { flattenDoc, headingOf, normalizeDoc } from "./noteDoc";
+import { fail, notSwitch, tooLong, tooMany, wrongTags, type Takes } from "./api";
+import { flattenDoc, headingOf, normalizeDoc, NOTE_LIMITS } from "./noteDoc";
 import { sanitizeHtml } from "./sanitize";
 
 /** What a caller sends of a note. */
@@ -11,9 +11,35 @@ export const NOTE_FIELDS: Takes<NoteBody> = { title: 1, content: 1, pinned: 1, d
 /** How much of a document the search reads. */
 const SEARCHED = 200_000;
 
-/** The answer to a `doc` that is no document, or null. `normalizeDoc` made one empty page of it, and the words were gone. */
-export const wrongDoc = ({ doc }: NoteBody): Response | null =>
-  doc == null || Array.isArray((doc as { tabs?: unknown }).tabs) ? null : fail("doc must be { tabs: [{ title, pages: [{ html }] }] }. Nothing was saved.");
+/** The object, when it has no other names than these. A field that is null says nothing. */
+const only = (one: unknown, ...names: string[]): Record<string, unknown> | null =>
+  one && typeof one === "object" && !Array.isArray(one) && Object.entries(one).every(([name, value]) => value == null || names.includes(name)) ? one as Record<string, unknown> : null;
+const isText = (value: unknown): value is string => typeof value === "string";
+/** `normalizeDoc` cuts a longer one. */
+const isId = (value: unknown) => isText(value) && value.length <= 40;
+const listOf = (value: unknown, is: (one: unknown) => boolean): value is unknown[] => Array.isArray(value) && value.every(is);
+const noneOr = (value: unknown, is: (one: unknown) => boolean) => value == null || is(value);
+
+function isPage(one: unknown): boolean {
+  if (isText(one)) return true;      // the first notes had such pages
+  const p = only(one, "id", "html", "heading", "index");
+  return !!p && isText(p.html) && noneOr(p.id, isId) && noneOr(p.heading, isText) && noneOr(p.index, (ids) => listOf(ids, isId));
+}
+function isTab(one: unknown): boolean {
+  const t = only(one, "id", "title", "pages");
+  return !!t && listOf(t.pages, isPage) && noneOr(t.id, isId) && noneOr(t.title, isText);
+}
+
+/**
+ * The answer to a note with a field of the wrong form, or null.
+ * >>> RULE: a `doc` is taken only when each of its words has a place (#card1797). `normalizeDoc` reads whatever was ever stored, and
+ * makes empty pages of the rest: sent with `content` in place of `html`, a note lost all its words, and no older version is kept.
+ */
+export function wrongNote({ doc, pinned, pageNumbers }: NoteBody): Response | null {
+  const tabs = only(doc, "tabs")?.tabs;
+  if (doc != null && !(listOf(tabs, isTab) && tabs.length)) return fail("doc must be { tabs: [{ title, pages: [{ html }] }] }. Nothing was saved.");
+  return notSwitch("pinned", pinned) ?? notSwitch("pageNumbers", pageNumbers);
+}
 
 /**
  * The same, safe to store, with only the fields that were sent. A new note and an edit both go through here.
@@ -46,12 +72,12 @@ export function noteFields(b: NoteBody, format: "doc" | "md" | undefined) {
   return {
     ...(b.title != null ? { title: b.title } : {}),
     ...(doc && format !== "md" ? { content: flattenDoc(doc).slice(0, SEARCHED) } : b.content != null ? { content: format === "md" ? b.content : sanitizeHtml(b.content) } : {}),
-    ...(b.pinned !== undefined ? { pinned: !!b.pinned } : {}),
+    ...(b.pinned !== undefined ? { pinned: b.pinned } : {}),
     ...(doc ? { doc } : {}),
     ...(b.header != null ? { header: b.header } : {}),
     ...(b.footer != null ? { footer: b.footer } : {}),
-    ...(Array.isArray(b.tags) ? { tags: b.tags } : {}),
-    ...(b.pageNumbers !== undefined ? { pageNumbers: !!b.pageNumbers } : {}),
+    ...(b.tags != null ? { tags: b.tags } : {}),
+    ...(b.pageNumbers !== undefined ? { pageNumbers: b.pageNumbers } : {}),
   };
 }
 
@@ -62,9 +88,9 @@ export function noteFields(b: NoteBody, format: "doc" | "md" | undefined) {
 export function noteTooLong(note: ReturnType<typeof noteFields>): Response | null {
   const { tabs } = note.doc ?? { tabs: [] };
   return tooLong("The title", note.title, 200) ?? tooLong("The note", note.content, 200_000)
-    ?? tooLong("The header", note.header, 2000) ?? tooLong("The footer", note.footer, 2000) ?? wrongTags(note.tags, 20, 40)
-    ?? tooMany("tabs", tabs.length, 20)
-    ?? firstWrong(tabs, (t, i) => tooLong(`The name of tab ${i + 1}`, t.title, 200) ?? tooMany(`pages in the tab "${t.title}"`, t.pages.length, 200)
+    ?? tooLong("The header", note.header, 2000) ?? tooLong("The footer", note.footer, 2000) ?? wrongTags(note.tags, NOTE_LIMITS.tags, 40)
+    ?? tooMany("tabs", tabs.length, NOTE_LIMITS.tabs)
+    ?? firstWrong(tabs, (t, i) => tooLong(`The name of tab ${i + 1}`, t.title, 200) ?? tooMany(`pages in the tab "${t.title}"`, t.pages.length, NOTE_LIMITS.pages)
       ?? firstWrong(t.pages, (p, n) => tooLong(`The heading of page ${n + 1} in the tab "${t.title}"`, p.heading, 200)
         ?? tooLong(`The page "${headingOf(p).slice(0, 60)}" in the tab "${t.title}"`, p.html, 200_000) ?? tooMany("lines in an index", p.index?.length ?? 0, 500)));
 }

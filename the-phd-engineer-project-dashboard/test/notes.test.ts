@@ -42,7 +42,7 @@ test("a tab of the release before still creates one in two steps, and a markdown
   assert.equal(first.body.doc.tabs[0].pages[0].html, "<p>First</p>");
   const second = await send(PATCH, "PATCH", first.body.id, { doc: DOC, header: "Example", footer: "", pageNumbers: false });
   assert.deepEqual([second.status, second.body.doc.tabs.length, second.body.header], [200, 2, "Example"]);
-  const md = await send(POST, "POST", project.id, { title: "Types", format: "md", content: "Vec<u8> and <https://example.com>", doc: DOC });
+  const md = await send(POST, "POST", project.id, { title: "Types", format: "md", content: "Vec<u8> and <https://example.com>" });
   assert.deepEqual([md.body.content, md.body.doc], ["Vec<u8> and <https://example.com>", null]);
   assert.equal((await send(PATCH, "PATCH", md.body.id, { content: "Box<u8>" })).body.content, "Box<u8>");
 });

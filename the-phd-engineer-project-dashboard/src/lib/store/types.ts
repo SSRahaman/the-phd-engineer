@@ -741,7 +741,7 @@ export interface DataStore {
   deleteAppConnection(id: string, who?: DoneBy): Promise<void>;
 
   /** `id`: chosen by the caller. One that is taken is refused (`isTaken`). */
-  createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }): Promise<Note>;
+  createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean; pinned?: boolean }): Promise<Note>;
   /** With `base`, the `updatedAt` the edit started from, it throws `StaleDoc` when the note is another one by now. */
   updateNote(id: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }, base?: string): Promise<Note | null>;
   deleteNote(id: string, who?: DoneBy): Promise<void>;
