@@ -444,7 +444,7 @@ export function buildTools(via: Via): McpTool[] {
     {
       name: "phd_connections",
       title: "Connected projects",
-      description: "The projects this one works with. `connected` names each of them once, however the two were connected: `source` is \"group\" for the projects of one product, and \"app\" for one app of a Frappe bench. `role` is always the role of the project that is named, `app` the app of a bench there, `path` its folder on the device that reported it. `shared` is what the product shares. `connections` lists only the links of single apps, each with its id. On a bench, `app` leaves out the links of its other apps. Read a connected project before changing anything that crosses the boundary (an API shape, a payload, a column, an event name).",
+      description: "The projects this one works with. `connected` names each of them once, however the two were connected, and a Frappe bench once for each of its apps that has a link of its own: `source` is \"group\" for the projects of one product, and \"app\" for such a link. `role` is always the role of the project that is named, `app` the app of a bench there, `path` its folder on the device that reported it. `shared` is what the product shares. `connections` lists only the links of single apps, each with its id. On a bench, `app` leaves out the links of its other apps. Read a connected project before changing anything that crosses the boundary (an API shape, a payload, a column, an event name).",
       inputSchema: schema({ projectId: PROJECT, app: APP }, ["projectId"]),
       run: async (a) => { const id = await pid(a); return call(listConnections, "GET", `/api/projects/${id}/connections`, { params: { id }, query: { app: opt(a, "app"), all: 1 } }); },
     },

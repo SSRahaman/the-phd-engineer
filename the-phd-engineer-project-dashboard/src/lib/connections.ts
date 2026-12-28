@@ -142,8 +142,10 @@ export async function connectionsOf(project: Project, app?: string | null, peers
 
   // Same far end reached twice (a group AND an app link) is not a duplicate — the app link is
   // more specific, so it wins and the vaguer group row is dropped.
-  const specific = new Set(linked.map((r) => `${r.projectId}:${r.app ?? ""}`));
-  return { refs: [...siblings.filter((r) => !specific.has(`${r.projectId}:${r.app ?? ""}`)), ...linked], shared, group };
+  // >>> WHY the folder too: a group that names no app stands for the folder of the project app, and a link of that
+  // app is the same place. With two apps linked, a phone app read of its one bench three times (#card1718).
+  const again = (r: ConnectedRef) => linked.some((l) => l.projectId === r.projectId && ((l.app ?? "") === (r.app ?? "") || (!r.app && r.path !== null && l.path === r.path)));
+  return { refs: [...siblings.filter((r) => !again(r)), ...linked], shared, group };
 }
 
 /** Only which projects these are, for a caller that says nothing about what they share. */

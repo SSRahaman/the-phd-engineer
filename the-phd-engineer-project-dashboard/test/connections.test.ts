@@ -124,6 +124,22 @@ test("a phone app that `phd link --all` connected is there for the app of the be
   assert.deepEqual(Object.keys(await connectionsAt(alone.id)), ["frappe", "connections"], "Overview has the group in its table, and does not pay for it twice");
 });
 
+test("a bench is named once for each app that is linked, and not once more for the group (#card1718)", async () => {
+  const { agentBriefing } = await import("../src/lib/agentBriefing"), store = await getStore();
+  // What the form on Overview saves when two apps are chosen there: the group names neither, and each app has its own link.
+  const { bench, phone, master } = await product("Cafe", {});
+  const link = (appRef: string) => store.addAppConnection({ projectId: bench.id, appRef, connectedId: phone.id, role: "mobile app", appRole: "backend" });
+  const ofPhone = async () => (await connectionsOf(phone)).refs.map((r) => [r.name, r.app, r.path, r.source]), folder = ["Cafe folder", null, "/Cafe/folder", "group"];
+  const whole = ["Cafe bench", null, "/Cafe/bench/apps/shop_api", "group"], linked = (app: string) => ["Cafe bench", app, `/Cafe/bench/apps/${app}`, "app"];
+  await link("stock_app");
+  assert.deepEqual(await ofPhone(), [whole, folder, linked("stock_app")], "the group is about the app of the project, which has no link: both stay");
+  await link("shop_api");
+  assert.deepEqual((await ofPhone()).sort(), [folder, linked("shop_api"), linked("stock_app")].sort());
+  assert.deepEqual((await connectionsOf(master)).refs.map((r) => [r.name, r.app]), [["Cafe bench", null], ["Cafe phone", null]], "nobody linked an app to the folder");
+  const lines = (await agentBriefing(phone.id))!.text.split("\n").filter((l) => l.startsWith("- Cafe bench"));
+  assert.deepEqual(lines.sort(), ["- Cafe bench", "- Cafe bench"].map((l, i) => `${l} (${bench.ref}), app ${["shop_api", "stock_app"][i]} — backend`), "two lines that say the same would tell nobody which app");
+});
+
 test("the role beside a name is the role of that project, from whichever page the two were connected (#card1718)", async () => {
   const { agentBriefing } = await import("../src/lib/agentBriefing");
   const { bench, phone } = await product("Market");

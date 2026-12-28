@@ -73,7 +73,7 @@ Below the table of a group stands one text for all its projects (`GroupText.tsx`
 
 ## Who is connected
 
-Two ways connect projects: the group, which `phd link --all` makes for a whole product, and the link of one app of a bench. `connectionsOf` in `src/lib/connections.ts` puts both into one list, and everything that says who is connected takes it from there (#card1718). A project that is reached both ways is named once, by its link, which says more.
+Two ways connect projects: the group, which `phd link --all` makes for a whole product, and the link of one app of a bench. `connectionsOf` in `src/lib/connections.ts` puts both into one list, and everything that says who is connected takes it from there (#card1718). A project that is reached both ways is named once, by its link, which says more. A bench is named once for each app that has a link. When its group names no app, the row of the group stands for the folder of the project app, and goes when that app has a link of its own.
 
 | Who asks | What they get |
 | --- | --- |
