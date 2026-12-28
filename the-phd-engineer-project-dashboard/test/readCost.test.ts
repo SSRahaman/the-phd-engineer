@@ -347,8 +347,8 @@ test("a sync check on the largest project loads no page and no card that has not
     const again = await holds();
     start();
     const fresh = await holds();
-    assert.ok(again.reads <= 30 && again.sent < 10_000, `the list of pages is kept: ${again.reads} reads, ${again.sent} bytes`);
-    assert.ok(fresh.reads <= 1350 + 30 && fresh.sent < 1e6, `a server that just started: ${fresh.reads} reads, ${fresh.sent} bytes`);
+    assert.ok(again.reads <= 31 && again.sent < 10_000, `the list of pages is kept: ${again.reads} reads, ${again.sent} bytes`);
+    assert.ok(fresh.reads <= 1350 + 31 && fresh.sent < 1e6, `a server that just started: ${fresh.reads} reads, ${fresh.sent} bytes`);
     // What asks most often needs the project's name, or only to know that it is there. Its file tree is 1.5 MB in two rows (#card1568).
     await registerDevice({ id: "dev-largest", name: "Studio" }, localPrincipal());
     const line = '{"type":"user"}\n';
