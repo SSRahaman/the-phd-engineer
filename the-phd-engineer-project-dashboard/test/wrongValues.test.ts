@@ -63,13 +63,20 @@ before(async () => {
 });
 after(async () => { await resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
+/** All documents, in every database: each named collection, and the ones that have a part for each project, computer or skill. */
+async function documents(): Promise<[name: string, rows: unknown[]][]> {
+  const docs = await getDocStore(), parts = [at.bench, at.site, at.mac, at.skill];
+  const all = await import("../src/lib/store/collections"), inParts = Object.values(all).filter((c) => typeof c === "function");
+  const names = [...all.FLAT_COLLECTIONS, ...inParts.flatMap((name) => parts.map((part) => name(part)))];
+  const found = await Promise.all(names.map(async (name): Promise<[string, unknown[]]> => [name, await docs.query(name)]));
+  return found.filter(([, rows]) => rows.length);
+}
 /** Everything that is stored: the rows of all tables, all documents, and the files. */
 async function everything(): Promise<string> {
   const { d } = store as unknown as { d: import("../src/lib/store/rows").RowDriver & { tables(): Promise<string[]> } };
-  const { colls } = (await getDocStore()) as unknown as { colls: Map<string, Map<string, unknown>> };
   const tables = await Promise.all((await d.tables()).map(async (name) => [name, await d.find(name, {})]));
   const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => [f.name, readFileSync(join(f.parentPath, f.name), "base64")]);
-  return JSON.stringify([tables, [...colls].filter(([, rows]) => rows.size).map(([name, rows]) => [name, [...rows]]), files]);
+  return JSON.stringify([tables, await documents(), files]);
 }
 
 const SAVED = /Nothing was saved\.$/, DELETED = /Nothing was deleted\.$/;
@@ -137,14 +144,16 @@ const REFUSED: [what: string, method: string, route: string, id: string, body: u
 /** The body with the ids that `before` made. */
 const filled = (body: unknown) => (typeof body === "string" ? body : JSON.parse(JSON.stringify(body).replace(/"(OTHER|LANE|BENCH|SITE)"/g, (_, name: string) => JSON.stringify(at[name.toLowerCase()]))));
 
+let now = "";     // what the test before found at its end: reading all of it takes a moment in a real database
 for (const [what, method, route, id, body, says, query] of REFUSED) test(`${method} ${route}: ${what} is refused, and nothing changes`, async () => {
-  const was = await everything();
+  const was = now || await everything();
   const r = await ask(method, route, at[id], filled(body), query);
   assert.ok(r.status === 400 || r.status === 413, `answered ${r.status}: ${JSON.stringify(r.body).slice(0, 200)}`);
   assert.match(r.error, says);
   assert.ok(r.error.length < 300, "`phd` cuts a sentence after 300 characters");
   // The number of tries to make a key is counted, and given back. That is no change of the workspace.
-  if (route !== "access/tokens") assert.equal(await everything(), was);
+  now = await everything();
+  if (route !== "access/tokens") assert.equal(now, was);
 });
 
 test("no key was made on the way", async () => {
@@ -194,7 +203,7 @@ test("the note of a skill is kept whole up to its limit, and the picture that no
   const note = "n".repeat(SKILL_LIMITS.noteChars);
   const r = await ask("PUT", "skills/[name]/text", at.skill, { note, mode: "merge", files: [{ path: "a.md", content: "A" }] });
   assert.equal(r.status, 200, r.error);
-  assert.match(JSON.stringify([...((await getDocStore()) as unknown as { colls: Map<string, Map<string, unknown>> }).colls].map(([, rows]) => [...rows])), new RegExp(`"note":"${note}"`));
+  assert.match(JSON.stringify(await documents()), new RegExp(`"note":"${note}"`));
   assert.ok(await getAttachment(at.picture));
   assert.equal((await ask("POST", "files/clean", "", { olderThanDays: "0" })).body.deleted, 1, "digits in quotes are a number");
 });
