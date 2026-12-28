@@ -399,6 +399,8 @@ Forms: one column, `Field`s, primary action bottom-left, destructive actions sep
   `refusal` gives the server's words alone. A page writes no sentence of its own for it (#card1796).
 - A field or a form closes when the server has what was typed, not when the button is pressed. After a refusal or a lost
   connection it is still open with the words, says why, and what is sent again is only what is left.
+- A field with `maxLength` takes the beginning of a longer text that is pasted. The shell says how much is missing
+  (`ui/pasteFits.ts`), for every field, so a form does nothing for it. A new password has no `maxLength`: the server says it.
 - Times are relative with the absolute time on hover; dates `13 Dec 2026`.
 - Numbers get units and context ("267 files · indexed 4 min ago by macbook").
 - Refs (`#card34`, `#proj1`) are mono, muted, copyable.

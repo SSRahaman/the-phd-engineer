@@ -8,6 +8,7 @@ import { useRuntime } from "./RuntimeProvider";
 import { toast } from "./Toaster";
 import { Drawer } from "./ui/Drawer";
 import { watchFocus } from "./ui/keepFocus";
+import { watchPaste } from "./ui/pasteFits";
 import { BrandMark } from "./shell/BrandMark";
 import { CommandPalette } from "./shell/CommandPalette";
 import { DashboardUpdate } from "./shell/DashboardUpdate";
@@ -45,6 +46,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { authRequired, user } = useRuntime();
   useEffect(watchFocus, []);   // on the pages before sign-in too: a wrong password must not cost the place of the keyboard
+  useEffect(watchPaste, []);
   if (BARE.has(pathname) || (authRequired && !user)) return <main id="main" className="shell-bare">{children}</main>;
   return <Shell pathname={pathname}>{children}</Shell>;
 }

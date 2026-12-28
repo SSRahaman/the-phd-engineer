@@ -86,7 +86,7 @@ export function SetupForm({ codeRequired, minPassword, google, github, initialEr
             value={email} onChange={(e) => { setEmail(e.target.value); clear(); }} />
         </Field>
         <Field label="Password" hint={`At least ${minPassword} characters.`} error={err("password")}>
-          <input className="input" type="password" name="new-password" autoComplete="new-password" maxLength={256}
+          <input className="input" type="password" name="new-password" autoComplete="new-password"
             value={password} onChange={(e) => { setPassword(e.target.value); clear(); }} />
         </Field>
         {error && <p className="error-text" role="alert">{error}</p>}

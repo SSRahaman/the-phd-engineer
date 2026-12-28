@@ -30,7 +30,7 @@ process.env.PHD_SETUP_CODE = "let-me-in";
 process.env.PHD_ALLOWED_EMAILS = "@allowed.example, friend@else.example";
 
 const { hashPassword, verifyPassword, newUserCode, normalizeUserCode, pkceChallenge, randomHex } = await import("../src/lib/auth/crypto");
-const { claimWithPassword, signInWithPassword, signInWithProvider, joinWithInvite } = await import("../src/lib/auth/signIn");
+const { claimWithPassword, signInWithPassword, signInWithProvider, joinWithInvite, SIGN_IN_MESSAGE } = await import("../src/lib/auth/signIn");
 const { startSession, endAllSessions, listSessions, SESSION_COOKIE } = await import("../src/lib/auth/sessions");
 const { authenticateRequest, principalForToken } = await import("../src/lib/auth/authenticate");
 const { mintToken, findTokenByTid, revokeToken, listTokens } = await import("../src/lib/auth/tokens");
@@ -84,6 +84,8 @@ test("claim: needs the setup code, works once, and the loser of a race gets noth
   assert.deepEqual(bad, { ok: false, error: "setup_code" });
   const weak = await claimWithPassword(req(), { setupCode: "let-me-in", name: "A", email: "a@example.com", password: "short" });
   assert.deepEqual(weak, { ok: false, error: "weak_password" });
+  const long = await claimWithPassword(req(), { setupCode: "let-me-in", name: "A", email: "a@example.com", password: "p".repeat(300) });
+  assert.deepEqual([long, SIGN_IN_MESSAGE.weak_password], [weak, "Use a password of 10 to 256 characters."], "one sentence that is right for both (#card1796)");
 
   const [a, b] = await Promise.all([
     claimWithPassword(req(), { setupCode: "let-me-in", name: "Ada", email: "Ada@Example.com", password: "ada's long password" }),

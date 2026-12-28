@@ -44,7 +44,7 @@ export function OverviewTab({ project: p, canAssignAccounts, index, openCards, o
             <button type="button" className="btn btn-sm" onClick={() => setEditing(true)}><Pencil size={14} aria-hidden /> Edit</button>
           </header>
           <div className="stack">
-            {p.description && <p>{p.description}</p>}
+            {p.description && <MarkdownViewer value={p.description} rich />}
             <dl className="facts">
               <dt>Reference</dt>
               <dd className="row"><span className="ref">#{p.ref}</span><CopyButton text={`#${p.ref}`} name="Copy reference" /></dd>

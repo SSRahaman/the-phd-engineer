@@ -97,14 +97,14 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
     if (left) draft.wait(); else onClose();
   }
 
-  const text = (k: Key, placeholder?: string) => (
-    <input className="input" value={form[k]} placeholder={placeholder} autoComplete="off" onChange={(e) => set(k)(e.target.value)} />
+  const text = (k: Key) => (
+    <input className="input" value={form[k]} autoComplete="off" onChange={(e) => set(k)(e.target.value)} />
   );
   const url = (k: Key, placeholder: string) => (
     <input className="input" value={form[k]} placeholder={placeholder} autoComplete="off" inputMode="url" autoCapitalize="none" onChange={(e) => set(k)(e.target.value)} />
   );
-  const area = (k: Key, rows: number) => (
-    <MarkdownEditor rows={rows} value={form[k]} onChange={set(k)} projectId={project.id} />
+  const area = (k: Key, rows: number, placeholder?: string) => (
+    <MarkdownEditor rows={rows} value={form[k]} placeholder={placeholder} onChange={set(k)} projectId={project.id} />
   );
 
   return (
@@ -123,7 +123,8 @@ export function ProjectForm({ project, canAssignAccounts, open, onClose, onSaved
           </OtherText>
         ))}
         <Field label="Name">{text("name")}</Field>
-        <Field label="Description">{text("description", "A checkout service for the online store")}</Field>
+        {/* >>> WHY no field of one line: Claude writes several, and with the first letter typed there the browser made one of them (#card1796). */}
+        <Field label="Description" hint="Markdown. What this project is.">{area("description", 3, "A checkout service for the online store")}</Field>
         <BuiltOn value={form.framework} onChange={set("framework")} />
         <Field label="Repository" hint="Pull requests are opened here. A folder opened in Claude Code is matched to this project by its git remote.">
           {url("repoUrl", "https://github.com/you/checkout")}
