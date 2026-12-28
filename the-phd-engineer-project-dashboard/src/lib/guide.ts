@@ -303,7 +303,7 @@ You can close or clear a conversation at any time. The next one, on any computer
 
 ![An open conversation, with Rename in the menu behind the three dots](/guide/session-rename.webp)
 
-**You should see** the new name here and in the list. The star at the top marks a conversation that you need often. **Delete session** removes the copy here, and the conversation on your computer stays.
+**You should see** the new name here, in the list and on **Home**. The star at the top marks a conversation that you need often. **Delete session** removes the copy here, and the conversation on your computer stays.
 
 ### Continue on another computer
 

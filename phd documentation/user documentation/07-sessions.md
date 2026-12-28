@@ -23,7 +23,7 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 
 ![An open conversation, with Rename in the menu behind the three dots](screen%20shots/session-rename.webp)
 
-**You should see** the new name here and in the list. The star at the top marks a conversation that you return to often.
+**You should see** the new name here, in the list and on **Home**. The star at the top marks a conversation that you return to often.
 
 ## If a conversation is missing
 

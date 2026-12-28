@@ -99,8 +99,11 @@ end to end; anything only written is listed under **Not verified**.
   folder of a computer, and Claude and the person hear before a push that another one is in use.
 - One app of a bench never takes the place of the bench: not its folder, code index or Git state. In
   a project that is one app, the pages show the same rules, notes and prompts that Claude gets.
+- Projects that belong to one product show as connected on every page and in Claude's tool, each with
+  its own role. A connection of single apps has a role for each end.
 - The history of a card, the log, Memory, the Bin and the Drive name the person who made a change:
-  **You**, a colleague's name, or Claude (ADR-025).
+  **You**, a colleague's name, or Claude (ADR-025). A person changes their own name, an owner every
+  name, and nobody can be called Claude or You.
 - The editor keeps what Claude wrote: lists, tables, check boxes and code. A click on a picture in a
   doc, note or card opens it large.
 - Rust as a project type: Rust steps in the default SOP, Cargo workspace facet.
@@ -173,6 +176,7 @@ end to end; anything only written is listed under **Not verified**.
   somebody else saved meanwhile is shown beside it, and the person chooses.
 - A page says when it could not load, keeps what it had, and reads again by itself when the
   connection is back. Back and Forward leave working tabs.
+- The keyboard keeps its place: after a save, after **Cancel**, and when a question appears or goes.
 - One design system (`docs/ui-spec.md`, `src/components/ui/`); desktop sidebar, tablet rail,
   phone drawer; installable to a phone's home screen; light and dark.
 - The Guide inside the app, written for somebody who is no developer. Every section shows its
