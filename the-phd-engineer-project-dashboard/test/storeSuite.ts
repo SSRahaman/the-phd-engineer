@@ -777,6 +777,15 @@ export function storeSuite(h: StoreHarness): void {
     }
   });
 
+  t("two apps of one bench that work with one project stand in the order of their names, also after one was changed (#card1718)", async (store) => {
+    const [bench, phone] = [await store.createProject({ name: "Bench of two", slug: "bench-of-two" }), await store.createProject({ name: "Phone of two", slug: "phone-of-two" })];
+    for (const appRef of ["stock", "shop"]) await store.addAppConnection({ projectId: bench.id, appRef, connectedId: phone.id, role: "mobile app" });
+    const apps = async () => (await Promise.all([bench, phone].map((p) => store.listAppConnections(p.id)))).map((all) => all.map((c) => c.appRef).join());
+    assert.deepEqual(await apps(), ["shop,stock", "shop,stock"]);
+    await store.updateAppConnection((await store.listAppConnections(bench.id))[0].id, { note: "changed" });
+    assert.deepEqual(await apps(), ["shop,stock", "shop,stock"]);
+  });
+
   t("under a key that cannot be, a read finds nothing and a write is refused (#card1675)", async (store, driver) => {
     const { id } = await store.createProject({ name: "Atlas", slug: "atlas" }), strange = ["", "a/b", ".", "..", "__x__", "x".repeat(1_600)];
     for (const key of strange) {

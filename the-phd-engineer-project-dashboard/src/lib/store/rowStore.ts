@@ -1126,7 +1126,8 @@ export class RowStore implements DataStore {
         return view;
       })
       .filter((v): v is AppConnectionView => v !== null)
-      .sort((x, y) => (x.inbound === y.inbound ? x.otherName.localeCompare(y.otherName) : x.inbound ? 1 : -1));
+      // Two apps of one bench have one name here. PostgreSQL moved a link that was changed to the end, and with it a line of Claude's brief.
+      .sort((x, y) => Number(x.inbound) - Number(y.inbound) || x.otherName.localeCompare(y.otherName) || compareCells(x.appRef, y.appRef) || compareCells(x.id, y.id));
   }
   /** `role`: what the connected project is to the app. `appRole`: what the app is to that project. */
   async addAppConnection(input: { projectId: string; appRef: string; connectedId: string; connectedApp?: string | null; role?: string | null; appRole?: string | null; note?: string | null }) {
