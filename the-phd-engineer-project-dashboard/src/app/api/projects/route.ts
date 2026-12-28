@@ -56,7 +56,7 @@ async function add(req: Request) {
     // >>> WHY the names of now: a project keeps the short form of its first name. After a rename nobody could take that name again,
     // and the refusal spoke of a project that no list shows (#card1610).
     const title = name.slice(0, 200), own = slugify(title), all = await store.listProjects();
-    if (all.some((p) => slugify(p.name) === own)) return taken(name);
+    if (all.some((p) => slugify(p.name ?? "") === own)) return taken(name);   // an older script could take a project its name (#card1720)
     const slug = await freeName(own, async (tries) => all.map((p) => p.slug).filter((s) => tries.includes(s)), "-");
     let project = await store.createProject({ repoUrl, forgeCredentialId, name: title, slug, rootPath: (b.rootPath ?? "").trim().slice(0, 1000) || null });
     // >>> RULE: a Frappe project's `rootPath` is the BENCH; which app is "the project" is chosen
