@@ -8,6 +8,9 @@ import { bytes, dim, ok, printable } from "./log.mjs";
 
 export const plural = (n, one, many = one + "s") => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
+/** `["500 of 812 documents"]` for a sentence about what a report has no room for, and an empty list when all of them are in it. */
+export const partOf = (some, all, one, many) => (some < all ? [`${some.toLocaleString("en-US")} of ${plural(all, one, many)}`] : []);
+
 /** One line that is drawn over itself. `keep` leaves a finished line behind and starts a new one. */
 export function liveLine(out = process.stderr) {
   const live = !!out.isTTY;

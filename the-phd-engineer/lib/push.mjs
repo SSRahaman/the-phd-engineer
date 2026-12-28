@@ -19,6 +19,7 @@ import { benchContext, isAppName, isCoreApp, loneApp, scanBench } from "./index/
 import { cacheDir } from "./paths.mjs";
 import { Fail, printable } from "./log.mjs";
 import { findLink, LINK_FILE, placeOf } from "./project.mjs";
+import { partOf } from "./progress.mjs";
 import { listed } from "./services.mjs";
 import { projectState, readState, updateState } from "./state.mjs";
 
@@ -192,6 +193,16 @@ function fitting(index) {
   return { index: { ...index, dirTree: shallow(index.dirTree, 0) }, tooLarge: ["The index is larger than 7 MB, so it shows the first two levels of folders. Their sizes count everything inside"] };
 }
 
+/** What the list of a bench has no room for, in a sentence like that of `lib/index/build.mjs`. `found`: see `scanBench`. */
+function benchCapped(facet, found) {
+  const lists = [
+    ...partOf(facet.apps.length, found.apps, "app"),
+    ...facet.apps.flatMap((a) => partOf(a.modules.length, found.modules[a.name], "folder").map((part) => `${part} of ${a.name}`)),
+    ...partOf(facet.sites.length, found.sites, "site"),
+  ];
+  return lists.length ? [`The list of this bench names ${listed(lists, 5)}`] : [];
+}
+
 /**
  * Walk the project and `PUT /api/projects/{id}/index`, with the facets that apply
  * (`facets/frappe` when `root` is a bench, `facets/rust` when there are Cargo manifests), and what its Frappe apps offer.
@@ -205,7 +216,7 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   const place = await placeOf({ cfg, env, root, projectId });
   if (place !== root) throw new Fail(`This is a second working copy (git worktree) of ${printable(place)}, and the code index of the project comes from there. Merge this branch, then run phd index there.`);
   const id = encodeURIComponent(projectId), sent = [];
-  const facet = await scanBench(root);
+  const found = {}, facet = await scanBench(root, found);
   const wrong = app ? await notAnApp(app, root, facet) : null;
   if (wrong) throw new Fail(wrong);
   if (facet) {
@@ -238,6 +249,6 @@ export async function pushIndex({ api, cfg, env = process.env, root, projectId, 
   stamp(env, projectId, "indexedAt");
   const apis = await pushAppApis({ api, cfg, env, root, projectId, facet, changedOnly, timeoutMs });
   if (apis.some((a) => !a.failed)) sent.push("app-api");
-  const linked = t.linked ?? [], leftOut = [...built.leftOut, ...tooLarge, ...linked.map(linkedApp)];
+  const linked = t.linked ?? [], leftOut = [...built.leftOut, ...tooLarge, ...(facet ? benchCapped(facet, found) : []), ...linked.map(linkedApp)];
   return { target: t.target, app: t.app ?? null, linked, apart: built.apart, leftOut, sent, index, rust: built.rust, frappe: facet, apis, stats: built.stats };
 }

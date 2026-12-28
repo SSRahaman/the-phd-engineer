@@ -306,9 +306,10 @@ export function scanRust(rootAbs, manifestRels) {
  *   · each folder directly under a crate's `src/` that holds Rust files → `<crate>::<module>`
  *     (just `<module>` when the project is a single crate — the name the folder already had).
  * A module that is only a FILE (`src/util.rs`) stays part of its crate: a feature is a folder.
+ * → `found`: how many there are, with those that the caps below leave out.
  */
 export function rustFeatures(crates, sourceFiles) {
-  if (!crates?.length) return [];
+  if (!crates?.length) return { features: [], found: 0 };
   const single = crates.length === 1;
   const byDepth = [...crates].sort((a, b) => b.dir.length - a.dir.length);
   const crateOf = (rel) => byDepth.find((c) => !c.dir || rel === c.dir || rel.startsWith(c.dir + "/"));
@@ -340,7 +341,7 @@ export function rustFeatures(crates, sourceFiles) {
   // the biggest modules first, so a cap never drops a crate and keeps the modules that matter
   mods.sort((a, b) => b.files - a.files || a.feature.name.localeCompare(b.feature.name));
   for (const m of mods.slice(0, Math.max(0, 200 - out.length))) out.push({ ...m.feature, tag: uniqueTag(m.feature.tag) });
-  return out;
+  return { features: out, found: crates.length + [...modules.values()].reduce((n, of) => n + of.size, 0) };
 }
 
 /** What the dependency graph needs to resolve `use` paths: each crate's folder and the names code calls it by. */

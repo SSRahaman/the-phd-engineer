@@ -7,20 +7,42 @@
  * does not write into the project — `lib/commands/index.mjs` does the sending, and the import
  * cache it is handed lives in the agent's own cache dir.
  */
-import { walkProject } from "./walk.mjs";
+import { MAX_CHILDREN, MAX_DEPTH, MAX_FILES, walkProject } from "./walk.mjs";
 import { detectLibraries, detectTech, readStacks } from "./tech.mjs";
 import { manifestWanted } from "../stacks.mjs";
 import { deriveFeatures } from "./features.mjs";
 import { buildDepGraph } from "./depgraph.mjs";
 import { rustContext, rustFeatures, scanRust } from "./rust.mjs";
+import { printable } from "../log.mjs";
+import { partOf, plural } from "../progress.mjs";
+import { listed } from "../services.mjs";
+
+/**
+ * What the caps of the walk and of the features took away, in one sentence, because a large project reaches several of them (#card1797). An empty
+ * list: nothing.
+ */
+function capped({ docs, features, sourceFiles, found, named, maxFiles }) {
+  const nothing = (n, why) => (n ? [`nothing of ${plural(n, "folder")} ${why}`] : []);
+  const lists = [
+    ...partOf(docs.files.length, found.documents, "document"),
+    ...partOf(docs.undocumentedDirs.length, found.undocumented, "folder without a README", "folders without a README"),
+    ...partOf(features.length, named, "feature"),
+    ...partOf(sourceFiles.length, found.sources, "source file").map((part) => `the imports of ${part}`),
+    ...partOf(found.wide.length * MAX_CHILDREN, found.wide.reduce((n, w) => n + w.folders, 0), "folder").map((part) => `${part} in ${listed(found.wide.map((w) => printable(w.path) || "the top folder"))}`),
+    ...nothing(found.deep, `deeper than ${MAX_DEPTH} levels`),
+    ...nothing(found.late, `that come after ${plural(maxFiles, "file")}`),
+    ...nothing(found.shut, "that phd may not read"),
+  ];
+  return lists.length ? [`The index names ${listed(lists, lists.length)}`] : [];
+}
 
 /**
  * @param {string} rootAbs
- * @param {{ cache?: object, skipDirs?: string[], from?: string, isApart?: Function, onPhase?: (phase: string) => void }} [opts]  `skipDirs`, `from`, `isApart`: see `walkProject`
+ * @param {{ cache?: object, skipDirs?: string[], from?: string, isApart?: Function, onPhase?: (phase: string) => void, maxFiles?: number, maxParseFiles?: number }} [opts]  see `walkProject` for all but `cache` and `onPhase`
  */
-export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], from = "", isApart = null, onPhase = () => {} } = {}) {
+export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], from = "", isApart = null, onPhase = () => {}, maxFiles = MAX_FILES, maxParseFiles } = {}) {
   onPhase("walking files");
-  const { dirTree, fullTree, sourceFiles, docs, found, cargoManifests, manifests, apart, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs, from, isApart, wantManifest: manifestWanted() });
+  const { dirTree, fullTree, sourceFiles, docs, found, cargoManifests, manifests, apart, sizeBytes, fileCount } = await walkProject(rootAbs, { skipDirs, from, isApart, wantManifest: manifestWanted(), maxFiles, maxParseFiles });
 
   onPhase("reading manifests");
   const rust = scanRust(rootAbs, cargoManifests);
@@ -28,7 +50,7 @@ export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], fr
   const stacks = await readStacks(rootAbs, manifests);
   const techStack = await detectTech(rootAbs, rust?.tech ?? [], manifests, stacks);
   const libraries = await detectLibraries(rootAbs, rust?.libraries ?? [], manifests, stacks);
-  const { features, leftOut } = await deriveFeatures(rootAbs, fullTree, rust ? rustFeatures(rust.crates, sourceFiles) : []);
+  const { features, found: named, leftOut } = await deriveFeatures(rootAbs, fullTree, rust ? rustFeatures(rust.crates, sourceFiles) : undefined);
 
   onPhase("parsing dependencies");
   /*
@@ -40,9 +62,7 @@ export async function buildProjectIndex(rootAbs, { cache = {}, skipDirs = [], fr
   const usable = cache?.fingerprint === fingerprint && cache.files ? cache.files : {};
   const { graph, cache: files } = await buildDepGraph(sourceFiles, features, usable, { rust: rustContext(rust?.crates) });
 
-  const part = (some, all, what) => some.length < all ? [`${some.length} of ${all} ${what}`] : [];
-  const lists = [...part(docs.files, found.documents, "documents"), ...part(docs.undocumentedDirs, found.undocumented, "folders without a README")];
-  if (lists.length) leftOut.push(`The index names ${lists.join(" and ")}`);
+  leftOut.push(...capped({ docs, features, sourceFiles, found, named, maxFiles }));
   return {
     index: { sizeBytes, fileCount, techStack, dirTree, features, libraries, docs, depGraph: graph },
     rust: rust?.facet ?? null,

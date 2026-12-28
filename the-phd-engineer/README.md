@@ -414,7 +414,8 @@ plugin's hooks stand down.
 Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your device's name:
 
 - **Code index** — folder tree (names, sizes, file counts), detected tech, library names + versions,
-  feature folders, a folder-level import graph, `.md` file paths. **No file contents.** A
+  feature folders, a folder-level import graph, `.md` file paths. **No file contents.** A large project
+  reaches limits, and `phd index` says in one line what is not in it. A
   dependency given as a URL (`git+https://…`, a tarball) is sent as `git` / `url` / `path`, never
   the URL itself, so a token inside it stays here.
 - **Rust / Frappe facets** — crate names, versions, features, binaries, dependency names; bench app

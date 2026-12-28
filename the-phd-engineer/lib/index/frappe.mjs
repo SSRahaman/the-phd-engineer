@@ -135,7 +135,7 @@ async function appModules(appDir, name) {
   for (const pkg of [...new Set([name, name.replace(/-/g, "_")])]) {
     let entries;
     try { entries = await readdir(path.join(appDir, pkg), { withFileTypes: true }); } catch { continue; }
-    return entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name)).map((e) => e.name).sort().slice(0, 80);
+    return entries.filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP.has(e.name)).map((e) => e.name).sort();
   }
   return [];
 }
@@ -202,15 +202,20 @@ export async function loneApp(root) {
  */
 export const isBenchOrApp = async (dir) => Boolean(await benchContext(dir)) || await isFrappeAppDir(dir);
 
+const MAX_APPS = 80, MAX_MODULES = 80, MAX_SITES = 100;
+
 /**
  * Scan a bench into the FrappeFacet payload: `{ bench, apps: [{ name, version, branch, core, remoteUrl, modules }], sites }`.
  * Returns null when `root` is not a bench.
+ * `found` counts all there are, as in `walkProject`: `{ apps, modules: { <app>: 83 }, sites }`. It is no part of the list, because that is sent as it is.
  */
-export async function scanBench(root) {
+export async function scanBench(root, found = {}) {
   if (!(await isBench(root))) return null;
-  const apps = [];
-  for (const name of (await appsAmong(root, await foldersIn(root))).slice(0, 80)) {
-    const appDir = path.join(root, "apps", name);
+  const apps = [], names = await appsAmong(root, await foldersIn(root));
+  Object.assign(found, { apps: names.length, modules: {} });
+  for (const name of names.slice(0, MAX_APPS)) {
+    const appDir = path.join(root, "apps", name), modules = await appModules(appDir, name);
+    found.modules[name] = modules.length;
     const remotes = await gitRemotes(appDir);
     const raw = remotes.origin ?? remotes.upstream ?? Object.values(remotes)[0] ?? null;
     apps.push({
@@ -219,7 +224,7 @@ export async function scanBench(root) {
       branch: await gitBranch(appDir),
       core: isFrappeApp(name, ...Object.values(remotes)),
       remoteUrl: sanitizeRemote(raw),
-      modules: await appModules(appDir, name),
+      modules: modules.slice(0, MAX_MODULES),
     });
   }
   apps.sort((a, b) => (a.name === "frappe" ? -1 : b.name === "frappe" ? 1 : a.name.localeCompare(b.name)));
@@ -227,7 +232,8 @@ export async function scanBench(root) {
   // As bench itself tells them: `sites/` also holds `assets` and what other tools keep there, such as `flow-server` (#card1659).
   const inSites = (await readdir(path.join(root, "sites"), { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory()).map((d) => d.name).sort();
   const sites = [];
-  for (const name of inSites) if (sites.length < 100 && await exists(path.join(root, "sites", name, "site_config.json"))) sites.push(name);
+  for (const name of inSites) if (await exists(path.join(root, "sites", name, "site_config.json"))) sites.push(name);
+  found.sites = sites.length;
 
-  return { bench: root, apps, sites };
+  return { bench: root, apps, sites: sites.slice(0, MAX_SITES) };
 }

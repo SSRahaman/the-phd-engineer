@@ -1,7 +1,7 @@
 /** `phd index` on a JS + Python project: tech, libraries, tree, features and import edges. */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { symlinkSync } from "node:fs";
+import { chmodSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { buildProjectIndex } from "../lib/index/build.mjs";
 import { isBench, scanBench, benchContext } from "../lib/index/frappe.mjs";
@@ -115,15 +115,36 @@ test("what is wrong in .phd-features.json is said with its line, and the index g
   assert.deepEqual((await buildProjectIndex(writeTree(tempDir("phd-feat-"), PROJECT))).leftOut, [], "no such file is no fault");
 });
 
-test("documents and folders that a large project has too many of are counted, and that is said (#card1797)", async () => {
+test("what a large project has too much of is counted, and said in one line (#card1797)", async () => {
   const files = {};
   for (let i = 0; i < 503; i++) files[`notes/n${i}.md`] = "x";
   for (let i = 0; i < 202; i++) files[`src/part${i}/a.js`] = "x\n";
   const root = writeTree(tempDir("phd-large-"), files), { index, leftOut } = await buildProjectIndex(root);
   assert.deepEqual([index.docs.files.length, index.docs.undocumentedDirs.length], [500, 200]);
-  assert.deepEqual(leftOut, ["The index names 500 of 503 documents and 200 of 202 folders without a README"]);
+  assert.deepEqual(leftOut, ["The index names 500 of 503 documents, 200 of 202 folders without a README, 24 of 202 features and 60 of 202 folders in src"]);
   writeTree(root, { "src/part0/README.md": "x", "src/part1/README.md": "x" });
-  assert.deepEqual((await buildProjectIndex(root)).leftOut, ["The index names 500 of 505 documents"]);
+  assert.deepEqual((await buildProjectIndex(root)).leftOut, ["The index names 500 of 505 documents, 24 of 202 features and 60 of 202 folders in src"]);
+});
+
+test("every other limit of the walk is in that line too, and a project below all of them hears nothing (#card1797)", async () => {
+  const left = async (files, limits) => (await buildProjectIndex(writeTree(tempDir("phd-limits-"), files), limits)).leftOut;
+  const three = Object.fromEntries(["a", "b", "c"].flatMap((dir) => [1, 2, 3].map((i) => [`${dir}/f${i}.js`, "x\n"])));
+  const levels = (n) => Array.from({ length: n }, (_, i) => `l${i + 1}`).join("/");
+  assert.deepEqual(await left({ ...three, [`${levels(12)}/a.js`]: "x\n" }), []);
+  assert.deepEqual(await left({ [`${levels(12)}/a.js`]: "x\n", [`${levels(12)}/m/a.js`]: "x\n", [`${levels(12)}/n/o/a.js`]: "x\n" }), ["The index names nothing of 2 folders deeper than 12 levels"]);
+  assert.deepEqual(await left({ ...three, "a/made.js": "x".repeat(1_500_001) }), ["The index names the imports of 9 of 10 source files"]);
+  assert.deepEqual(await left({ "made.js": "x".repeat(1_500_001) }), ["The index names the imports of 0 of 1 source file"]);
+  assert.deepEqual(await left(three, { maxParseFiles: 4 }), ["The index names the imports of 4 of 9 source files"]);
+  assert.deepEqual(await left(three, { maxFiles: 2 }), ["The index names nothing of 2 folders that come after 2 files"]);
+  const many = (dir, n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${dir}d${i}/a.txt`, "x"]));
+  assert.deepEqual(await left({ ...many("src/", 1), ...many("src/ui/", 61), ...many("docs/", 63), ...many("", 70) }),
+    ["The index names 180 of 196 folders in the top folder, docs and src/ui"]);
+});
+
+test("a folder that phd may not read is said too (#card1797)", { skip: process.getuid?.() === 0 && "root may read everything" }, async () => {
+  const root = writeTree(tempDir("phd-shut-"), { "src/a.js": "x\n", "data/db/x": "x" });
+  chmodSync(path.join(root, "data/db"), 0o000);
+  try { assert.deepEqual((await buildProjectIndex(root)).leftOut, ["The index names nothing of 1 folder that phd may not read"]); } finally { chmodSync(path.join(root, "data/db"), 0o755); }
 });
 
 test("a Frappe bench: apps, core flag from the remote, sanitised remotes, modules, sites", async () => {

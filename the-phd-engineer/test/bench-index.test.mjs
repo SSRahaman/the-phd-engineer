@@ -213,6 +213,17 @@ test("an app that is only remembered and is gone is no fault: the index falls ba
   assert.equal(index().root, bench);
 });
 
+test("what the list of a bench has no room for is said by phd index, and is no part of the list (#card1797)", async () => {
+  const { bench, run, facet } = await linkedBench("More than the list holds");
+  assert.doesNotMatch(await run("index"), /names/);
+  const keys = Object.keys(facet());
+  const some = (n, make) => Object.fromEntries(Array.from({ length: n }, (_, i) => make(String(i).padStart(3, "0"))));
+  writeTree(bench, { ...some(79, (i) => [`apps/z${i}/.git/HEAD`, ""]), ...some(82, (i) => [`apps/sales_app/sales_app/m${i}/x.txt`, ""]), ...some(101, (i) => [`sites/s${i}.localhost/site_config.json`, "{}"]) });
+  assert.match(await run("index"), /\n {4}The list of this bench names 80 of 82 apps, 80 of 83 folders of sales_app and 100 of 102 sites\n/);
+  assert.deepEqual([facet().apps.length, facet().apps.find((a) => a.name === "sales_app").modules.length, facet().sites.length], [80, 80, 100]);
+  assert.deepEqual(Object.keys(facet()), keys);
+});
+
 test("of a bench with more than 40 apps phd git and Claude's tool say how many are in the report, and which are not (#card1797)", async () => {
   const { bench, env, run, project } = await linkedBench("Very many apps");
   for (let i = 1; i <= 42; i++) writeTree(path.join(bench, "apps", `z${String(i).padStart(2, "0")}`), { ".git/HEAD": "" });

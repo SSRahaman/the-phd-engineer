@@ -67,28 +67,24 @@ function declared(root) {
 /**
  * @param {string} root        absolute project root
  * @param {object} tree        the FULL directory tree from walkProject
- * @param {object[]} rustFeats features derived from the Cargo workspace ([] when there is none)
- * @returns {{ features: object[], leftOut: string[] }}  `leftOut`: sentences for the person or Claude who asked for the index
+ * @param {{ features: object[], found: number }} rust  what `rustFeatures` derived from the Cargo workspace
+ * @returns {{ features: object[], found: number, leftOut: string[] }}  `found`: how many there are, with those that have no room.
+ *   `leftOut`: sentences for the person or Claude who asked for the index
  */
-export async function deriveFeatures(root, tree, rustFeats = []) {
+export async function deriveFeatures(root, tree, rust = { features: [], found: 0 }) {
   const { features, leftOut } = declared(root);
-  if (features) return { features, leftOut };
+  if (features) return { features, found: features.length, leftOut };
 
   // a tree that begins at the `apps` of a bench: each of its folders is an app, whatever its name (#card1659)
   const srcName = tree.path ? null : ["src", "app", "lib", "packages"].find((s) => tree.children.some((c) => c.name === s));
   const base = srcName ? tree.children.find((c) => c.name === srcName) : tree;
-  let generic = base.children
+  const generic = base.children
     .filter((c) => c.files > 0)
     .sort((a, b) => b.size - a.size)
-    .slice(0, MAX_GENERIC)
     .map((c) => ({ name: c.name, tag: tagOf(c.name), dirs: [c.path] }));
 
-  if (rustFeats.length) {
-    const claimed = rustFeats.flatMap((f) => f.dirs);
-    // Drop a folder feature a crate already covers — whether it sits inside the crate or merely contains it.
-    generic = generic.filter((g) => !claimed.some((d) => within(g.dirs[0], d) || within(d, g.dirs[0])));
-    const names = new Set(rustFeats.map((f) => f.name));
-    generic = generic.filter((g) => !names.has(g.name));
-  }
-  return { features: [...rustFeats, ...generic].slice(0, MAX_FEATURES), leftOut };
+  // Drop a folder feature a crate already covers — whether it sits inside the crate or merely contains it.
+  const claimed = rust.features.flatMap((f) => f.dirs), names = new Set(rust.features.map((f) => f.name));
+  const free = (g) => !names.has(g.name) && !claimed.some((d) => within(g.dirs[0], d) || within(d, g.dirs[0]));
+  return { features: [...rust.features, ...generic.slice(0, MAX_GENERIC).filter(free)].slice(0, MAX_FEATURES), found: rust.found + generic.filter(free).length, leftOut };
 }
