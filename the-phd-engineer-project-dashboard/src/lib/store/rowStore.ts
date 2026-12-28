@@ -479,9 +479,9 @@ export class RowStore implements DataStore {
     moment, and the bin would hold the older one (#card1675). Then all of it is read again. `cut` is the entry of a try that was
     refused half way: more than 400 rows go in several commits on Firestore.
   */
-  async deleteProject(pid: string, who?: DoneBy, tries = 5, cut?: Row): Promise<void> {
+  async deleteProject(pid: string, who?: DoneBy, tries = 5, cut?: Row): Promise<boolean> {
     const project = await this.d.get("projects", pid);
-    if (!project) return;
+    if (!project) return this.inBin(pid);
     const boards = await this.d.find("boards", { project_id: pid });
     const { cols, cards, moves } = await this.boardContents(boards.map((b) => b.id as string));
     const owned: Record<string, Row[]> = {};
@@ -509,6 +509,7 @@ export class RowStore implements DataStore {
       return this.deleteProject(pid, who, tries - 1, half || cut);
     }
     await this.placeLate(snapshot.board_columns, undefined, who);
+    return true;
   }
   /** The rows that are `left` of a project, and with them those that only the entry `cut` still has. */
   private static withGone(left: Record<string, Row[]>, cut: Row): Record<string, Row[]> {
@@ -562,12 +563,14 @@ export class RowStore implements DataStore {
   }
   async deleteGroup(gid: string) {
     // Detach members first (never orphan a project), then drop the group.
+    const there = await this.d.get("project_groups", gid);
     const detached = await this.d.find("projects", { group_id: gid }, { omit: PROJECT_HEAVY });
     await this.d.write([
       ...detached.map((p): RowOp => ({ op: "update", table: "projects", id: p.id as string, patch: { group_id: null, group_role: null } })),
       ...this.del("project_group_members", await this.d.find("project_group_members", { group_id: gid })),
       { op: "delete", table: "project_groups", id: gid },
     ]);
+    return !!there;      // a group does not go to the Bin
   }
 
   // ── project cloud memory ─────────────────────────────────────────────────────
@@ -588,6 +591,7 @@ export class RowStore implements DataStore {
   async deleteMemory(mid: string) {
     const cur = await this.d.get("project_memory", mid);
     if (cur && cur.deleted_at == null) await this.unlessGone("project_memory", mid, () => this.d.write([{ op: "update", table: "project_memory", id: mid, patch: { deleted_at: now() } }]));
+    return !!cur;
   }
   async reviveMemory(mid: string) {
     const next = await this.patch("project_memory", mid, { deleted_at: null });
@@ -614,8 +618,9 @@ export class RowStore implements DataStore {
   }
   async deleteRoadmapItem(rid: string, who?: DoneBy) {
     const r = await this.d.get("project_roadmap", rid);
-    if (!r) return;
+    if (!r) return this.inBin(rid);
     await this.d.write([this.trashOp("roadmap", rid, String(r.title || "Roadmap item"), str(r.project_id), str(r.status), { project_roadmap: [r] }, who), { op: "delete", table: "project_roadmap", id: rid }]);
+    return true;
   }
 
   async isThere(kind: AddedKind, id: string) {
@@ -710,11 +715,12 @@ export class RowStore implements DataStore {
   }
   async deleteSopStep(sid: string, who?: DoneBy) {
     const r = await this.d.get("project_sop", sid);
-    if (!r) return;
+    if (!r) return this.inBin(sid);
     await this.d.write([
       this.trashOp("sop", sid, `SOP step: ${words(r.text, 80)}`, str(r.project_id), `step ${Number(r.position) + 1}`, { project_sop: [r] }, who),
       { op: "delete", table: "project_sop", id: sid },
     ]);
+    return true;
   }
 
   // ── notes ────────────────────────────────────────────────────────────────────
@@ -763,8 +769,9 @@ export class RowStore implements DataStore {
   }
   async deleteNote(nid: string, who?: DoneBy) {
     const r = await this.d.get("project_notes", nid);
-    if (!r) return;
+    if (!r) return this.inBin(nid);
     await this.d.write([this.trashOp("note", nid, String(r.title || "Note"), str(r.project_id), null, { project_notes: [r] }, who), { op: "delete", table: "project_notes", id: nid }]);
+    return true;
   }
 
   /* ── the BIN ───────────────────────────────────────────────────────────────────
@@ -1066,8 +1073,9 @@ export class RowStore implements DataStore {
   async emptyTrash(before?: (all: Purged) => Promise<void>) { return this.purge(await this.d.find("trash"), before); }
   /** One row for a project that is there, which nearly every caller asks about. */
   async projectGone(pid: string) {
-    return !(await this.getProjectInfo(pid)) && !(await this.d.find("trash", { entity_id: pid }, { limit: 1, omit: ["snapshot"] })).length;
+    return !(await this.getProjectInfo(pid)) && !(await this.inBin(pid));
   }
+  private async inBin(what: string) { return (await this.d.find("trash", { entity_id: what }, { limit: 1, omit: ["snapshot"] })).length > 0; }
   async forgetProject(pid: string) {
     if (!(await this.projectGone(pid))) return false;
     // `project_items` holds the tasks from before they became cards; the deletion never took them along.
@@ -1149,14 +1157,15 @@ export class RowStore implements DataStore {
     const next = await this.patch("app_connections", cid, set, saw);
     return next ? toAppConnection(next, inbound) : null;
   }
-  async deleteAppConnection(cid: string, who?: DoneBy): Promise<void> {
+  async deleteAppConnection(cid: string, who?: DoneBy): Promise<boolean> {
     const r = await this.d.get("app_connections", cid);
-    if (!r) return;
+    if (!r) return this.inBin(cid);
     const far = await this.d.get("projects", r.connected_id as string);
     await this.d.write([
       this.trashOp("connection", cid, `${r.app_ref} → ${(far?.name as string) ?? "a project"}`, str(r.project_id), str(r.role), { app_connections: [r] }, who),
       { op: "delete", table: "app_connections", id: cid },
     ]);
+    return true;
   }
   // ── asset folders ────────────────────────────────────────────────────────────
   async listFolders(projectId: string) { return sortRows(await this.d.find("project_folders", { project_id: projectId }), ["path", "asc"]).map(toFolder); }
@@ -1585,13 +1594,14 @@ export class RowStore implements DataStore {
   }
   async deleteBoard(bid: string, who?: DoneBy) {
     const board = await this.d.get("boards", bid);
-    if (!board) return;
+    if (!board) return this.inBin(bid);
     const { cols, cards, moves } = await this.boardContents([bid]);
     await this.d.write([
       this.trashOp("board", bid, String(board.title || "Board"), str(board.project_id), `${plural(cols.length, "lane")} · ${plural(cards.length, "card")}`, { boards: [board], board_columns: cols, cards, card_moves: moves }, who),
       ...this.del("card_moves", moves), ...this.del("cards", cards), ...this.del("board_columns", cols), { op: "delete", table: "boards", id: bid },
     ]);
     await this.placeLate(cols, undefined, who);
+    return true;
   }
 
   // ── columns (lanes) ──────────────────────────────────────────────────────────
@@ -1606,11 +1616,11 @@ export class RowStore implements DataStore {
     const next = await this.patch("board_columns", cid, { title });
     return next ? toColumn(next) : null;
   }
-  async deleteColumn(cid: string, who?: DoneBy, tries = 5, began?: Set<unknown>): Promise<void> {
+  async deleteColumn(cid: string, who?: DoneBy, tries = 5, began?: Set<unknown>): Promise<boolean> {
     // A lane takes every card in it — so it goes to the bin WITH them, like a board.
     // Those that are in it when this begins, so they are asked for first. One that comes later stays on the board.
     const [found, col] = await Promise.all([this.d.find("cards", { column_id: cid }), this.d.get("board_columns", cid)]);
-    if (!col) return;
+    if (!col) return this.inBin(cid);
     began ??= new Set(found.map((c) => c.id));
     const cards = found.filter((c) => began!.has(c.id));
     const moves = cards.length ? await this.d.find("card_moves", { card_id: cards.map((c) => c.id as string) }) : [];
@@ -1631,6 +1641,7 @@ export class RowStore implements DataStore {
       throw e;
     }
     await this.placeLate([col], col.board_id as string, who);
+    return true;
   }
   /**
    * A card that is put into a lane writes the lane along, with nothing new in it.
@@ -1781,7 +1792,7 @@ export class RowStore implements DataStore {
   }
   async deleteCard(cid: string, who?: DoneBy) {
     const card = await this.d.get("cards", cid);
-    if (!card) return;
+    if (!card) return this.inBin(cid);
     const lane = await this.d.get("board_columns", card.column_id as string);
     const board = lane ? await this.d.get("boards", lane.board_id as string) : null;
     const moves = await this.d.find("card_moves", { card_id: cid });
@@ -1789,6 +1800,7 @@ export class RowStore implements DataStore {
       this.trashOp("card", cid, String(card.title || "Card"), str(board?.project_id), board && lane ? `${board.title} · ${lane.title}` : null, { cards: [card], card_moves: moves }, who),
       ...this.del("card_moves", moves), { op: "delete", table: "cards", id: cid },
     ]);
+    return true;
   }
   /** UAT note — the human carve-out (also usable by the AI to annotate). */
   async addCardFeedback(input: { cardId: string; note: string } & Partial<DoneBy>) {

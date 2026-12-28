@@ -234,3 +234,29 @@ test("a long plan is stored whole, and an empty page holds an empty text", async
     assert.deepEqual([page.status, page.body.content, (await store.getDoc(page.body.id as string))!.content], [201, "", ""], page.error);
   }
 });
+
+test("what is deleted twice is deleted, and what never was there is not found", async () => {
+  const lane = (await store.listColumns(at.board))[0].id, p = { projectId: at.bench };
+  const one: Array<[route: string, thing: string, make: () => Promise<{ id: string }>, again?: number]> = [
+    ["cards", "card", () => store.createCard({ columnId: lane, title: "Twice" })],
+    ["notes", "note", () => store.createNote({ ...p, title: "Twice", content: "Words", format: "md" })],
+    ["sop", "step", () => store.addSopStep({ ...p, text: "Twice" })],
+    ["memory", "memory entry", () => store.addMemory({ ...p, content: "Twice", author: "ai" })],
+    ["roadmap", "roadmap item", () => store.addRoadmapItem({ ...p, title: "Twice", status: "planned" })],
+    ["connections", "connection", () => store.addAppConnection({ ...p, appRef: "shop", connectedId: at.site, connectedApp: "twice", role: null, note: null })],
+    ["columns", "lane", () => store.createColumn({ boardId: at.board, title: "Twice" })],
+    ["boards", "board", () => store.createBoard({ title: "Twice" })],
+    ["projects", "project", () => store.createProject({ name: "Twice", slug: "twice" })],
+    // A group does not go to the Bin, and no page deletes one. A page of the documentation answered 404 before, and its tab takes that as done.
+    ["groups", "group", () => store.createGroup({ name: "Twice" }), 404],
+    ["docs", "page", () => store.createDoc({ ...p, kind: "dev", title: "Twice", content: "Words", appRef: null }), 404],
+  ];
+  for (const [route, thing, make, again = 200] of one) {
+    const was = await everything(), remove = (id: string) => ask("DELETE", `${route}/[id]`, id, undefined).then((r) => [r.status, r.error]);
+    // `card1` is how a person writes it. The answer was "ok", and the card was still there.
+    for (const id of ["no-such-id", "card1", "__x__"]) assert.deepEqual(await remove(id), [404, `There is no such ${thing}. Nothing was deleted.`], `${route} ${id}`);
+    assert.equal(await everything(), was, route);
+    const { id } = await make();
+    assert.deepEqual([(await remove(id))[0], (await remove(id))[0]], [200, again], route);
+  }
+});

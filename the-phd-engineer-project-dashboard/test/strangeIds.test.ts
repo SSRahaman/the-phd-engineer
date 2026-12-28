@@ -1,6 +1,6 @@
 /**
  * An address can name anything: `/api/projects/__x__`, or an id with a `/` in it. Nothing is stored under such a name, so
- * whoever asks for it hears "not found", and to delete it there is nothing to do. On Firestore it was an error of the server
+ * whoever asks for it or deletes it hears "not found", or that there was nothing to do. On Firestore it was an error of the server
  * when a page asked (#card1675), and for some things also when somebody deleted them (#card1720).
  */
 import { after, test } from "node:test";

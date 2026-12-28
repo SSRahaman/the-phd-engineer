@@ -29,6 +29,6 @@ async function edit(req: Request, ctx: Ctx) {
 export async function DELETE(req: Request, ctx: Ctx) {
   const denied = await guard(req); if (denied) return denied;
   const { id } = await ctx.params;
-  await (await getStore()).deleteSopStep(id, doneBy(req));
+  if (!(await (await getStore()).deleteSopStep(id, doneBy(req)))) return fail("There is no such step. Nothing was deleted.", 404);
   return json({ ok: true });
 }

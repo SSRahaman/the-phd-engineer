@@ -670,7 +670,11 @@ export interface DataStore {
   saveProjectIndex(id: string, index: ProjectIndex): Promise<Project | null>;
   /** How much is in a project, in every app of it. Null when it is not there. `standardSteps` are the steps of a SOP that nobody wrote. */
   countContents(id: string, standardSteps: ReadonlySet<string>): Promise<ContentCounts | null>;
-  deleteProject(id: string, who?: DoneBy): Promise<void>;
+  /**
+   * Each `delete…` that puts a thing into the Bin resolves false when no such thing is there, nor in the Bin.
+   * >>> RULE: deleted a second time it is true (#card1797). Two tabs do that, and a press that is sent again after a lost answer: nothing failed.
+   */
+  deleteProject(id: string, who?: DoneBy): Promise<boolean>;
 
   // project groups — a product/system of related projects that share services
   /** Every group, each with its member projects (id, name, role, framework) attached. */
@@ -679,13 +683,13 @@ export interface DataStore {
   createGroup(input: { name: string; description?: string | null }): Promise<ProjectGroup>;
   /** With `was`, the text the edit started from, it throws `StaleDoc` when the group has another one by now. */
   updateGroup(id: string, patch: Partial<Pick<ProjectGroup, "name" | "description">>, was?: { description: string }): Promise<ProjectGroup | null>;
-  deleteGroup(id: string): Promise<void>;
+  deleteGroup(id: string): Promise<boolean>;
 
   // project cloud memory
   listMemory(projectId: string, app?: string | null): Promise<MemoryEntry[]>;  // live notes only; `app` scopes to one bench app
   listDeletedMemory(projectId: string): Promise<MemoryEntry[]>;    // removed, revivable
   addMemory(input: { projectId: string; content: string; author: string; personId?: string | null; appRef?: string | null }): Promise<MemoryEntry>;
-  deleteMemory(id: string): Promise<void>;                         // soft — sets deleted_at
+  deleteMemory(id: string): Promise<boolean>;                         // soft — sets deleted_at
   reviveMemory(id: string): Promise<MemoryEntry | null>;           // clears deleted_at
 
   // roadmap / planning / upcoming
@@ -693,7 +697,7 @@ export interface DataStore {
   listRoadmap(projectId: string, app?: string | null): Promise<RoadmapItem[]>;
   addRoadmapItem(input: { projectId: string; title: string; detail?: string | null; status?: RoadmapItem["status"]; appRef?: string | null }): Promise<RoadmapItem>;
   setRoadmapStatus(id: string, status: RoadmapItem["status"]): Promise<RoadmapItem | null>;
-  deleteRoadmapItem(id: string, who?: DoneBy): Promise<void>;
+  deleteRoadmapItem(id: string, who?: DoneBy): Promise<boolean>;
 
   /** Is this thing still there? One row. A memory note that was removed can come back, and counts as gone. */
   isThere(kind: AddedKind, id: string): Promise<boolean>;
@@ -726,7 +730,7 @@ export interface DataStore {
    * With `textWas`, the text the edit started from, it throws `StaleDoc` when the step holds another one by now.
    */
   updateSopStep(id: string, patch: { text?: string; dirRef?: string | null; skillRef?: string | null }, textWas?: string): Promise<SopStep | null>;
-  deleteSopStep(id: string, who?: DoneBy): Promise<void>;
+  deleteSopStep(id: string, who?: DoneBy): Promise<boolean>;
 
   // notes (the user's own writing surface, per project · app-scoped)
   listNotes(projectId: string, app?: string | null): Promise<Note[]>;
@@ -738,13 +742,13 @@ export interface DataStore {
   addAppConnection(input: { projectId: string; appRef: string; connectedId: string; connectedApp?: string | null; role?: string | null; appRole?: string | null; note?: string | null }): Promise<AppConnection>;
   /** With `was`, the words the edit started from, it throws `StaleDoc` when the connection holds others by now. */
   updateAppConnection(id: string, patch: { role?: string | null; note?: string | null }, was?: { role?: string; note?: string }, inbound?: boolean): Promise<AppConnection | null>;
-  deleteAppConnection(id: string, who?: DoneBy): Promise<void>;
+  deleteAppConnection(id: string, who?: DoneBy): Promise<boolean>;
 
   /** `id`: chosen by the caller. One that is taken is refused (`isTaken`). */
   createNote(input: { id?: string; projectId: string; title: string; content: string; appRef?: string | null; format?: "doc" | "md"; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean; pinned?: boolean }): Promise<Note>;
   /** With `base`, the `updatedAt` the edit started from, it throws `StaleDoc` when the note is another one by now. */
   updateNote(id: string, patch: { title?: string; content?: string; pinned?: boolean; doc?: NoteDoc | null; header?: string | null; footer?: string | null; tags?: string[]; pageNumbers?: boolean }, base?: string): Promise<Note | null>;
-  deleteNote(id: string, who?: DoneBy): Promise<void>;
+  deleteNote(id: string, who?: DoneBy): Promise<boolean>;
 
   // the bin — deletes land here; restore puts them back exactly where they were
   /** Newest first. "oldest" turns the order round, for the nightly run that works from the old end. */
@@ -858,11 +862,11 @@ export interface DataStore {
   createBoard(input: { projectId?: string | null; title: string }): Promise<Board>;
   /** Rename a board (its title). Returns null when the board does not exist. */
   updateBoard(id: string, patch: { title: string }): Promise<Board | null>;
-  deleteBoard(id: string, who?: DoneBy): Promise<void>;
+  deleteBoard(id: string, who?: DoneBy): Promise<boolean>;
 
   createColumn(input: { boardId: string; title: string; color?: string | null; kind?: string | null }): Promise<BoardColumn>;
   renameColumn(id: string, title: string): Promise<BoardColumn | null>;
-  deleteColumn(id: string, who?: DoneBy): Promise<void>;
+  deleteColumn(id: string, who?: DoneBy): Promise<boolean>;
 
   createCard(input: { columnId: string; title: string; body?: string | null; tags?: string[]; appRef?: string | null; kind?: CardKind | null; priority?: string | null } & Partial<DoneBy>): Promise<Card>;
   getCard(id: string): Promise<Card | null>;
@@ -886,7 +890,7 @@ export interface DataStore {
    * written by someone else at the same moment.
    */
   moveCard(id: string, toColumnId: string, toPosition: number | "end", opts?: { note?: string | null; from?: string } & Partial<DoneBy>): Promise<Card | null>;
-  deleteCard(id: string, who?: DoneBy): Promise<void>;
+  deleteCard(id: string, who?: DoneBy): Promise<boolean>;
   /** Append a UAT note to a card's trail (kind 'feedback'). The human carve-out. */
   addCardFeedback(input: { cardId: string; note: string } & Partial<DoneBy>): Promise<CardMove | null>;
   /** A card's full lifecycle trail (moves + feedback), newest first. */

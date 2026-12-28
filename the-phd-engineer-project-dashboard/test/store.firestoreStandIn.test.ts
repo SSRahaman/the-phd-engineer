@@ -184,7 +184,7 @@ async function large() {
 }
 const entryOf = async (store: RowStore, thing: string) => (await store.listTrash()).filter((e) => e.entityId === thing);
 /** Counts the commits from here on, and does `then` before the one of this number. */
-const beforeCommit = (db: FirestoreStandIn, nth: number, then: () => Promise<void>) => {
+const beforeCommit = (db: FirestoreStandIn, nth: number, then: () => Promise<unknown>) => {
   let commits = 0;
   db.pause = async (what) => { if (what === "commit" && ++commits === nth) { db.pause = async () => {}; await then(); } };
 };

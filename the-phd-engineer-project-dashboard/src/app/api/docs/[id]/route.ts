@@ -11,7 +11,7 @@ async function edit(req: Request, ctx: Ctx, remove: boolean) {
   const { id } = await ctx.params;
   const store = await getStore();
   const doc = await store.getDoc(id);
-  if (!doc) return fail("Page not found",404);
+  if (!doc) return fail(remove ? "There is no such page. Nothing was deleted." : "Page not found",404);
   try {
     if (remove) {
       const base = new URL(req.url).searchParams.get("base"), strange = wrongQuery(req, "base"); if (strange) return strange;
