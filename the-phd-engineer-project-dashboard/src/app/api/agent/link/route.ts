@@ -4,7 +4,7 @@ import { caller, fail, json, readJson, withBody } from "@/lib/api";
 import { DEVICE_PAUSED } from "@/lib/auth/policy";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
-import { cleanPath, getDevice, linkDevicePath } from "@/lib/devices";
+import { cleanPath, folderLeftOut, getDevice, linkDevicePath } from "@/lib/devices";
 import { notYourDevice, speaksFor } from "@/lib/claude/sync";
 
 /**
@@ -23,11 +23,13 @@ export async function POST(req: Request) {
     const projectId = typeof body.projectId === "string" ? body.projectId : "";
     const project = projectId ? await (await getStore()).getProjectInfo(projectId) : null;
     if (!project) return fail("no such project", 404);
-    const path = body.path === null ? null : cleanPath(body.path);
-    if (body.path !== null && !path) return fail("path must be an absolute folder path");
+    const path = body.path === null ? null : cleanPath(body.path), leftOut = folderLeftOut(body.path);
+    if (body.path !== null && !path && !leftOut) return fail("path must be an absolute folder path");
     const mine = await getDevice(deviceId);
     if (mine && !speaksFor(p, mine)) return fail(notYourDevice(p, mine), 403);
     if (mine?.offline) return json(DEVICE_PAUSED, 403);
+    // No refusal: the hooks send the folder before its conversation, and would send neither (#card1797).
+    if (mine && leftOut) return json({ ok: true, device: mine, repository: leftOut });
     const bench = mine?.paths[projectId], app = mine && await appOfBench(project, mine.id, bench, path, body.remoteUrl);
     if (app) {
       // `phd` prints `repository`, in every version
