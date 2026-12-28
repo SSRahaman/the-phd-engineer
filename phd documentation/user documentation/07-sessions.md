@@ -34,7 +34,7 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 
 **A folder with several services.** Each service keeps its own conversations. Run these commands in the folder of the service. To send those of every linked folder on this Mac at once, run `phd sync --all`.
 
-**It says 0 on this machine.** Check where you started Claude Code. Conversations from Codex or the Claude website do not appear here. The `~/.claude/skills` folder holds instructions and tools. Claude Code stores conversation files in `~/.claude/projects`.
+**It says 0 on this machine.** Check where you started Claude Code. A conversation belongs to the folder in which you typed `claude`. When that folder has no project, the conversation stays on this Mac, also when Claude works in a linked folder later. Conversations from Codex or the Claude website do not appear here. The `~/.claude/skills` folder holds instructions and tools. Claude Code stores conversation files in `~/.claude/projects`.
 
 **A conversation has 0 turns.** Claude can save a session record without any messages.
 

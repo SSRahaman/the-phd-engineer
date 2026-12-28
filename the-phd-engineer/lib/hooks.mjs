@@ -200,11 +200,8 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   if (!cfg.url || !cfg.token) { debug("not signed in — nothing to do"); return ""; }
 
   // The project folder Claude Code was started in wins over wherever the shell has since cd'ed to.
-  let found = { link: null, reason: "not-linked" };
-  for (const dir of [...new Set([env.CLAUDE_PROJECT_DIR, cwd].filter(Boolean).map(asOnDisk))]) {
-    found = activeLink(dir, cfg);
-    if (found.link) break;
-  }
+  const began = asOnDisk(env.CLAUDE_PROJECT_DIR || given), first = activeLink(began, cfg);
+  const found = first.link || began === cwd ? first : activeLink(cwd, cfg);
   if (!found.link) { debug(`not linked (${found.reason}) — nothing to do`); return ""; }
   const { root, project: projectId } = found.link;
   // >>> RULE: a folder with a repository in it is not asked about in Git. Git can need longer than the whole hook has, as on a disk in the
@@ -213,7 +210,10 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   const sessionId = typeof input?.session_id === "string" && SESSION_ID.test(input.session_id) ? input.session_id : null;
   const deadline = started + budgetMs(env) - 400;      // leave time to print and exit
   const api = clientFor(cfg, env, { deadline });
-  const job = { root, projectId, sessionId, cwd: given, transcript: sessionId ? transcriptOf(input, env) : null };
+  // >>> RULE (#card1797): a conversation belongs to the folder in which Claude was started, as in `phd sync`. When that one is not linked to this
+  // dashboard, it stays on this computer. The shell can stand in a linked folder later, and all of it went up there, with what was said before.
+  // The rules of that folder still reach Claude, and what a person types there is a request to that project.
+  const job = { root, projectId, sessionId, cwd: given, transcript: sessionId && first.link ? transcriptOf(input, env) : null };
 
   if (fetchReminder && (!live || !sessionId)) return context(event,REMINDER);
   if (event === "SessionStart") {
@@ -296,6 +296,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
   if (!sessionId) return "";
 
   if (event === "PreCompact") {
+    if (!job.transcript) return "";
     // Get the transcript up BEFORE it is compacted — inline while there is time, the worker for the rest.
     let done = false;
     try {
@@ -305,7 +306,7 @@ export async function handleHook(eventArg, input, { env = process.env, started =
     if (!done) detach({ ...job, kind: "compact" }, env);
     return "";
   }
-  if (event === "PostToolUse") { detach({ ...job, kind: "live" }, env); return fetchReminder ? context(event,REMINDER) : ""; }
+  if (event === "PostToolUse") { if (job.transcript) detach({ ...job, kind: "live" }, env); return fetchReminder ? context(event,REMINDER) : ""; }
   if (event === "Stop") { detach({ ...job, kind: "stop" }, env); return ""; }
   if (event === "SessionEnd") { liveForget(env, sessionId); detach({ ...job, kind: "end" }, env); return ""; }
   return "";

@@ -23,8 +23,9 @@ It is sent when the next one starts (#card1410, agent 0.3.6). Before, only `phd 
 
 ## Whose sessions a folder sends
 
-The nearest `.phd.json` above the folder in which a session ran names its project. The hooks always worked like that. `phd sync`, `phd status` and the local tool `phd_sync_session` choose by it too (`transcriptsForRoot`, #card1610).
+The nearest `.phd.json` above the folder in which a session ran names its project. The hooks choose by it, and `phd sync`, `phd status` and the local tool `phd_sync_session` too (`transcriptsForRoot`, #card1610).
 
+- **That is the folder in which Claude was started**, wherever the shell stands later (#card1797). Started in a folder that is not linked, or is linked to another dashboard, the conversation stays on this computer. Before, a hook took the folder of the shell then: a person who began in a private folder and went on in a linked one had the whole conversation in that project, with all that was said before. The rules of the linked folder still reach Claude, and what a person types there goes into its **Activity**.
 - **A master folder sends only its own.** Its services keep theirs, and so does an app with a project of its own. Before, these three took every session below the folder, so `phd sync` in the master folder moved the sessions of its services into the project of the master folder.
 - **Nothing goes to the wrong dashboard.** A service inside that is linked to another dashboard is left alone.
 - **Another copy of the same project counts as the project**, such as a worktree inside the folder. A folder that is gone counts for the one around it.

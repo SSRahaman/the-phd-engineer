@@ -431,7 +431,8 @@ Sent to **your** dashboard (the URL you signed in to), over HTTPS, with your dev
   uses there. When a key stands where the name belongs, nothing is sent of it.
 - **Claude Code transcripts** of sessions run inside a *linked* folder — whole. A transcript holds
   whatever Claude read: file contents, command output. Unlinked folders are never uploaded, also not
-  when you or Claude ask for one session by its id.
+  when you or Claude ask for one session by its id. The folder in which Claude was started decides, wherever
+  the shell stands later.
 - **`.claude` files** — the content of `CLAUDE.md` (user + linked projects) and Claude's
   auto-memory for linked projects; for skills only the name and description. Your own
   `~/.claude/CLAUDE.md` and memory files may be links into your home folder (a dotfiles folder);

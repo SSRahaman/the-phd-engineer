@@ -325,7 +325,9 @@ Do this within 30 days. After that, Claude Code deletes its own conversation fil
 
 ### Keep in mind
 
-A conversation holds everything Claude read, including parts of your files. Give access to this dashboard only to people who may see your code. Keep passwords out of conversations.`,
+A conversation holds everything Claude read, including parts of your files. Give access to this dashboard only to people who may see your code. Keep passwords out of conversations.
+
+It is saved in the project of the folder where you started Claude Code. If that folder has no project, the conversation stays on your computer, also when Claude works in a linked folder later.`,
   },
   {
     id: "files",
@@ -1973,6 +1975,7 @@ Something else? Look for the words you see.
 | The download command fails with 401 | It is older than 15 minutes. Reload [Connect](/connect) and copy it again |
 | **The dashboard did not accept this machine's token**, or **unauthorized** | The sign-in of this computer has ended. Run \`phd login\` with the address shown on [Connect](/connect) |
 | **Device is offline** in Claude or Terminal | Someone chose **Mark offline** for this computer. Open [Devices](/devices) and choose **Resume device**. Signing in again does not help |
+| **This request cannot be approved** when you connect an app | The app asked for something that the dashboard does not have, and nothing was shared. Update the app, and start the connection again from there |
 | Claude does not know the project | Run \`phd status\` in its folder. If it is not linked, run \`phd link\` and choose the existing project |
 | You linked the wrong folder | Run \`phd unlink\` in it. It asks what happens with the project, and your files stay. [Several services in one folder](/guide?section=services) explains the answers, under **Take out a project that was linked by mistake** |
 | Claude does not know the PhD Engineer skill | Run \`phd setup\` once on that computer |

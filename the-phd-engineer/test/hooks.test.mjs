@@ -340,6 +340,30 @@ test("not linked: every event is a silent no-op — no output, no request, exit 
   assert.equal(existsSync(path.join(elsewhere, "CLAUDE.md")), false);
 });
 
+test("a conversation stays on this computer when Claude was started in a folder that is not linked here, also with the shell in a linked one (#card1797)", async () => {
+  const secret = makeRepo(path.join(box.root, "private"), box.env);
+  const client = makeRepo(path.join(box.root, "client"), box.env, { ".phd.json": JSON.stringify({ project: "p_x", url: "https://other.example.com" }) });
+  for (const projectDir of [secret, client]) {
+    fake.reset(); fake.prompts.length = 0;
+    const { file } = writeTranscript(box.claudeDir, { cwd: projectDir, count: 4 }), began = { transcript_path: file };
+    const seen = async (event, extra) => { const r = await hook(event, { ...began, ...extra }, { projectDir }); assert.deepEqual([r.code, r.stderr], [0, ""], event); return r.stdout; };
+    // the rules of the folder where the shell stands reach Claude, and what is typed there is a request to that project
+    assert.match(await seen("UserPromptSubmit", { prompt: "count the till" }), /additionalContext/);
+    assert.deepEqual(fake.prompts.map((p) => [p.projectId, p.prompt]), [["p_shop", "count the till"]]);
+    assert.equal(await seen("PreCompact", { trigger: "auto" }), "");
+    assert.equal(await seen("PostToolUse", TOOL), "");
+    for (const [event, kind] of [["Stop", "stop"], ["SessionEnd", "end"]]) {
+      await seen(event, { reason: "exit" });
+      assert.deepEqual((await workerDone(kind)).did.filter((d) => d.startsWith("sync")), [], event);      // its state of Git and its pages go up as before
+    }
+    assert.deepEqual([fake.sessions.size, Object.keys(readState(box.env).sessions)], [0, []], "nothing of it is sent, and nothing waits to be sent");
+  }
+  // started in the linked folder it is this project's, wherever the shell stands by now
+  await hook("Stop", {}, { cwd: secret });
+  assert.ok((await workerDone("stop")).did.some((d) => d.startsWith("sync:ok")));
+  assert.equal(fake.sessions.get(SESSION_A).projectId, "p_shop");
+});
+
 test("a repo whose .phd.json names ANOTHER dashboard gets nothing — the token is not sent there", async () => {
   const other = await startFakeDashboard();
   try {
