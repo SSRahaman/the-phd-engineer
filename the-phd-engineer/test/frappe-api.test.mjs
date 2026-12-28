@@ -51,6 +51,11 @@ def helper(x):
   assert.deepEqual(left, { functions: 0, docTypes: 0 });
 });
 
+test("a function that anybody can call is told as one, also with allow_guest=1", async () => {
+  const { functions } = await read({ "api/open.py": ["allow_guest=True", "allow_guest=1", "True", "1", "allow_guest=0", "allow_guest=False", "", "xss_safe=True"].map((said, i) => `@frappe.whitelist(${said})\ndef f${i}(): pass\n`).join("\n") });
+  assert.deepEqual(functions.map((f) => f.guest), [true, true, true, true, false, false, false, false]);
+});
+
 test("a default that is a text is never told, only that there is one", async () => {
   const { functions } = await read({ "api/pay.py": `import frappe
 

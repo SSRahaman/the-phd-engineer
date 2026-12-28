@@ -88,7 +88,7 @@ function rulesOf({ code, nocom }, open, close) {
   });
   const said = given.methods ?? "", verbs = [...said.matchAll(/["']([A-Za-z]{3,7})["']/g)].map((m) => m[1].toUpperCase()).filter((v) => VERBS.has(v));
   // A name instead of a list says at least where the answer stands. Nothing here means: each method Frappe takes.
-  return { guest: given.allow_guest === "True", methods: verbs.length ? [...new Set(verbs)] : /^(?!None$)[A-Za-z_][\w.]{0,59}$/.test(said) ? [said] : [] };
+  return { guest: ["True", "1"].includes(given.allow_guest), methods: verbs.length ? [...new Set(verbs)] : /^(?!None$)[A-Za-z_][\w.]{0,59}$/.test(said) ? [said] : [] };
 }
 
 /** The `def` that the decorator ending on this line belongs to. Other decorators and comments may stand between them. */
