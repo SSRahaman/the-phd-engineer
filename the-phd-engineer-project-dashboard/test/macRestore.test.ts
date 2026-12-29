@@ -22,7 +22,7 @@ const NOT_A_MAC = process.platform !== "darwin" && "the kit is for macOS";
 const PROGRAMS = (process.env.PATH ?? "").split(":").find((p) => ["psql", "pg_dump", "pg_restore"].every((f) => existsSync(path.join(p, f))));
 
 /** A dashboard with its data in a folder (and a schema), the kit's scripts for it, and a look at what it has. */
-function mac(name: string, app: Env, kit: Env, projects: () => Promise<string[]>) {
+function mac(name: string, app: Env, kit: Env, projects: () => Promise<string[]>, note: (time?: string) => Promise<string | undefined>) {
   const home = path.join(dir, name), data = path.join(home, "data"), copies = path.join(home, "backups"), programs = path.join(home, "pgbin");
   for (const p of ["backups", "etc", "pgbin", "data"]) mkdirSync(path.join(home, p), { recursive: true });
   for (const p of ["bin", "lib"]) cpSync(path.join(root, "deploy/macmini", p), path.join(home, p), { recursive: true });
@@ -33,7 +33,7 @@ function mac(name: string, app: Env, kit: Env, projects: () => Promise<string[]>
   };
   const works = (...a: Parameters<typeof script>) => { const { code, out } = script(...a); assert.equal(code, 0, out); return out; };
   return {
-    home, copies, programs, script, works,
+    home, copies, programs, script, works, note,
     /** What `phdctl restore FROM` does between the app's stop and its start. */
     load(from: string, time: string) { works("restore", "prepare", from, time); works("restore", "switch", from, time); works("restore", "discard"); },
     run(...args: string[]) {
@@ -46,11 +46,15 @@ function mac(name: string, app: Env, kit: Env, projects: () => Promise<string[]>
 }
 type Mac = ReturnType<typeof mac>;
 const FIRST = [["First"], ["only-in-First.txt"]], BOTH = [["First", "Later"], ["only-in-First.txt", "only-in-Later.txt"]];
+/** When the last restore was, as the app reads it before a visit to Files may start the clean-up. */
+const ofNow = async (m: Mac) => { const at = Date.parse((await m.note()) ?? ""); return Math.abs(Date.now() - at) < 120_000; };
+const LONG_AGO = "2026-01-01T00:00:00.000Z";
 const SMALL = "test/backupDashboard.ts", DOWNLOADED = ["scripts/backup-restore.mjs", "test/fixtures/phd-backup-1.tar.gz", "--replace"];
 
 /** A copy, a day more of work, the copy again, a downloaded backup, and each way back. */
 async function wholeWay(m: Mac) {
   m.run(SMALL, "small", "First");
+  await m.note(LONG_AGO);   // from an earlier restore, and no clean-up came after it: so each copy of the night after a restore looks
   const copy = /^backup ok: (.+)$/m.exec(m.works("backup"))![1];
   m.run(SMALL, "small", "Later");
   assert.deepEqual(await m.has(), BOTH);
@@ -59,6 +63,7 @@ async function wholeWay(m: Mac) {
 
   m.load(copy, "20260101T000000Z");
   assert.deepEqual(await m.has(), FIRST, "the copy is there, and what was saved after it is not");
+  assert.equal(await ofNow(m), true, "the time of this restore is in it before the dashboard starts (#card2088)");
   assert.deepEqual(m.aside(), [["replaced-20260101T000000Z", "database and files"]]);
 
   m.run(...DOWNLOADED);
@@ -70,6 +75,7 @@ async function wholeWay(m: Mac) {
 
   m.load("replaced-20260101T000000Z", "20260103T000000Z");
   assert.deepEqual(await m.has(), BOTH, "and back to what was there before the copy");
+  assert.equal(await ofNow(m), true, "the way back is a restore too");
   assert.deepEqual(m.aside().map(([name]) => name), ["replaced-20260103T000000Z", "replaced-20260102T000000Z"], "what is back is no longer aside");
   for (const [name] of m.aside()) m.works("restore", "forget", name);
   assert.deepEqual(m.aside(), []);
@@ -80,11 +86,14 @@ async function wholeWay(m: Mac) {
 }
 
 test("a nightly copy is loaded, and each restore can be taken back, on SQLite", { skip: NOT_A_MAC }, async () => {
-  const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (file: string) => { prepare(sql: string): { all(): { name: string }[] }; close(): void } };
-  const m = mac("sqlite", { PHD_DB_BACKEND: "sqlite" }, { PHD_DB_BACKEND: "sqlite" }, async () => {
+  const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (file: string) => { prepare(sql: string): { all(...a: string[]): { name: string }[] }; close(): void } };
+  const names = (sql: string, ...a: string[]) => {
     const db = new DatabaseSync(path.join(dir, "sqlite/data/phd-store.sqlite"));
-    try { return db.prepare("SELECT json_extract(data, '$.name') AS name FROM r_projects ORDER BY 1").all().map((r) => r.name); } finally { db.close(); }
-  });
+    try { return db.prepare(sql).all(...a).map((r) => r.name); } finally { db.close(); }
+  };
+  const m = mac("sqlite", { PHD_DB_BACKEND: "sqlite" }, { PHD_DB_BACKEND: "sqlite" }, async () => names("SELECT json_extract(data, '$.name') AS name FROM r_projects ORDER BY 1"), async (time) => (time
+    ? names(`INSERT INTO docs (coll, id, data) VALUES ('settings', 'housekeeping-scheduled', json_object('at', ?)) RETURNING id AS name`, time)
+    : names("SELECT json_extract(data, '$.at') AS name FROM docs WHERE coll = 'settings' AND id = 'housekeeping-scheduled'"))[0]);
   const copy = await wholeWay(m);
   // The copy of a dashboard on PostgreSQL is another one. Nobody may think that it was loaded.
   writeFileSync(path.join(copy, "phd.dump"), "");
@@ -99,7 +108,9 @@ test("the same on PostgreSQL, and a restore that breaks off changes nothing", { 
   // The kit asks for the database phd behind the Mac's own socket. Here its programs are sent to the one for tests.
   const url = new URL(PG_URL), test: Env = { PGHOST: url.searchParams.get("host") || url.hostname, PGPORT: url.port || url.searchParams.get("port") || "5432",
     PGUSER: decodeURIComponent(url.username) || url.searchParams.get("user") || os.userInfo().username, PGPASSWORD: decodeURIComponent(url.password), PGDATABASE: url.pathname.slice(1) };
-  const m = mac("postgres", { PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: PG_URL, PHD_PG_SCHEMA: schema }, { PHD_DB_BACKEND: "postgres", PHD_PG_SCHEMA: schema, ...test }, () => names(`SELECT data->>'name' AS name FROM "${schema}".r_projects ORDER BY 1`));
+  const m = mac("postgres", { PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: PG_URL, PHD_PG_SCHEMA: schema }, { PHD_DB_BACKEND: "postgres", PHD_PG_SCHEMA: schema, ...test }, () => names(`SELECT data->>'name' AS name FROM "${schema}".r_projects ORDER BY 1`), async (time) => (await (time
+    ? names(`INSERT INTO "${schema}".docs (coll, id, data) VALUES ('settings', 'housekeeping-scheduled', jsonb_build_object('at', $1::text)) RETURNING id AS name`, time)
+    : names(`SELECT data->>'at' AS name FROM "${schema}".docs WHERE coll = 'settings' AND id = 'housekeeping-scheduled'`)))[0]);
   const program = (name: string, last = `exec ${JSON.stringify(path.join(PROGRAMS!, name))} "\${args[@]}"`) => writeFileSync(path.join(m.programs, name),
     `#!/bin/bash\nargs=()\nwhile [ $# -gt 0 ]; do case "$1" in -h|-d) shift ;; *) args+=("$1") ;; esac; shift; done\n${last}\n`, { mode: 0o755 });
   for (const name of ["psql", "pg_dump", "pg_restore"]) program(name);

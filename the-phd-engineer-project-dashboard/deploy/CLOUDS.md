@@ -557,8 +557,8 @@ Three things to know:
 |---|---|---|
 | The app is up and reaches its database | open `https://YOUR_ADDRESS/api/health` | `"ok": true` |
 | Database, bucket, folders, indexes, signing | **Settings → Cloud**, or `POST /api/cron/setup` with the cron secret | every line fine. With a Google bucket on a server outside Google Cloud, **Big files** may say that files pass through the app in parts. That is normal there |
-| The daily clean-up is allowed in | `POST /api/cron/housekeeping` with the cron secret | 200. A 401 means the secret differs from `PHD_CRON_SECRET`, a 500 that a part of it failed |
-| The daily clean-up is started every day | two days later: **Settings → Cloud**, **Daily clean-up** | the last run was at the time of your timetable, for example "7 hours ago". "Yesterday", "2 days ago" or "It has stopped" means that nothing starts it |
+| It is the right database, with the right files | open a project, the **Bin**, and a picture under **Files**. Do this on the same day: the next clean-up deletes for good what this database does not know | everything is there |
+| The daily clean-up is started every day | two days later: **Settings → Cloud**, **Daily clean-up** | the last run was at the time of your timetable, for example "7 hours ago". "Yesterday", "2 days ago" or "It has stopped" means that nothing starts it. Then make the timetable's own call by hand: a 401 means that the secret differs from `PHD_CRON_SECRET`, a 500 that a part of the clean-up failed |
 
 Every setting the app reads is in [`docs/cloud-contract.md`](../docs/cloud-contract.md).
 

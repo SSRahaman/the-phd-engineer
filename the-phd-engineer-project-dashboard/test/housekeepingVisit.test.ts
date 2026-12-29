@@ -21,11 +21,13 @@ process.env.PHD_SECRET = "test-secret-for-the-visit";
 process.env.PHD_AUTH = "required";
 process.env.PHD_CRON_SECRET = "test-cron-secret";
 delete process.env.PHD_GCS_BUCKET;
+delete process.env.K_REVISION;
 
 const { getStore, getDocStore, resetStores } = await import("../src/lib/store");
 const { RATE_LIMITS, SETTINGS } = await import("../src/lib/store/collections");
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
 const { noteScheduled } = await import("../src/lib/cloudStatus");
+const { dashboardRevision } = await import("../src/lib/runtime");
 const filesRoute = await import("../src/app/api/files/route");
 const placesRoute = await import("../src/app/api/files/places/route");
 const { POST: nightly } = await import("../src/app/api/cron/housekeeping/route");
@@ -123,4 +125,32 @@ test("the last step of a deploy holds a visit back, in the database that it poin
   await noteScheduled();
   await visit(); await settled();
   assert.equal(await inBin(), true, "until the night somebody can still see that it is the wrong one");
+});
+
+test("on Cloud Run a version that this database has not seen yet waits a day, also when the deploy script left no note", async () => {
+  // Without a daily job the script leaves none, and with one it does so only with its last call, when the new version already answers.
+  const deploy = (name: string) => { process.env.K_REVISION = name; delete (globalThis as { __phdHousekeptDay?: string }).__phdHousekeptDay; };
+  const seen = () => docs.get<{ at: string }>(RATE_LIMITS, `housekeeping-version-${dashboardRevision()}`);
+  const since = async (hours: number) => docs.set(RATE_LIMITS, `housekeeping-version-${dashboardRevision()}`, { at: hoursAgo(hours) });
+  const held = async (why: string) => { await visit(); await settled(); assert.equal(await inBin(), true, why); };
+  try {
+    await begin({ ran: 24 * 21 });   // the database of three weeks ago, which somebody named by mistake
+    deploy("phd-engineer-00001-one");
+    await held("the first visit only writes down that the version was here");
+    assert.ok(Date.now() - Date.parse((await seen())!.at) < 60_000);
+    await since(23);
+    await held("nor does one of the same day");
+    deploy("phd-engineer-00002-two");
+    await held("the next deploy has a day of its own");
+    // The traffic goes to both. Each has waited its day, so neither is new again.
+    await since(25); deploy("phd-engineer-00001-one"); await since(48);
+    const before = (await report())!.at;
+    await visit();
+    assert.ok(await cleaned(before), "after its day a visit starts the clean-up as before");
+    assert.equal(await inBin(), false);
+    await begin({ ran: 24 * 21 }); deploy("phd-engineer-00002-two");
+    const last = (await report())!.at;
+    await visit();
+    assert.ok(await cleaned(last), "and with the other version too");
+  } finally { delete process.env.K_REVISION; }
 });

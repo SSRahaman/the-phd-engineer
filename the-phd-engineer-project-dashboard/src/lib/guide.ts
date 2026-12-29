@@ -1969,11 +1969,11 @@ The whole file is checked before anything changes. If the Mac has a dashboard al
 
 Then make the new dashboard yours:
 
-1. Open the address that the setup shows and sign in with your old password. Without the credentials file, the last lines say how you get in.
-2. Open [Access → People](/access?tab=people) and [Guest Portal](/access?tab=guest). Everybody who had access on the day of the backup has it again. If you removed somebody since, remove them once more.
-3. Open the [Bin](/bin). If you want something back from it, choose **Restore** beside it today. In the coming night the dashboard deletes for good what has been in the Bin longer than the days under **Settings → Files**.
+1. Open the address that the setup shows and sign in with your old password. Without the credentials file, the last lines say how you get in. Do the next steps there, not in the old dashboard.
+2. Open **Access → People** and **Guest Portal**. Everybody who had access on the day of the backup has it again. If you removed somebody since, remove them once more.
+3. Open the **Bin**. If you want something back from it, choose **Restore** beside it today. In the coming night the dashboard deletes for good what has been in the Bin longer than the days under **Settings → Files**.
 4. On each computer that uses \`phd\`, run \`phd login --url\` with the new address. Then run \`phd link\` in the folder of each project.
-5. Open [Settings → Cloud](/settings?tab=cloud) in the new dashboard. It shows whether everything works.
+5. Open **Settings → Cloud** in the new dashboard. It shows whether everything works.
 
 ### Go back to a nightly copy on your Mac mini
 

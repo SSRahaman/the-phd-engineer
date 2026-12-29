@@ -77,6 +77,8 @@ export interface DatabasePlace {
   /** What is there now, null when nothing ever was. Throws when a dashboard is using it. */
   look(): Promise<(DataCounts & { restored: Restored | null }) | null>;
   build(): Promise<NewDatabase>;
+  /** Its files are in their place only now, so the restore counts from now on: for a day after it no visit deletes anything. */
+  restoredNow(from: Restored): Promise<void>;
 }
 
 export interface FilesPlace {
@@ -192,6 +194,10 @@ function sqlitePlace(file: string): DatabasePlace {
         async discard() { db.close(); await clear(); },
       };
     },
+    async restoredNow(from) {
+      const db = await openSqlite(file);
+      try { await drivers(db).docs.set(SETTINGS, RESTORED, { ...from, at: new Date().toISOString() }); alone(db); } finally { db.close(); }
+    },
   };
 }
 
@@ -253,6 +259,10 @@ function postgresPlace({ url, schema }: { url: string; schema: string }): Databa
         },
         async discard() { await db.run(`DROP SCHEMA IF EXISTS ${schemaName(fresh)} CASCADE`).finally(() => db.close()); },
       };
+    },
+    async restoredNow(from) {
+      const db = await connect(schema);
+      try { await drivers(db).docs.set(SETTINGS, RESTORED, { ...from, at: new Date().toISOString() }); } finally { await db.close(); }
     },
   };
 }

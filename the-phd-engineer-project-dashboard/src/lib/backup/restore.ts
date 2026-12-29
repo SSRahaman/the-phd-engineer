@@ -181,7 +181,10 @@ const finish = (to: Places, mark: string) => to.files.finish(mark).catch((e: Err
 /** Puts the files of a restore in their place that was stopped after its database was. Resolves what it finished, or null. */
 export async function finishStopped(to: Places): Promise<{ from: Restored; keptFiles: string | null } | null> {
   const from = (await to.database.look())?.restored;
-  return from && (await to.files.waiting(from.mark)) ? { from, keptFiles: await finish(to, from.mark) } : null;
+  if (!from || !(await to.files.waiting(from.mark))) return null;
+  const keptFiles = await finish(to, from.mark);
+  await to.database.restoredNow(from).catch(() => {});   // everything is in its place: a time that could not be written is no reason to say otherwise
+  return { from, keptFiles };
 }
 
 /** `uncounted`: why the counts could not be asked for once more, as when a bucket did not answer. The backup is loaded all the same. */

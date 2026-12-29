@@ -4,6 +4,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { PG_SKIP, PG_URL, freshSchema } from "./pgHarness";
@@ -16,7 +17,7 @@ import { PG_SKIP, PG_URL, freshSchema } from "./pgHarness";
 delete process.env.PHD_TEST_DB_BACKEND; // this file chooses its own stores (see test/backend-override.mjs)
 const root = path.join(import.meta.dirname, ".."), dir = await mkdtemp(path.join(os.tmpdir(), "phd-restore-"));
 const PASSPHRASE = "müde Lampe klettert 47 Stufen", PASSWORD = "correct horse battery", CODE = "ABCD-EFGH-JKLM-NPQR", SITE = "https://mac.example.com";
-const RESTORE = "scripts/backup-restore.mjs", DASHBOARD = "test/backupDashboard.ts";
+const RESTORE = "scripts/backup-restore.mjs", DASHBOARD = "test/backupDashboard.ts", LONG_AGO = "2026-01-01T00:00:00.000Z";
 
 type Env = Record<string, string>;
 interface Ran { code: number | null; out: string }
@@ -242,10 +243,15 @@ test("files that cannot be put in their place yet are said as such, and the next
   assert.match(first.out, /The data is loaded, but not all files are in their place yet: EACCES[^]*Run the same command again\. It goes on from here\.\n$/);
   const still = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
   assert.deepEqual([still.code, /not all files are in their place yet/.test(still.out), /Nothing was changed/.test(still.out)], [3, true, false], still.out);
+  // Somebody puts that right much later. For a day after a restore no visit deletes anything, and the day begins now (#card2088).
+  const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (file: string) => { prepare(sql: string): { get(): { at: string } }; close(): void } };
+  const restored = (sql: string) => { const db = new DatabaseSync(path.join(env.PHD_DATA_DIR, "phd-store.sqlite")); try { return db.prepare(sql).get().at; } finally { db.close(); } };
+  restored(`UPDATE docs SET data = json_set(data, '$.at', '${LONG_AGO}') WHERE coll = 'settings' AND id = 'restored' RETURNING id AS at`);
   chmodSync(old_, 0o755);
   const then = await start(env, RESTORE, both(["--replace"]), PASSPHRASE);
   assert.equal(then.code, 0, then.out);
   assert.match(then.out, /They are there now, so the backup of .* is loaded\./);
+  assert.ok(Date.now() - Date.parse(restored("SELECT json_extract(data, '$.at') AS at FROM docs WHERE coll = 'settings' AND id = 'restored'")) < 120_000);
   await assertSameWorkspace(env);
 });
 
@@ -308,6 +314,14 @@ test("PostgreSQL takes the same backup, empty and filled", { skip: !PG_URL && PG
       assert.equal(/What was here before/.test(out), filled, out);
       assert.equal((await schemas()).length, filled ? 2 : 1, "what was there is kept, and nothing else is left");
     }
+    // Files that waited, as in the test on SQLite above.
+    const drive = path.join(env.PHD_DATA_DIR, "objects/drive"), restored = async (sql: string) => (await db.query<{ at: string }>(sql)).rows[0].at;
+    chmodSync(drive, 0o555);
+    assert.equal((await start(env, RESTORE, both(["--replace"]), PASSPHRASE)).code, 3);
+    chmodSync(drive, 0o755);
+    await restored(`UPDATE "${schema}".docs SET data = data || '{"at":"${LONG_AGO}"}' WHERE coll = 'settings' AND id = 'restored' RETURNING id AS at`);
+    assert.equal((await start(env, RESTORE, both(["--replace"]), PASSPHRASE)).code, 0);
+    assert.ok(Date.now() - Date.parse(await restored(`SELECT data->>'at' AS at FROM "${schema}".docs WHERE coll = 'settings' AND id = 'restored'`)) < 120_000);
     // One that runs is noticed, also when nobody has used it for a while: 10 seconds is what a pool waits before it lets a
     // connection go. One in another schema of the same database is another dashboard.
     const { openPg } = await import("../src/lib/store/postgres/pool");

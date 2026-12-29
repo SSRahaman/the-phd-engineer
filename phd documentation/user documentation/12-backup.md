@@ -73,7 +73,7 @@ If something is wrong with the backup, the setup stops before it changes the das
 
 ### After it is loaded
 
-1. Open the address that the setup shows and sign in with your old password.
+1. Open the address that the setup shows and sign in with your old password. Do the next steps there, not in the old dashboard.
 2. Open **Access → People** and **Guest Portal**. Everybody who had access on the day of the backup has it again, also a person you have removed since. Remove them once more.
 3. Open the **Bin**. If you want something back from it, choose **Restore** beside it today. In the coming night the dashboard deletes for good what has been in the Bin longer than the days under **Settings → Files**.
 4. On each computer where you use Claude Code, open Terminal and run `phd login --url` with the new address. Then run `phd link` in the folder of each project. Until then the folder belongs to the old dashboard.

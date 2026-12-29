@@ -11,6 +11,7 @@ import {
 import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } from "./claude/sync";
 import { cleanBin } from "./bin";
 import { faultLine } from "./fmt";
+import { dashboardRevision } from "./runtime";
 import { eachLimit } from "./skills/pool";
 import { textWords } from "./sanitize";
 import { words } from "./search/words";
@@ -714,16 +715,35 @@ export async function runHousekeeping(by?: HousekeepingReport["by"]): Promise<Ho
   return report;
 }
 
-const HOUR = 3600_000;
+const HOUR = 3600_000, DAY = 24 * HOUR;
+
+/**
+ * Has this version of the app been at this database for less than a day? The first visit that would start the clean-up only
+ * writes down that the version was here.
+ * >>> WHY, beside the note that a deploy leaves (`noteScheduled`): the script leaves it with its last call, when the new version already
+ * answers, and only when it could set up the daily job. Whoever opened Files before that, or where the job is paused or forbidden,
+ * started the clean-up on a database that was named by mistake. Cloud Run gives each deploy a name of its own, so the app
+ * sees that without being told. Other servers have no such name.
+ * >>> WHY a document for each version, and not one for all: two versions that share the traffic would take turns at being the
+ * new one, and nothing would ever be cleaned up. It ends after three months (TTL), and then the version waits one more day.
+ */
+async function newHere(docs: DocStore, now: number): Promise<boolean> {
+  const version = dashboardRevision();
+  if (!version) return false;
+  const id = `housekeeping-version-${version}`, seen = await docs.get<{ at: string }>(RATE_LIMITS, id);
+  if (!seen) await docs.set(RATE_LIMITS, id, { at: new Date(now).toISOString(), expireAt: new Date(now + 90 * DAY).toISOString() });
+  return !seen || now - Date.parse(seen.at) < DAY;
+}
 
 /**
  * Run housekeeping at most once a day WITHOUT a scheduler — called from a request, never awaited.
  * >>> WHY both this and the cron route: Cloud Scheduler is the reliable path the deploy sets up;
  * this covers a local install, an emulator, or a deployment whose scheduler was never created.
  * Where the scheduler comes each night, a visit starts nothing: one run reads the whole workspace.
- * >>> RULE: never within a day after a backup was loaded (`restored`, lib/backup/target.ts) or a deploy was made
- * (`housekeeping-scheduled`, `noteScheduled` in lib/cloudStatus.ts). People open Files exactly then, to see whether everything
- * came along, and what is past its days in the Bin or unknown to a wrong database is deleted for good (#card2088).
+ * >>> RULE: never within a day after a backup was loaded (`restored`, lib/backup/target.ts, and `housekeeping-scheduled`, which the
+ * restore of the Mac kit writes) or a deploy was made (`newHere`, and `noteScheduled` in lib/cloudStatus.ts). People open Files
+ * exactly then, to see whether everything came along, and what is past its days in the Bin or unknown to a wrong database is
+ * deleted for good (#card2088).
  * The `create` of a per-day marker makes it once per day across every instance.
  */
 export function housekeepingIfDue(): void {
@@ -738,7 +758,7 @@ export function housekeepingIfDue(): void {
       const within = (doc: { at?: string } | null, hours: number) => now - Date.parse(doc?.at ?? "") < hours * HOUR;   // never: NaN, and that is false
       // The scheduler's next run is due a day after its last one. A visit in the hours before would be a second run on that day.
       // Without a scheduler it is less than a day: somebody who comes at nine each day comes a few minutes early on every other day.
-      if (within(last, last?.by === "scheduler" ? 26 : 20) || holds.some((doc) => within(doc, 24))) { delete mem.__phdHousekeptDay; return; }   // a later visit today may be the one
+      if (within(last, last?.by === "scheduler" ? 26 : 20) || holds.some((doc) => within(doc, 24)) || (await newHere(docs, now))) { delete mem.__phdHousekeptDay; return; }   // a later visit today may be the one
       const won = await docs.create(RATE_LIMITS, `housekeeping-${day}`, { at: new Date().toISOString(), expireAt: new Date(Date.now() + 3 * 86_400_000).toISOString() });
       if (won) await runHousekeeping();
     } catch (e) {

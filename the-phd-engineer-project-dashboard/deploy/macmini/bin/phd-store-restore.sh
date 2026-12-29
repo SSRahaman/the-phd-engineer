@@ -48,6 +48,13 @@ KEPT="$FILES/replaced-$T"
 # ── PostgreSQL ──
 if [ "$BACKEND" = postgres ] && database_is_elsewhere; then BACKEND=elsewhere; fi   # the app does not use this Mac's own
 sql() { "$PG_BIN/psql" -X -q -v ON_ERROR_STOP=1 -h "$SOCK" -d phd "$@"; }
+# For a day after a restore nobody's visit to Files deletes anything, and the app counts that day from this note (housekeepingIfDue
+# in src/lib/files.ts). >>> WHY here, and not only with phdctl's self-check at the end: an open page asks again as soon as the app
+# answers. And a copy from the day of an earlier restore brings a note along that no clean-up followed, which the self-check leaves
+# as it is (#card2088).
+restored_now() { # what stands before the name of the table
+  printf "INSERT INTO %sdocs (coll, id, data) VALUES ('settings', 'housekeeping-scheduled', '{\"at\":\"%s\"}') ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data;" "$1" "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
+}
 # What the app's restore calls a schema that it put aside (test/macRestore.test.ts: each goes back to what the other put aside).
 kept_schema() { printf '%s_replaced_%s' "$(printf '%s' "$SCHEMA" | cut -c1-15)" "$(printf '%s' "$1" | tr 'TZ' 'tz')"; }
 schema_is_there() { [ "$(sql -Atc "SELECT 1 FROM pg_namespace WHERE nspname = '$1'")" = 1 ]; }
@@ -148,7 +155,8 @@ prepare() {
       [ -n "$ASIDE" ] || cp -c "$FROM/phd-store.sqlite" "$NEW_DB" 2>/dev/null || cp "$FROM/phd-store.sqlite" "$NEW_DB" || stop "The database could not be copied. Is there enough free space?"
       # What was put aside by hand can still have its newest writes beside it.
       chmod 600 "$NEW_DB"; into_one_file "$NEW_DB"
-      [ ! -e "$NEW_DB-wal" ] && is_database "$NEW_DB" || stop "The database in it cannot be read. Take another copy." ;;
+      [ ! -e "$NEW_DB-wal" ] && is_database "$NEW_DB" || stop "The database in it cannot be read. Take another copy."
+      "$SQLITE3" "$NEW_DB" "$(restored_now "")" >/dev/null 2>&1 || true ;;
     database*:postgres)
       # The same look at it as after the nightly pg_dump.
       [ -n "$ASIDE" ] || "$PG_BIN/pg_restore" -l "$FROM/phd.dump" 2>/dev/null | grep -c " TABLE DATA $SCHEMA r_projects " >/dev/null || stop "The database in it cannot be read. Take another copy." ;;
@@ -198,7 +206,7 @@ switch_postgres() {
     if schema_is_there "$SCHEMA"; then printf 'ALTER SCHEMA "%s" RENAME TO "%s";\n' "$SCHEMA" "$(kept_schema "$T")"; fi
     if [ -n "$ASIDE" ]; then printf 'ALTER SCHEMA "%s" RENAME TO "%s";\n' "$(kept_schema "$ASIDE")" "$SCHEMA"
     else "$PG_BIN/pg_restore" -f - "$FROM/phd.dump"; fi \
-      && printf '\nSELECT count(*) FROM "%s".r_projects;\nCOMMIT;\n' "$SCHEMA"
+      && printf '\nDO $note$ BEGIN %s EXCEPTION WHEN OTHERS THEN NULL; END $note$;\nSELECT count(*) FROM "%s".r_projects;\nCOMMIT;\n' "$(restored_now "\"$SCHEMA\".")" "$SCHEMA"
   } | sql -f - >/dev/null
 }
 switch() {

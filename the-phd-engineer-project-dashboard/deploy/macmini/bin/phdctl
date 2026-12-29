@@ -188,7 +188,7 @@ restore() {
     note "To go back to what was here before:"; printf '    %s\n' "$me restore replaced-$t"
     note "To delete that for good when you are sure:"; printf '    %s\n' "$me restore --delete replaced-$t"
   fi
-  case "$from" in replaced-*) ;; *) [ "$what" = files ] || note "Is something in the Bin that you want back? Take it out today."; printf '    %s\n' "The nightly clean-up counts from the day it was deleted." ;; esac
+  case "$from:$what" in replaced-*|*:files) ;; *) note "Is something in the Bin that you want back? Take it out today."; printf '    %s\n' "The nightly clean-up counts from the day it was deleted." ;; esac
 }
 
 cmd="${1:-status}"; shift || true
