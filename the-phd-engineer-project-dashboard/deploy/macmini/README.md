@@ -366,9 +366,12 @@ nothing is on this Mac, and no copy is made.
 **A cluster keeps its major.** A cluster made by an older kit (PostgreSQL 17) keeps running on
 Homebrew's `postgresql@17`, which the setup installs again if it is missing. A server of another
 major cannot open it. The setup never moves it on its own, and an `update` does not either; it says
-so on each run. To move it to 19 yourself, with `pg_upgrade` (PostgreSQL's
-[pg_upgrade page](https://www.postgresql.org/docs/19/pgupgrade.html), read 20 Dec 2026). With the database on
-a disk, `D` is that disk's `PhDEngineer` folder:
+so on each run. It can stay as it is.
+
+To move it to 19 yourself, with `pg_upgrade` (PostgreSQL's
+[pg_upgrade page](https://www.postgresql.org/docs/19/pgupgrade.html), read 20 Dec 2026), paste this into Terminal in
+the folder of the dashboard in your clone. The disk needs room for the database twice. With the database on
+an external disk, `D` is that disk's `PhDEngineer` folder:
 
 ```sh
 OLD=/opt/homebrew/opt/postgresql@17/bin NEW=/opt/homebrew/opt/postgresql@19/bin D=/opt/phd &&
@@ -376,20 +379,32 @@ OLD=/opt/homebrew/opt/postgresql@17/bin NEW=/opt/homebrew/opt/postgresql@19/bin 
   sudo /opt/phd/bin/phdctl stop &&
   sudo /opt/phd/bin/phdctl backup-now &&
   sudo /opt/phd/bin/phdctl stop all &&
-  sudo install -d -o _phd -g _phd -m 700 "$D/pgdata19" &&
-  sudo -u _phd "$NEW/initdb" -D "$D/pgdata19" -U _phd --auth-local=peer --auth-host=reject -E UTF8 --locale=C &&
+  sudo rm -rf "$D/pgdata19" && sudo install -d -o _phd -g _phd -m 700 "$D/pgdata19" &&
+  sudo -u _phd "$NEW/initdb" -D "$D/pgdata19" -U _phd --auth-local=peer --auth-host=reject -E UTF8 --locale=C --no-data-checksums &&
   sudo -u _phd sh -c 'cd /opt/phd/run && exec "$@"' _ "$NEW/pg_upgrade" -b "$OLD" -B "$NEW" -d "$D/pgdata" -D "$D/pgdata19" -U _phd --check &&
   sudo -u _phd sh -c 'cd /opt/phd/run && exec "$@"' _ "$NEW/pg_upgrade" -b "$OLD" -B "$NEW" -d "$D/pgdata" -D "$D/pgdata19" -U _phd &&
+  sudo rm -f /opt/phd/run/delete_old_cluster.sh &&
   sudo mv "$D/pgdata" "$D/pgdata17-old" && sudo mv "$D/pgdata19" "$D/pgdata" &&
   bash deploy/macmini/setup.sh --no-pull &&
   sudo -u _phd "$NEW/vacuumdb" -h /opt/phd/run --all --analyze-in-stages --missing-stats-only &&
   sudo /opt/phd/bin/phdctl check
 ```
 
-`--check` changes nothing; it names anything to fix first. pg_upgrade needs write permission in the
-folder it runs in, and puts its sockets there: hence `/opt/phd/run`, which only `_phd` may open.
-This was read, not run on a Mac. When everything opens, `sudo rm -rf /opt/phd/pgdata17-old` deletes the old
-cluster, and `brew uninstall postgresql@17` its programs, if nothing else uses them.
+- **It makes the new cluster beside the old one**, and changes them over when all is copied. A step runs only
+  when the one before it went well. If it breaks off, the old cluster is where it was: put right what it says and
+  paste the block again, or start the dashboard as it was with `sudo /opt/phd/bin/phdctl start`.
+- `--check` changes nothing; it names anything to fix first. pg_upgrade needs write permission in the
+  folder it runs in, and puts its sockets there: hence `/opt/phd/run`, which only `_phd` may open.
+- `--no-data-checksums`: a cluster of 17 has none, version 19 makes them unless told otherwise, and pg_upgrade
+  takes only two clusters that are alike.
+- pg_upgrade ends with the offer of a script that deletes the old cluster. The block takes that script away:
+  it would delete `pgdata`, which is the name of the new one by then.
+- When everything opens, `sudo rm -rf /opt/phd/pgdata17-old` deletes the old cluster, and
+  `brew uninstall postgresql@17` its programs, if nothing else uses them.
+
+> **Run on 29 Dec 2026** with PostgreSQL 17.12 and 19.0 in a Linux container: this block, pasted into zsh, with a
+> cluster made as the older kit made it and the data of a dashboard, which the app then read from version 19. The
+> kit's own two commands were stand-ins there. Not run on a Mac.
 
 **One exception to "nothing the admin can change runs as a service".** Node, cloudflared and Caddy run
 from root-owned copies in `/opt/phd/runtime`. PostgreSQL runs Homebrew's own program from
@@ -807,7 +822,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 
 ## Checked on a Mac
 
-On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **340 checks** with
+On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **385 checks** with
 simulated service accounts (29 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
 checksums and Git, and substitutes commands that would change this Mac. Both modes require the
 macOS sandbox, Python 3 from the developer tools and a Node executable.
@@ -857,7 +872,7 @@ setup into PostgreSQL, with the real background jobs, remains for the target Mac
 - **PostgreSQL (`--db postgres`):** Homebrew's installer run with `NONINTERACTIVE=1` while `sudo` is
   held (does it ask again?); `brew install postgresql@19` and that `brew --prefix` answers
   `/opt/homebrew/opt/postgresql@19`; `brew uses --installed postgresql@19` and `brew uninstall` as
-  you during a purge; the pg_upgrade steps from 17 to 19 above; `initdb` as `_phd` through `sudo -n -u`; that the server takes
+  you during a purge; the pg_upgrade steps from 17 to 19 above, on a Mac; `initdb` as `_phd` through `sudo -n -u`; that the server takes
   `wal_sync_method = fsync_writethrough` and a socket in `/opt/phd/run` (mode 0700) with peer
   authentication for the role `_phd`; the launchd job as `_phd`, and that `launchctl bootout` stops
   it with the fast shutdown (`postgres.launchd.log` ends with "exited with status 0"); `pg_dump` and
