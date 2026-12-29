@@ -99,6 +99,8 @@ _decoded() { printf '%b' "${1//%/\\x}" 2>/dev/null; }
 own_database() { # ADDRESS
   local host db="${1%%\?*}"
   case "$1" in
+    # The driver's short form: the folder of the socket, a space, the name of the database.
+    /*) host="${1%% *}"; db="${1#* }"; db="${db%% *}" ;;
     # Here the driver looks at no ?host=, and what stands between // and the next /, such as a user, is no part of the folder.
     socket:*) host="${db#socket:}"; case "$host" in //*) host="/${host#//*/}" ;; esac; db="${1##*[?\&]db=}"; db="${db%%\&*}" ;;
     *[?\&]host=*) host="${1##*[?\&]host=}"; host="${host%%\&*}" ;;

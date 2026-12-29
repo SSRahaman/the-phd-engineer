@@ -83,13 +83,13 @@ test("own_database knows the Mac's own PostgreSQL by its address, in each way to
   const driver = (url: string) => { try { const c = new pg.Client({ connectionString: url }); return c.host.replace(/\/$/, "") === RUN && c.database === "phd"; } catch { return false; } };
   for (const url of [`postgresql://_phd@/phd?host=${RUN}`, `postgresql:///phd?user=_phd&host=${RUN}`, "postgresql://_phd@%2Fopt%2Fphd%2Frun/phd", "postgres://_phd@/phd?host=%2fopt%2fphd%2frun",
     `postgresql:///phd?host=${RUN}/&port=5432`, `socket:${RUN}?db=phd`,
-    // With a port, with a user before a socket, and with a letter written as % and its number (#card2012).
+    // With a port, with a user before a socket, with a letter written as % and its number, and the driver's short form (#card2012).
     "postgresql://_phd@%2Fopt%2Fphd%2Frun:5432/phd", "postgresql://%2fopt%2fphd%2frun:5432/phd?user=_phd", `socket://_phd@${RUN}?db=phd`, `socket://_phd:x@${RUN}?db=phd`, `socket://${RUN}?db=phd`, `socket://localhost${RUN}?encoding=utf8&db=phd`,
-    `postgresql://_phd@/%70hd?host=${RUN}`, "postgresql://_phd@/phd?host=/opt/%70hd/run", "socket:/opt/%70hd/run?db=%70hd"]) assert.deepEqual({ kit: kit(url), driver: driver(url) }, { kit: true, driver: true }, url);
+    `postgresql://_phd@/%70hd?host=${RUN}`, "postgresql://_phd@/phd?host=/opt/%70hd/run", "socket:/opt/%70hd/run?db=%70hd", `${RUN} phd`]) assert.deepEqual({ kit: kit(url), driver: driver(url) }, { kit: true, driver: true }, url);
   for (const url of ["postgresql://phd:pw@db.example.test:5432/phd?sslmode=require", "postgresql://phd:pw@127.0.0.1/phd", "postgresql:///phd?host=/tmp", `postgresql://_phd@/other?host=${RUN}`, "",
     // Another server, with a file of this Mac in its address (#card1919).
     `postgresql://phd:pw@db.example.test/phd?sslrootcert=${RUN}/ca.pem`, `postgresql:///phd?host=db.example.test&sslrootcert=${RUN}/ca.pem`,
-    "postgresql:///phd?host=/opt/phd/runtime", `socket:${RUN}?db=other`,
+    "postgresql:///phd?host=/opt/phd/runtime", `socket:${RUN}?db=other`, `${RUN} other`, "/tmp phd",
     // Another server, with the folder of the socket where it means nothing: in the password, in an option, with a socket elsewhere.
     "postgresql://phd:p%3Fhost%3D%2Fopt%2Fphd%2Frun@db.example.test/phd", "postgresql://phd:pw@db.example.test/phd?options=%26host%3D%2Fopt%2Fphd%2Frun", `postgresql:///phd?host=${RUN}&host=db.example.test`,
     `socket:/tmp?host=${RUN}&db=phd`, "socket://_phd@/tmp?db=phd", `postgresql://phd:pw@db.example.test:5432${RUN}/phd`, "postgresql://phd:pw@[::1]:5432/phd", "postgresql://phd:50%off@db.example.test/phd"]) assert.deepEqual({ kit: kit(url), driver: driver(url) }, { kit: false, driver: false }, url || "(empty)");
