@@ -246,7 +246,8 @@ export interface Principal {
 ```
 Singletons that must be shared between the proxy bundle and the route bundles (stores, caches,
 the live bus) hang off `globalThis` (`globalThis.__phd…`) — the proxy can be compiled as a
-separate module graph in the same process.
+separate module graph in the same process. Each name belongs to one file (`test/memoryNames.test.ts`):
+two parts that used one name broke each other without an error (#card2000).
 
 DocStore collections: `users`, `sessions` (web sessions), `tokens` (API keys + device tokens +
 OAuth access/refresh tokens), `invites`, `oauthClients`, `oauthCodes`, `deviceCodes`, `settings`.

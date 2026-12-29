@@ -36,7 +36,7 @@ const { CLAUDE_CLAIMS, CLAUDE_SESSIONS } = await import("../src/lib/store/collec
 const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/principal");
 const { principalForToken } = await import("../src/lib/auth/authenticate");
 const { mintToken } = await import("../src/lib/auth/tokens");
-const { createUser } = await import("../src/lib/auth/users");
+const { createUser, isClaimed } = await import("../src/lib/auth/users");
 const { evictAllCredentials } = await import("../src/lib/auth/credentialCache");
 const { registerDevice, getDevice, removeDevice } = await import("../src/lib/devices");
 const { rawTranscript, sweepClaims } = await import("../src/lib/claude/sync");
@@ -412,6 +412,18 @@ test("R3 D10: a store hiccup on the session hold still answers the prompt hook â
   // The next prompt writes the hold.
   assert.equal((await promptRoute.POST(new Request("http://x/api/agent/prompt", { method: "POST", headers: H(await lap.who()), body: JSON.stringify({ projectId: project.id, sessionId: S, prompt: "and the tests" }) }))).status, 200);
   assert.equal((await docs.get<{ userId: string }>(CLAUDE_CLAIMS, S))?.userId, ownerUser.id);
+});
+
+test("a server that was first asked who owns the workspace holds a session id all the same (#card2000)", async () => {
+  const project = await (await getStore()).createProject({ name: "Shop held", slug: "shop-held" }), S = sid(3550);
+  const fresh = globalThis as { __phdClaimed?: unknown; __phdSessionClaims?: unknown };      // a new instance remembers nothing
+  delete fresh.__phdClaimed; delete fresh.__phdSessionClaims;
+  assert.equal(await isClaimed(), true, "the sign-in page and Settings â†’ Cloud ask this, and the answer is remembered");
+  const lap = await machine(ownerUser.id, "held-lap-0001");
+  const r = await promptRoute.POST(new Request("http://x/api/agent/prompt", { method: "POST", headers: H(await lap.who()), body: JSON.stringify({ projectId: project.id, sessionId: S, prompt: "Round the totals" }) }));
+  assert.equal(r.status, 200, await r.clone().text());
+  assert.equal((await (await getStore()).listLog(project.id)).find((e) => e.action.includes("Round the totals"))?.sessionId, S);
+  assert.equal((await (await getDocStore()).get<{ userId: string }>(CLAUDE_CLAIMS, S))?.userId, ownerUser.id);
 });
 
 test("R3 D10: with sign-in on, an id asked from a key with no person is held for such machines (and workspace owners), not for any member", async () => {

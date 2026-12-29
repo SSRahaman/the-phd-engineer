@@ -19,6 +19,7 @@ process.env.PHD_ALLOWED_EMAILS = "@company.example";
 const { signInWithProvider, claimWithPassword } = await import("../src/lib/auth/signIn");
 const { createUser, isClaimed, listUsers } = await import("../src/lib/auth/users");
 const { createInvite } = await import("../src/lib/auth/invites");
+const { claimSession } = await import("../src/lib/claude/sync");
 const { resetStores } = await import("../src/lib/store");
 
 const fresh = () => {
@@ -44,6 +45,14 @@ test("before the claim, an allow-listed provider sign-in is refused and the owne
 
   const later = await signInWithProvider(req(), { provider: "google", subject: "s1", email: "colleague@company.example", name: "C" }, { claim: false });
   assert.ok(later.ok && later.user.role === "member", "once there is an owner, the allow-list admits members again");
+});
+
+test("a question that was asked before sign-in was turned on makes nobody the owner (#card2000)", async () => {
+  // The open local dashboard: the prompt hook holds the id of the session.
+  await claimSession("5e55feed-0000-4000-8000-000000000000", { kind: "local", userId: null, name: "Local", email: null, role: "owner", scopes: ["read", "write", "admin"], tokenId: null, deviceId: null });
+  assert.equal(await isClaimed(), false);
+  const claim = await claimWithPassword(req(), { setupCode: "AAAA-BBBB-CCCC-DDDD", name: "Owner", email: "owner@company.example", password: "a-long-enough-password" });
+  assert.ok(claim.ok && claim.user.role === "owner", JSON.stringify(claim));
 });
 
 test("before the claim, an invitation does not admit anyone either", async () => {

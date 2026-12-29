@@ -39,7 +39,8 @@ export async function POST(req: Request) {
     // >>> RULE: if the hold cannot be written (a store hiccup), the log entry goes WITHOUT the id —
     // never the id without the hold — and the hook still gets its digest: the SOP reminder must
     // not fail because of the bookkeeping around it. The next prompt tries the hold again.
-    const held = sessionId ? await claimSession(sessionId, p).then(() => true, () => false) : false;
+    // It is said in the server's log: without that, a hold that failed every time went unseen (#card2000).
+    const held = sessionId ? await claimSession(sessionId, p).then(() => true, (e) => { console.error("[prompt] a session id could not be held:", (e as Error).message); return false; }) : false;
     const prompt = (typeof body.prompt === "string" ? body.prompt : "").trim();
     if (prompt) {
       const words = (askedIn(prompt, LOGGED) || NOTHING_ASKED).trim(), text = `${storable(words, LOGGED)}${words.length > LOGGED ? "…" : ""}`;

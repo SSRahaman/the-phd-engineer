@@ -588,10 +588,10 @@ export async function removeSession(sessionId: string, who: Principal): Promise<
  * the owner's machine would then be refused its own session. `create`: the first prompt wins,
  * and anyone naming the same id later changes nothing.
  */
-const gc = globalThis as unknown as { __phdClaimed?: Set<string> };
+const gc = globalThis as unknown as { __phdSessionClaims?: Set<string> };
 export async function claimSession(sessionId: string, who: Principal): Promise<void> {
   if (!SESSION_ID.test(sessionId)) return;
-  const seen = (gc.__phdClaimed ??= new Set<string>());
+  const seen = (gc.__phdSessionClaims ??= new Set<string>());
   if (seen.has(sessionId)) return;   // one write per session per instance, not one per prompt
   await (await getDocStore()).create(CLAUDE_CLAIMS, sessionId, { ...claimDoc("asked", who.userId ?? null) });
   if (seen.size >= 5000) seen.clear();
