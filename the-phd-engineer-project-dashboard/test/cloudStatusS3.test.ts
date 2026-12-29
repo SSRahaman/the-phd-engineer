@@ -138,6 +138,51 @@ test("a stranger's write that cannot be cleaned up is still reported: a failed d
   }
 });
 
+/*
+  >>> WHY (#card1920): only a dropped connection counted as "could not tell". A public bucket that answered 503 or 429 at that
+  moment read as "nobody can read, list or store files", and a deploy with it went on.
+*/
+test("a busy or broken storage is never called private; one short outage settles itself; and what was found open is said all the same", async () => {
+  const closed = { read: false, list: false, write: false };
+  const probes = () => [...fake.objects(BUCKET).keys()].filter((k) => k.startsWith(".selfcheck"));
+  // Without the second and third try, which only take time here. The page asks with them (below).
+  const { S3ObjectStore } = await import("../src/lib/store/s3Objects");
+  const bucket = new S3ObjectStore({ bucket: BUCKET, region: fake.region, endpoint: fake.endpoint, credentials: async () => key, retries: 0 });
+  const ask = async () => (await privacyCheck(bucket, BUCKET))!;
+  try {
+    for (const open of [closed, { ...closed, read: true, list: true }]) {
+      Object.assign(fake.open, open);
+      for (const [status, code] of [[503, "SlowDown"], [500, "InternalError"], [429, "TooManyRequests"]] as const) {
+        fake.beforeStranger = () => ({ status, code });
+        const line = await ask();
+        assert.equal(line.state, "warn", `${status}: ${line.detail}`);
+        assert.match(line.detail, new RegExp(`^Could not check whether the bucket ${BUCKET} is private: .*HTTP ${status}, ${code}`));
+        assert.match(line.fix ?? "", /in the storage provider's panel/);
+      }
+    }
+    // The listing fails, and reading was possible: the finding stands.
+    Object.assign(fake.open, closed, { read: true });
+    fake.beforeStranger = (req) => (req.key ? undefined : { status: 503, code: "SlowDown" });
+    const found = await ask();
+    assert.equal(found.state, "fail"); assert.match(found.detail, /anyone can read a file\. /);
+    // The service stored the byte and answered with an error: it is found, said and taken away.
+    Object.assign(fake.open, closed);
+    fake.beforeStranger = (req) => {
+      if (req.method !== "PUT") return undefined;
+      fake.objects(BUCKET).set(req.key, { body: Buffer.from("x"), contentType: "text/plain", meta: {}, modified: Date.now(), etag: '"x"' });
+      return { status: 500, code: "InternalError" };
+    };
+    const stored = await ask();
+    assert.equal(stored.state, "fail"); assert.match(stored.detail, /anyone can store files\. /);
+    assert.deepEqual(probes(), [], "no probe is left behind");
+    // One outage answer, then the service is well again: the page asks once more by itself, and nobody has to come back.
+    let left = 1;
+    fake.beforeStranger = () => (left-- > 0 ? { status: 503, code: "SlowDown" } : undefined);
+    assert.equal((await cloudStatus()).checks.find((c) => c.id === "privacy")!.state, "ok");
+    assert.ok(left < 0, "it was asked again");
+  } finally { fake.beforeStranger = null; Object.assign(fake.open, closed); }
+});
+
 test("when the bucket cannot be asked the line says so, and it is never shown as private; where nobody asks, there is no line", async () => {
   let deleted = 0;
   const store = (answer: () => Promise<{ read: boolean; list: boolean; write: boolean } | null>) =>

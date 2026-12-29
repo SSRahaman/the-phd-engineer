@@ -21,6 +21,7 @@ The owner asked about a warning that meant nothing (#card1917). Readers of that 
 | **Database write** | The mark in `settings/selfcheck` is the same after the write as before it | Another check wrote at the same moment. That proves a write too |
 | **Indexes** | Firestore refused a question for want of an index | |
 | **Bucket folders** | The storage cannot be asked ([Files](Files.md#the-folders-of-the-bucket)) | A folder is not there yet |
+| **File privacy** | It fails when somebody without the key can read a file, list the files or store one. It warns when that could not be found out: a dropped connection, an outage (5xx) or "too many requests" (429) is no refusal (#card1920) | A Google bucket or files on a disk: the setting or the machine decides there, and no line is shown |
 | **Big files** | On Cloud Run, or with an S3 bucket, the app cannot sign an upload address | A Google bucket used from another server: the way through the app is the normal one there |
 | **Public address** | `PHD_PUBLIC_URL` is empty. It fails when it is no whole address, because then nobody who is signed out gets a page. `deploy.sh --url` refuses such an address | |
 | **Visitor address** | A request came through a proxy and still counts as this machine | `phdctl check` asks on the Mac itself |

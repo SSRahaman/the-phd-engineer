@@ -150,7 +150,7 @@ The deploy's last step asks the running app to prove what it depends on, and sto
 | Line | What the app did |
 |---|---|
 | **File storage** | wrote, read back and deleted a small file in the Utho bucket |
-| **File privacy** | wrote a small file, then asked for it, for a list of the bucket, and to store a file, **with no key at all**, the way a stranger would. All three must be refused |
+| **File privacy** | wrote a small file, then asked for it, for a list of the bucket, and to store a file, **with no key at all**, the way a stranger would. All three must be refused. Yellow: the storage gave no clear answer, for example because it was busy. That is never read as private. Look at the bucket's access in Utho's panel and open the page again |
 | **Bucket folders** | created the folders it keeps files in |
 | **Big files** | signed one upload address with the bucket's key |
 | **Passwords (Firebase)** | asked Firebase for the project's public sign-in settings with the Web API key. Red: nobody can sign in with a password until it is fixed (the line says how). Yellow: Google sign-in is on but the dashboard's address is not an authorized domain |

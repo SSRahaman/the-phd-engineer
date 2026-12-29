@@ -199,6 +199,8 @@ interface Ask {
   timeoutMs?: number;
   /** false for a request that must not be sent twice. */
   retry?: boolean;
+  /** Sent with no signature: the way somebody asks who does not hold the key (`publicAccess`). */
+  anonymous?: boolean;
   signal?: AbortSignal;
 }
 
@@ -307,8 +309,8 @@ export class S3ObjectStore implements ObjectStore {
    * it would send a signature made for another host, which fails with a less clear message.
    */
   private async send(action: string, ask: Ask): Promise<Response> {
-    const creds = await this.credentials();
-    if (!creds) {
+    const creds = ask.anonymous ? null : await this.credentials();
+    if (!creds && !ask.anonymous) {
       throw new Error(`S3 storage could not ${action}: there is no access key. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (for Utho, the access key and secret key made for the bucket).`);
     }
     const path = this.pathOf(ask.name);
@@ -317,10 +319,10 @@ export class S3ObjectStore implements ObjectStore {
     const attempts = ask.retry === false ? 1 : this.retries + 1;
     for (let attempt = 1; ; attempt++) {
       // Signed afresh for every attempt: a signature carries the time it was made.
-      const headers = signedHeaders({
+      const headers = creds ? signedHeaders({
         method: ask.method, host: this.target.host, path, query, headers: ask.headers,
         payloadHash: ask.body ? sha256Hex(ask.body) : EMPTY_SHA256, region: this.region, credentials: creds,
-      });
+      }) : ask.headers;
       let res: Response;
       try {
         res = await fetch(url, {
@@ -1025,28 +1027,34 @@ export class S3ObjectStore implements ObjectStore {
     gateways answer 200 with a page of their own to anything. So a read counts only when the
     bytes that came back are the object's own; a listing only when it is one; a write only when
     the object is then really there. A refusal, a redirect or an error page is not access.
-    A network failure throws: "could not tell" must never read as "private".
+    >>> RULE: "could not tell" must never read as "private". A dropped connection, an outage (5xx) and
+    "too many requests" (429) say nothing about who may read, so when nothing was found open and one of
+    the three questions got no real answer, this throws. A public bucket that was busy at that moment read
+    as private, and a deploy went on (#card1920). What WAS found open is reported all the same.
     >>> RESTRICTION: the write is one byte under the caller's own probe name, and it is deleted
     with the key the moment it got through — a stranger's write that worked must not stay. A
     delete that fails does not hide the finding: one stray byte is the lesser harm.
   */
   async publicAccess(key: string): Promise<PublicAccess> {
-    const stranger = async (method: "GET" | "PUT", pathAndQuery: string, body?: string): Promise<{ status: number; text: string }> => {
-      const res = await fetch(`${this.target.origin}${pathAndQuery}`, {
-        method, body, headers: body === undefined ? {} : { "content-type": "text/plain" },
-        redirect: "manual", signal: AbortSignal.timeout(10_000),
-      });
+    const action = "ask without a key what the bucket allows";
+    const unanswered: unknown[] = [];
+    const answered = async <T>(ask: Promise<T>): Promise<T | null> => ask.catch((e: unknown) => { unanswered.push(e); return null; });
+    const stranger = (ask: Ask) => answered((async () => {
+      const res = await this.send(action, { ...ask, anonymous: true, timeoutMs: 10_000 });
+      if (res.status === 429 || res.status >= 500) throw await this.fail(action, res);
       return { status: res.status, text: (await res.text().catch(() => "")).slice(0, 2048) };
-    };
+    })());
     const mine = (await this.get(key))?.toString("utf8") ?? null;
-    const got = await stranger("GET", this.pathOf(this.name(key)));
-    const read = got.status === 200 && mine !== null && got.text === mine.slice(0, 2048);
-    const listing = await stranger("GET", `${this.pathOf()}?list-type=2&max-keys=1`);
-    const list = listing.status === 200 && listing.text.includes("<ListBucketResult");
+    const got = await stranger({ method: "GET", name: this.name(key) });
+    const read = got?.status === 200 && mine !== null && got.text === mine.slice(0, 2048);
+    const listing = await stranger({ method: "GET", query: [["list-type", "2"], ["max-keys", "1"]] });
+    const list = listing?.status === 200 && listing.text.includes("<ListBucketResult");
     const probe = `${key}.anonymous`;
-    const accepted = [200, 201, 204].includes((await stranger("PUT", this.pathOf(this.name(probe)), "x")).status);
-    const write = accepted && (await this.stat(probe)) !== null;
+    const put = await stranger({ method: "PUT", name: this.name(probe), headers: { "content-type": "text/plain" }, body: Buffer.from("x") });
+    // Looked for after an outage answer as well: the byte may have been stored all the same.
+    const write = (!put || [200, 201, 204].includes(put.status)) && Boolean(await answered(this.stat(probe)));
     if (write) await this.delete(probe).catch(() => {});
+    if (unanswered.length && !read && !list && !write) throw unanswered[0];
     return { read, list, write };
   }
 }

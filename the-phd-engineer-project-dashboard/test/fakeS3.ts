@@ -75,6 +75,8 @@ export interface FakeS3 {
    * done — a gateway that shows its own page (a login, a notice) to anyone. Not access to a file.
    */
   anonymousPage: string | null;
+  /** Asked for every request with no signature, before it is judged. What it returns is the answer: a service that is busy or broken. */
+  beforeStranger: ((req: { method: string; key: string }) => { status: number; code: string } | void) | null;
   close(): Promise<void>;
 }
 
@@ -108,7 +110,7 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
   const minPartBytes = o.minPartBytes ?? 5 * 1024 * 1024;
   const buckets = new Map<string, Map<string, FakeObject>>(o.buckets.map((b) => [b, new Map()]));
   const uploads = new Map<string, Upload>();
-  const state: Pick<FakeS3, "log" | "before" | "clockOffsetMs" | "open" | "anonymousPage"> = { log: [], before: null, clockOffsetMs: 0, open: { read: false, list: false, write: false }, anonymousPage: null };
+  const state: Pick<FakeS3, "log" | "before" | "beforeStranger" | "clockOffsetMs" | "open" | "anonymousPage"> = { beforeStranger: null, log: [], before: null, clockOffsetMs: 0, open: { read: false, list: false, write: false }, anonymousPage: null };
   const now = () => Date.now() + state.clockOffsetMs;
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse): Promise<void> => {
@@ -158,6 +160,8 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
       const m = /^AWS4-HMAC-SHA256 Credential=([^/]+)\/(\d{8})\/([^/]+)\/s3\/aws4_request, ?SignedHeaders=([^,]+), ?Signature=([0-9a-f]{64})$/.exec(String(req.headers.authorization ?? ""));
       if (!m) {
         // No signature: a stranger. Answered only for what the bucket was opened to (state.open).
+        const busy = state.beforeStranger?.({ method, key });
+        if (busy) return error(busy.status, busy.code);
         if (state.anonymousPage !== null) return answer(200, { "content-type": "text/html" }, state.anonymousPage);
         const wants = method === "GET" && key ? "read" : method === "GET" && query.has("list-type") ? "list" : method === "PUT" && key ? "write" : null;
         if (!wants || !state.open[wants]) return error(403, "AccessDenied", "Anonymous access is forbidden");
@@ -344,6 +348,8 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
     open: state.open,
     get anonymousPage() { return state.anonymousPage; },
     set anonymousPage(page) { state.anonymousPage = page; },
+    get beforeStranger() { return state.beforeStranger; },
+    set beforeStranger(fn) { state.beforeStranger = fn; },
     age(bucket, key, ms) {
       const obj = buckets.get(bucket)?.get(key);
       if (!obj) throw new Error(`the stand-in has no object ${bucket}/${key}`);

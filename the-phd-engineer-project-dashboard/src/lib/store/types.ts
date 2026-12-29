@@ -1076,6 +1076,7 @@ export interface ObjectStore {
    * What someone with NO credential can do to the bucket, found out by asking the way a stranger
    * would: three requests with no signature. `key` is an object the caller has just written (the
    * read is tried on it); the write is tried on `<key>.anonymous` and undone when it got through.
+   * Throws when that could not be found out. All false means that each question was refused.
    * Null where it is not asked: files on this machine's disk, and Cloud Storage, whose bucket the
    * deploy refuses unless it PREVENTS public access (deploy/deploy.sh, step 3) — a setting, which
    * is stronger than a probe.
