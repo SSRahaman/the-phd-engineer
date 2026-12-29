@@ -211,11 +211,12 @@ test("the status says whether big files can go straight to the bucket, and never
   // What was signed: one byte, for a minute, in the folder uploads are staged in — and nothing was written.
   assert.deepEqual(asked, [{ key: "skills/staging/selfcheck/probe", size: 1, contentType: "application/octet-stream", expiresSec: 60 }]);
 
-  // Cannot sign: a warning with the way to fix it, never a failure (the app works without it).
+  // Cannot sign: a warning with the way to fix it, never a failure (the app works without it). One fault at Google looks the same for
+  // ten minutes, and the deploy mends nothing then (#card1918).
   const cannot = await signingCheck(store("gcs", async () => null), false);
   assert.equal(cannot?.state, "warn");
   assert.match(cannot!.detail, /cannot sign an upload address, so big skill files pass through the app in parts\. Everything works/);
-  assert.match(cannot!.fix ?? "", /deploy\.sh again .* IAM Credentials API .* sign as itself/);
+  assert.match(cannot!.fix ?? "", /^A short fault at Google looks the same, so open this page again in ten minutes first\. If this line is still here: Run .*deploy\.sh again .* IAM Credentials API .* sign as itself\.$/);
   const threw = await signingCheck(store("gcs", async () => { throw new Error("signBlob denied\nsecond line"); }), false);
   assert.equal(threw?.state, "warn");
   assert.match(threw!.detail, /cannot sign an upload address \(signBlob denied\), so/);

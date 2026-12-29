@@ -207,7 +207,8 @@ export function describeChange(a: SignInSettings, b: SignInSettings): string {
 export function setUpHint(m: "google" | "github"): string {
   // With Firebase keeping the passwords, Google is turned on in Firebase, not with a client of the app's own.
   if (m === "google" && firebaseKeepsPasswords()) {
-    return "Google sign-in goes through Firebase on this dashboard. Turn it on in the Firebase console (Authentication → Sign-in method → Google), add this dashboard's address to Authentication → Settings → Authorized domains, register the redirect address below with the OAuth client Firebase made, then run ./deploy/deploy.sh again (deploy/GOOGLE-UTHO.md, \"Before you start\").";
+    return "Google sign-in goes through Firebase on this dashboard. Turn it on in the Firebase console (Authentication → Sign-in method → Google), add this dashboard's address to Authentication → Settings → Authorized domains, register the redirect address below with the OAuth client Firebase made, then "
+      + (process.env.K_SERVICE ? `run ${deployCommand()} again (deploy/GOOGLE-UTHO.md, "Before you start").` : "set PHD_FIREBASE_GOOGLE=1 in this server's environment and restart it.");
   }
   if (m === "github" && firebaseKeepsPasswords()) {
     return "Enable GitHub in Firebase Authentication, register the Firebase callback with GitHub, then configure PHD_FIREBASE_GITHUB_WEB_KEY with a separate browser key restricted to this dashboard and the Firebase auth domain.";

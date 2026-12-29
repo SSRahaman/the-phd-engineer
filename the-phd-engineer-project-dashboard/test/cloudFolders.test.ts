@@ -103,7 +103,8 @@ for (const kind of KINDS) {
     const { line, absent, unknown } = await look();
     assert.equal(line.state, "warn");
     assert.match(line.detail, /^Could not check the folders: ./);
-    assert.match(line.fix ?? "", kind.name === "S3" ? /may read, write, delete and list/ : /Storage Object Admin role/);
+    // File storage worked a moment before, so the first thing is to ask again (#card1918).
+    assert.match(line.fix ?? "", kind.name === "S3" ? /^Open this page again in a few minutes\. If this persists: .*may read, write, delete and list/ : /^Open this page again in a few minutes\. If this persists: .*Storage Object Admin role/);
     assert.deepEqual([absent, unknown], [[], BUCKET_LAYOUT.length]);
     // Not even the first file can be written: "File storage" says so, and there is no second line about it.
     kind.refuseAll();

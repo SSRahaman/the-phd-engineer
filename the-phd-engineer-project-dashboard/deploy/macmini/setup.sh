@@ -1284,6 +1284,11 @@ step_launchd() {
   fi
   c=0; plist housekeeping && c=1; launchd_apply "$LABEL_PREFIX.housekeeping" "$c"
   c=0; plist drive-backup && c=1; launchd_apply "$LABEL_PREFIX.drive-backup" "$c"
+  # The page takes the age of this folder for the age of the job (copiesCheck in src/lib/cloudStatus.ts). A setup that was finished
+  # days after it began warned about nights that had no job yet (#card1918). rmdir takes an empty folder only, never a copy.
+  if [ -z "$DRY_RUN" ] && ! label_loaded "$LABEL_PREFIX.store-backup" && as_root rmdir "$(backups_dir)" 2>/dev/null; then
+    ensure_dir "$(backups_dir)" "$SERVICE_USER" "$SERVICE_GROUP" 700
+  fi
   c=0; plist store-backup && c=1; launchd_apply "$LABEL_PREFIX.store-backup" "$c"
 }
 
@@ -1520,8 +1525,8 @@ step_selfcheck() {
   [ -z "$DRY_RUN" ] || { note "[dry-run] would wait for http://127.0.0.1:$PORT/api/health and https://$DOMAIN/api/health"; return 0; }
   health_ok "$HEALTH_WAIT" || die "the app does not answer on 127.0.0.1:$PORT — see: sudo /opt/phd/bin/phdctl logs app"
   ok "the app answers on 127.0.0.1:$PORT"
-  as_root "$PHD_HOME/bin/phd-cron.sh" setup > "$LOG_DIR/selfcheck-$STAMP.json" 2>&1 \
-    && ok "self-check passed (details: $LOG_DIR/selfcheck-$STAMP.json)" \
+  as_root "$PHD_HOME/bin/phd-cron.sh" setup > "$LOG_DIR/selfcheck-$STAMP.txt" 2>&1 \
+    && ok "self-check passed (details: $LOG_DIR/selfcheck-$STAMP.txt)" \
     || warn "the app's self-check reported problems — sudo /opt/phd/bin/phdctl check"
   local up=""
   for _ in $(seq 1 24); do
@@ -1529,7 +1534,7 @@ step_selfcheck() {
   done
   if [ -n "$up" ]; then
     ok "https://$DOMAIN answers"
-    as_root "$PHD_HOME/bin/phd-cron.sh" setup public > "$LOG_DIR/selfcheck-public-$STAMP.json" 2>&1 \
+    as_root "$PHD_HOME/bin/phd-cron.sh" setup public > "$LOG_DIR/selfcheck-public-$STAMP.txt" 2>&1 \
       && ok "self-check through https://$DOMAIN passed (visitor address from ${CLIENT_IP_HEADER:-X-Forwarded-For})" \
       || warn "the self-check through https://$DOMAIN reported problems — sudo /opt/phd/bin/phdctl check --public"
   else

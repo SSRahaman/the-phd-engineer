@@ -131,7 +131,7 @@ test("what to do about a wrong setting names the Google script only on Google Cl
   });
 });
 
-test("the nightly backup: the first night to come, never one, fresh, stale; only finished folders count, and a bad folder is a warning", async () => {
+test("the nightly backup: the first night to come, never one, fresh, stale; only finished folders count, and a bad folder is a warning", () => withEnv({ PHD_PLATFORM: "macmini" }, async () => {
   const { backupCheck, BACKUP_STALE_MS } = await import("../src/lib/cloudStatus");
   const dir = tmp("backups"), made = fs.statSync(dir).birthtimeMs;
   // The setup makes the folder and no copy, so a new Mac is not warned (#card1918).
@@ -147,9 +147,13 @@ test("the nightly backup: the first night to come, never one, fresh, stale; only
   const fresh = await backupCheck(dir, now);
   assert.equal(fresh.state, "ok"); assert.match(fresh.detail, /33 hours old \(1 kept\)/);
   const stale = await backupCheck(dir, now + BACKUP_STALE_MS);
-  assert.equal(stale.state, "warn"); assert.match(stale.detail, /has stopped being made/);
+  assert.equal(stale.state, "warn"); assert.match(stale.detail, /has stopped being made/); assert.equal(stale.fix, never.fix);
   assert.equal((await backupCheck(path.join(dir, "missing"), now)).state, "warn");
-});
+  // On a server without the Mac kit the owner made the job, and phdctl is not there.
+  await withEnv({ PHD_PLATFORM: "" }, async () => {
+    assert.equal((await backupCheck(dir, now + BACKUP_STALE_MS)).fix, "Look at the job on this server that makes the copies in the folder of PHD_BACKUP_DIR, and start it once by hand.");
+  });
+}));
 
 /*
   phd-store-backup.sh can copy only the Mac's own PostgreSQL. With a database elsewhere the line said Working, and every kept
@@ -159,7 +163,7 @@ test("the nightly backup beside a database elsewhere promises the files only, in
   const { backupCheck, BACKUP_STALE_MS } = await import("../src/lib/cloudStatus");
   const dir = tmp("backups-elsewhere"), now = Date.UTC(2026, 11, 19, 12, 0, 0);
   fs.mkdirSync(path.join(dir, "20261218T031700Z"));
-  await withEnv({ PHD_DATABASE_ELSEWHERE: "1" }, async () => {
+  await withEnv({ PHD_DATABASE_ELSEWHERE: "1", PHD_PLATFORM: "macmini" }, async () => {
     const fresh = await backupCheck(dir, now);
     assert.deepEqual([fresh.state, fresh.label], ["ok", "Nightly backup of the files"]);
     assert.match(fresh.detail, /^The newest backup is 33 hours old \(1 kept\)\. The database is not in it, .*Only backups made where that database runs hold it\.$/);

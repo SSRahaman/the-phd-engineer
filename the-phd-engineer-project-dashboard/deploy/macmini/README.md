@@ -580,7 +580,7 @@ then show live, and the Machine screen shows the Mac itself.
 
 ```sh
 sudo /opt/phd/bin/phdctl status          # what runs, which release, last backup, free disk, health
-sudo /opt/phd/bin/phdctl check           # the app's own self-check, over 127.0.0.1
+sudo /opt/phd/bin/phdctl check           # the lines of Settings → Cloud, each with what to do about it
 sudo /opt/phd/bin/phdctl check --public  # the same through the address, as a visitor sees it
 sudo /opt/phd/bin/phdctl logs app        # also: tunnel, cron, backup, postgres, setup
 sudo /opt/phd/bin/phdctl restart

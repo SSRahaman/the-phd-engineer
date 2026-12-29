@@ -1,5 +1,6 @@
 import "server-only";
 import type { CloudCheck } from "../cloudStatus";
+import { deployCommand, redeployHint } from "../runtime";
 import { firebaseKeepsPasswords, firebaseProbe, firebaseSettings, type FirebaseError } from "./firebase";
 import { METHOD_LABEL, SIGN_IN_METHODS, activeMethods, configuredNow, getSignInSettings, sessionLimit, type Configured, type SignInSettings } from "./signInSettings";
 
@@ -33,11 +34,16 @@ export async function signInCheck(): Promise<CloudCheck> {
 }
 
 const FIREBASE_FIX: Record<FirebaseError, string> = {
-  firebase_off: "Check the Web API key (Firebase console → Project settings → General), that it is not limited to certain websites or IP addresses (Google Cloud console → APIs & Services → Credentials → the key → Application restrictions: None), and that Email/Password is enabled (Authentication → Sign-in method). Then run the deploy again: deploy/README.md, \"Sign-in with Firebase Authentication\".",
+  firebase_off: "Check the Web API key (Firebase console → Project settings → General), that it is not limited to certain websites or IP addresses (Google Cloud console → APIs & Services → Credentials → the key → Application restrictions: None), that its API restrictions on the same page, if it has any, hold Identity Toolkit API and Token Service API, and that Email/Password is enabled (Firebase console → Authentication → Sign-in method).",
   provider_unreachable: "Firebase could not be reached from the dashboard. If this persists, check the service's network settings.",
   firebase_throttled: "Firebase is slowing requests down. Open this page again in a few minutes.",
   bad_credentials: "", disabled: "", exists: "", weak_password: "",
 };
+
+/** What is changed at Google counts at once. Another key has to reach the app first. */
+const anotherKey = () => process.env.K_SERVICE
+  ? ` To use another key, store it and run ${deployCommand()} again: deploy/README.md, "Sign-in with Firebase Authentication".`
+  : " To use another key, set PHD_FIREBASE_API_KEY in this server's environment and restart it.";
 
 /**
  * The self-check's \"Passwords\" line when Firebase keeps them (`PHD_IDENTITY=firebase`): which
@@ -52,11 +58,13 @@ export async function firebaseCheck(publicHost: string | null): Promise<CloudChe
   const label = "Passwords (Firebase)";
   const s = firebaseSettings();
   if ("problem" in s) {
-    return { id: "firebase", label, state: "fail", detail: `Firebase Authentication is chosen (PHD_IDENTITY=firebase), but ${s.problem.charAt(0).toLowerCase()}${s.problem.slice(1)}`, fix: FIREBASE_FIX.firebase_off };
+    return { id: "firebase", label, state: "fail", detail: `Firebase Authentication is chosen (PHD_IDENTITY=firebase), but ${s.problem}`,
+      fix: `Firebase console → Project settings → General shows the project's id and its Web API key. ${process.env.K_SERVICE ? redeployHint() : "Set PHD_FIREBASE_PROJECT and PHD_FIREBASE_API_KEY in this server's environment and restart it."}` };
   }
   const probe = await firebaseProbe(s);
   if ("error" in probe) {
-    return { id: "firebase", label, state: "fail", detail: `Firebase Authentication of the project ${s.projectId} did not answer with this key (${probe.error}). Nobody can sign in with a password until it does.`, fix: FIREBASE_FIX[probe.error] || FIREBASE_FIX.firebase_off };
+    const other = probe.error !== "firebase_off" && FIREBASE_FIX[probe.error];
+    return { id: "firebase", label, state: "fail", detail: `Firebase Authentication of the project ${s.projectId} did not answer with this key (${probe.error}). Nobody can sign in with a password until it does.`, fix: other || FIREBASE_FIX.firebase_off + anotherKey() };
   }
   const google = s.google ? " Google sign-in goes through Firebase." : " Google sign-in is off in Firebase.";
   if (s.google && publicHost && !probe.authorizedDomains.includes(publicHost)) {

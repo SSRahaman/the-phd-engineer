@@ -136,6 +136,36 @@ test("never downgrade: version_gt compares part by part as numbers, in the Mac's
   assert.ok(!/sort -V/.test(code), "macOS's sort has no -V");
 });
 
+test("phdctl check prints each line of the self-check with its way out, for an answer of any length (#card1918)", () => {
+  // The function from bin/phd-cron.sh, run by bash with this computer's own Node. The Mac harness runs the whole program.
+  const print = /^print_checks\(\) \{\n[^]*?^\}$/m.exec(read("bin/phd-cron.sh"))![0];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "phd-check-")), out = path.join(dir, "answer");
+  fs.mkdirSync(path.join(dir, "runtime/node/bin"), { recursive: true });
+  fs.symlinkSync(process.execPath, path.join(dir, "runtime/node/bin/node"));
+  const say = (answer: string) => {
+    fs.writeFileSync(out, answer);
+    const r = spawnSync("bash", ["-c", `sudo() { shift 4; "$@"; }\n${print}\nprint_checks`], { encoding: "utf8", env: { ...process.env, PHD_HOME: dir, SERVICE_USER: "phd", out } });
+    return [r.status, r.stdout, r.stderr];
+  };
+  try {
+    // As the app sends it: the table of folders comes first and is longer than the 2,000 bytes that were printed.
+    const bucket = { folders: Array.from({ length: 30 }, (_, i) => ({ prefix: `folder-${i}/`, label: `Folder ${i}`, note: "What is kept in it, in one sentence.", present: true })) };
+    const checks = [
+      { id: "db", label: "Database", state: "ok", detail: "Reached the SQLite file in 1 ms." },
+      { id: "signing", label: "Big files", state: "warn", detail: "Slower than it could be.", fix: "Open this page again." },
+      { id: "url", label: "Public address", state: "fail", detail: "It is \u001b[31mhalf\n of an address.", fix: "Set PHD_PUBLIC_URL to the address people use." },
+      { id: "backup", label: "Nightly backup", state: "ok", detail: "The first backup is made in the coming night.", fix: "is not shown for a line that is right" },
+    ];
+    assert.deepEqual(say(JSON.stringify({ ok: false, bucket, checks })), [0, [
+      "  ✓ Database: Reached the SQLite file in 1 ms.",
+      "  ! Big files: Slower than it could be.", "      → Open this page again.",
+      "  ✗ Public address: It is  [31mhalf  of an address.", "      → Set PHD_PUBLIC_URL to the address people use.",
+      "  ✓ Nightly backup: The first backup is made in the coming night.", "",
+    ].join("\n"), ""], "nothing in the answer reaches the terminal as a command to it");
+    for (const other of ["", "<html>502</html>", "null", '{"error":"unauthorized"}', '{"checks":[]}']) assert.deepEqual(say(other), [1, "", ""], other);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("the kit's rules of 20 Dec 2026: no downgrade, a ledger, a final backup, your own Node untouched", () => {
   const setup = read("setup.sh");
   // A newer runtime link is kept; a PostgreSQL cluster keeps its major; the kit never upgrades with brew.

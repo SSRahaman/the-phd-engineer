@@ -376,6 +376,13 @@ No terminal, for example in a pipeline? Store the key first, then run the deploy
 read -rs V && printf '%s' "$V" | gcloud secrets create phd-engineer-firebase-api-key --data-file=- --project YOUR_PROJECT && unset V
 ```
 
+Another key than before? The deploy keeps the one that is stored. Store the new one, then run the deploy again, so that
+the service reads it:
+
+```bash
+read -rs V && printf '%s' "$V" | gcloud secrets versions add phd-engineer-firebase-api-key --data-file=- --project YOUR_PROJECT && unset V
+```
+
 ### Switching back to the app's own passwords
 
 ```bash

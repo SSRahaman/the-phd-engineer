@@ -128,7 +128,8 @@ export async function signingCheck(
     id, label, state: "warn", detail,
     fix: s3
       ? "Give the app the access key of the bucket (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY): it signs upload addresses with the same key it reads and writes with."
-      : `${redeployHint()} It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.`,
+      // One fault at Google is remembered for ten minutes (`signedPutUrl` in store/gcsObjects.ts), and the reason does not tell the two apart.
+      : `A short fault at Google looks the same, so open this page again in ten minutes first. If this line is still here: ${redeployHint()} It turns on the IAM Credentials API and lets the service account sign as itself.`,
   };
 }
 
@@ -191,7 +192,10 @@ export async function pgDurableCheck(read: () => Promise<{ walSyncMethod: string
 const BACKUP_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
 /** After this long without a new copy the nightly backup has missed a night and a half. */
 export const BACKUP_STALE_MS = 36 * 3600_000;
-const BACKUP_FIX = "On a Mac mini, read the backup log (sudo /opt/phd/bin/phdctl logs backup) and make one now (sudo /opt/phd/bin/phdctl backup-now).";
+/** The Mac kit brings the job and its commands. Elsewhere the owner made a job of their own (docs/cloud-contract.md). */
+const backupFix = () => process.env.PHD_PLATFORM?.trim() === "macmini"
+  ? "Read the backup log (sudo /opt/phd/bin/phdctl logs backup) and make one now (sudo /opt/phd/bin/phdctl backup-now)."
+  : "Look at the job on this server that makes the copies in the folder of PHD_BACKUP_DIR, and start it once by hand.";
 
 /**
  * "Is the nightly copy of the data being made?" — only where the owner keeps backups on this
@@ -229,12 +233,12 @@ async function copiesCheck(dir: string, now: number, label: string): Promise<Clo
   if (!times.length) {
     return now - (await fs.stat(dir)).birthtimeMs <= BACKUP_STALE_MS
       ? { id: "backup", label, state: "ok", detail: "The first backup is made in the coming night." }
-      : { id: "backup", label, state: "warn", detail: "No backup has ever been finished, although the first night is over.", fix: BACKUP_FIX };
+      : { id: "backup", label, state: "warn", detail: "No backup has ever been finished, although the first night is over.", fix: backupFix() };
   }
   const newest = Math.max(...times);
   const hours = Math.max(0, Math.round((now - newest) / 3600_000));
   if (now - newest > BACKUP_STALE_MS) {
-    return { id: "backup", label, state: "warn", detail: `The newest backup is ${hours} hours old: the nightly copy has stopped being made.`, fix: BACKUP_FIX };
+    return { id: "backup", label, state: "warn", detail: `The newest backup is ${hours} hours old: the nightly copy has stopped being made.`, fix: backupFix() };
   }
   return { id: "backup", label, state: "ok", detail: `The newest backup is ${hours === 0 ? "less than an hour" : hours === 1 ? "1 hour" : `${hours} hours`} old (${times.length} kept).` };
 }
@@ -365,7 +369,8 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   const REDEPLOY = redeployHint();
   const LOCAL_DISK_FIX = "Check that the data folder (PHD_DATA_DIR) exists, that the user the dashboard runs as may write to it, and that the disk is not full.";
   // >>> No Google deploy hint for PostgreSQL: the server is the owner's, wherever it runs.
-  const PG_FIX = "Check that the PostgreSQL server is running and that PHD_DATABASE_URL points at it." + (macmini ? " On the Mac mini: sudo /opt/phd/bin/phdctl status, then sudo /opt/phd/bin/phdctl logs postgres." : "");
+  const PG_FIX = "Check that the PostgreSQL server is running and that PHD_DATABASE_URL points at it."
+    + (databaseElsewhere() ? " It is not on this Mac: look where it runs, and whether it lets this Mac in." : macmini ? " On the Mac mini: sudo /opt/phd/bin/phdctl status, then sudo /opt/phd/bin/phdctl logs postgres." : "");
   // Only the deploy script makes an index. Away from Cloud Run its step `provision` does, and starts no service (deploy/CLOUDS.md, 2).
   // Database and prefix always stand in it: what is left out is taken from the Cloud Run service of this project, when there is one too.
   const provision = `PHD_FIRESTORE_PREFIX=${collectionPrefix()} ./deploy/deploy.sh provision --project ${cfg.db.projectId ?? "YOUR_PROJECT"} --region YOUR_REGION --database "${cfg.db.databaseId || "(default)"}"`;
@@ -474,7 +479,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
           : created.length ? `Created ${plural(created.length, "folder")}; all ${all} are in place.` : `All ${all} folders are in place.`,
       });
     } else {
-      add({ id: "folders", label: "Bucket folders", state: "warn", detail: `Could not check the folders: ${layout.error}`, fix: STORAGE_FIX });
+      add({ id: "folders", label: "Bucket folders", state: "warn", detail: `Could not check the folders: ${layout.error}`, fix: `${ASK_AGAIN} If this persists: ${STORAGE_FIX}` });
     }
   }
   if (!obj.error) {

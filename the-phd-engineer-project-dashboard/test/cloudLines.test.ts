@@ -47,13 +47,13 @@ const KINDS: Record<string, Kind> = {
     start: /^Start it by hand on the server, with the line that deploy\/CLOUDS\.md gives .*\(sudo crontab -e\)\.$/, log: /the log has the whole error \(the dashboard's own log on the server\)\.$/,
   },
 };
-const OURS = [...new Set([...Object.keys(COMMON), ...Object.values(KINDS).flatMap((k) => Object.keys(k.env))])];
-for (const name of [...OURS, "PHD_S3_PREFIX", "PHD_S3_REGION", "PHD_S3_ADDRESSING", "PHD_GCS_PREFIX", "PHD_FIRESTORE_PREFIX", "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_DEFAULT_REGION", "PHD_AUTH", "PHD_IDENTITY", "PHD_CLIENT_IP_HEADER", "PHD_SQLITE_FILE", "PHD_SETUP_CODE"]) delete process.env[name];
+const OURS = [...new Set([...Object.keys(COMMON), ...Object.values(KINDS).flatMap((k) => Object.keys(k.env)), "PHD_IDENTITY", "PHD_FIREBASE_PROJECT", "PHD_FIREBASE_API_KEY", "PHD_DATABASE_URL", "PHD_DATABASE_ELSEWHERE"])];
+for (const name of [...OURS, "PHD_S3_PREFIX", "PHD_S3_REGION", "PHD_S3_ADDRESSING", "PHD_GCS_PREFIX", "PHD_FIRESTORE_PREFIX", "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_DEFAULT_REGION", "PHD_AUTH", "PHD_CLIENT_IP_HEADER", "PHD_SQLITE_FILE", "PHD_SETUP_CODE"]) delete process.env[name];
 
 const { getDocStore, resetStores } = await import("../src/lib/store");
 const { SETTINGS } = await import("../src/lib/store/collections");
 const { resetConfigCache } = await import("../src/lib/config");
-const { forgetSignInSettings } = await import("../src/lib/auth/signInSettings");
+const { forgetSignInSettings, setUpHint } = await import("../src/lib/auth/signInSettings");
 const { cloudStatus } = await import("../src/lib/cloudStatus");
 type Line = Awaited<ReturnType<typeof cloudStatus>>["checks"][number];
 
@@ -145,6 +145,26 @@ for (const [name, kind] of Object.entries(KINDS)) {
     assert.equal(line(found, "cron").detail, "Could not read when it last ran: The database was away for a moment.");
   });
 
+  test(`${name}: passwords in Firebase: a setting that is missing and a key that Google refuses each have their own way out`, async () => {
+    const real = globalThis.fetch, FIREBASE = { PHD_IDENTITY: "firebase", PHD_FIREBASE_PROJECT: "demo-phd" };
+    // What Google answers when the key's API restrictions leave Identity Toolkit out. The guides tell people to set such a list.
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => (String(input instanceof Request ? input.url : input).startsWith("https://identitytoolkit.googleapis.com/")
+      ? Response.json({ error: { code: 403, message: "Requests to this API are blocked.", status: "PERMISSION_DENIED", details: [{ reason: "API_KEY_SERVICE_BLOCKED" }] } }, { status: 403 }) : real(input, init))) as typeof fetch;
+    try {
+      await begin(kind, { env: FIREBASE });
+      const none = line((await ask(kind)).checks, "firebase");
+      assert.equal(none.state, "fail");
+      assert.match(none.detail, /, but PHD_FIREBASE_API_KEY is not set: /, "a name with a small first letter is another name");
+      assert.match(none.fix!, /^Firebase console → Project settings → General shows /);
+      await begin(kind, { env: { ...FIREBASE, PHD_FIREBASE_API_KEY: "a-made-up-key" } });
+      const shut = line((await ask(kind)).checks, "firebase");
+      assert.equal(shut.state, "fail");
+      assert.match(shut.fix!, /API restrictions .*Identity Toolkit API and Token Service API/);
+      assert.match(shut.fix!, kind.env.K_SERVICE ? /To use another key, store it and run \.\/deploy\/deploy\.sh again: / : /To use another key, set PHD_FIREBASE_API_KEY in this server's environment/);
+      for (const fix of [none.fix!, shut.fix!, setUpHint("google")]) assert.doesNotMatch(fix, kind.env.K_SERVICE ? /phdctl|macmini/ : /deploy\/deploy\.sh/);
+    } finally { globalThis.fetch = real; }
+  });
+
   test(`${name}: the clean-up says when it last ran, and warns only when somebody has to look (#card1921)`, async () => {
     const docs = await begin(kind), what = "Old unused files and expired Bin entries are removed once a day.";
     const part = { deleted: 0, bytes: 0 }, bin = { purged: 0, objects: 0 }, skills = { uploads: 0, purged: 0, files: 0, bytes: 0, sweep: "done" };
@@ -193,6 +213,22 @@ for (const [name, kind] of Object.entries(KINDS)) {
     await docs.delete("users", "u1");
   });
 }
+
+test("a Mac whose PostgreSQL does not answer: its own server and log, or the other server, whichever the dashboard uses", async () => {
+  // Port 1 on this computer answers nobody.
+  const kind = { ...KINDS["a Mac"], env: { ...KINDS["a Mac"].env, PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: "postgresql://phd@127.0.0.1:1/phd" } };
+  const away = async (env: Record<string, string>) => {
+    for (const name of OURS) delete process.env[name];
+    Object.assign(process.env, COMMON, kind.env, env);
+    resetConfigCache(); resetStores(); forgetSignInSettings();
+    const c = line((await ask(kind)).checks, "db");
+    assert.equal(c.state, "fail");
+    return c.fix;
+  };
+  const start = "Check that the PostgreSQL server is running and that PHD_DATABASE_URL points at it.";
+  assert.equal(await away({}), `${start} On the Mac mini: sudo /opt/phd/bin/phdctl status, then sudo /opt/phd/bin/phdctl logs postgres.`);
+  assert.equal(await away({ PHD_DATABASE_ELSEWHERE: "1" }), `${start} It is not on this Mac: look where it runs, and whether it lets this Mac in.`);
+});
 
 test("a missing database index: the deploy again on Cloud Run, only its step that makes indexes elsewhere", async () => {
   // Firestore refuses a query that filters on one field and sorts by another until its index is there. The stand-in knows no indexes.
