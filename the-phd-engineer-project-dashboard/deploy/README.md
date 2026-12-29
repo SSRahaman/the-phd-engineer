@@ -226,57 +226,94 @@ For example when another app of the project needs the `(default)` one. The files
 daily clean-up deletes files that the database in use does not know, for good. So the data goes first. A run that
 would leave it behind stops and changes nothing.
 
-Do all steps at a quiet time: what people and `phd` save after step 3 began is not copied.
+Do all steps at a quiet time and in one go: what people and `phd` save after step 4 began is not copied. Write
+these names in place of the words in capitals:
 
-**Is this dashboard at [two addresses](#a-second-dashboard-in-the-same-project)?** Then delete the second service
-first, because a step that would leave the two on different databases stops. This deletes no data:
-`gcloud run services delete ITS_NAME --project YOUR_PROJECT --region ITS_REGION`. Make it again after the move, with
-the new database, and name its sign-in options again.
+- `OLD_NAME`: the database that the dashboard uses now. The deploy names it in its line **Database**: run it without
+  `--database`, read that line, and answer `n`. It is `(default)` unless the line says something else.
+- `NEW_NAME`: a name of your own for the new one, with small letters, digits and hyphens.
+- `SERVICE_NAME`: `phd-engineer`, or the name that you gave with `--service`. If you gave one, add
+  `--service SERVICE_NAME` to the commands of steps 2 and 5.
 
-1. Make the new database, with its indexes. The dashboard keeps using the old one:
+**Is this dashboard at [two addresses](#a-second-dashboard-in-the-same-project)?** Step 5 moves only the address that
+its command is for. The output then shows the command for the other one. Run it right after that. What people save at
+an address that has not moved stays in the old database, and its clean-up deletes new skill files for good.
+
+1. See where the old database is. The new one and the bucket for the copy go to the same place. Write the answer in
+   place of `OLD_PLACE` in the next two steps:
 
    ```bash
-   ./deploy/deploy.sh provision --project YOUR_PROJECT --region YOUR_REGION --database NEW_NAME
+   gcloud firestore databases describe --project YOUR_PROJECT --database='OLD_NAME' --format='value(locationId)'
    ```
 
-2. Make a bucket that is only for the copy:
+2. Make the new database, with its indexes. The dashboard keeps using the old one:
 
    ```bash
-   gcloud storage buckets create gs://YOUR_PROJECT-move --project YOUR_PROJECT --location=YOUR_REGION \
+   ./deploy/deploy.sh provision --project YOUR_PROJECT --region YOUR_REGION --database NEW_NAME \
+     --firestore-location OLD_PLACE
+   ```
+
+3. Make a bucket that is only for the copy. If the answer of step 1 was `nam5`, write `us` here, and for `eur3`
+   write `eu`:
+
+   ```bash
+   gcloud storage buckets create gs://YOUR_PROJECT-move --project YOUR_PROJECT --location=OLD_PLACE \
      --uniform-bucket-level-access --public-access-prevention
    ```
 
-3. Copy the data through it. For each document Google bills one read and one write. If you have to do it again, write
-   another word in place of `data`:
+4. Copy the data through it. The copy takes the whole old database, also what another app keeps in it. For each
+   document Google bills one read and one write:
 
    ```bash
-   gcloud firestore export gs://YOUR_PROJECT-move/data --project YOUR_PROJECT --database='(default)' &&
+   gcloud firestore export gs://YOUR_PROJECT-move/data --project YOUR_PROJECT --database='OLD_NAME' &&
      gcloud firestore import gs://YOUR_PROJECT-move/data --project YOUR_PROJECT --database=NEW_NAME
    ```
 
-4. Point the dashboard at the new database, right after that:
+   If it breaks off, run it again at once, with another word in place of `data` in both lines.
+
+5. Point the dashboard at the new database, right after that:
 
    ```bash
    ./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --database NEW_NAME --data-copied
    ```
 
-5. Open the dashboard and look at your projects, a board and a picture.
-6. Delete the bucket of step 2, because the whole database is in it:
-   `gcloud storage rm --recursive gs://YOUR_PROJECT-move`. If the old database had a daily copy
-   ([Backups](#backups)), set one up for the new one too.
-7. When you are sure that you stay, take the dashboard's access to the old database away. Until then its service
-   account can read and change everything there, also what another app keeps in it:
+   If it stops with an error, put right what it says and run it again at once. Has somebody worked in the dashboard
+   meanwhile? Then look at the line **Database** once more, as for `OLD_NAME`. If it still names the old one, the copy
+   is too old: begin again at step 2 with another new name. In this one, what was deleted meanwhile would stay.
+
+6. Open the dashboard and look at your projects, a board and a picture.
+7. Delete the bucket of step 3, because the whole database is in it:
+   `gcloud storage rm --recursive gs://YOUR_PROJECT-move`. If you had switched on a daily copy of the old database, or
+   the way back to any minute ([Backups](#backups)), do that for the new one too.
+8. When you are sure that you stay, take the dashboard's access to the old database away. Until then its service
+   account can read and change everything there, also what another app keeps in it. Step 5 ended with this command and
+   your own names in it:
 
    ```bash
    gcloud projects remove-iam-policy-binding YOUR_PROJECT \
-     --member=serviceAccount:phd-engineer@YOUR_PROJECT.iam.gserviceaccount.com --role=roles/datastore.user \
-     --condition='expression=resource.name=="projects/YOUR_PROJECT/databases/(default)",title=phd: database (default) only'
+     --member=serviceAccount:SERVICE_NAME@YOUR_PROJECT.iam.gserviceaccount.com --role=roles/datastore.user \
+     --condition='expression=resource.name=="projects/YOUR_PROJECT/databases/OLD_NAME",title=phd: database OLD_NAME only'
    ```
 
-The old database stays as it was. **To go back later, copy the data back in the same way.** The old one does not
-know the files that came in after the move, so the clean-up would delete them. What you deleted since the move is
-still in the old one and comes back, also people whose access you took away. Remove them once more under
-**Access → People**, at once: a browser of theirs may still be signed in.
+   A second address has an account of its own. Run the command once more for it, with the name of its service.
+
+9. The old database still holds what the dashboard had on the day of the move. If no other app uses that database,
+   delete it. This is for good:
+
+   ```bash
+   gcloud firestore databases delete --project YOUR_PROJECT --database='OLD_NAME'
+   ```
+
+   If another app uses it, see that none of its Firebase rules matches a collection that starts with `phd_`
+   ([An existing Firebase project](#an-existing-firebase-project)). Whoever such a rule lets in can read people,
+   projects and conversations there. Google's page on
+   [bulk deletion](https://docs.cloud.google.com/firestore/docs/manage-data/bulk-delete) says how to delete those
+   collections alone.
+
+**To go back to the old name later**, delete the old database first, as in step 9. Then do all steps with the two
+names the other way round. Never copy into the old one as it is: what you deleted since the move is still in it and
+would come back, also the access of people, guests and computers that you took away. If another app uses the old
+database, stay with the new one. The copy would put that app's data back to the day of the move.
 
 These steps come from Google's
 [page on export and import](https://docs.cloud.google.com/firestore/docs/manage-data/export-import) (read
