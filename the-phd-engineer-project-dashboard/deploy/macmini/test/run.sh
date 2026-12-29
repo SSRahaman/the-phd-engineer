@@ -201,7 +201,7 @@ bad="$(grep -nE 'declare -[AnlU]|local -[AnlU]|mapfile|readarray|coproc|wait -n|
 [ -z "$bad" ] && pass "no bash-4+ constructs" || { fail "bash-4+ constructs:"; echo "$bad"; }
 for f in "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh "$CMDFILE"; do bash -n "$f" || fail "bash -n $f"; done; pass "bash -n on every script"
 # The second one takes the place of the first without a word, also for what was written before it.
-bad="$(for f in "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh "$SRC"/test/*.sh; do grep -o '^[a-z_0-9]*()' "$f" | sort | uniq -d | sed "s|^|$(basename "$f"): |"; done)"
+bad="$(for f in "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh "$SRC"/test/*.sh; do grep -o '^[a-z_0-9]*()' "$f" | sort | uniq -d | sed "s|^|$(basename "$f"): |"; done || true)"
 [ -z "$bad" ] && pass "no script gives two functions one name" || { fail "two functions of one name:"; echo "$bad"; }
 [ -x "$CMDFILE" ] && pass "Setup PhD Engineer.command is executable (Finder runs it on a double-click only then)" || fail "the .command file is not executable"
 check "the wizard's JavaScript parses (node --check)" sh -c 'for f in "$1"/wizard/*.mjs "$1"/wizard/page.js; do "$2" --check "$f" || exit 1; done' _ "$SRC" "$PHD_WIZARD_NODE"
