@@ -1974,6 +1974,26 @@ Then make the new dashboard yours:
 3. On each computer that uses \`phd\`, run \`phd login --url <address>\` with the new address. Then run \`phd link\` in the folder of each project.
 4. Open [Settings → Cloud](/settings?tab=cloud) in the new dashboard. It shows whether everything works.
 
+### Go back to a nightly copy on your Mac mini
+
+A Mac mini makes a copy of the whole dashboard each night at 3:17 and keeps the last 14. When something was changed or deleted by mistake, you can go back to one of them.
+
+1. Open **Terminal** on the Mac mini.
+2. Paste this line and press Return. It asks for the password of the Mac, which stays invisible while you type. Then it lists the copies.
+
+   \`\`\`
+   sudo /opt/phd/bin/phdctl restore
+   \`\`\`
+
+3. Type the same line again with the name of a copy behind it, and press Return.
+4. Read what it says. Then type \`replace\` and press Return. With any other word nothing changes.
+
+![Terminal on the Mac mini: the list of the nightly copies, and one of them loaded](/guide/mac-restore.webp)
+
+**You should see** "loaded: the database and the files". The dashboard is off for about a minute.
+
+What you saved after that copy is not in it. It is not lost either: it is put aside, and the last lines show the command that goes back to it, and the one that deletes it when you are sure. If you want something back from the [Bin](/bin), take it out on the same day.
+
 ### Automatic backups by Google Cloud
 
 Google can also copy the database every day and keep earlier versions of the files. These copies stay in your Google Cloud project. The commands are in \`deploy/README.md\`. Google charges a little for this.`,

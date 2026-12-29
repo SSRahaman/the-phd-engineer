@@ -248,7 +248,8 @@ direction. The whole test suite runs on every database (`npm test`, `npm run tes
 `npm run test:postgres` against a throwaway server).
 On Node 22 `node:sqlite` prints an "experimental" warning once at start. A copy of the file
 alone is not a backup while the app runs (the newest rows are in the `-wal` file beside it).
-*(Amended 27 Dec 2026: the Mac mini kit makes a checked copy each night, `bin/phd-store-backup.sh`;
+*(Amended 27 and 29 Dec 2026: the Mac mini kit makes a checked copy each night, `bin/phd-store-backup.sh`, and
+`phdctl restore` puts one back;
 a backup that does not depend on the database is ADR-021.)*
 
 **ADR-019 — One script owns a Mac mini's setup; the way in is private by default.**

@@ -25,8 +25,8 @@ import { FOLDER_PLAN } from "./plan";
   >>> RULE: the new data is built BESIDE the old, and the old stays in its place and in use until `replace`.
   That is one step: a rename of the file, or one transaction. A restore that ends before it, for whatever
   reason, has changed nothing of the old data. test/backupRestoreKill.test.ts stops it at each point.
-  >>> RULE: nothing that was there is deleted. The old data is kept under `replaced-<time>`, the name that
-  the steps in deploy/macmini/README.md use too.
+  >>> RULE: nothing that was there is deleted. The old data is kept under `replaced-<time>`, the name by
+  which deploy/macmini/bin/phd-store-restore.sh finds it too: `phdctl restore` goes back to it (test/macRestore.test.ts).
   >>> WHY the files follow after the database, and not before: a few renames take a moment in which the two do
   not fit together. The database says which restore it came from (`RESTORED`), so the next run of the command
   sees that files are still waiting under `restoring-<time>`, and puts them in their place.

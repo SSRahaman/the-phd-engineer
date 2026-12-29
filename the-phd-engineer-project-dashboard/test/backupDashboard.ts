@@ -58,7 +58,7 @@ async function fill(folder: string) {
 async function small(name: string) {
   const { createUser } = await import("../src/lib/auth/users");
   if (process.env.PHD_AUTH) await createUser({ email: "before@example.com", name: "Bea Before", role: "owner" });
-  await (await getStore()).createProject({ name, slug: "before" });
+  await (await getStore()).createProject({ name, slug: name.toLowerCase().replace(/\W+/g, "-") });
   await getObjectStore().put("drive/one.txt", `a file of ${name}`);
   await getObjectStore().put(`drive/only-in-${name}.txt`, name);
   return {};

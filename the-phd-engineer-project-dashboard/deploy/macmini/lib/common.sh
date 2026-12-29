@@ -187,6 +187,10 @@ append_lines() { # logfile  < lines
 # A terminal we can really open (not just a /dev/tty node: without a controlling terminal opening it fails).
 tty_ok() { { : < /dev/tty; } 2>/dev/null; }
 
+# The time that a folder is named after, as this Mac's clock would show it: 20261229T031700Z → 29 Dec 2026, 08:47.
+# Nothing when the name holds no time.
+local_time() { date -j -f '%Y%m%dT%H%M%S%z' "$(printf '%s' "$1" | sed 's/Z.*$/+0000/')" '+%e %b %Y, %H:%M' 2>/dev/null | sed 's/^ //' || true; }
+
 # ── KEY=VALUE files (phd.env, versions.env) ──────────────────────────────────────────────────────────
 # Read without `source`: only lines KEY=VALUE with KEY in [A-Z0-9_] are taken, nothing is executed.
 read_kv() { # file KEY → value on stdout (empty when absent)

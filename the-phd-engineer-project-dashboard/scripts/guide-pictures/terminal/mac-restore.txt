@@ -1,0 +1,26 @@
+[2] $ sudo /opt/phd/bin/phdctl restore
+Copies in /opt/phd/backups, the newest first:
+  20261228T214702Z   29 Dec 2026, 03:17   database and files, 444K
+  20261227T214701Z   28 Dec 2026, 03:17   database and files, 444K
+  20261226T214702Z   27 Dec 2026, 03:17   database and files, 444K
+
+To load one: sudo /opt/phd/bin/phdctl restore NAME
+
+[3] $ sudo /opt/phd/bin/phdctl restore 20261227T214701Z
+
+  This loads the copy of 28 Dec 2026, 03:17: the database and the files.
+  It takes the place of what the dashboard has now. Work that was saved
+  after that time is not in it.
+  What is here now is put aside, and you can go back to it.
+  The dashboard is off for about a minute.
+
+[4]   Type the word replace to go on: replace
+  · reading it, and building the new data beside the old
+  ✓ loaded: the database and the files
+  ✓ the app runs, and its self-check finds nothing wrong
+  · To go back to what was here before:
+    sudo /opt/phd/bin/phdctl restore replaced-20261229T150032Z
+  · To delete that for good when you are sure:
+    sudo /opt/phd/bin/phdctl restore --delete replaced-20261229T150032Z
+  · Is something in the Bin that you want back? Take it out today.
+    The nightly clean-up counts from the day it was deleted.

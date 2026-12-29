@@ -1327,7 +1327,7 @@ step_switch() {
   if database_elsewhere; then
     warn "no copy of the database was made, because it is not on this Mac${bk:+. The files are in $bk}"
     undo="restore the database from a backup that was made where it runs"
-  else note "pre-update backup: $bk"; undo="restore the pre-update backup $bk"; fi
+  else note "pre-update backup: $bk"; undo="load the pre-update backup: sudo $PHD_HOME/bin/phdctl restore ${bk##*/}"; fi
   local oldprev; oldprev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
   set_link previous "$cur"; set_link current "$NEW_RELEASE"
   as_root launchctl kickstart -k "system/$LABEL_PREFIX.app" >/dev/null 2>&1 || true
@@ -1338,7 +1338,7 @@ step_switch() {
   if [ -n "$oldprev" ]; then set_link previous "$oldprev"; else as_root rm -f "$PHD_HOME/previous"; fi
   as_root launchctl kickstart -k "system/$LABEL_PREFIX.app" >/dev/null 2>&1 || true
   # (Critic fix: say WHICH backup holds the data from before the update, in case the failed release
-  # already changed the store's schema — README "Roll back" / "Restore".)
+  # already changed the store's schema — README "Load a nightly copy".)
   health_ok "$HEALTH_WAIT" && die "rolled back to $cur (healthy). The failed release $NEW_RELEASE is kept for inspection; logs: sudo /opt/phd/bin/phdctl logs app. If it changed the store, $undo"
   die "rolled back to $cur but it is not healthy either — see sudo /opt/phd/bin/phdctl logs app. If $NEW_RELEASE changed the store, $undo"
 }
@@ -1790,7 +1790,7 @@ cmd_rollback() {
   local cur prev; cur="$(current_release)"; prev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
   [ -n "$prev" ] && as_root test -d "$PHD_HOME/releases/$prev" || die "there is no previous release to go back to"
   say "Rolling back: $cur → $prev"
-  note "the data stays as it is. If $cur changed the store's schema, restore the backup taken before the update (README \"Roll back\")"
+  note "the data stays as it is. If $cur changed how it is stored, load the backup that the update made just before it switched. The list: sudo $PHD_HOME/bin/phdctl restore"
   confirm "switch to $prev and restart the app?" || die "nothing changed"
   if [ -n "$DRY_RUN" ]; then note "[dry-run] would switch"; return 0; fi
   set_link previous "$cur"; set_link current "$prev"

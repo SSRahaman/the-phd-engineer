@@ -459,7 +459,8 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
 - `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` (`fix`, what to do, on every line that is not `ok`) ·
   `POST /api/cloud/setup` (admin) → the same after repairing what it can (bucket folders) ·
   `POST /api/cron/setup` (bearer `PHD_CRON_SECRET`; the deploy script calls it) → 200, or 503 when a check fails.
-  `?scheduled=1` from the script: the daily call of the clean-up was set up in this run, so its line waits for the night.
+  `?scheduled=1` from the script, and from `phdctl restore` on a Mac: the daily call of the clean-up was set up in this run, or the
+  data is another one now, so its line waits for the night.
 - `GET /api/host` (a signed-in person with admin; a token gets 403 `person_required`) → the machine the dashboard runs on:
   `{ available: true, snapshot: HostSnapshot, sessions: { [pid]: { id, title, status, lastActivityAt } } }`, or
   `{ available: false, reason: "platform" | "sign-in", message }` on Cloud Run, on Windows, and wherever sign-in is not required.

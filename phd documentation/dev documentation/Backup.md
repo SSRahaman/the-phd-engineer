@@ -68,7 +68,7 @@ It writes where the environment says that the dashboard keeps its data: SQLite o
 | Between the database and the last file | The new data. Some files are not in their place yet | Puts them in their place and says so |
 | After that | The new data | Would load the backup once more |
 
-What was there before is kept: `replaced-<time>/` beside the SQLite file and in the folder of the files, the schema `phd_replaced_<time>`, or `replaced-<time>/` in the bucket. Nothing deletes it. The way back is in the README of the Mac kit.
+What was there before is kept: `replaced-<time>/` beside the SQLite file and in the folder of the files, the schema `phd_replaced_<time>`, or `replaced-<time>/` in the bucket. Nothing deletes it. On a Mac mini `sudo /opt/phd/bin/phdctl restore` lists it and goes back to it ([below](#the-nightly-copies-of-a-mac-mini)).
 
 **Signing in afterwards.** The workspace has its owner, so `/setup` stays closed. Only a backup of a dashboard without sign-in has none: then somebody becomes the owner at `/setup` with the setup code, and the command says so. If no owner of the backup has a way in that works here, the setup code (`PHD_SETUP_CODE`) becomes the password of the owner who signed in last, and sign-in with a password is switched on. The command names everybody else who cannot sign in yet, and each git sign-in without a token.
 
@@ -77,6 +77,24 @@ What was there before is kept: `replaced-<time>/` beside the SQLite file and in 
 **Settings in the credentials file** are never taken by the command. It names them. `setup.sh` offers those it has a place for: Google sign-in, GitHub sign-in and the list of addresses.
 
 It ends with 0 when the backup is loaded, 1 when it is not, 2 when it was called in a wrong way or stopped by the person, and 3 when the new data is there and not whole: files still wait for the next run, or a number differs from the file. After a 3 `setup.sh` leaves the dashboard stopped: what somebody uploads then would be put aside with the old files.
+
+## The nightly copies of a Mac mini
+
+`bin/phd-store-backup.sh` makes one each night, and `sudo /opt/phd/bin/phdctl restore` puts one back. That is a second way in, beside the downloaded file: it needs no Node program and no passphrase, and it fits only the kind of database it came from.
+
+| Part | What it does |
+| --- | --- |
+| `bin/phdctl`, as root | Finds the copy, asks for the word `replace`, stops the app and starts it again. A copy in a folder that the service user cannot enter is brought along: four known names, real files only |
+| `bin/phd-store-restore.sh`, as `_phd` | `list`, `holds`, `prepare`, `switch`, `discard`, `forget`. `prepare` checks the copy and builds the new data beside the old while the app runs. `switch` ends with 1 when all is as before, and with 3 when the files could not be put back |
+| `lib/store.sh` | Where the data lies, for this script and the one that makes the copies |
+
+- **The files move first, the database comes last and in one step.** Every step before it can be undone, and is. The app's own restore has it the other way round, because it can leave a note for its next run in the new database.
+- **On PostgreSQL it is one transaction.** `COMMIT` is sent only after `pg_restore` has ended well. To `psql` the end of its input looks like the end of the work, also when `pg_restore` broke off in the middle.
+- **The names are those of the app's own restore** (`replaced-<time>`, `phd_replaced_<time>`), so each goes back to what the other put aside.
+- **Afterwards the self-check runs with `?scheduled=1`,** so its line about the clean-up waits for the coming night.
+- `phdctl stop`, `stop all` and `start` are for work by hand on the data, such as a move to a disk. They wait for the end of the program, and running one twice is no error.
+
+`test/macRestore.test.ts` runs both scripts with real dashboards, on SQLite and on a real PostgreSQL (`PHD_TEST_DATABASE_URL`, and `psql` in `PATH`). The kit's harness has the talk with the person, Ctrl+C, a failure in the middle and two at once (`deploy/macmini/test/run.sh`, section 16).
 
 ## Limits and cost
 
@@ -143,4 +161,4 @@ A production build, put together as the Mac kit does it, with sign-in, SQLite an
 
 The tests for PostgreSQL run where `PHD_TEST_DATABASE_URL` names a throwaway server, and are skipped elsewhere.
 
-**Not tested:** a real bucket, and a real Mac mini with its background jobs and its keychain.
+**Not tested:** a real bucket, and a real Mac mini with its background jobs and its keychain. The same holds for `phdctl restore`.

@@ -84,6 +84,8 @@ import linkAllPlan from "./link-all-plan.webp";
 import linkAllPlanDark from "./link-all-plan.dark.webp";
 import linkFolder from "./link-folder.webp";
 import linkFolderDark from "./link-folder.dark.webp";
+import macRestore from "./mac-restore.webp";
+import macRestoreDark from "./mac-restore.dark.webp";
 import macSetupBackup from "./mac-setup-backup.webp";
 import macSetupBackupDark from "./mac-setup-backup.dark.webp";
 import mobileAccounts from "./mobile-accounts.webp";
@@ -192,6 +194,7 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/link-all-done.webp": { light: linkAllDone, dark: linkAllDoneDark },
   "/guide/link-all-plan.webp": { light: linkAllPlan, dark: linkAllPlanDark },
   "/guide/link-folder.webp": { light: linkFolder, dark: linkFolderDark },
+  "/guide/mac-restore.webp": { light: macRestore, dark: macRestoreDark },
   "/guide/mac-setup-backup.webp": { light: macSetupBackup, dark: macSetupBackupDark },
   "/guide/mobile-accounts.webp": { light: mobileAccounts, dark: mobileAccountsDark },
   "/guide/mobile-card-app.webp": { light: mobileCardApp, dark: mobileCardAppDark },

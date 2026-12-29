@@ -449,21 +449,10 @@ umask 077
 /usr/bin/sqlite3 /opt/phd/backups/manual/phd-store.sqlite 'PRAGMA integrity_check'        # prints: ok
 tar -C /opt/phd/data --exclude '.tmp-*' -czf /opt/phd/backups/manual/objects.tar.gz objects
 # or, without the sqlite3 command line:  npm run store-backup -- --to /opt/phd/backups/manual
-
-# restore (the service must be stopped: a running process would keep writing to the old file)
-# (Critic fix: the data folder is _phd-only 0700, so every step needs sudo; the old store is KEPT aside in a
-#  dated folder instead of a fixed "replaced" folder a second restore would overwrite; the copy is checked first.)
-B=/opt/phd/backups/<stamp>                                                           # a finished folder, never *.partial
-(cd "$B" && shasum -a 256 -c SHA256SUMS)                                             # every file: OK
-sudo launchctl bootout system/com.phdengineer.app
-OLD=/opt/phd/data/replaced-$(date -u +%Y%m%dT%H%M%SZ)
-sudo -u _phd mkdir "$OLD" && sudo -u _phd sh -c 'mv "$1"/phd-store.sqlite* "$2"/ && mv "$1/objects" "$2/"' _ /opt/phd/data "$OLD"   # file, -wal and -shm together
-sudo install -o _phd -g _phd -m 600 "$B/phd-store.sqlite" /opt/phd/data/phd-store.sqlite
-sudo -u _phd /usr/bin/sqlite3 /opt/phd/data/phd-store.sqlite 'PRAGMA integrity_check'   # prints: ok
-sudo -u _phd tar -C /opt/phd/data -xzf "$B/objects.tar.gz"
-sudo launchctl bootstrap system /Library/LaunchDaemons/com.phdengineer.app.plist
-# when the app is healthy again and you are sure:  sudo rm -rf "$OLD"
 ```
+
+*(Amended 29 Dec 2026: the steps of a restore by hand stood here. `phdctl restore` does them now, checked and with a way back:
+`deploy/macmini/README.md`, "Load a nightly copy". A pasted block went on after a line that had failed.)*
 
 The stale `-wal` and `-shm` files must move **with** the old file. A WAL left beside a restored file would be
 replayed on top of it. The objects folder moves aside too, so objects uploaded after the backup do not linger.

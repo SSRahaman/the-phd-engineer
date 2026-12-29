@@ -48,6 +48,7 @@ const data = {
       crop: { of: [{ text: "Credentials file" }, { text: "With it, a restored dashboard works at once. Without it, people set new passwords and you add the git accounts again." }, "Download credentials file"], by: 18 },
     },
     { name: "backup-check", terminal: "backup-check", folder: "the-phd-engineer-project-dashboard" },
+    { name: "mac-restore", terminal: "mac-restore", folder: "~" },
     {
       name: "mac-setup-backup", open: "/login", size: [740, 900],
       act: async (s) => {

@@ -97,7 +97,7 @@ and then at most every five minutes. `increment` adds in `float8`, so `0.1 + 0.2
 - **One Node process per schema.** There is no `watch()`; the live feed is the in-process one.
   `LISTEN/NOTIFY` is how a second process would be added; it is not built.
 - **Back up with `pg_dump`, never by copying the cluster folder** while the server runs. The Mac
-  mini kit does it nightly (`deploy/macmini/bin/phd-store-backup.sh`).
+  mini kit does it nightly (`deploy/macmini/bin/phd-store-backup.sh`), and `phdctl restore` puts one back.
 - **On a Mac, `wal_sync_method = fsync_writethrough`.** A plain fsync there leaves the commit in
   the drive's cache. The Mac mini kit sets it, and Settings → Cloud warns when it is not set.
 - **Every value is a statement parameter.** The schema, table and column names are checked

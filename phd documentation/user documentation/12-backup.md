@@ -110,6 +110,27 @@ The last row is in neither file on purpose. A copy could bring back an access th
 
 To look inside a backup, double-click it on a Mac. `README.txt` in the new folder says what is where. Keep the downloaded file too, because the check needs it.
 
+## Go back to a nightly copy on a Mac mini
+
+A Mac mini makes a copy of the whole dashboard each night at 3:17 and keeps the last 14. When something was changed or deleted by mistake, you can go back to one of them. (For one card, note or file, look into the **Bin** first.)
+
+1. Open **Terminal** on the Mac mini.
+2. Paste this line and press Return. It asks for the password of the Mac, which stays invisible while you type. Then it lists the copies, each with its day and time.
+
+   ```sh
+   sudo /opt/phd/bin/phdctl restore
+   ```
+
+3. Type the same line again with the name of a copy behind it, and press Return.
+4. Read what it says. Then type `replace` and press Return. With any other word nothing changes.
+5. Wait for **loaded: the database and the files**. The dashboard is off for about a minute.
+
+![Terminal on the Mac mini: the list of the nightly copies, and one of them loaded](screen%20shots/mac-restore.webp)
+
+What you saved after that copy is not in it. It is not lost either: what the dashboard had before is put aside. The last lines show the command that goes back to it, and the one that deletes it when you are sure. Until you delete it, it takes as much room on the disk as before.
+
+If you want something back from the **Bin**, take it out on the same day. In the coming night the dashboard deletes for good what has been in the Bin longer than the days under **Settings → Files**.
+
 ## If something goes wrong
 
 | What you see | What to try |
@@ -122,6 +143,7 @@ To look inside a backup, double-click it on a Mac. `README.txt` in the new folde
 | `npm` cannot be found | Install Node.js, open a new Terminal window and repeat the check. |
 | The setup of the Mac names **two files whose names the disk takes for one** | A Mac makes no difference between `Report.pdf` and `report.pdf`. In the old dashboard, open the project’s **Files** tab, then **Assets**, and move one of them to another folder. Download the backup again and start the setup again. |
 | The setup of the Mac stopped in the middle, or the power failed | Start it again with the same files. The Mac has all of the old data or all of the new, never a mixture. |
+| **This copy is damaged**, on a Mac mini | Nothing was changed. Take the next older copy of the list. |
 
 ---
 

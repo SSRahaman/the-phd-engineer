@@ -17,6 +17,10 @@ case "${0##*/}" in
     [ "$1" = -u ] || exit 2
     export PHD_AS="$2"; shift 2
     [ "$1" != -- ] || shift
+    # Everybody is one user here, so a folder that only its owner may enter is named by the test: the service user gets no
+    # program to run that ends with its name. In the root run the folder's own mode says no.
+    for last in "$@"; do :; done
+    [ "$PHD_AS" != nobody ] || [ -z "${PHD_TEST_PRIVATE:-}" ] || [ "$last" != "$PHD_TEST_PRIVATE" ] || { echo "Permission denied" >&2; exit 1; }
     exec "$@" ;;
   chown)
     [ "$1" != -R ] || shift

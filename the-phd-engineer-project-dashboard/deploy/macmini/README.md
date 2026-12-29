@@ -51,9 +51,10 @@ file. The installer makes a private copy for the service.
 
 ## Or in Terminal, with one command
 
+As your normal administrator, in the folder that holds your clone:
+
 ```sh
-cd the-phd-engineer/the-phd-engineer-project-dashboard     # in your clone, as your normal admin user
-bash deploy/macmini/setup.sh
+cd the-phd-engineer/the-phd-engineer-project-dashboard && bash deploy/macmini/setup.sh
 ```
 
 When an external disk is connected, it asks where the database, the uploaded and created files,
@@ -204,13 +205,13 @@ an external disk. Two common choices:
   the files are few.
 
 The first time, with a disk connected, the setup lists the disks and asks three questions (press
-Enter to keep the Mac). Or say it with flags, which also work with `--yes`:
+Enter to keep the Mac). Or say it with flags, which also work with `--yes`. They can stand in one command:
 
-```sh
-bash deploy/macmini/setup.sh --files-disk /Volumes/T7                  # files on the SSD
-bash deploy/macmini/setup.sh --db-disk /Volumes/T7 --files-disk mac   # the database on the SSD
-bash deploy/macmini/setup.sh --backups-disk /Volumes/T7               # the nightly copies on the SSD
-```
+| On the SSD | Command |
+|---|---|
+| The files | `bash deploy/macmini/setup.sh --files-disk /Volumes/T7` |
+| The database, and the files on the Mac | `bash deploy/macmini/setup.sh --db-disk /Volumes/T7 --files-disk mac` |
+| The nightly copies | `bash deploy/macmini/setup.sh --backups-disk /Volumes/T7` |
 
 On the disk everything goes in one folder, `PhDEngineer/` (`data/`, `objects/`, `backups/`, and
 `pgdata/` with PostgreSQL), owned by the app's own user, mode 700. What the setup checks and does:
@@ -237,23 +238,27 @@ disk until someone logs in, the same as the Tailscale app. Automatic login avoid
 (it is not possible with FileVault on). This was read, not tried.
 
 **The choice is fixed after the first install,** because a new place would start an empty database.
-To move later (here, the files from the Mac to the SSD):
+To move later (here, the files from the Mac to the SSD), paste this into Terminal in the folder of the
+dashboard in your clone. It stops the app, makes a copy, copies the files with their owners, forgets the old
+choice, and lets the setup take the new one. A step runs only when the one before it went well:
 
 ```sh
-sudo launchctl bootout system/com.phdengineer.app            # stop the app
-sudo /opt/phd/bin/phdctl backup-now                          # a copy first
-sudo mkdir -p /Volumes/T7/PhDEngineer
-sudo ditto /opt/phd/data/objects /Volumes/T7/PhDEngineer/objects   # keeps owners and modes
-sudo sed -i '' '/^FILES_DISK=/d' /opt/phd/etc/install.env    # forget the old choice
-bash deploy/macmini/setup.sh --files-disk /Volumes/T7 --no-pull   # settings, marker, restart
-sudo /opt/phd/bin/phdctl check
-# when everything opens:  sudo rm -rf /opt/phd/data/objects
+sudo /opt/phd/bin/phdctl stop &&
+  sudo /opt/phd/bin/phdctl backup-now &&
+  sudo mkdir -p /Volumes/T7/PhDEngineer &&
+  sudo ditto /opt/phd/data/objects /Volumes/T7/PhDEngineer/objects &&
+  sudo sed -i '' '/^FILES_DISK=/d' /opt/phd/etc/install.env &&
+  bash deploy/macmini/setup.sh --files-disk /Volumes/T7 --no-pull &&
+  sudo /opt/phd/bin/phdctl check
 ```
+
+If it breaks off, put right what it says and paste it again. `sudo /opt/phd/bin/phdctl start` starts the
+dashboard as it was. When everything opens from the new place, `sudo rm -rf /opt/phd/data/objects` deletes the old files.
 
 For the database the copy is `sudo -u _phd /usr/bin/sqlite3 /opt/phd/data/phd-store.sqlite
 ".backup '/Volumes/T7/PhDEngineer/data/phd-store.sqlite'"` (after `sudo mkdir -p` and
 `sudo chown _phd` of that `data` folder), and the line to forget is `DB_DISK=`. With PostgreSQL,
-stop its job too (`sudo launchctl bootout system/com.phdengineer.postgres`) and copy the whole
+stop it too (`sudo /opt/phd/bin/phdctl stop all`, after the copy) and copy the whole
 cluster folder while it is stopped: `sudo ditto /opt/phd/pgdata /Volumes/T7/PhDEngineer/pgdata`;
 the setup run then points the server at the new place and starts it.
 
@@ -362,28 +367,29 @@ nothing is on this Mac, and no copy is made.
 Homebrew's `postgresql@17`, which the setup installs again if it is missing. A server of another
 major cannot open it. The setup never moves it on its own, and an `update` does not either; it says
 so on each run. To move it to 19 yourself, with `pg_upgrade` (PostgreSQL's
-[pg_upgrade page](https://www.postgresql.org/docs/19/pgupgrade.html), read 20 Dec 2026):
+[pg_upgrade page](https://www.postgresql.org/docs/19/pgupgrade.html), read 20 Dec 2026). With the database on
+a disk, `D` is that disk's `PhDEngineer` folder:
 
 ```sh
-sudo /opt/phd/bin/phdctl backup-now                         # a copy first
-brew install postgresql@19
-OLD=/opt/homebrew/opt/postgresql@17/bin NEW=/opt/homebrew/opt/postgresql@19/bin D=/opt/phd   # or the disk's PhDEngineer
-sudo launchctl bootout system/com.phdengineer.app
-sudo launchctl bootout system/com.phdengineer.postgres      # both servers must be stopped
-sudo install -d -o _phd -g _phd -m 700 "$D/pgdata19"         # _phd cannot make it in a root-owned folder
-sudo -u _phd "$NEW/initdb" -D "$D/pgdata19" -U _phd --auth-local=peer --auth-host=reject -E UTF8 --locale=C
-cd /opt/phd/run && sudo -u _phd "$NEW/pg_upgrade" -b "$OLD" -B "$NEW" -d "$D/pgdata" -D "$D/pgdata19" -U _phd --check
-cd /opt/phd/run && sudo -u _phd "$NEW/pg_upgrade" -b "$OLD" -B "$NEW" -d "$D/pgdata" -D "$D/pgdata19" -U _phd
-sudo mv "$D/pgdata" "$D/pgdata17-old" && sudo mv "$D/pgdata19" "$D/pgdata"
-bash deploy/macmini/setup.sh --no-pull                      # sees PG_VERSION 19: postgresql@19, settings, restart
-sudo -u _phd "$NEW/vacuumdb" -h /opt/phd/run --all --analyze-in-stages --missing-stats-only
-sudo /opt/phd/bin/phdctl check
-# when everything opens:  sudo rm -rf "$D/pgdata17-old"   (and, if nothing else uses it, brew uninstall postgresql@17)
+OLD=/opt/homebrew/opt/postgresql@17/bin NEW=/opt/homebrew/opt/postgresql@19/bin D=/opt/phd &&
+  brew install postgresql@19 &&
+  sudo /opt/phd/bin/phdctl stop &&
+  sudo /opt/phd/bin/phdctl backup-now &&
+  sudo /opt/phd/bin/phdctl stop all &&
+  sudo install -d -o _phd -g _phd -m 700 "$D/pgdata19" &&
+  sudo -u _phd "$NEW/initdb" -D "$D/pgdata19" -U _phd --auth-local=peer --auth-host=reject -E UTF8 --locale=C &&
+  sudo -u _phd sh -c 'cd /opt/phd/run && exec "$@"' _ "$NEW/pg_upgrade" -b "$OLD" -B "$NEW" -d "$D/pgdata" -D "$D/pgdata19" -U _phd --check &&
+  sudo -u _phd sh -c 'cd /opt/phd/run && exec "$@"' _ "$NEW/pg_upgrade" -b "$OLD" -B "$NEW" -d "$D/pgdata" -D "$D/pgdata19" -U _phd &&
+  sudo mv "$D/pgdata" "$D/pgdata17-old" && sudo mv "$D/pgdata19" "$D/pgdata" &&
+  bash deploy/macmini/setup.sh --no-pull &&
+  sudo -u _phd "$NEW/vacuumdb" -h /opt/phd/run --all --analyze-in-stages --missing-stats-only &&
+  sudo /opt/phd/bin/phdctl check
 ```
 
 `--check` changes nothing; it names anything to fix first. pg_upgrade needs write permission in the
 folder it runs in, and puts its sockets there: hence `/opt/phd/run`, which only `_phd` may open.
-This was read, not run on a Mac.
+This was read, not run on a Mac. When everything opens, `sudo rm -rf /opt/phd/pgdata17-old` deletes the old
+cluster, and `brew uninstall postgresql@17` its programs, if nothing else uses them.
 
 **One exception to "nothing the admin can change runs as a service".** Node, cloudflared and Caddy run
 from root-owned copies in `/opt/phd/runtime`. PostgreSQL runs Homebrew's own program from
@@ -459,25 +465,17 @@ the git sign-ins again under **Settings → Git credentials**.
 3. On each computer that uses `phd`, run `phd login --url https://<address>`. Then run `phd link` in the
    folder of each project: its file `.phd.json` still names the old dashboard.
 4. Open **Settings → Cloud**. It shows whether everything works.
-4. The old dashboard still runs with its own data. Stop using it, or the two will differ.
+5. The old dashboard still runs with its own data. Stop using it, or the two will differ.
 
-**Back to what was here before.** `<time>` is in the output of the restore. The first command for the
-files is needed only when the output named a folder for them:
+**Back to what was here before.** This lists what the restore put aside, by its time:
 
 ```sh
-T=<time>                                      # as in replaced-20261227T074428Z, without "replaced-"
-D=/opt/phd/data; F=$D/objects                 # on a disk: /Volumes/<disk>/PhDEngineer/data and .../objects
-N=replaced-$(date -u +%Y%m%dT%H%M%SZ)         # what the backup brought goes here
-sudo launchctl bootout system/com.phdengineer.app
-sudo -u _phd sh -c 'cd "$1" && mkdir "$3" && for d in "replaced-$2"/*; do [ ! -e "${d##*/}" ] || mv "${d##*/}" "$3/"; mv "$d" .; done' _ "$F" "$T" "$N"
-# SQLite:
-sudo -u _phd sh -c 'cd "$1" && mkdir -p "$3" && mv phd-store.sqlite* "$3/" && mv "replaced-$2/phd-store.sqlite" .' _ "$D" "$T" "$N"
-# or PostgreSQL (the <time> in small letters):
-PG=/opt/homebrew/opt/postgresql@$(sudo cat /opt/phd/pgdata/PG_VERSION)/bin
-sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -1 -c "ALTER SCHEMA phd RENAME TO phd_loaded" -c "ALTER SCHEMA phd_replaced_<time> RENAME TO phd"
-sudo launchctl bootstrap system /Library/LaunchDaemons/com.phdengineer.app.plist
-sudo /opt/phd/bin/phdctl check
+sudo /opt/phd/bin/phdctl restore
 ```
+
+Then the same command with the name that you see there, for example `sudo /opt/phd/bin/phdctl restore
+replaced-20261227T074428Z`. It goes back to that, and what the backup brought is put aside in its turn
+([how it works](#load-a-nightly-copy)).
 
 ## Remote control of the Mac
 
@@ -488,11 +486,11 @@ port on your router or puts the Mac on the internet. (On your home network, othe
 can also reach them, as with any Mac that has them on.) The wizard's **Remote control** page sets
 the same flags:
 
-```sh
-bash deploy/macmini/setup.sh --remote-login on --authorized-key "ssh-ed25519 AAAA… phone"
-bash deploy/macmini/setup.sh --screen-sharing on
-bash deploy/macmini/setup.sh --remote-login off      # and --screen-sharing off
-```
+| | Command |
+|---|---|
+| Terminal, on | `bash deploy/macmini/setup.sh --remote-login on --authorized-key "ssh-ed25519 AAAA… phone"` |
+| Screen, on | `bash deploy/macmini/setup.sh --screen-sharing on` |
+| Both off | `bash deploy/macmini/setup.sh --remote-login off --screen-sharing off` |
 
 **Remote Login (SSH), keys only.** `--authorized-key` adds one *public* key (the line from your
 phone's or laptop's `.pub` file) to `~/.ssh/authorized_keys`. `--remote-login on` then writes the
@@ -592,30 +590,36 @@ then show live, and the Machine screen shows the Mac itself.
 
 ## Day to day
 
-```sh
-sudo /opt/phd/bin/phdctl status          # what runs, which release, last backup, free disk, health
-sudo /opt/phd/bin/phdctl check           # the lines of Settings → Cloud, each with what to do about it
-sudo /opt/phd/bin/phdctl check --public  # the same through the address, as a visitor sees it
-sudo /opt/phd/bin/phdctl logs app        # also: tunnel, cron, backup, postgres, setup
-sudo /opt/phd/bin/phdctl restart
-sudo /opt/phd/bin/phdctl backup-now
-```
+| Command | What it does |
+|---|---|
+| `sudo /opt/phd/bin/phdctl status` | What runs, which release, the last backup, free disk space, whether the app answers |
+| `sudo /opt/phd/bin/phdctl check` | The lines of Settings → Cloud, each with what to do about it |
+| `sudo /opt/phd/bin/phdctl check --public` | The same through the address, as a visitor sees it |
+| `sudo /opt/phd/bin/phdctl logs app` | The log of the app. Also: `tunnel`, `cron`, `backup`, `postgres`, `setup` |
+| `sudo /opt/phd/bin/phdctl restart` | Restarts the app |
+| `sudo /opt/phd/bin/phdctl stop` | Stops the app, for work by hand on its data. `stop all` stops this Mac's own PostgreSQL too. After a restart of the Mac both run again |
+| `sudo /opt/phd/bin/phdctl start` | Starts what `stop` ended |
+| `sudo /opt/phd/bin/phdctl backup-now` | Makes a copy like the nightly one, now |
+| `sudo /opt/phd/bin/phdctl restore` | Lists the copies there are. With a name it [loads one](#load-a-nightly-copy) |
 
 Settings → Cloud in the dashboard shows the same checks, including which address your own request
 counted as and how old the newest backup is.
 
 ## Update, roll back, uninstall
 
-```sh
-bash deploy/macmini/setup.sh update      # git pull, build, test, back up, switch; rolls back by itself if unhealthy
-bash deploy/macmini/setup.sh rollback    # back to the previous release
-bash deploy/macmini/setup.sh uninstall   # services and code go; data, backups and secrets stay
-bash deploy/macmini/setup.sh uninstall --purge-data   # a final backup first, then also data, backups, secrets, users (asks you to type the address)
-bash deploy/macmini/setup.sh uninstall --purge-data --save-backup-to /Volumes/Archive/phd   # the final backup elsewhere
-```
+Each of these is a command of its own, in the folder of the dashboard in your clone:
 
-A roll-back changes the code, not the data. If the release you leave changed how the data is
-stored, restore the backup the update took just before it switched; the update prints its folder.
+| Command | What it does |
+|---|---|
+| `bash deploy/macmini/setup.sh update` | Fetches the new code, builds it, tries it, makes a backup and switches. It goes back by itself when the new release does not answer |
+| `bash deploy/macmini/setup.sh rollback` | Goes back to the previous release |
+| `bash deploy/macmini/setup.sh uninstall` | Removes the services and the code. Data, backups and secrets stay |
+| `bash deploy/macmini/setup.sh uninstall --purge-data` | Makes a final backup, then removes the data, the backups, the secrets and the users too. You type the address first |
+| `bash deploy/macmini/setup.sh uninstall --purge-data --save-backup-to /Volumes/Archive/phd` | The same, with the final backup in another folder |
+
+A roll-back changes the code, not the data. If the release that you leave changed how the data is stored,
+[load the backup](#load-a-nightly-copy) that the update made just before it switched. The update prints its
+folder, and `sudo /opt/phd/bin/phdctl restore` lists it.
 With [a database elsewhere](#a-database-elsewhere) that backup holds the files only. Make one of the database, where
 it runs, before you update.
 An update goes through the same steps as an install, so it never downgrades either.
@@ -649,8 +653,8 @@ output is `Final backup: <folder>`. If any of this fails, nothing is deleted.
 - `--no-backup` skips the final backup. It only happens when you say so, and the output says so.
 - With [a database elsewhere](#a-database-elsewhere) the final backup holds the files only. The output says so before it
   asks. With the files in a bucket too, there is nothing here to back up, and the purge asks for `--no-backup`.
-- Restoring from it on a new install is [Backups and restore](#backups-and-restore), with
-  `B=~/PhDEngineer-backups/<time>-macmini`.
+- To load it into a new install, name its folder: `sudo /opt/phd/bin/phdctl restore ~/PhDEngineer-backups/` and
+  behind it the name of the folder ([Load a nightly copy](#load-a-nightly-copy)).
 
 ## Backups and restore
 
@@ -672,60 +676,43 @@ delete the local copies. Time Machine is the defence.
 
 Besides these, **Settings → Backup** downloads everything as one file, from this Mac or from a dashboard
 on Google Cloud ([steps](../../../phd%20documentation/user%20documentation/12-backup.md)). It is the way
-to bring a cloud dashboard here: [load a downloaded backup](#load-a-downloaded-backup). The steps below
-are for the nightly copies, which that command does not read.
+to bring a cloud dashboard here: [load a downloaded backup](#load-a-downloaded-backup).
 
-Restore (the live data is moved aside, never deleted). The paths below are the Mac's own; with the
-database or the files on a disk, use `/Volumes/<disk>/PhDEngineer/data` or `.../objects` instead
-(`sudo /opt/phd/bin/phdctl status` and the end of the setup's output name them):
+### Load a nightly copy
 
-```sh
-B=/opt/phd/backups/<time>                     # a finished folder, never *.partial (or /Volumes/<disk>/PhDEngineer/backups/<time>)
-sudo -u _phd sh -c 'cd "$1" && shasum -a 256 -c SHA256SUMS' _ "$B"        # every line: OK
-sudo launchctl bootout system/com.phdengineer.app
-OLD=/opt/phd/data/replaced-$(date -u +%Y%m%dT%H%M%SZ)
-sudo -u _phd mkdir "$OLD"
-sudo -u _phd sh -c 'mv "$1"/phd-store.sqlite* "$2"/' _ /opt/phd/data "$OLD"   # the file, -wal and -shm together
-sudo -u _phd cp "$B/phd-store.sqlite" /opt/phd/data/phd-store.sqlite
-sudo -u _phd /usr/bin/sqlite3 /opt/phd/data/phd-store.sqlite 'PRAGMA integrity_check'   # ok
-sudo -u _phd sh -c 'mv "$1/objects" "$2/" && tar -C "$1" -xzf "$3/objects.tar.gz"' _ /opt/phd/data "$OLD" "$B"   # the files, if needed
-sudo launchctl bootstrap system /Library/LaunchDaemons/com.phdengineer.app.plist   # "5: Input/output error": wait, repeat
-sudo /opt/phd/bin/phdctl check
-# later, when you are sure:  sudo rm -rf "$OLD"
-```
-
-Restore with PostgreSQL. The live schema is renamed aside, never dropped, and the copy is restored
-in one transaction, so a failure leaves the database as it was. A folder without `phd.dump` was made while the dashboard
-used [a database elsewhere](#a-database-elsewhere) and holds the files only. For such a one, leave out the three lines
-from `OLD=` to `pg_restore`:
+First see which copies there are:
 
 ```sh
-B=/opt/phd/backups/<time>                     # a finished folder, never *.partial
-sudo -u _phd sh -c 'cd "$1" && shasum -a 256 -c SHA256SUMS' _ "$B"        # every line: OK
-PG=/opt/homebrew/opt/postgresql@$(sudo cat /opt/phd/pgdata/PG_VERSION)/bin   # your cluster's major (19 for a new one)
-sudo launchctl bootout system/com.phdengineer.app                         # the server keeps running
-OLD=phd_replaced_$(date -u +%Y%m%dt%H%M%Sz)
-sudo -u _phd test -f "$B/phd.dump" && sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -c "ALTER SCHEMA phd RENAME TO $OLD"
-sudo -u _phd "$PG/pg_restore" -h /opt/phd/run -d phd --single-transaction --exit-on-error "$B/phd.dump"
-OLDF=/opt/phd/data/replaced-$(date -u +%Y%m%dT%H%M%SZ); sudo -u _phd mkdir "$OLDF"
-sudo -u _phd sh -c 'mv "$1/objects" "$2/" && tar -C "$1" -xzf "$3/objects.tar.gz"' _ /opt/phd/data "$OLDF" "$B"   # the files, if needed
-sudo launchctl bootstrap system /Library/LaunchDaemons/com.phdengineer.app.plist
-sudo /opt/phd/bin/phdctl check
-# later, when you are sure:  sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -c "DROP SCHEMA $OLD CASCADE"
+sudo /opt/phd/bin/phdctl restore
 ```
 
-**After either of them: is something in the Bin that you want back?** Take it out before 4:23 at night. The daily
-clean-up then deletes for good what has been in the Bin longer than you chose, counted from the day it was deleted.
-A copy also brings the time of its own last clean-up along. After a copy that is a few days old, **Settings → Cloud**
-says until the next morning that the daily clean-up has stopped. Nothing is wrong.
+Then load one by its name in that list, for example:
 
-(Checked on Linux with PostgreSQL 16 on 19 Dec 2026: a dump, a row and a table added after it, the
-rename, the restore — the rows of the dump came back, the later row and table did not, the schema
-number and all 28 tables were there. `pg_restore --clean` alone is not used: it cannot drop a schema
-that holds a table the dump does not know.)
+```sh
+sudo /opt/phd/bin/phdctl restore 20261229T214700Z
+```
+
+| | |
+|---|---|
+| **You are asked** | It says what the copy holds, and loads it when you have typed the word `replace`. Without a Terminal, `--replace-data` says yes |
+| **Checked first** | Each file of the copy against its `SHA256SUMS`, and the database, which must be one of this dashboard. The new data is built beside the old while the dashboard still runs. The disk needs room for both |
+| **The change** | The dashboard is off for about a minute. The files are moved first. The database comes last, in one step. When something fails, all of it goes back, and the dashboard runs with what it had. Ctrl+C stops it only before the change |
+| **Kept** | What was here before, never deleted by itself. SQLite: `data/replaced-<time>/`. PostgreSQL: the schema `phd_replaced_<time>`. Files: `objects/replaced-<time>/`. It takes as much room as before |
+| **Back, or deleted** | The end names both commands. `phdctl restore replaced-<time>` goes back to it, and `phdctl restore --delete replaced-<time>` deletes it for good |
+| **Other folders** | The path of a folder works too: the final backup of a removal, or a copy that you got back from Time Machine |
+| **Another kind** | A copy with a SQLite database is not loaded into PostgreSQL, nor the other way round. A [downloaded backup](#load-a-downloaded-backup) fits both. A copy that was made with [a database elsewhere](#a-database-elsewhere) puts back the files only |
+
+**Is something in the Bin that you want back?** Take it out before 4:23 at night. The daily clean-up then
+deletes for good what has been in the Bin longer than you chose, counted from the day it was deleted.
+
+> **Checked on 29 Dec 2026** on an Apple M1 Max with macOS 27.0.1, with SQLite and with PostgreSQL 19.0: a copy, more
+> work, the copy loaded, and back again. Damaged copies, a folder that is no copy, Ctrl+C before the change and a
+> `pg_restore` that breaks off in the middle leave everything as it was. macOS's own `sudo` and launchd were
+> stand-ins there ([Checked on a Mac](#checked-on-a-mac)).
 
 **A new Mac.** While the old one still runs, download a backup and its credentials file and
-[load them](#load-a-downloaded-backup). From a nightly copy: run the setup there, stop the app, and restore as above. Copy the secrets too: a new
+[load them](#load-a-downloaded-backup). From a nightly copy: run the setup there, then
+`sudo /opt/phd/bin/phdctl restore` with the folder of the copy. Copy the secrets too: a new
 `PHD_SECRET` signs everyone out and makes stored git credentials unreadable. Time Machine keeps the
 System keychain; or export each item with `sudo security find-generic-password -s
 com.phdengineer.PHD_SECRET -w /Library/Keychains/System.keychain` onto an encrypted disk image.
@@ -831,6 +818,9 @@ inside a disposable folder. Only run the second from a trusted checkout.
 
 ```sh
 /bin/bash deploy/macmini/test/run.sh --user
+```
+
+```sh
 sudo env PHD_WIZARD_NODE="$(command -v node)" /bin/bash deploy/macmini/test/run.sh
 ```
 
@@ -892,10 +882,12 @@ setup into PostgreSQL, with the real background jobs, remains for the target Mac
 | `lib/secrets.sh` | the only code that reads or writes a secret |
 | `lib/credentials.mjs` | says what a backup's credentials file holds, by name, and hands one value of it to a pipe |
 | `lib/disks.sh` | external disks: the list, the format, the marker file, "is it really there" |
+| `lib/store.sh` | where the data lies, for the two scripts below that copy it and put it back |
 | `bin/phd-start.sh` | started by launchd as root: reads the secrets, starts Node as `_phd` on 127.0.0.1 with the body guard. `phd-start.sh restore` loads a backup with the same settings, secrets and user |
 | `bin/phd-tunnel.sh` | the same for cloudflared |
 | `bin/phd-cron.sh` | the scheduled calls into the app, over 127.0.0.1, the secret on curl's stdin |
 | `bin/phd-store-backup.sh` | the nightly copy (SQLite's online copy, or `pg_dump` of the Mac's own PostgreSQL) |
+| `bin/phd-store-restore.sh` | puts such a copy back, or what an earlier restore put aside, as `_phd`. `phdctl restore` runs it |
 | `bin/phd-postgres.sh` | started by launchd as `_phd` with `--db postgres`: waits for the database's disk, runs Homebrew's `postgres`, turns launchd's stop into the fast shutdown |
 | `bin/phdctl` | day-to-day commands |
 | `launchd/*.plist.in` | the background jobs |
@@ -904,4 +896,5 @@ setup into PostgreSQL, with the real background jobs, remains for the target Mac
 
 `test/macmini.test.ts` (part of `npm test`) holds this folder to the app: every setting the wrapper
 passes is read by the app, the settings file holds no secret, the address header matches the
-proxy, the downloads are pinned, and the launchd files are well formed.
+proxy, the downloads are pinned, the launchd files are well formed, and each block of commands on this
+page is one that can be pasted. `test/macRestore.test.ts` loads real copies on SQLite and on PostgreSQL.

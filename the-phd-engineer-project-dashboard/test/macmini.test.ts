@@ -20,7 +20,8 @@ import { spawnSync } from "node:child_process";
   - the launchd templates hold no secret and no "--" inside a comment (launchd refuses the file);
   - the setup wizard (wizard/): its answers become flags with no secret in them, the line setup.sh
     prints to ask for a secret is the one the server listens for, the page's fields are the ones
-    flags.mjs reads, and the .command file Finder runs is executable and valid bash.
+    flags.mjs reads, and the .command file Finder runs is executable and valid bash;
+  - the commands of the guide can be pasted into the Mac's own Terminal.
 */
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -410,4 +411,18 @@ test("Mac wizard routes file storage independently of PostgreSQL", async () => {
   assert.deepEqual(utho.secrets, { AWS_ACCESS_KEY_ID: "test-id", AWS_SECRET_ACCESS_KEY: "test-secret" });
   assert.ok(commandLine(utho.args).includes("--objects s3 --s3-bucket phd-files --s3-endpoint https://innoida.utho.io"));
   assert.doesNotMatch(commandLine(utho.args), /test-id|test-secret|ignored|--files-disk/);
+});
+
+test("each block of commands in the guide is one that can be pasted into the Mac's own Terminal", () => {
+  const blocks = [...read("README.md").matchAll(/^( *)```sh\n([\s\S]*?)^\1```$/gm)].map((m) => m[2]);
+  assert.ok(blocks.length > 8, `${blocks.length} blocks`);
+  for (const block of blocks) {
+    // zsh knows no remark in a line that is typed or pasted: the words behind # go to the command, and an apostrophe among them leaves it waiting.
+    assert.doesNotMatch(block, /(^|\s)#(\s|$)/m, `a remark in:\n${block}`);
+    // Pasted lines run one after the other, also when one of them fails. Steps of one job are joined, and what is not one job is a table.
+    const lines = block.trimEnd().split("\n");
+    for (const line of lines.slice(0, -1)) assert.match(line, /(&&|\\)$/, `not joined to the next line:\n${block}`);
+    assert.doesNotMatch(block, /launchctl bootout/, "it does not wait for the end, and a second time it is an error. phdctl stop does both");
+    assert.equal(spawnSync("/bin/bash", ["-n"], { input: block }).status, 0, `no valid command:\n${block}`);
+  }
 });

@@ -5,7 +5,9 @@
 #   phd-cron.sh housekeeping   POST /api/cron/housekeeping   daily   (com.phdengineer.housekeeping)
 #   phd-cron.sh backup         POST /api/cron/backup         hourly  (com.phdengineer.drive-backup; the
 #                                                            Google Drive backup, when that feature exists)
-#   phd-cron.sh setup          POST /api/cron/setup          the self-check (setup.sh, phdctl check)
+#   phd-cron.sh setup          POST /api/cron/setup          the self-check (setup.sh, phdctl check). After a restore with
+#                                                            the word scheduled: the copy brings along the time of its own
+#                                                            last clean-up, so that line waits for the coming night
 #
 # >>> RESTRICTION: the secret reaches curl on STDIN as a config line (`curl -K -`), never in argv.
 # printf is a shell builtin, so no process ever carries it as an argument.
@@ -28,11 +30,12 @@ port="$(read_kv "$PHD_HOME/etc/phd.env" PORT)"; port="${port:-4319}"
 public="$(read_kv "$PHD_HOME/etc/phd.env" PHD_PUBLIC_URL)"
 case "$base" in "") base="http://127.0.0.1:$port";; public) base="$public";; *) die "base must be empty or 'public'";; esac
 secret="$(secret_get PHD_CRON_SECRET)" || true
+query=""; [ "${3:-}" != scheduled ] || query="?scheduled=1"
 [ -n "$secret" ] || die "no scheduler secret in the $(secret_store) store — run deploy/macmini/setup.sh again"
 out="$(mktemp "${TMPDIR:-/tmp}/phd-cron.XXXXXX")"; trap 'rm -f "$out"' EXIT
 chown "$SERVICE_USER" "$out" 2>/dev/null || true
 code="$(printf 'header = "Authorization: Bearer %s"\n' "$secret" \
-  | sudo -n -u "$SERVICE_USER" -- "$CURL" -sS -m 600 -K - -X POST -o "$out" -w '%{http_code}' "$base/api/cron/$job" || true)"
+  | sudo -n -u "$SERVICE_USER" -- "$CURL" -sS -m 600 -K - -X POST -o "$out" -w '%{http_code}' "$base/api/cron/$job$query" || true)"
 secret=""
 
 # The self-check's lines, as ./deploy/deploy.sh prints them: mark, name, sentence and way out. Not 0: the answer is no list of checks.

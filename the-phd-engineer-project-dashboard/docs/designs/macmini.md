@@ -52,7 +52,7 @@ reports `0 change(s)` (tested). Later:
 bash deploy/macmini/setup.sh update      # git pull, build a new release, test it, back up, switch, roll back on its own if unhealthy
 bash deploy/macmini/setup.sh rollback    # back to the previous release
 bash deploy/macmini/setup.sh uninstall   # services and code go; data, backups, secrets stay (--purge-data removes them too)
-sudo /opt/phd/bin/phdctl status | check [--public] | logs | restart | backup-now | setup-code
+sudo /opt/phd/bin/phdctl status | check [--public] | logs | restart | stop [all] | start | backup-now | restore | setup-code
 ```
 
 | Question | Answer |
@@ -454,7 +454,7 @@ each is read somewhere in `src/` and that no secret name appears in `phd.env.in`
 ├── releases/                root 755    <UTC>-<sha7>/ (server.js, .next/, node_modules/, server/bodyGuard.cjs, RELEASE) root, go-w
 ├── current -> releases/…    relative symlink;  previous -> releases/…
 ├── runtime/                 root 755    node-v24.24.0-darwin-arm64/ + node ->, cloudflared-2026.12.0/ + cloudflared ->, caddy-2.11.9/ + caddy ->
-├── bin/  lib/               root 755/644  phd-start.sh phd-tunnel.sh phd-cron.sh phd-store-backup.sh phdctl / common.sh secrets.sh
+├── bin/  lib/               root 755/644  phd-start.sh phd-tunnel.sh phd-cron.sh phd-store-backup.sh phd-store-restore.sh phdctl / common.sh secrets.sh disks.sh store.sh
 ├── etc/                     root 755    phd.env 644, install.env 644, cloudflared.yml 644 | Caddyfile 644, power-before.txt
 │   ├── secrets/             root 700    secrets.env 600 (file store only)
 │   └── cloudflared/         root 700    cert.pem 600
@@ -546,24 +546,11 @@ G4's self-check warns on an old backup. A full disk makes SQLite writes fail wit
 3. **Google Drive** (backup.md): the hourly `drive-backup` tick calls `POST /api/cron/backup` with the cron
    secret over loopback. Off-site.
 
-### 8.7 Restore (`deploy/macmini/README.md` "Restore")
-```sh
-B=/opt/phd/backups/<stamp>                      # a finished folder (never *.partial); an update prints its pre-update one
-sudo -u _phd sh -c 'cd "$1" && shasum -a 256 -c SHA256SUMS' _ "$B"                    # every line: OK
-sudo launchctl bootout system/com.phdengineer.app
-OLD=/opt/phd/data/replaced-$(date -u +%Y%m%dT%H%M%SZ)                                  # the live store is KEPT, not deleted
-sudo -u _phd mkdir "$OLD"
-sudo -u _phd sh -c 'mv "$1"/phd-store.sqlite* "$2"/' _ /opt/phd/data "$OLD"            # file, -wal and -shm together
-sudo -u _phd cp "$B/phd-store.sqlite" /opt/phd/data/phd-store.sqlite
-sudo -u _phd /usr/bin/sqlite3 /opt/phd/data/phd-store.sqlite 'PRAGMA integrity_check'  # ok
-sudo -u _phd sh -c 'mv "$1/objects" "$2/" && tar -C "$1" -xzf "$3/objects.tar.gz"' _ /opt/phd/data "$OLD" "$B"   # files, if needed
-sudo launchctl bootstrap system /Library/LaunchDaemons/com.phdengineer.app.plist       # if "5: Input/output error": wait a few seconds, repeat
-sudo /opt/phd/bin/phdctl check
-# later, when you are sure:  sudo rm -rf "$OLD"
-```
-*(Critic fix: the earlier version deleted the live `-wal`/`-shm` with no copy — a wrong `<stamp>` lost the
-current data for good — and never checked `SHA256SUMS`.)*
-Postgres: `pg_restore -h /opt/phd/run -d phd --clean --if-exists -n phd <dump>` as `_phd`, app stopped.
+### 8.7 Restore (`deploy/macmini/README.md` "Load a nightly copy")
+*(Amended 29 Dec 2026: the steps by hand stood here, for SQLite and for PostgreSQL. A block that is pasted goes on after a line
+that failed, so a copy that could not be read ended with an empty dashboard, and a remark behind a command is no remark in the
+Mac's own shell.)* `sudo /opt/phd/bin/phdctl restore` lists the copies, and with a name it loads one: `bin/phd-store-restore.sh`,
+as `_phd`. The copy is checked, the new data is built beside the old, and one step puts it in its place. The live data is KEPT.
 A whole-Mac loss: new Mac → `setup.sh` (new secrets would make stored git credentials unreadable) — so
 **back up `/opt/phd/etc` and the keychain items too** (Time Machine does; README shows
 `security find-generic-password -w` export to an encrypted disk image as an option).
@@ -609,7 +596,7 @@ is never switched to on a Mac.
 | `lib/common.sh` | paths (`PHD_MACMINI_ROOT` = the harness's fake `/`), users/groups, fixed `PATH`, `CURL`, output helpers, `act`, `as_root`, `install_content`, `ensure_dir`, `file_meta` (GNU `stat -c` first: GNU `stat -f` "succeeds" with file-system data — found in the spike), `render` (validated `@@KEY@@`, refuses `< > & " '` and newlines, fails on an unfilled placeholder), `fetch_verified`, `launchd_apply/remove`, `append_lines`, `tty_ok`, `read_kv` |
 | `lib/secrets.sh` | §5.2 |
 | `bin/phd-start.sh` | §5.2; refuses non-loopback `HOSTNAME`, non-hosted mode, a non-root `phd.env`; checks release and guard; forwards TERM; logs start/exit lines |
-| `bin/phd-tunnel.sh`, `bin/phd-cron.sh`, `bin/phd-store-backup.sh`, `bin/phdctl` | §7, §5 |
+| `bin/phd-tunnel.sh`, `bin/phd-cron.sh`, `bin/phd-store-backup.sh`, `bin/phd-store-restore.sh`, `bin/phdctl` | §7, §5, §8.7 |
 | `launchd/com.phdengineer.{app,tunnel,caddy,housekeeping,drive-backup,store-backup,postgres}.plist.in` | §7 |
 | `etc/phd.env.in`, `etc/cloudflared.yml.in` (ingress `<domain>` → `http://127.0.0.1:<port>`, `keepAliveTimeout 90s`, `connectTimeout 10s`, catch-all 404), `etc/Caddyfile.in` (admin off, ACME email, `reverse_proxy` with `header_up X-Real-IP {remote_host}`, transport keepalive 90 s, `request_body max_size 34MB` above the app's 32 MB so the app answers 413 itself, HSTS, `-Server`, log roll 10 MiB × 5), `etc/newsyslog-phd.conf.in` | validated: `cloudflared tunnel ingress validate` OK and `ingress rule https://<domain>/api/health` → rule 0; `caddy validate` "Valid configuration" |
 | `README.md` | the guide (outline §10.2) |

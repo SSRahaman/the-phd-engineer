@@ -401,7 +401,7 @@ run_setup bad update --yes
 [ "$RC" != 0 ] && grep -q "rolling back" "$WORK/out-bad.txt" && pass "the failed update stopped and said so" || { fail "bad update (exit $RC)"; tail -20 "$WORK/out-bad.txt"; }
 [ "$(readlink "$P/current")" = "$REL2" ] && pass "current is back on $REL2" || fail "current is $(readlink "$P/current")"
 git -C "$REPO" reset -q --hard HEAD~1; git -C "$REPO" push -q -f origin HEAD 2>/dev/null   # drop the broken commit
-grep -q "pre-update backup.*$P/backups/20" "$WORK/out-bad.txt" && pass "the rollback names the pre-update backup" || fail "the rollback does not name the pre-update backup"
+grep -q "pre-update backup.*$P/backups/20" "$WORK/out-bad.txt" && grep -qE "load the pre-update backup: sudo $P/bin/phdctl restore 20[0-9]{6}T[0-9]{6}Z$" "$WORK/out-bad.txt" && pass "the rollback names the pre-update backup, and the command that loads it" || fail "the rollback does not name the pre-update backup"
 
 echo "== 8b. a failed store backup leaves nothing that looks like a backup (critic addition)"
 cat > "$WORK/sqlite3-bad" <<'BAD'
@@ -822,6 +822,11 @@ PHD_MACMINI_ROOT="$RP" run_setup pg3 --yes --no-pull
 [ "$RC" = 0 ] && grep -qx "wal_sync_method = fsync_writethrough" "$CONF" && grep -q "kick com.phdengineer.postgres" "$ST/kickstarts" \
   && pass "a changed server setting is put back and the server restarted" || fail "drift (exit $RC): $(grep wal_sync "$CONF")"
 
+PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" stop all > "$WORK/out-pgstop.txt" 2>&1; RC=$?; : > "$ST/calls.log"
+[ "$RC" = 0 ] && [ ! -f "$ST/launchd/com.phdengineer.postgres" ] && [ ! -f "$ST/launchd/com.phdengineer.app" ] && PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" start > "$WORK/out-pgstart.txt" 2>&1 \
+  && [ "$(sed -n 's#^launchctl bootstrap system .*/com\.phdengineer\.\([a-z]*\)\.plist.*#\1#p' "$ST/calls.log" | tr '\n' ' ')" = "postgres app " ] \
+  && pass "phdctl stop all ends the app and PostgreSQL, and start brings PostgreSQL back first" || fail "stop all and start (exit $RC): $(cat "$WORK/out-pgstop.txt" "$WORK/out-pgstart.txt" 2>/dev/null; grep launchctl "$ST/calls.log")"
+
 PHD_MACMINI_ROOT="$RP" run_setup pgsql --db sqlite --yes --no-pull
 [ "$RC" != 0 ] && grep -q "stores its data in postgres; switching to sqlite is a migration" "$WORK/out-pgsql.txt" && pass "changing the database after install is refused" || fail "db change (exit $RC)"
 PHD_MACMINI_ROOT="$RP" /bin/bash "$SETUP" facts > "$WORK/out-pgfacts.txt" 2>&1 || true
@@ -1114,6 +1119,159 @@ kill -0 "$WPID" 2>/dev/null && { fail "the wizard did not close after the restor
 mv "$PR/current/restore" "$PR/current/away"
 restore_run rsold "" --restore-from "$BK" --replace-data
 [ "$RC" != 0 ] && grep -q "setup.sh update  first" "$WORK/out-rsold.txt" && pass "a dashboard from before this step says: update first" || fail "old release (exit $RC)"
+
+echo "== 16. phdctl restore: a nightly copy, back again, and whatever goes wrong on the way (the real program, on SQLite)"
+rm -rf "$PR"/data/replaced-* "$PR"/data/objects/replaced-* "$PR"/data/objects/restoring-* "$PR"/backups/*
+DBF="$PR/data/phd-store.sqlite"
+# Before it reads the data of the dashboard for a change, or looks a copy through, this does what the test says.
+printf '#!/bin/bash\ncase "$1:${2:-}" in "%s:PRAGMA journal_mode"*) [ ! -f "%s/at-change" ] || . "%s/at-change" ;; *"PRAGMA integrity_check") [ ! -f "%s/at-look" ] || . "%s/at-look" ;; esac\nexec /usr/bin/sqlite3 "$@"\n' \
+  "$DBF" "$ST" "$ST" "$ST" "$ST" > "$WORK/sqlite3-hook"; chmod 755 "$WORK/sqlite3-hook"
+ctl() { # label args… : phdctl from the admin's own folder, which the service user cannot enter
+  local label="$1"; shift; RC=0
+  ( cd "$WORK/home/private" && PHD_MACMINI_ROOT="$RR" PHD_SQLITE3="$WORK/sqlite3-hook" /bin/bash "$PR/bin/phdctl" "$@" ) > "$WORK/out-$label.txt" 2>&1 < /dev/null || RC=$?
+}
+holds() { printf '%s|%s' "$(/usr/bin/sqlite3 "$DBF" "SELECT count(*) FROM r_projects WHERE id = 'later'")" "$([ -f "$PR/data/objects/drive/later.txt" ] && echo later)"; }
+aside() { ls -d "$PR"/data/replaced-* "$PR"/data/objects/replaced-* 2>/dev/null | wc -l | tr -d ' '; }
+# Nothing half made, nobody locked out, and the app runs.
+clean() { [ -z "$(ls -d "$PR"/data/*restoring* "$PR"/data/objects/restoring-copy-* "$PR/restoring" "$PR"/restore.* 2>/dev/null)" ] && [ -f "$ST/launchd/com.phdengineer.app" ]; }
+mkdir -p "$WORK/home/private"; chmod 700 "$WORK/home/private"
+ctl rcnone restore
+[ "$RC" = 0 ] && grep -q "^  none$" "$WORK/out-rcnone.txt" && pass "without a copy it says so" || fail "no copies (exit $RC): $(cat "$WORK/out-rcnone.txt")"
+ctl rcnow backup-now; C="$(sed -n 's/^backup ok: //p' "$WORK/out-rcnow.txt")"; N="$(basename "$C")"
+/usr/bin/sqlite3 "$DBF" "INSERT INTO r_projects SELECT 'later', data FROM r_projects LIMIT 1"; echo later > "$PR/data/objects/drive/later.txt"
+ctl rclist restore
+[ "$RC" = 0 ] && grep -qE "^  $N   [0-9]+ [A-Z][a-z]{2} 20[0-9]{2}, [0-9:]{5}   database and files, " "$WORK/out-rclist.txt" && ! grep -q "put aside" "$WORK/out-rclist.txt" \
+  && pass "the list names each copy with its day and what it holds" || fail "list (exit $RC): $(cat "$WORK/out-rclist.txt")"
+: > "$ST/calls.log"
+ctl rcask restore "$N"
+[ "$RC" != 0 ] && grep -q "Work that was saved$" "$WORK/out-rcask.txt" && grep -q "no terminal to ask on.*Nothing was changed" "$WORK/out-rcask.txt" && [ "$(holds)" = "1|later" ] && clean \
+  && pass "without a terminal it asks for --replace-data, and changes nothing" || fail "no terminal (exit $RC): $(cat "$WORK/out-rcask.txt")"
+cp -R "$C" "$PR/backups/20200101T000000Z"; echo x >> "$PR/backups/20200101T000000Z/objects.tar.gz"
+ctl rcbad restore 20200101T000000Z --replace-data
+[ "$RC" != 0 ] && grep -q "This copy is damaged" "$WORK/out-rcbad.txt" && [ "$(holds)" = "1|later" ] && clean && pass "a damaged copy is refused" || fail "damaged copy (exit $RC): $(cat "$WORK/out-rcbad.txt")"
+: > "$PR/backups/20200101T000000Z/phd-store.sqlite"; (cd "$PR/backups/20200101T000000Z" && /usr/bin/shasum -a 256 ./phd-store.sqlite ./objects.tar.gz > SHA256SUMS)
+ctl rcempty restore 20200101T000000Z --replace-data
+[ "$RC" != 0 ] && grep -q "The database in it cannot be read" "$WORK/out-rcempty.txt" && [ "$(holds)" = "1|later" ] && clean && pass "an empty file is no database, although SQLite calls it ok" || fail "empty database (exit $RC): $(cat "$WORK/out-rcempty.txt")"
+rm -rf "$PR/backups/20200101T000000Z"
+for bad in 20200101T000000Z "$N.partial" "$WORK/home" replaced-20200101T000000Z "--delete $N" "$N $N" --what; do
+  # shellcheck disable=SC2086  # two of them are two words
+  ctl rcwrong restore $bad --replace-data
+  [ "$RC" != 0 ] && [ "$(holds)" = "1|later" ] && clean || fail "restore $bad (exit $RC): $(cat "$WORK/out-rcwrong.txt")"
+done; pass "a wrong name, an unfinished copy and a folder that is none are refused"
+mkdir "$PR/data/objects/drive/locked"; echo x > "$PR/data/objects/locked.txt"; mkdir "$PR/data/objects/other"; chmod 500 "$PR/data/objects/other"
+ctl rclocked restore "$N" --replace-data
+[ "$RC" != 0 ] && grep -q "objects/other does not belong to the dashboard's user" "$WORK/out-rclocked.txt" && [ "$(holds)" = "1|later" ] && clean && pass "a folder that cannot be moved is named" || fail "locked folder (exit $RC): $(cat "$WORK/out-rclocked.txt")"
+rm -rf "$PR/data/objects/other" "$PR/data/objects/locked.txt" "$PR/data/objects/drive/locked"
+[ "$(aside)" = 0 ] && ! grep -q "^launchctl bootout" "$ST/calls.log" && pass "for none of these the app was stopped or anything moved" || fail "moved or stopped: $(aside) $(grep '^launchctl boot' "$ST/calls.log")"
+
+: > "$ST/curl-stdin.log"
+ctl rcload restore "$N" --replace-data
+T1="$(sed -n '/To go back to what was here before:$/{n;s/^    sudo .* restore \(replaced-[0-9TZ]*\)$/\1/p;}' "$WORK/out-rcload.txt")"
+[ "$RC" = 0 ] && [ -n "$T1" ] && [ "$(holds)" = "0|" ] && [ "$(rows)" = "1 1 2" ] && clean && pass "the copy is loaded, and the app runs again" || { fail "restore (exit $RC, $(holds))"; cat "$WORK/out-rcload.txt"; }
+[ -f "$PR/data/$T1/phd-store.sqlite" ] && [ -f "$PR/data/objects/$T1/drive/later.txt" ] && grep -q "restore --delete $T1$" "$WORK/out-rcload.txt" && pass "what was there is put aside, and the end says how to go back and how to delete it" || fail "put aside: $(ls "$PR/data" "$PR/data/objects")"
+grep -q "/api/cron/setup?scheduled=1$" "$ST/curl-stdin.log" && pass "the clean-up line then waits for the coming night" || fail "self-check after a restore: $(cat "$ST/curl-stdin.log")"
+ctl rclist2 restore
+[ "$RC" = 0 ] && grep -A1 "^What an earlier restore put aside:$" "$WORK/out-rclist2.txt" | grep -qE "^  $T1   [0-9]+ [A-Z][a-z]{2} 20[0-9]{2}, [0-9:]{5}   database and files$" && pass "the list names what is put aside, with the time of that restore" || fail "list after a restore: $(cat "$WORK/out-rclist2.txt")"
+sleep 1; ctl rcback restore "$T1" --replace-data
+[ "$RC" = 0 ] && [ "$(holds)" = "1|later" ] && clean && [ ! -e "$PR/data/$T1" ] && [ ! -e "$PR/data/objects/$T1" ] && [ "$(aside)" = 2 ] && pass "back to what was there before, and that is put aside in its turn" || { fail "back (exit $RC, $(holds), $(aside))"; cat "$WORK/out-rcback.txt"; }
+T2="$(basename "$(ls -d "$PR"/data/replaced-*)")"
+ctl rcdel restore --delete "$T2"
+[ "$RC" != 0 ] && [ "$(aside)" = 2 ] && grep -q "Nothing was deleted" "$WORK/out-rcdel.txt" && pass "without a terminal nothing is deleted" || fail "delete without a terminal (exit $RC): $(cat "$WORK/out-rcdel.txt")"
+typed() { # label word args… : at a terminal, where the word is typed as soon as it is asked for
+  local label="$1"; shift; RC=0
+  PHD_MACMINI_ROOT="$RR" python3 -I - "$WORK/out-$label.txt" "$1" /bin/bash "$PR/bin/phdctl" "${@:2}" <<'PY' || RC=$?
+import os, pty, sys
+out, word, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
+pid, fd = pty.fork()
+if pid == 0: os.execv(cmd[0], cmd)
+seen, typed = b"", False
+while True:
+    try: got = os.read(fd, 4096)
+    except OSError: break
+    if not got: break
+    seen += got
+    if not typed and b"to go on: " in seen: typed = os.write(fd, word.encode() + b"\n") > 0
+open(out, "wb").write(seen)
+sys.exit(0 if os.waitpid(pid, 0)[1] == 0 else 1)
+PY
+}
+typed rcno no restore --delete "$T2"
+[ "$RC" != 0 ] && [ "$(aside)" = 2 ] && grep -q "nothing was deleted" "$WORK/out-rcno.txt" && pass "another word than delete deletes nothing" || fail "typed no (exit $RC): $(cat "$WORK/out-rcno.txt")"
+touch "$PR/data/$T2/mine.txt"
+typed rcyes delete restore --delete "$T2"
+[ "$RC" = 0 ] && [ ! -e "$PR/data/objects/$T2" ] && [ "$(ls "$PR/data/$T2")" = mine.txt ] && grep -q "so it stays" "$WORK/out-rcyes.txt" \
+  && pass "the word deletes what the restore put aside, and nothing that lay beside it" || fail "typed delete (exit $RC): $(cat "$WORK/out-rcyes.txt") $(ls "$PR/data/$T2")"
+rm -rf "${PR:?}/data/$T2"
+typed rctno no restore "$N"
+[ "$RC" != 0 ] && [ "$(holds)" = "1|later" ] && [ "$(aside)" = 0 ] && clean && pass "another word than replace changes nothing" || fail "typed no to a restore (exit $RC): $(cat "$WORK/out-rctno.txt")"
+typed rctyes replace restore "$N"
+[ "$RC" = 0 ] && [ "$(holds)" = "0|" ] && [ "$(aside)" = 2 ] && clean && pass "at a terminal the word replace loads it" || fail "typed replace (exit $RC): $(cat "$WORK/out-rctyes.txt")"
+sleep 1; typed rctback replace restore "$(basename "$(ls -d "$PR"/data/replaced-*)")"
+[ "$RC" = 0 ] && [ "$(holds)" = "1|later" ] && grep -q "This goes back to what was here before the restore of" "$WORK/out-rctback.txt" && grep -q "self-check finds nothing wrong" "$WORK/out-rctback.txt" && pass "and back in the same way" || fail "typed back (exit $RC): $(cat "$WORK/out-rctback.txt")"
+rm -rf "$PR"/data/replaced-* "$PR"/data/objects/replaced-*
+
+# Ctrl+C reaches every program of a terminal. Here one gets it that runs in a session of its own.
+press() { # label when args… : waits until the hook says that the moment has come, then sends the signal to all of them
+  local label="$1"; shift
+  rm -f "$ST/now"
+  RC=0; PHD_MACMINI_ROOT="$RR" PHD_SQLITE3="$WORK/sqlite3-hook" python3 -I - "$ST/now" "$WORK/out-$label.txt" /bin/bash "$PR/bin/phdctl" "$@" <<'PY' || RC=$?
+import os, signal, subprocess, sys, time
+now, out, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
+p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=open(out, "w"), stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+end = time.time() + 30
+while not os.path.exists(now) and time.time() < end and p.poll() is None: time.sleep(0.05)
+os.killpg(p.pid, signal.SIGINT)
+sys.exit(0 if p.wait() == 0 else 1)
+PY
+}
+printf 'touch "%s/now"; sleep 1\n' "$ST" > "$ST/at-look"
+press rcint1 restore "$N" --replace-data; rm -f "$ST/at-look"
+[ "$RC" != 0 ] && [ "$(holds)" = "1|later" ] && [ "$(aside)" = 0 ] && clean && pass "Ctrl+C while the copy is read: all is as before" || { fail "Ctrl+C early (exit $RC, $(holds))"; cat "$WORK/out-rcint1.txt"; ls "$PR" "$PR/data"; }
+printf 'touch "%s/now"; sleep 1\n' "$ST" > "$ST/at-change"
+press rcint2 restore "$N" --replace-data; rm -f "$ST/at-change"
+[ "$RC" = 0 ] && [ "$(holds)" = "0|" ] && clean && pass "Ctrl+C while the data is changed: the change is finished, and the app runs" || { fail "Ctrl+C late (exit $RC, $(holds))"; cat "$WORK/out-rcint2.txt"; }
+sleep 1; ctl rcback3 restore "$(basename "$(ls -d "$PR"/data/replaced-*)")" --replace-data; rm -rf "$PR"/data/replaced-* "$PR"/data/objects/replaced-*
+# The database cannot be put in its place, after the files are already there: they go back.
+printf 'chmod 500 "%s/data"\n' "$PR" > "$ST/at-change"
+ctl rcfail restore "$N" --replace-data; rm -f "$ST/at-change"; chmod 700 "$PR/data"
+[ "$RC" != 0 ] && grep -q "it was not loaded.*The dashboard runs with what it had" "$WORK/out-rcfail.txt" && [ "$(holds)" = "1|later" ] && [ "$(rows)" = "2 1 2" ] && [ "$(aside)" = 0 ] && [ -f "$ST/launchd/com.phdengineer.app" ] \
+  && pass "a failure in the middle puts the files back, and the app runs with what it had" || { fail "failure in the middle (exit $RC, $(holds), $(aside))"; cat "$WORK/out-rcfail.txt"; }
+# Two at once.
+printf 'touch "%s/now"; sleep 4\n' "$ST" > "$ST/at-look"; rm -f "$ST/now"
+( ctl rcfirst restore "$N" --replace-data; exit "$RC" ) & first=$!
+for _ in $(seq 1 100); do [ ! -f "$ST/now" ] || break; sleep 0.1; done
+for c in stop start restart; do ctl rcmeanwhile "$c"; [ "$RC" != 0 ] && grep -q "a restore is running" "$WORK/out-rcmeanwhile.txt" || fail "$c during a restore (exit $RC): $(cat "$WORK/out-rcmeanwhile.txt")"; done
+ctl rcsecond restore "$N" --replace-data
+[ "$RC" != 0 ] && grep -q "a restore is running" "$WORK/out-rcsecond.txt" && wait "$first" && [ "$(holds)" = "0|" ] && clean && pass "a second restore, a stop and a start are refused while one runs, and the first one ends well" || { fail "two at once (exit $RC, $(holds))"; cat "$WORK/out-rcsecond.txt" "$WORK/out-rcfirst.txt"; }
+rm -f "$ST/at-look"
+# What waits for the next run of setup.sh --restore-from is not this command's.
+mkdir "$PR/data/objects/restoring-20260101T000000Z"; mkdir "$PR/restoring"; echo 999999 > "$PR/restoring/pid"
+sleep 1; ctl rcstale restore "$(basename "$(ls -d "$PR"/data/replaced-*)")" --replace-data
+[ "$RC" = 0 ] && [ "$(holds)" = "1|later" ] && clean && [ -d "$PR/data/objects/restoring-20260101T000000Z" ] && pass "one that was cut off, by a power cut say, locks nobody out; files that wait for another program stay" || { fail "after a cut-off restore (exit $RC, $(holds))"; cat "$WORK/out-rcstale.txt"; }
+rm -rf "$PR/data/objects/restoring-20260101T000000Z"
+
+# Work by hand on the data, as when the files move to a disk.
+APPJOB="$ST/launchd/com.phdengineer.app"
+ctl rcstop stop; [ "$RC" = 0 ] && [ ! -f "$APPJOB" ] || fail "stop (exit $RC): $(cat "$WORK/out-rcstop.txt")"
+ctl rcstop2 stop; [ "$RC" = 0 ] && [ ! -f "$APPJOB" ] || fail "stop, a second time (exit $RC): $(cat "$WORK/out-rcstop2.txt")"
+ctl rcstopped status; grep -q "^  app  *stopped. To start it: sudo $PR/bin/phdctl start$" "$WORK/out-rcstopped.txt" || fail "status of a stopped app: $(cat "$WORK/out-rcstopped.txt")"
+ctl rcstart start; [ "$RC" = 0 ] && [ -f "$APPJOB" ] || fail "start (exit $RC): $(cat "$WORK/out-rcstart.txt")"
+ctl rcstart2 start; [ "$RC" = 0 ] || fail "start, a second time (exit $RC): $(cat "$WORK/out-rcstart2.txt")"
+ctl rcstop3 stop; ctl rcrestart restart; [ "$RC" = 0 ] && [ -f "$APPJOB" ] && pass "stop and start: each can be run twice, status says how to start, and restart starts what was stopped" || fail "restart after a stop (exit $RC): $(cat "$WORK/out-rcrestart.txt")"
+ctl rcstopwhat stop everything; [ "$RC" != 0 ] && [ -f "$APPJOB" ] && pass "stop with another word stops nothing" || fail "stop everything (exit $RC)"
+
+# The whole way of the guide: the final backup of a removal, a new install, and that backup in it.
+PHD_MACMINI_ROOT="$RR" run_setup rcpurge uninstall --purge-data --yes
+FB="$(sed -n 's/^Final backup: //p' "$WORK/out-rcpurge.txt")"
+[ "$RC" = 0 ] && [ -f "$FB/phd-store.sqlite" ] && [ ! -e "$PR" ] || fail "purge before the restore (exit $RC)"
+restore_run rcnew ""
+[ "$RC" = 0 ] && [ ! -s "$DBF" ] || fail "a new install (exit $RC)"
+export PHD_TEST_PRIVATE="$FB"
+ctl rcfinal restore "$FB" --replace-data
+unset PHD_TEST_PRIVATE
+[ "$RC" = 0 ] && [ "$(holds)" = "1|later" ] && [ "$(rows)" = "2 1 2" ] && clean && pass "the final backup of a removal is loaded into a new install, from a folder that only you may open" || { fail "final backup (exit $RC)"; cat "$WORK/out-rcfinal.txt"; }
+[ "$(/usr/bin/stat -f %Lp "$DBF")" = 600 ] && [ -z "$(find "$PR/data" \( -user root -o -type f -perm +077 \) 2>/dev/null)" ] && pass "and it is the service user's alone" || fail "owner of the restored data: $(ls -lR "$PR/data" | head -20)"
+no_secret_in "$WORK"/out-rc*.txt "$ST/calls.log" && pass "no secret in anything it said" || fail "a secret got out in phdctl restore"
 
 echo
 echo "macmini harness: $PASS passed, $FAIL failed  ($mode mode)"
