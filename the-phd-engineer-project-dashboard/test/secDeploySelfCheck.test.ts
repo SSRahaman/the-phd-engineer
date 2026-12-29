@@ -9,10 +9,12 @@ import { called, deploy, EXISTING } from "./secDeploy2Harness";
 */
 
 let service: Server, answer: { status: number; body: string } | null;      // null: the line breaks off
+let asked: string[] = [];      // what the script asked the service, in order
 const url = () => { const a = service.address(); return `http://127.0.0.1:${typeof a === "object" && a ? a.port : 0}`; };
 before(async () => {
   service = createServer((req, res) => {
-    const now = req.url === "/api/cron/setup" ? answer : { status: 200, body: "{}" };
+    asked.push(`${req.method} ${req.url}`);
+    const now = req.url?.startsWith("/api/cron/setup") ? answer : { status: 200, body: "{}" };
     if (!now) return req.socket.destroy();
     res.writeHead(now.status); res.end(now.body);
   });
@@ -54,19 +56,55 @@ test("an answer without a list of checks is shown, and nothing points at marks t
   }
 });
 
-test("the daily clean-up is started at once, so the page is right without waiting for a night (#card1921)", async () => {
+test("the daily clean-up is set up and never started by a deploy, and the page hears that it is set up (#card1921)", async () => {
   answer = { status: 200, body: JSON.stringify({ ok: true, checks: [ROW] }) };
-  const job = "phd-engineer-housekeeping", finish = (state: object) => deploy(["finish", "--url", url()], { state: { ...EXISTING, service: {}, ...state } });
+  const job = "phd-engineer-housekeeping", finish = (state: object, more: string[] = ["--url", url()]) => { asked = []; return deploy(["finish", ...more], { state: { ...EXISTING, service: {}, ...state } }); };
   const verbs = (r: Awaited<ReturnType<typeof finish>>) => called(r, "scheduler jobs").map((c) => c[c.indexOf("jobs") + 1]);
-  for (const [state, wanted] of [[{}, ["describe", "create", "run"]], [{ jobs: [job] }, ["describe", "update", "run"]]] as const) {
+  const posts = () => asked.filter((a) => a.startsWith("POST "));
+  for (const [state, wanted] of [[{}, ["describe", "create"]], [{ jobs: [job] }, ["describe", "update"]]] as const) {
     const r = await finish(state);
     assert.equal(r.code, 0, r.err);
     assert.deepEqual(verbs(r), wanted);
-    assert.deepEqual(called(r, `scheduler jobs run ${job}`, "--location", "us-central1").length, 1);
+    assert.deepEqual(posts(), ["POST /api/cron/setup?scheduled=1"], "what a wrong deploy finds unused stays until somebody could look");
   }
-  // A region without Cloud Scheduler: said, nothing is started, and the deploy goes on.
+  // No job: said, with what to do, and the page is not told that there is one.
   const none = await finish({ schedulerOff: true });
   assert.equal(none.code, 0, none.err);
   assert.deepEqual(verbs(none), ["describe", "create"]);
-  assert.match(none.err, /Cloud Scheduler is not available in us-central1\. Skipped/);
+  assert.match(none.err, /Could not make the job phd-engineer-housekeeping in Cloud Scheduler \(us-central1\)\. .* deploy\/README\.md, "The daily clean-up without Cloud Scheduler"\./);
+  assert.deepEqual(posts(), ["POST /api/cron/setup"]);
+  const refused = await finish({ jobs: [job], schedulerOff: true });
+  assert.equal(refused.code, 0, refused.err);
+  assert.match(refused.err, /Could not update the job phd-engineer-housekeeping in Cloud Scheduler \(us-central1\)\./);
+  assert.deepEqual(posts(), ["POST /api/cron/setup"]);
+  // Somebody paused it, perhaps on purpose: it stays so, and nobody is told that a run is coming.
+  const paused = await finish({ jobs: [job], jobState: "PAUSED" });
+  assert.equal(paused.code, 0, paused.err);
+  assert.deepEqual(verbs(paused), ["describe", "update"]);
+  assert.match(paused.err, /is paused, so nothing starts the clean-up\. To let it run again: gcloud scheduler jobs resume phd-engineer-housekeeping --location us-central1 /);
+  assert.deepEqual(posts(), ["POST /api/cron/setup"]);
+});
+
+test("where Cloud Run has no Cloud Scheduler, the job of the clean-up is in a region nearby (#card1921)", async () => {
+  answer = { status: 200, body: JSON.stringify({ ok: true, checks: [ROW] }) };
+  const at = (c: string[]) => `${c[c.indexOf("jobs") + 1]} ${c[c.indexOf("--location") + 1]}`;
+  for (const [region, regions, wanted] of [
+    ["europe-north1", ["asia-east1", "europe-west1", "europe-west2", "us-central1"], "europe-west1"],
+    ["africa-south1", ["asia-east1", "europe-west1"], "europe-west1"],
+    ["us-central1", ["us-central1", "us-east1"], "us-central1"],
+  ] as const) {
+    const r = await deploy(["finish", "--url", url(), "--region", region], { state: { ...EXISTING, service: {}, schedulerRegions: regions } });
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(called(r, "scheduler jobs").map(at), [`describe ${wanted}`, `create ${wanted}`]);
+    assert.equal(r.out.includes(`(${region} has no Cloud Scheduler, so the job is in ${wanted})`), region !== wanted, r.out);
+  }
+});
+
+test("the job gets the address that answers, not the one that was assumed (#card1921)", async () => {
+  answer = { status: 200, body: JSON.stringify({ ok: true, checks: [ROW] }) };
+  // Cloud Run reports the real address. The assumed one is a port on which nobody listens.
+  const r = await deploy(["finish", "--url", "http://127.0.0.1:9"], { state: { ...EXISTING, service: {}, reportedUrl: url() } });
+  assert.equal(r.code, 0, r.err);
+  const uri = (c: string[]) => c[c.indexOf("--uri") + 1];
+  assert.deepEqual(called(r, "scheduler jobs create").map(uri), [`${url()}/api/cron/housekeeping`]);
 });

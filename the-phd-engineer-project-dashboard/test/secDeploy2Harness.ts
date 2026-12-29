@@ -72,7 +72,10 @@ if (has("projects remove-iam-policy-binding")) { if (state.projectWideGrant) { s
 if (has("secrets describe")) { state.secrets.includes(rest[2]) ? out("name: " + rest[2] + "\\n") : fail("NOT_FOUND: secret"); }
 if (has("secrets versions access")) out("stub-secret-value");
 if (has("secrets create")) { state.secretData = { ...state.secretData, [rest[2]]: fs.readFileSync(0, "utf8") }; state.secrets.push(rest[2]); save(); out(""); }
-if (has("run services describe")) { state.service ? out(JSON.stringify(state.service)) : fail("Cannot find service"); }
+if (has("run services describe")) {
+  if (!state.service) fail("Cannot find service");
+  out(flag("format") === "value(status.url)" ? (state.reportedUrl ?? "") + "\\n" : JSON.stringify(state.service));
+}
 if (has("iam service-accounts add-iam-policy-binding")) {
   if (state.selfGrantFails) fail("(gcloud.iam.service-accounts.add-iam-policy-binding) PERMISSION_DENIED: Permission 'iam.serviceAccounts.setIamPolicy' denied on resource (or it may not exist).");
   out("");
@@ -97,13 +100,15 @@ if (has("storage buckets update")) {
   }
   save(); out("");
 }
-// Cloud Scheduler: not in every region (schedulerOff), and a job is there or it is not.
+// Cloud Scheduler: not in every region, and it can refuse (schedulerOff). A job is there or it is not, and it can be paused.
+if (has("scheduler locations list")) out((state.schedulerRegions ?? ["asia-east1", "us-central1", "us-east1"]).join("\\n") + "\\n");
 if (has("scheduler jobs")) {
   const [, , verb, a, b] = rest, name = a === "http" ? b : a, jobs = state.jobs ?? [];
-  if (state.schedulerOff && verb !== "describe") fail("(gcloud.scheduler.jobs." + verb + ") INVALID_ARGUMENT: Location 'us-central1' is not a valid location. Use ListLocations to list valid locations.");
+  if (state.schedulerOff && verb !== "describe") fail("(gcloud.scheduler.jobs." + verb + ") FAILED_PRECONDITION: Constraint constraints/gcp.resourceLocations violated.");
   if (verb === "create") { state.jobs = [...jobs, name]; save(); out(""); }
   if (!jobs.includes(name)) fail("(gcloud.scheduler.jobs." + verb + ") NOT_FOUND: Job not found.");
-  if (["describe", "update", "run"].includes(verb)) out(verb === "describe" ? "name: " + name + "\\n" : "");
+  if (verb === "describe") out((state.jobState ?? "ENABLED") + "\\n");
+  if (verb === "update") out("");
 }
 const fine = ["firestore indexes", "firestore fields", "storage buckets add-iam-policy-binding", "iam service-accounts describe",
   "iam service-accounts create", "projects add-iam-policy-binding", "secrets add-iam-policy-binding", "run deploy", "run services update"];
@@ -279,9 +284,13 @@ export type State = {
   selfGrantFails?: boolean;
   bucketUpdateFails?: boolean;
   bucketForgets?: boolean;
-  // The jobs of Cloud Scheduler, and a region that has none.
+  // The jobs of Cloud Scheduler and the state of each, the regions that have it, and a project that may make no job.
   jobs?: string[];
+  jobState?: "ENABLED" | "PAUSED";
+  schedulerRegions?: readonly string[];
   schedulerOff?: boolean;
+  // The address that Cloud Run says the service has.
+  reportedUrl?: string;
   // Written by the stub: what each secret this run created was created with (gcloud's standard input).
   secretData?: Record<string, string>;
 };
@@ -319,7 +328,7 @@ export async function deploy(args: string[], opts: { state?: Partial<State>; rul
     PHD_TEST_RULES_API: api, PHD_TEST_IDENTITY_API: identityApi, PHD_TEST_WAIT_SECONDS: "0", ...opts.env,
   };
   const { code, out, err } = await new Promise<{ code: number; out: string; err: string }>((done) => {
-    const run = [SCRIPT, ...args, "--project", project, "--region", "us-central1"];
+    const run = [SCRIPT, "--project", project, "--region", "us-central1", ...args];      // what the test names wins
     // The real python3 by its path: the answers it types are on ITS command line, which is the test's, not the deploy's.
     const [cmd, argv] = opts.typed ? [python, [TYPED_RUN, opts.typed.join("\x1f"), "bash", ...run]] : ["bash", run];
     execFile(cmd, argv, { env, timeout: 60_000 }, (e, stdout, stderr) => {

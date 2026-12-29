@@ -100,9 +100,9 @@ MAX_INSTANCES="${PHD_MAX_INSTANCES:-3}"
 MIN_INSTANCES="${PHD_MIN_INSTANCES:-0}"
 ASSUME_YES="${PHD_YES:-}"
 STEP="all"
-# Seconds added to each wait for an API this run has just turned on (4: about a minute in all).
+# Seconds added to each wait for an API this run has just turned on (4: about a minute in all), and between two questions to the new service.
 # >>> RESTRICTION: for test/secDeploy*.test.ts only, one digit. It changes how long the deploy waits,
-# never whether a check runs: an API that still answers "off" after the last wait stops the deploy.
+# never whether a check runs: an API that still answers "off" after the last wait stops the deploy, and so does a service that is silent.
 WAIT="${PHD_TEST_WAIT_SECONDS:-4}"; [[ "$WAIT" =~ ^[0-9]$ ]] || WAIT=4
 
 usage() { sed -n '2,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
@@ -1550,7 +1550,7 @@ wait_until_up() {
   local i
   for i in $(seq 1 30); do
     if curl -fsS -m 10 "$PUBLIC_URL/api/health" >/dev/null 2>&1; then return 0; fi
-    sleep 4
+    sleep "$WAIT"
   done
   # A project created before 2024 may not have the stable address; fall back to the one Cloud Run reports.
   local reported; reported="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format='value(status.url)' 2>/dev/null || true)"
@@ -1563,30 +1563,51 @@ wait_until_up() {
   return 1
 }
 
+# Where the job lives. >>> WHY not always $REGION: nine regions of Cloud Run have no Cloud Scheduler (Madrid and Finland among
+# them, 29 December 2026). The job only calls the address, so a region nearby serves as well.
+scheduler_region() {
+  local r near="" all; all="$("${G[@]}" scheduler locations list --format='value(locationId)' 2>/dev/null || true)"
+  for r in ${all:-$REGION}; do
+    if [ "$r" = "$REGION" ]; then printf '%s' "$r"; return 0; fi
+    if [ -z "$near" ] && [ "${r%%-*}" = "${REGION%%-*}" ]; then near="$r"; fi      # the first one on the same continent
+  done
+  printf '%s' "${near:-europe-west1}"
+}
+
+SCHEDULED=""      # the daily call was set up in this run
 schedule_cleanup() {
   say "7/7  Daily clean-up"
-  local cron; cron="$(read_secret "$SECRET_CRON")"
-  local common=(--location "$REGION" --schedule "17 3 * * *" --time-zone "Etc/UTC" --uri "$PUBLIC_URL/api/cron/housekeeping" --http-method POST --attempt-deadline 300s)
-  if exists "${G[@]}" scheduler jobs describe "$JOB" --location "$REGION"; then
+  local cron where there="" state; cron="$(read_secret "$SECRET_CRON")"; where="$(scheduler_region)"
+  [ "$where" = "$REGION" ] || there=" ($REGION has no Cloud Scheduler, so the job is in $where)"
+  local common=(--location "$where" --schedule "17 3 * * *" --time-zone "Etc/UTC" --uri "$PUBLIC_URL/api/cron/housekeeping" --http-method POST --attempt-deadline 300s)
+  state="$("${G[@]}" scheduler jobs describe "$JOB" --location "$where" --format='value(state)' 2>/dev/null || true)"
+  if [ -n "$state" ]; then
     "${G[@]}" scheduler jobs update http "$JOB" "${common[@]}" --update-headers "Authorization=Bearer $cron" >/dev/null 2>&1 \
-      && ok "job $JOB updated" || { warn "Could not update the scheduler job (the app also tidies up once a day when someone uses it)."; return 0; }
+      && ok "job $JOB updated$there" || { warn "Could not update the job $JOB in Cloud Scheduler ($where). It may not start the clean-up any more."; return 0; }
+    # It stays paused: somebody may have stopped the deleting on purpose.
+    [ "$state" != PAUSED ] || { warn "The job $JOB is paused, so nothing starts the clean-up. To let it run again: gcloud scheduler jobs resume $JOB --location $where --project $PROJECT"; return 0; }
   else
     create "${G[@]}" scheduler jobs create http "$JOB" "${common[@]}" --headers "Authorization=Bearer $cron" >/dev/null 2>&1 \
-      && ok "job $JOB runs every day at 03:17 UTC" \
-      || { warn "Cloud Scheduler is not available in $REGION. Skipped — the app also tidies up once a day when someone uses it."; return 0; }
+      && ok "job $JOB runs every day at 03:17 UTC$there" \
+      || { warn "Could not make the job $JOB in Cloud Scheduler ($where). The clean-up runs only on days when someone opens Files, or when another computer starts it: deploy/README.md, \"The daily clean-up without Cloud Scheduler\"."; return 0; }
   fi
-  # >>> WHY at once: Settings → Cloud says when the clean-up last ran. Somebody who deploys again because it had stopped would read
-  #     the old warning until the next night (#card1921). It only removes what the night would remove.
-  "${G[@]}" scheduler jobs run "$JOB" --location "$REGION" >/dev/null 2>&1 || true
+  # >>> RESTRICTION: the job is not started here. A run that points at the wrong database, or at files that were just moved, would
+  #     delete for good what it finds unused there, before anybody can look (#card1921). The self-check tells the app that the job is set up.
+  SCHEDULED=1
+}
+
+# >>> WHY its own step before schedule_cleanup: the job keeps the address that it gets, and wait_until_up may settle on another one.
+settle_address() {
+  wait_until_up || die "$PUBLIC_URL does not answer. See the logs: gcloud run services logs read $SERVICE --region $REGION --project $PROJECT"
 }
 
 self_check() {
   say "Checking the running service"
-  wait_until_up || die "$PUBLIC_URL does not answer. See the logs: gcloud run services logs read $SERVICE --region $REGION --project $PROJECT"
+  settle_address
   local cron body code heard=0
   cron="$(read_secret "$SECRET_CRON")"
   body="$(mktemp)"
-  code="$(curl -sS -m 120 -o "$body" -w '%{http_code}' -X POST -H "Authorization: Bearer $cron" "$PUBLIC_URL/api/cron/setup" || true)"
+  code="$(curl -sS -m 120 -o "$body" -w '%{http_code}' -X POST -H "Authorization: Bearer $cron" "$PUBLIC_URL/api/cron/setup${SCHEDULED:+?scheduled=1}" || true)"
   python3 - "$body" "$code" <<'PY' || heard=$?
 import json, sys
 raw = open(sys.argv[1], encoding="utf-8", errors="replace").read()
@@ -1643,11 +1664,11 @@ resolve_settings
 case "$STEP" in
   # >>> WHY check_firebase before the keys are asked for: a Firebase project nobody can sign in to
   # stops the run before anything is stored, the typed key included.
-  all)       confirm; enable_apis; check_firebase; ask_s3_keys; ask_firebase_key; provision_firestore; provision_bucket; provision_identity; provision_secrets; release; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
+  all)       confirm; enable_apis; check_firebase; ask_s3_keys; ask_firebase_key; provision_firestore; provision_bucket; provision_identity; provision_secrets; release; settle_address; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
   provision) guard_files_store; enable_apis; check_firebase; ask_s3_keys; ask_firebase_key; provision_firestore; provision_bucket; provision_identity; provision_secrets ;;
   release)   release ;;
   configure) configure ;;
-  finish)    configure; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
+  finish)    configure; settle_address; schedule_cleanup; self_check; bucket_upload_settings; summary ;;
   status)    self_check ;;
   # >>> WHY after the self-check in "all" and "finish": the check settles the address people use
   # (wait_until_up), and that address is the one the bucket is told about.

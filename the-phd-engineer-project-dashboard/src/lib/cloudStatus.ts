@@ -242,6 +242,18 @@ async function copiesCheck(dir: string, now: number, label: string): Promise<Clo
 /** Two nights and two hours: one night may fail, and the next one tries again. */
 export const CLEANUP_STALE_MS = 50 * 3600_000;
 const RESTORED = "restored";   // of backup/target.ts, which brings every database driver along
+const SCHEDULED = "housekeeping-scheduled";
+/** Of two stored times the later one. "" is no time. */
+const later = (a: string, b: string) => (a > b ? a : b);
+
+/**
+ * The daily call was set up a moment ago (the last step of deploy.sh), so the next run is in the coming night.
+ * >>> WHY a note, and no first run at once: a deploy can point at the wrong database, or at files that were just moved. What the
+ * clean-up finds unused there it deletes for good, and until the night somebody can still see it (#card1921).
+ */
+export async function noteScheduled(): Promise<void> {
+  await (await getDocStore()).set(SETTINGS, SCHEDULED, { at: new Date().toISOString() });
+}
 
 /**
  * "Does the daily clean-up still run?" — from what its last run wrote down (`runHousekeeping` in lib/files.ts).
@@ -254,35 +266,35 @@ const RESTORED = "restored";   // of backup/target.ts, which brings every databa
 export async function cleanupCheck(now = Date.now()): Promise<CloudCheck> {
   const id = "cron", label = "Daily clean-up";
   if (!process.env.PHD_CRON_SECRET?.trim()) {
-    return { id, label, state: "warn", detail: "Old files and expired Bin entries are cleaned up only on days when someone uses the app. The scheduler cannot call it, because the setting PHD_CRON_SECRET is empty.", fix: redeployHint() };
+    return { id, label, state: "warn", detail: "Old files and expired Bin entries are cleaned up only on days when someone opens Files. The scheduler cannot call it, because the setting PHD_CRON_SECRET is empty.", fix: redeployHint() };
   }
   const asked = await timed(async () => {
     const docs = await getDocStore(), at = async (name: string) => (await docs.get<{ at?: string }>(SETTINGS, name))?.at ?? "";
+    const [last, restored, scheduled] = await Promise.all([lastHousekeeping(), at(RESTORED), at(SCHEDULED)]);
     // A backup brings the last run of the old server along. Here the counting starts with the restore.
-    const run = await lastHousekeeping(), restored = await at(RESTORED);
-    if (run && run.at > restored) return { run, since: [run.wholeAt ?? run.at, restored].sort()[1] };
-    // Nothing ran here yet: how long has this workspace been there? The oldest ones have an owner and no claim.
-    return { run: null, since: restored || (await at("claim")) || (await listUsers())[0]?.createdAt };
+    const run = last && last.at > restored ? last : null;
+    // Since when should it have run? Without a restore or a deploy: since the workspace is there. The oldest ones have an owner and no claim.
+    const since = later(restored, scheduled) || (run ? run.at : (await at("claim")) || (await listUsers())[0]?.createdAt);
+    return { run, restored, since };
   });
   if (!asked.value) return { id, label, state: "warn", detail: `Could not read when it last ran: ${asked.error}`, fix: ASK_AGAIN };
-  const { run, since } = asked.value, age = since ? now - Date.parse(since) : 0;
-  const what = "Old unused files and expired Bin entries are removed once a day.";
-  if (age <= CLEANUP_STALE_MS) {
-    return { id, label, state: "ok", detail: !run ? `${what} The first run is in the coming night.`
-      : `${what} Last run: ${fmtRelative(run.at, now)}.${housekeepingFault(run) ? " A part of it failed and is tried again in the next one." : ""}` };
-  }
+  const { run, restored, since } = asked.value, recent = (at: string) => now - Date.parse(at) <= CLEANUP_STALE_MS;
+  const what = "Old unused files and expired Bin entries are removed once a day.", ran = run && `Last run: ${fmtRelative(run.at, now)}.`;
   const service = process.env.K_SERVICE, macmini = process.env.PHD_PLATFORM?.trim() === "macmini";
-  if (run && now - Date.parse(run.at) <= CLEANUP_STALE_MS) {
+  if (run && recent(run.at)) {
+    const fault = housekeepingFault(run), from = fault && later(fault.since, restored);
+    if (!from || recent(from)) return { id, label, state: "ok", detail: `${what} ${ran}${fault ? " A part of it failed and is tried again in the next one." : ""}` };
     return {
-      id, label, state: "warn", detail: `It runs, but a part of it has not worked for ${plural(Math.floor(age / 86_400_000), "day")}: ${(housekeepingFault(run) ?? "").split("\n")[0].slice(0, 300)}`,
+      id, label, state: "warn", detail: `It runs, but a part of it has not worked for ${plural(Math.floor((now - Date.parse(from)) / 86_400_000), "day")}: ${fault!.error.split("\n")[0].slice(0, 300)}`,
       fix: `Start with any other line here that is not Working. If there is none, the log has the whole error${service ? `: Cloud Run in the Google Cloud console, service ${service}, Logs` : macmini ? ": sudo /opt/phd/bin/phdctl logs app" : " (the dashboard's own log on the server)"}.`,
     };
   }
+  if (!since || recent(since)) return { id, label, state: "ok", detail: run ? `${what} ${ran} The next one is in the coming night.` : `${what} The first run is in the coming night.` };
   return {
-    id, label, state: "warn", detail: `${run ? `It has stopped. Last run: ${fmtRelative(run.at, now)}.` : "It has never run, although the first nights are over."} Old unused files and expired Bin entries stay until it runs${run ? " again" : ""}.`,
-    fix: service ? `${redeployHint()} It sets up the job ${service}-housekeeping in Cloud Scheduler and starts it. A minute later this line is right.`
+    id, label, state: "warn", detail: `${run ? `It has stopped. ${ran}` : "It has never run, although the first nights are over."} Old unused files and expired Bin entries stay until it runs${run ? " again" : ""}.`,
+    fix: service ? `${redeployHint()} It sets up the job ${service}-housekeeping in Cloud Scheduler, which starts it every night. If it says that it could not, another computer can start it: deploy/README.md, "The daily clean-up without Cloud Scheduler".`
       : macmini ? "Start it by hand on the Mac: sudo /opt/phd/bin/phd-cron.sh housekeeping. It says what is wrong. When it works, only its nightly start is missing: run bash deploy/macmini/setup.sh again from your clone."
-      : "Start it by hand on the server, with the line that deploy/CLOUDS.md gives for the daily clean-up. It says what is wrong. When it works, only its daily start is missing: add the line to the server's timetable (sudo crontab -e).",
+      : "Start it by hand on the server, with the line that deploy/CLOUDS.md gives for the daily clean-up, then open this page again: this line says what failed. When nothing did, only its daily start is missing: add the line to the server's timetable (sudo crontab -e).",
   };
 }
 

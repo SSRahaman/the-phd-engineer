@@ -268,7 +268,7 @@ const HAS_FILE: ReadonlySet<string> = new Set(["asset", "drive"]);
 export async function cleanBin(retentionDays: number): Promise<{ purged: number; objects: number; error?: string }> {
   const store = await getStore(), earlier = await finishEarlier();
   const done: Awaited<ReturnType<typeof cleanBin>> = { purged: 0, objects: earlier.files };
-  if (earlier.left) done.error = "Files of something that was deleted for good are still in the file storage.";
+  if (earlier.left) done.error = "Something of a project or a file that was deleted for good is still there.";
   if (!(retentionDays > 0)) return done;
   const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
   const stuck = new Set<string>();   // could not be removed tonight

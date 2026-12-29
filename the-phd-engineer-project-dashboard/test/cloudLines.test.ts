@@ -31,7 +31,7 @@ const KINDS: Record<string, Kind> = {
   "Cloud Run": {
     env: { K_SERVICE: "phd-engineer", PHD_DB_BACKEND: "firestore", PHD_GCS_BUCKET: "phd-test", STORAGE_EMULATOR_HOST: gcs.address },
     asks: PROXIED, code: /enter the setup code the deploy script printed\.$/, elsewhere: /phdctl|macmini|restart/,
-    start: /^Run \.\/deploy\/deploy\.sh again .* the job phd-engineer-housekeeping in Cloud Scheduler and starts it\./, log: /Google Cloud console, service phd-engineer, Logs\.$/,
+    start: /^Run \.\/deploy\/deploy\.sh again .* the job phd-engineer-housekeeping in Cloud Scheduler, which starts it every night\. If .*deploy\/README\.md, "The daily clean-up without Cloud Scheduler"\.$/, log: /Google Cloud console, service phd-engineer, Logs\.$/,
   },
   "a Mac": {
     env: { PHD_PLATFORM: "macmini", PHD_DB_BACKEND: "sqlite", PHD_OBJECTS_BACKEND: "fs", PHD_DISK_DURABLE: "1", PHD_BACKUP_DIR: path.join(dir, "backups") },
@@ -73,7 +73,7 @@ async function begin(kind: Kind, { owned = true, without = [] as string[], env =
   // Claimed just now: the first clean-up is still to come (`cleanupCheck`).
   if (owned) await docs.set(SETTINGS, "claim", { by: "owner@example.com", at: hoursAgo(0) });
   else await docs.delete(SETTINGS, "claim");
-  for (const id of ["housekeeping", "restored"]) await docs.delete(SETTINGS, id);
+  for (const id of ["housekeeping", "restored", "housekeeping-scheduled"]) await docs.delete(SETTINGS, id);
   // What a new instance knows: nothing.
   delete (globalThis as unknown as { __phdClaimed?: boolean }).__phdClaimed;
   forgetSignInSettings();
@@ -144,12 +144,13 @@ for (const [name, kind] of Object.entries(KINDS)) {
   test(`${name}: the clean-up says when it last ran, and warns only when somebody has to look (#card1921)`, async () => {
     const docs = await begin(kind), what = "Old unused files and expired Bin entries are removed once a day.";
     const part = { deleted: 0, bytes: 0 }, bin = { purged: 0, objects: 0 }, skills = { uploads: 0, purged: 0, files: 0, bytes: 0, sweep: "done" };
-    /** The line, after a run `ran` hours ago. `whole`: since when every part of it worked. */
-    const say = async (o: { ran?: number; whole?: number; fault?: string; claimed?: number; restored?: number }) => {
-      for (const id of ["housekeeping", "restored", "claim"]) await docs.delete(SETTINGS, id);
+    /** The line, all in hours ago: the last run, since when the Bin fails with `fault`, the claim, a restore, a deploy that set up the job. */
+    const say = async (o: { ran?: number; fault?: string; since?: number; claimed?: number; restored?: number; scheduled?: number }) => {
+      for (const id of ["housekeeping", "restored", "housekeeping-scheduled", "claim"]) await docs.delete(SETTINGS, id);
       if (o.claimed !== undefined) await docs.set(SETTINGS, "claim", { by: "owner@example.com", at: hoursAgo(o.claimed) });
       if (o.restored !== undefined) await docs.set(SETTINGS, "restored", { mark: "m", at: hoursAgo(o.restored) });
-      if (o.ran !== undefined) await docs.set(SETTINGS, "housekeeping", { attachments: part, bin: o.fault ? { ...bin, error: o.fault } : bin, skills, at: hoursAgo(o.ran), ...(o.whole !== undefined && { wholeAt: hoursAgo(o.whole) }) });
+      if (o.scheduled !== undefined) await docs.set(SETTINGS, "housekeeping-scheduled", { at: hoursAgo(o.scheduled) });
+      if (o.ran !== undefined) await docs.set(SETTINGS, "housekeeping", { attachments: part, bin: o.fault ? { ...bin, error: o.fault, ...(o.since !== undefined && { since: hoursAgo(o.since) }) } : bin, skills, at: hoursAgo(o.ran) });
       const c = line((await ask(kind)).checks, "cron");
       if (c.fix) assert.doesNotMatch(c.fix, kind.elsewhere);
       return c;
@@ -163,20 +164,25 @@ for (const [name, kind] of Object.entries(KINDS)) {
 
     await well({}, "The first run is in the coming night.");
     await well({ claimed: 30 }, "The first run is in the coming night.");
-    await well({ claimed: 900, ran: 5, whole: 5 }, "Last run: 5 hours ago.");
-    await well({ claimed: 900, ran: 49, whole: 49 }, "Last run: 2 days ago.");
-    await well({ claimed: 900, ran: 5 }, "Last run: 5 hours ago.");                       // written before the report knew `wholeAt`
-    await well({ claimed: 900, ran: 5, whole: 29, fault: "no" }, "Last run: 5 hours ago. A part of it failed and is tried again in the next one.");
+    await well({ claimed: 900, ran: 5 }, "Last run: 5 hours ago.");
+    await well({ claimed: 900, ran: 49 }, "Last run: 2 days ago.");
+    const bad = "Last run: 5 hours ago. A part of it failed and is tried again in the next one.";
+    await well({ claimed: 900, ran: 5, fault: "no", since: 29 }, bad);
+    await well({ claimed: 900, ran: 5, fault: "no" }, bad);                                     // written before a part knew since when
     // A backup of another server was loaded here yesterday: its last run is no run of this one.
-    await well({ claimed: 900, restored: 20, ran: 200, whole: 200 }, "The first run is in the coming night.");
-    await well({ claimed: 900, restored: 20, ran: 5, whole: 200, fault: "no" }, "Last run: 5 hours ago. A part of it failed and is tried again in the next one.");
+    await well({ claimed: 900, restored: 20, ran: 200 }, "The first run is in the coming night.");
+    await well({ claimed: 900, restored: 20, ran: 5, fault: "no", since: 200 }, bad);
+    // A deploy has just set up the job: nobody has anything left to do but to wait for the night.
+    await well({ claimed: 900, ran: 144, scheduled: 0 }, "Last run: 6 days ago. The next one is in the coming night.");
+    await well({ claimed: 900, scheduled: 0 }, "The first run is in the coming night.");
 
     await ill({ claimed: 60 }, "It has never run, although the first nights are over. Old unused files and expired Bin entries stay until it runs.", kind.start);
-    await ill({ claimed: 900, restored: 60, ran: 200, whole: 200 }, /^It has never run, although the first nights are over\. /, kind.start);
-    await ill({ claimed: 900, ran: 75, whole: 75 }, "It has stopped. Last run: 3 days ago. Old unused files and expired Bin entries stay until it runs again.", kind.start);
-    await ill({ claimed: 900, ran: 75 }, /^It has stopped\. Last run: 3 days ago\. /, kind.start);
-    await ill({ claimed: 900, ran: 960, whole: 960 }, /^It has stopped\. Last run: \d{1,2} [A-Z][a-z]{2,3} \d{4}\. /, kind.start);
-    await ill({ claimed: 900, ran: 5, whole: 77, fault: "the storage did not answer\nat line 3" }, "It runs, but a part of it has not worked for 3 days: the storage did not answer", kind.log);
+    await ill({ claimed: 900, restored: 60, ran: 200 }, /^It has never run, although the first nights are over\. /, kind.start);
+    await ill({ claimed: 900, ran: 75 }, "It has stopped. Last run: 3 days ago. Old unused files and expired Bin entries stay until it runs again.", kind.start);
+    await ill({ claimed: 900, ran: 960 }, /^It has stopped\. Last run: \d{1,2} [A-Z][a-z]{2,3} \d{4}\. /, kind.start);
+    await ill({ claimed: 900, ran: 144, scheduled: 60 }, /^It has stopped\. Last run: 6 days ago\. /, kind.start);
+    // A job that was set up again mends nothing in a part that fails.
+    for (const o of [{}, { scheduled: 0 }]) await ill({ claimed: 900, ran: 5, since: 77, fault: "the storage did not answer\nat line 3", ...o }, "It runs, but a part of it has not worked for 3 days: the storage did not answer", kind.log);
     // The oldest workspaces have an owner and no claim.
     await docs.set("users", "u1", { id: "u1", email: "owner@example.com", name: "Asha", role: "owner", createdAt: hoursAgo(900) });
     await ill({}, /^It has never run, /, kind.start);

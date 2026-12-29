@@ -103,8 +103,19 @@ function Retention({ owner }: { owner: boolean }) {
 
   if (!data) return failed ? <LoadFailed what="The file settings" {...failed} /> : <Spinner label="Loading file settings" />;
   const shown = { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays), ...draft };
-  const ran = data.lastRun;
-  const unfinished = [ran?.attachments?.error && "attachments", ran?.bin?.error && "the Bin", ran?.skills?.error && "skills"].filter((x): x is string => Boolean(x));
+  const ran = data.lastRun, skills = ran?.skills;
+  const said = (all: (string | false | undefined)[]) => all.filter((x): x is string => Boolean(x));
+  const unfinished = said([ran?.attachments?.error && "attachments", ran?.bin?.error && "the Bin", skills?.error && "skills"]);
+  // A part that broke off may have removed something and still says 0. What the skills library did is said only when it did
+  // something, so the line stays short on an ordinary day.
+  const did = ran ? said([
+    !(ran.attachments?.error && !ran.attachments.deleted) && `${plural(ran.attachments?.deleted ?? 0, "attachment")} removed`,
+    !(ran.bin?.error && !ran.bin.purged) && `${plural(ran.bin?.purged ?? 0, "bin item")} purged`,
+    (skills?.uploads ?? 0) > 0 && `${plural(skills!.uploads, "unfinished skill upload")} cleared`,
+    (skills?.purged ?? 0) > 0 && `${plural(skills!.purged, "deleted skill")} removed for good`,
+    // Absent on a run saved before the clean-up looked at the bucket.
+    (skills?.files ?? 0) > 0 && `${plural(skills!.files!, "unused skill file")} removed (${humanBytes(skills!.bytes ?? 0)})`,
+  ]) : [];
   // >>> RULE: an empty field is no 0. That is the word for "keep for ever", and nobody chooses it by clearing a field (#card1661).
   const wrong = (days: string) => checked && !isDays(days) ? `Type a whole number from 0 to ${MOST_DAYS}.` : undefined;
 
@@ -139,15 +150,10 @@ function Retention({ owner }: { owner: boolean }) {
         <div className="cluster">
           {owner ? <button type="submit" className="btn btn-primary" disabled={busy} aria-disabled={draft === null || undefined}>Save</button>
             : <span className="muted">Only an owner can change how long files are kept.</span>}
-          {data.lastRun && (
+          {ran && (
             <span className="meta">
-              Last clean-up <RelativeTime iso={data.lastRun.at} />: {plural(data.lastRun.attachments?.deleted ?? 0, "attachment")} removed, {plural(data.lastRun.bin?.purged ?? 0, "bin item")} purged
-              {/* Said only when it did something, so the line stays short on an ordinary day. */}
-              {(data.lastRun.skills?.uploads ?? 0) > 0 && <>, {plural(data.lastRun.skills!.uploads, "unfinished skill upload")} cleared</>}
-              {(data.lastRun.skills?.purged ?? 0) > 0 && <>, {plural(data.lastRun.skills!.purged, "deleted skill")} removed for good</>}
-              {/* `files` is absent on a run saved before the clean-up looked at the bucket. */}
-              {(data.lastRun.skills?.files ?? 0) > 0 && <>, {plural(data.lastRun.skills!.files!, "unused skill file")} removed ({humanBytes(data.lastRun.skills!.bytes ?? 0)})</>}
-              {unfinished.length > 0 && <>. The clean-up of {listed(unfinished)} did not finish and runs again tomorrow</>}
+              Last clean-up <RelativeTime iso={ran.at} />{did.length > 0 && `: ${did.join(", ")}`}.
+              {unfinished.length > 0 && ` The clean-up of ${listed(unfinished)} did not finish and runs again tomorrow.`}
             </span>
           )}
         </div>

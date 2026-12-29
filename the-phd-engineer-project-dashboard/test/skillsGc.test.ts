@@ -33,7 +33,7 @@ const svc = await import("../src/lib/skills/service");
 const up = await import("../src/lib/skills/uploads");
 const { syncInstalls } = await import("../src/lib/skills/sync");
 const gc = await import("../src/lib/skills/gc");
-const { lastHousekeeping, runHousekeeping } = await import("../src/lib/files");
+const { housekeepingFault, lastHousekeeping, runHousekeeping } = await import("../src/lib/files");
 const cron = await import("../src/app/api/cron/housekeeping/route");
 
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
@@ -271,41 +271,48 @@ test("the scheduler's route answers 500 when the skills half did not finish, 200
   assert.equal((await cron.POST(new Request("http://localhost/api/cron/housekeeping", { method: "POST" }))).status, 401);
 });
 
-test("a part that fails is said, the others go on, and the time of the last whole run stays (#card1921)", async (t) => {
+test("a part that fails is said with the time it last worked, and the others go on (#card1921)", async (t) => {
   const docs = await getDocStore(), { RowStore } = await import("../src/lib/store/rowStore");
   t.mock.method(console, "error", () => {});
-  const call = async () => {
-    await new Promise((r) => setTimeout(r, 3));      // no two runs in one millisecond
+  let away: string[] = [];       // what does not answer tonight
+  const query = docs.query.bind(docs), list = RowStore.prototype.listTrash;
+  docs.query = (async (coll: string, q: Parameters<typeof query>[1]) => { if (coll === ATTACHMENTS && away.includes("attachments")) throw new Error("no index"); return query(coll, q); }) as typeof docs.query;
+  t.mock.method(RowStore.prototype, "listTrash", function (this: InstanceType<typeof RowStore>, ...a: Parameters<typeof list>) { return away.includes("bin") ? Promise.reject(new Error(away.includes("silent") ? "" : "the database did not answer")) : list.apply(this, a); });
+  t.after(() => { docs.query = query as typeof docs.query; });
+  const night = async (...failing: string[]) => {
+    away = failing;
+    await new Promise((r) => setTimeout(r, 3));      // no two nights in one millisecond
     const res = await cron.POST(new Request("http://localhost/api/cron/housekeeping", { method: "POST", headers: { authorization: `Bearer ${process.env.PHD_CRON_SECRET}` } }));
-    const said = await res.json();
-    const { ok, ...report } = said;
+    const { ok, ...report } = await res.json();
     assert.deepEqual(await lastHousekeeping(), { id: "housekeeping", ...report }, "the settings keep what the scheduler was told");
-    return { status: res.status, ok, ...report };
+    return { status: res.status, ok, fault: housekeepingFault(report), ...report };
   };
+  const none = { purged: 0, objects: 0 }, away1 = "the database did not answer";
+
   // The Bin cannot be read. Before, the whole run broke off here and left no report.
   await docs.delete(SETTINGS, "housekeeping");
   await push("after-the-bin");
   await deletedAgo("after-the-bin", (SKILL_LIMITS.deletedDays + 3) * DAY);
-  const bin = t.mock.method(RowStore.prototype, "listTrash", async () => { throw new Error("the database did not answer"); });
-  const first = await call();
-  assert.deepEqual([first.status, first.ok, first.bin], [500, false, { purged: 0, objects: 0, error: "the database did not answer" }]);
+  const first = await night("bin");
+  assert.deepEqual([first.status, first.ok, first.bin], [500, false, { ...none, error: away1, since: first.at }], "nothing ever worked: the counting starts with the first run");
   assert.deepEqual(counts(first.skills), { uploads: 0, purged: 1 }, "the part after it had its turn");
-  assert.equal(first.wholeAt, first.at, "nothing ever worked: the counting starts with the first run");
-  assert.equal((await call()).wholeAt, first.at);
-  bin.mock.restore();
-  const good = await call();
-  assert.deepEqual([good.status, good.ok, good.bin, good.wholeAt], [200, true, { purged: 0, objects: 0 }, good.at]);
-  // The attachments, by a fault that is not "could not be read in full".
-  const query = docs.query.bind(docs);
-  docs.query = (async (coll: string, q: Parameters<typeof query>[1]) => { if (coll === ATTACHMENTS) throw new Error("no index"); return query(coll, q); }) as typeof docs.query;
-  let bad;
-  try { bad = await call(); } finally { docs.query = query as typeof docs.query; }
-  assert.deepEqual([bad.status, bad.attachments, bad.bin, bad.wholeAt], [500, { deleted: 0, bytes: 0, error: "no index" }, { purged: 0, objects: 0 }, good.at]);
-  // A report from before the page asked: its own time counts.
-  await docs.set(SETTINGS, "housekeeping", { attachments: { deleted: 0, bytes: 0 }, bin: { purged: 0, objects: 0 }, at: "2026-12-20T03:17:00.000Z" });
-  const again = t.mock.method(RowStore.prototype, "listTrash", async () => { throw new Error("the database did not answer"); });
-  assert.equal((await call()).wholeAt, "2026-12-20T03:17:00.000Z");
-  again.mock.restore();
+  assert.equal((await night("bin")).bin.since, first.at);
+  const good = await night();
+  assert.deepEqual([good.status, good.ok, good.bin, good.fault], [200, true, none, null]);
+
+  // Two parts that fail for one night each: neither has failed for two nights.
+  const one = await night("attachments");
+  assert.deepEqual([one.status, one.attachments, one.bin], [500, { deleted: 0, bytes: 0, error: "no index", since: good.at }, none]);
+  const two = await night("bin");
+  assert.deepEqual([two.attachments, two.fault], [{ deleted: 0, bytes: 0 }, { error: away1, since: one.at }]);
+  // Both fail: the one that has not worked for longest is named.
+  const three = await night("bin", "attachments");
+  assert.deepEqual([three.attachments.since, three.fault], [two.at, { error: away1, since: one.at }]);
+
+  // An error without a text is a fault too, and a report from before a part knew its time counts from its own.
+  await docs.set(SETTINGS, "housekeeping", { attachments: { deleted: 0, bytes: 0 }, bin: none, skills: { uploads: 0, purged: 0, error: "no" }, at: "2026-12-20T03:17:00.000Z" });
+  const silent = await night("bin", "silent");
+  assert.deepEqual([silent.status, silent.fault], [500, { error: "Error", since: "2026-12-20T03:17:00.000Z" }]);
 });
 
 test("a library larger than one page is walked to its end", async () => {

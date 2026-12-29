@@ -44,9 +44,9 @@ delete process.env.PHD_AUTH;
 delete process.env.PHD_CRON_SECRET;
 
 const { firestoreIndexes, describeIndex } = await import("../src/lib/store/firestore/indexes");
-const { TTL_COLLECTIONS, FLAT_COLLECTIONS } = await import("../src/lib/store/collections");
+const { TTL_COLLECTIONS, FLAT_COLLECTIONS, SETTINGS } = await import("../src/lib/store/collections");
 const { BUCKET_LAYOUT } = await import("../src/lib/store/bucketLayout");
-const { resetStores } = await import("../src/lib/store");
+const { getDocStore, resetStores } = await import("../src/lib/store");
 const { cloudStatus, signingCheck } = await import("../src/lib/cloudStatus");
 const { POST: cronSetup } = await import("../src/app/api/cron/setup/route");
 
@@ -165,6 +165,26 @@ test("the deploy's last call is closed without the scheduler secret, and answers
     assert.ok(body.checks.length >= 2);
     assert.doesNotMatch(JSON.stringify(body), /cron-secret-for-test/);
   } finally { delete process.env.PHD_CRON_SECRET; }
+});
+
+test("only the script's own call notes that the daily clean-up was set up, and a note that cannot be written spoils nothing (#card1921)", async (t) => {
+  process.env.PHD_CRON_SECRET = "cron-secret-for-test";
+  t.after(() => { delete process.env.PHD_CRON_SECRET; });
+  const docs = await getDocStore(), noted = () => docs.get<{ at: string }>(SETTINGS, "housekeeping-scheduled");
+  const call = async (query: string, auth = "Bearer cron-secret-for-test") => (await cronSetup(new Request(`http://127.0.0.1/api/cron/setup${query}`, { method: "POST", headers: { authorization: auth } }))).status;
+  await docs.delete(SETTINGS, "housekeeping-scheduled");
+  assert.equal(await call(""), 200);
+  assert.equal(await call("?scheduled=0"), 200);
+  assert.equal(await call("?scheduled=1", "Bearer wrong"), 401);
+  assert.equal(await noted(), null);
+  const set = docs.set.bind(docs);
+  docs.set = (async (coll: string, id: string, data: Record<string, unknown>) => { if (id === "housekeeping-scheduled") throw new Error("the database did not answer"); return set(coll, id, data); }) as typeof docs.set;
+  assert.equal(await call("?scheduled=1"), 200, "the check says what is wrong with the database, not this");
+  assert.equal(await noted(), null);
+  docs.set = set as typeof docs.set;
+  const before = new Date().toISOString();
+  assert.equal(await call("?scheduled=1"), 200);
+  assert.ok((await noted())!.at >= before);
 });
 
 // ── big skill files: can the app sign an upload address? ────────────────────────────────────

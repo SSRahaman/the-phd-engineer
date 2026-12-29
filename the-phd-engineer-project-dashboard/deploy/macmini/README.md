@@ -694,6 +694,11 @@ sudo /opt/phd/bin/phdctl check
 # later, when you are sure:  sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -c "DROP SCHEMA $OLD CASCADE"
 ```
 
+**After either of them: is something in the Bin that you want back?** Take it out before 4:23 at night. The daily
+clean-up then deletes for good what has been in the Bin longer than you chose, counted from the day it was deleted.
+A copy also brings the time of its own last clean-up along. After a copy that is a few days old, **Settings → Cloud**
+says until the next morning that the daily clean-up has stopped. Nothing is wrong.
+
 (Checked on Linux with PostgreSQL 16 on 19 Dec 2026: a dump, a row and a table added after it, the
 rename, the restore — the rows of the dump came back, the later row and table did not, the schema
 number and all 28 tables were there. `pg_restore --clean` alone is not used: it cannot drop a schema

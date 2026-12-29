@@ -524,8 +524,9 @@ The same kit runs on a Compute Engine VM, an EC2 instance and a Utho cloud serve
    It clears old unused pasted files, expired bin entries and unfinished skill uploads, as the
    Cloud Scheduler job does on Cloud Run. **Settings → Cloud** says under **Daily clean-up** when it
    last ran, and warns when two nights passed without it. To start it by hand, open a shell of root
-   (`sudo -i`) and run the line from the first dot on: it is silent when it works, and says what is
-   wrong when it does not.
+   (`sudo -i`) and run the line from the first dot on. It is silent when it works. Error 401 means
+   that the secret is not the dashboard's `PHD_CRON_SECRET`. Error 500 means that a part of the
+   clean-up failed: **Settings → Cloud** says which.
 
 10. **Updating:**
 
@@ -554,8 +555,8 @@ Three things to know:
 |---|---|---|
 | The app is up and reaches its database | open `https://YOUR_ADDRESS/api/health` | `"ok": true` |
 | Database, bucket, folders, indexes, signing | **Settings → Cloud**, or `POST /api/cron/setup` with the cron secret | every line fine. With a Google bucket on a server outside Google Cloud, **Big files** may say that files pass through the app in parts. That is normal there |
-| The daily clean-up is allowed in | `POST /api/cron/housekeeping` with the cron secret | 200. A 401 means the secret differs from `PHD_CRON_SECRET` |
-| The daily clean-up is started every day | two days later: **Settings → Cloud**, **Daily clean-up** | it says when it last ran |
+| The daily clean-up is allowed in | `POST /api/cron/housekeeping` with the cron secret | 200. A 401 means the secret differs from `PHD_CRON_SECRET`, a 500 that a part of it failed |
+| The daily clean-up is started every day | two days later: **Settings → Cloud**, **Daily clean-up** | the last run was at the time of your timetable, for example "7 hours ago". "Yesterday", "2 days ago" or "It has stopped" means that nothing starts it |
 
 Every setting the app reads is in [`docs/cloud-contract.md`](../docs/cloud-contract.md).
 

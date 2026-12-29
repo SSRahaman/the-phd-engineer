@@ -129,8 +129,9 @@ export interface Sql {
  * a secret (PHD_DATABASE_URL); the system error's code says enough.
  */
 export function reachable(err: unknown): unknown {
-  const code = (err as { code?: unknown } | null)?.code;
-  if (typeof code === "string" && /^E[A-Z0-9]+$/.test(code) && (err as { syscall?: unknown }).syscall !== undefined) {
+  // A name with two addresses ("localhost" is 127.0.0.1 and ::1) fails with one error that holds both, and its own text is empty.
+  const first = err instanceof AggregateError ? err.errors[0] : err, code = (first as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && /^E[A-Z0-9]+$/.test(code) && (first as { syscall?: unknown }).syscall !== undefined) {
     return new Error(`the PostgreSQL server did not answer (${code}). Check that it is running and that PHD_DATABASE_URL points at it.`);
   }
   return err;

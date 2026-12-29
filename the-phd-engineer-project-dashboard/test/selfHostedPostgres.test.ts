@@ -99,6 +99,17 @@ test("the durability check: ok with fsync_writethrough, a warning that names the
   assert.equal(unreadable.state, "warn", "a failure to read is a warning, never a failure of the deployment");
 });
 
+test("a server that does not answer is said in words, also when its name has two addresses (#card1921)", async () => {
+  const { openPg, reachable } = await import("../src/lib/store/postgres/pool");
+  const said = /^the PostgreSQL server did not answer \(ECONNREFUSED\)\. Check that it is running/;
+  // "localhost" is 127.0.0.1 and ::1 on most computers: Node then fails with one error that holds both, and its own text is empty.
+  for (const host of ["127.0.0.1", "localhost"]) await assert.rejects(openPg(`postgresql://phd@${host}:1/phd?connect_timeout=3`, "phd"), { message: said }, host);
+  const refused = Object.assign(new Error("connect ECONNREFUSED ::1:5432"), { code: "ECONNREFUSED", syscall: "connect" });
+  assert.match((reachable(new AggregateError([refused, refused])) as Error).message, said);
+  const other = new AggregateError([]);
+  assert.equal(reachable(other), other, "what is no failure to connect stays as it is");
+});
+
 test("the self-check when the server cannot be reached: a failure with the PostgreSQL fix, never the Google script, never the address", async () => {
   const secret = `pw-${Date.now().toString(36)}-unused`; // made here; no server has it
   await withEnv({ PHD_MODE: "local", PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: `postgresql://phd:${secret}@127.0.0.1:1/phd?connect_timeout=3`, PHD_DATA_DIR: tmp("down") }, async () => {

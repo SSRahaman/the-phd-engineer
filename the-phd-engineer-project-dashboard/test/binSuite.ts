@@ -354,7 +354,7 @@ test("a file that stays although the store reports no error is found, and the ne
   const night = await cleanBin(0);
   held.mock.restore();
   quiet.mock.restore();
-  assert.equal(night.error, "Files of something that was deleted for good are still in the file storage.", "a night that cannot either says so (#card1921)");
+  assert.equal(night.error, "Something of a project or a file that was deleted for good is still there.", "a night that cannot either says so (#card1921)");
   assert.deepEqual([...(await heldBy([id])).keys()].sort(), ["prompt-templates/", "settings"], "a note says that this purge is not finished");
   assert.equal((await cleanBin(0)).error, undefined);
   assert.deepEqual([...(await heldBy([id])).keys()], []);

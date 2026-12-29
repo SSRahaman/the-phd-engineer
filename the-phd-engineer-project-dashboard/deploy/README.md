@@ -16,7 +16,7 @@ It asks which project and region, shows what it will create, and then:
 | 4 | Service account | `phd-engineer@<project>` — read/write in that one Firestore database (an IAM condition on its name), object access to that one bucket, and read access to its own secrets. The script grants it nothing else |
 | 5 | Secrets | the encryption secret, a one-time setup code, the scheduler's secret — in Secret Manager |
 | 6 | Cloud Run | builds this folder with the `Dockerfile` and deploys it, wired to 2–5 |
-| 7 | Cloud Scheduler | a daily call to the clean-up (old unused pasted files, expired bin entries). The script starts it once right away, and **Settings → Cloud** says when it last ran |
+| 7 | Cloud Scheduler | a call to the clean-up every day at 03:17 UTC (old unused pasted files, expired bin entries). **Settings → Cloud** says when it last ran. The script itself never starts it: what it removes is gone for good, so you can look first whether everything is there |
 
 Its last step calls the running service, which creates its folders in the bucket and proves it
 can reach its database and its bucket. The script stops with the reason if it cannot.
@@ -176,6 +176,20 @@ the providers that will be on. To remove them:
 
 A deploy made with an earlier version of the script gave the service account Firestore access on
 the whole project. Running this version replaces that with access to the dashboard's database only.
+
+## The daily clean-up without Cloud Scheduler
+
+Some regions of Cloud Run have no Cloud Scheduler. The script then puts the job in a region nearby and says so.
+The job only calls your address, so nothing else changes.
+
+If the script says **Could not make the job**, for example because an organization policy forbids it, the clean-up
+runs only on days when someone opens **Files**. A computer that is always on can start it instead, once a day:
+
+```bash
+curl -fsS -X POST -H "Authorization: Bearer YOUR_CRON_SECRET" https://YOUR_ADDRESS/api/cron/housekeeping
+```
+
+The secret is in Secret Manager under `phd-engineer-cron-secret` (with another `--service`, that name comes first).
 
 ## GitHub through Firebase Authentication
 

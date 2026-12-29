@@ -1,7 +1,7 @@
 import "server-only";
 import { getDocStore, getObjectStore, getStore } from "./store";
 import { CLAUDE_SESSIONS, PROMPT_DRAFTS, RATE_LIMITS, SETTINGS, claudeParts, claudeTurns } from "./store/collections";
-import type { DocRow, DocStore } from "./store/docs";
+import { compareStrings, type DocRow, type DocStore } from "./store/docs";
 import type { Row } from "./store/rows";
 import { subscribe } from "./live";
 import {
@@ -641,21 +641,25 @@ export async function cleanAttachments(opts: { projectId?: string | null; olderT
 /* ── housekeeping ─────────────────────────────────────────────────────────────────────── */
 
 /**
- * What one run did. An `error` in a part says why it did not get through; the next run tries again.
- * `attachments.error` is also the answer when nothing was deleted because the workspace could not be read in full.
+ * Why a part of a run did not get through. The next run tries again. What the part removed before it broke off may be missing in its numbers.
+ * `since`: the last run in which it worked, or the first run when it never did. Absent on a report saved before #card1921.
  */
+interface PartFault { error?: string; since?: string }
+
+/** What one run did. `attachments.error` is also the answer when nothing was deleted because the workspace could not be read in full. */
 export interface HousekeepingReport {
-  attachments: { deleted: number; bytes: number; error?: string };
-  bin: { purged: number; objects: number; error?: string };
+  attachments: { deleted: number; bytes: number } & PartFault;
+  bin: { purged: number; objects: number } & PartFault;
   /** The skills library's half (lib/skills/gc.ts). Absent on a report saved before it existed. */
-  skills?: SkillsSweepReport;
+  skills?: SkillsSweepReport & PartFault;
   at: string;
-  /** The last run in which every part worked. Until there is one: the first run. Absent on a report saved before #card1921. */
-  wholeAt?: string;
 }
 
-/** Why a run did not get through, or null when every part of it worked. */
-export const housekeepingFault = (r: HousekeepingReport): string | null => r.attachments?.error ?? r.bin?.error ?? r.skills?.error ?? null;
+/** The part that has not worked for longest, or null when every part of the run worked. */
+export function housekeepingFault(r: HousekeepingReport): { error: string; since: string } | null {
+  const faults = [r.attachments, r.bin, r.skills].flatMap((p) => (p?.error ? [{ error: p.error, since: p.since ?? r.at }] : []));
+  return faults.sort((a, b) => compareStrings(a.since, b.since))[0] ?? null;
+}
 
 /** What the last run wrote down. Null before the first one. */
 export const lastHousekeeping = async (): Promise<HousekeepingReport | null> => (await getDocStore()).get<HousekeepingReport>(SETTINGS, "housekeeping");
@@ -672,7 +676,8 @@ export async function runHousekeeping(): Promise<HousekeepingReport> {
   const part = async <T extends object>(nothing: T, run: () => Promise<T>): Promise<T & { error?: string }> => {
     try { return await run(); }
     catch (e) {
-      const error = e instanceof Error ? e.message : String(e);
+      // Never an empty text: that would count as a part that worked.
+      const error = (e as Error | null)?.message || String(e);
       console.error("[housekeeping]", error);
       return { ...nothing, error };
     }
@@ -685,9 +690,14 @@ export async function runHousekeeping(): Promise<HousekeepingReport> {
   // The skills library: upload sessions nobody finished, and skills deleted longer ago than they can be restored.
   // `sweepSkills` never throws — a failure is in its `error`, and the halves above have already run.
   const skills = await sweepSkills();
-  const at = new Date().toISOString(), run = { attachments, bin, skills, at };
-  const last = housekeepingFault(run) ? await lastHousekeeping().catch(() => null) : null;
-  const report: HousekeepingReport = { ...run, wholeAt: last?.wholeAt ?? last?.at ?? at };
+  const report: HousekeepingReport = { attachments, bin, skills, at: new Date().toISOString() };
+  if (housekeepingFault(report)) {
+    // Each part on its own: two parts that fail for one night each are no part that has not worked for two nights.
+    const last = await lastHousekeeping().catch(() => null);
+    for (const p of ["attachments", "bin", "skills"] as const) {
+      if (report[p]?.error) report[p].since = (last?.[p]?.error ? last[p].since : undefined) ?? last?.at ?? report.at;
+    }
+  }
   await (await getDocStore()).set(SETTINGS, "housekeeping", { ...report }).catch(() => {});
   return report;
 }
