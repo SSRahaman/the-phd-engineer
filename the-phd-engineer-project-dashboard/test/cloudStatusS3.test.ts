@@ -207,8 +207,8 @@ test("a storage that never answers a stranger holds the page up once, not once f
       assert.equal(line.state, "warn", how); assert.match(line.detail, /what the bucket allows: no answer in time\.$/);
     }
   } finally { fake.beforeStranger = null; }
-  // The limit that production uses leaves the page time for its other lines.
-  assert.equal((new S3ObjectStore({ bucket: BUCKET, region: fake.region, endpoint: fake.endpoint }) as unknown as { strangerMs: number }).strangerMs, 15_000);
+  // The limit that production uses leaves time for the calls with the key around it, also on a slow storage (cloudSlow.test.ts).
+  assert.equal((new S3ObjectStore({ bucket: BUCKET, region: fake.region, endpoint: fake.endpoint }) as unknown as { strangerMs: number }).strangerMs, 5_000);
 });
 
 /*

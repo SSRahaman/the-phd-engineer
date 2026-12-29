@@ -185,7 +185,7 @@ export interface S3ObjectStoreOptions extends S3Place {
   pollMs?: number;
   /** Requests tried again after an outage answer or a dropped connection (0 = never). */
   retries?: number;
-  /** How long the questions of `publicAccess` may take, all of them together. */
+  /** How long the questions of a stranger in `publicAccess` may take. All three are asked at once. */
   strangerMs?: number;
 }
 
@@ -239,7 +239,7 @@ export class S3ObjectStore implements ObjectStore {
     this.markerStaleMs = opts.markerStaleMs ?? 120_000;
     this.pollMs = opts.pollMs ?? 250;
     this.retries = opts.retries ?? 2;
-    this.strangerMs = opts.strangerMs ?? 15_000;
+    this.strangerMs = opts.strangerMs ?? 5_000;
     if (this.partBytes < this.minPartBytes) throw new Error("an upload part cannot be smaller than the smallest part the service accepts");
   }
 
@@ -1036,9 +1036,10 @@ export class S3ObjectStore implements ObjectStore {
     was found open and one of the three questions got no real answer, this throws. A public bucket that
     was busy at that moment read as private, and a deploy went on (#card1920). What WAS found open is
     reported all the same.
-    >>> WHY one time limit for the three together: each of them is tried three times. A storage that
-    drops what comes without a key held this up for 92 seconds, and Settings → Cloud waits 30 for all
-    of its lines, so it showed none.
+    >>> WHY the three are asked at once, with one short time limit: each of them is tried three times. A
+    storage that drops what comes without a key held this up for 92 seconds, and Settings → Cloud waits 30
+    for all of its lines, so it showed none. One after the other, a single question without an answer took
+    the time of the other two. An open bucket on a slow storage then read as "could not check" (#card2011).
     >>> RESTRICTION: the write is one byte under the caller's own probe name, and it is deleted
     with the key the moment it got through — a stranger's write that worked must not stay. A
     delete that fails does not hide the finding: one stray byte is the lesser harm. A look at it
@@ -1057,12 +1058,14 @@ export class S3ObjectStore implements ObjectStore {
       const text = await res.text().catch((e: unknown) => { if (res.status === 200) throw this.unreachable(action, e); return ""; });
       return { status: res.status, text: text.slice(0, 2048) };
     })());
-    const got = await stranger({ method: "GET", name: this.name(key) });
-    const read = got?.status === 200 && mine !== null && got.text === mine.slice(0, 2048);
-    const listing = await stranger({ method: "GET", query: [["list-type", "2"], ["max-keys", "1"]] });
-    const list = listing?.status === 200 && listing.text.includes("<ListBucketResult");
     const probe = `${key}.anonymous`;
-    const put = await stranger({ method: "PUT", name: this.name(probe), headers: { "content-type": "text/plain" }, body: Buffer.from("x") });
+    const [got, listing, put] = await Promise.all([
+      stranger({ method: "GET", name: this.name(key) }),
+      stranger({ method: "GET", query: [["list-type", "2"], ["max-keys", "1"]] }),
+      stranger({ method: "PUT", name: this.name(probe), headers: { "content-type": "text/plain" }, body: Buffer.from("x") }),
+    ]);
+    const read = got?.status === 200 && mine !== null && got.text === mine.slice(0, 2048);
+    const list = listing?.status === 200 && listing.text.includes("<ListBucketResult");
     // Looked for after an outage answer as well: the byte may have been stored all the same.
     const stored = async () => this.stat(probe).catch(async () => (await this.list(probe, 1)).length > 0);
     const write = (!put || [200, 201, 204].includes(put.status)) && Boolean(await answered(stored()));

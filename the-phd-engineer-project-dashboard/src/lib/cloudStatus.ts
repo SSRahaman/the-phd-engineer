@@ -16,11 +16,12 @@ import { missingFirestoreIndexes } from "./store/firestore/docs";
 import { listSessions } from "./claude/sessions";
 import { listSessions as listSignInSessions } from "./auth/sessions";
 import { isClaimed, listUsers } from "./auth/users";
+import { firebaseKeepsPasswords } from "./auth/firebase";
 import { firebaseCheck, identityCheck, signInCheck } from "./auth/signInCheck";
 import { clientAddress, clientIpHeaderSetting, CLIENT_IP_HEADERS, isLoopback } from "./auth/clientAddress";
 import { hostnameOf } from "./auth/policy";
 import { housekeepingFault, lastHousekeeping } from "./files";
-import { faultLine, fmtRelative, plural } from "./fmt";
+import { faultLine, fmtRelative, listed, plural } from "./fmt";
 
 /**
  * "Is this deployment wired up?" — answered by DOING each thing, not by reading configuration.
@@ -80,12 +81,22 @@ export interface CloudStatus {
 
 /**
  * How long one question may take.
- * >>> WHY, beside the limits of the stores: the page waits 30 seconds for all of its lines (LIMIT_MS in components/board/api.ts). A
- * storage that takes what is sent and never answers held the first write for nine minutes, so the page showed no line, also not
- * the one that names the storage (#card1920). After a question without an answer the others about the same part are not asked,
- * so a part that is silent costs this once.
+ * >>> WHY, beside the limits of the stores: a storage that takes what is sent and never answers held the first write for nine
+ * minutes, so the page showed no line, also not the one that names the storage (#card1920). After a question without an answer the
+ * others about the same part are not asked, so a part that is silent costs this once.
  */
 const LINE_MS = 15_000;
+
+/**
+ * How long all questions of a check for the page may take together.
+ * >>> RULE: some seconds less than `LIMIT_MS` of components/board/api.ts, or the page shows no line at all. A limit for each question does
+ * not see to that: a database that took 2.4 seconds for each call, with nothing broken, needed 31 for the whole list (#card2011). The
+ * seconds between are for the way there and back, and for the sign-in of the request, which reads the database twice before the check begins.
+ * >>> A check with repair has no such end. Whoever starts one waits for longer: LONG_MS there, the deploy script, `phdctl check`.
+ */
+export const CHECK_MS = 22_000;
+/** With less than this left no question is put: a part that is well may take as long. */
+const LEAST_MS = 1_000;
 
 interface Timed<T> { ms: number; value?: T; error?: string; /** There was no answer in time. */ late?: true }
 const timed = async <T>(fn: () => Promise<T>, limit = LINE_MS): Promise<Timed<T>> => {
@@ -97,6 +108,11 @@ const timed = async <T>(fn: () => Promise<T>, limit = LINE_MS): Promise<Timed<T>
   catch (e) { return { ms: Date.now() - t0, error: faultLine(e), late }; }
   finally { clearTimeout(clock); }
 };
+
+/** Puts a question for the line with this label. Null: the time of the whole check was over before the answer came, so nobody knows. */
+type Ask = <T>(label: string, fn: () => Promise<T>, limit?: number) => Promise<Timed<T> | null>;
+/** For a question that is put by itself. */
+const alone: Ask = (_label, fn, limit) => timed(fn, limit);
 
 /**
  * Can a big skill file go straight to the bucket? Answered by signing one address, the way an
@@ -125,12 +141,14 @@ const timed = async <T>(fn: () => Promise<T>, limit = LINE_MS): Promise<Timed<T>
 export async function signingCheck(
   objects: Pick<ObjectStore, "backend" | "signedPutUrl">,
   emulator = Boolean(process.env.STORAGE_EMULATOR_HOST),
+  ask: Ask = alone,
 ): Promise<CloudCheck | null> {
   const s3 = objects.backend === "s3", id = "signing", label = "Big files";
   if (objects.backend === "fs" || (!s3 && emulator)) return null;
   const deployed = !s3 && Boolean(process.env.K_SERVICE);
-  const signed = await timed(async () =>
+  const signed = await ask(label, async () =>
     (await objects.signedPutUrl(`${SIGNED_PUT_PREFIX}selfcheck/probe`, { size: 1, contentType: "application/octet-stream", expiresSec: 60 })) !== null);
+  if (!signed) return null;
   if (signed.value) {
     return { id, label, state: "ok", detail: deployed
       ? "The app can sign an upload address, so a big skill file goes straight to the bucket instead of through the app."
@@ -160,15 +178,17 @@ export async function signingCheck(
  * >>> "Could not tell" is a warning that says so. It is never shown as "private". The sentence promises only what was asked:
  * the file lies at the top of the bucket, so a rule that opens one folder is not seen.
  */
-export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" | "publicAccess">, bucket: string): Promise<CloudCheck | null> {
+export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" | "publicAccess">, bucket: string, ask: Ask = alone): Promise<CloudCheck | null> {
   const label = "File privacy";
   // At the root, like the other probe, and named apart from it: the two must not meet.
   const key = `.selfcheck-open-${crypto.randomUUID().slice(0, 8)}`;
-  const asked = await timed(async () => {
+  const asked = await ask(label, async () => {
     await objects.put(key, "ok", "text/plain");
     try { return await objects.publicAccess(key); } finally { await objects.delete(key).catch(() => {}); }
-    // A stranger's questions have a limit of their own (`strangerMs`). What they found open by then has to come through.
+    // 5 seconds more than usual, for the questions of a stranger (`strangerMs`): what they found open has to come through, also when
+    // one of them gets no answer.
   }, LINE_MS + 5_000);
+  if (!asked) return null;
   if (asked.error) {
     return { id: "privacy", label, state: "warn", detail: `Could not check whether the bucket ${bucket} is private: ${asked.error}`, fix: "Check in the storage provider's panel that the bucket's access is Private, then open this page again." };
   }
@@ -190,9 +210,10 @@ export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" |
  * the real flush (F_FULLFSYNC). deploy/macmini/setup.sh sets it; this notices when it is not.
  * A warning, not a failure: the app works, only a power cut can cost the last commits.
  */
-export async function pgDurableCheck(read: () => Promise<{ walSyncMethod: string }> = postgresFacts): Promise<CloudCheck> {
+export async function pgDurableCheck(read: () => Promise<{ walSyncMethod: string }> = postgresFacts, ask: Ask = alone): Promise<CloudCheck | null> {
   const label = "Database durability";
-  const facts = await timed(read);
+  const facts = await ask(label, read);
+  if (!facts) return null;
   if (facts.error) return { id: "db-durable", label, state: "warn", detail: `Could not read the server's settings: ${facts.error}`, fix: ASK_AGAIN };
   const method = facts.value?.walSyncMethod ?? "unknown";
   return method === "fsync_writethrough"
@@ -208,6 +229,7 @@ export async function pgDurableCheck(read: () => Promise<{ walSyncMethod: string
 const BACKUP_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
 /** After this long without a new copy the nightly backup has missed a night and a half. */
 export const BACKUP_STALE_MS = 36 * 3600_000;
+const BACKUP_FOLDER_FIX = "Check that PHD_BACKUP_DIR names a folder the dashboard's user can read.";
 /** The Mac kit brings the job and its commands. Elsewhere the owner made a job of their own (docs/cloud-contract.md). */
 const backupFix = () => process.env.PHD_PLATFORM?.trim() === "macmini"
   ? "Read the backup log (sudo /opt/phd/bin/phdctl logs backup) and make one now (sudo /opt/phd/bin/phdctl backup-now)."
@@ -242,7 +264,7 @@ async function copiesCheck(dir: string, now: number, label: string): Promise<Clo
   try {
     names = (await fs.readdir(dir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
   } catch (e) {
-    return { id: "backup", label, state: "warn", detail: `Could not read the backup folder: ${(e as NodeJS.ErrnoException).code ?? "error"}.`, fix: "Check that PHD_BACKUP_DIR names a folder the dashboard's user can read." };
+    return { id: "backup", label, state: "warn", detail: `Could not read the backup folder: ${(e as NodeJS.ErrnoException).code ?? "error"}.`, fix: BACKUP_FOLDER_FIX };
   }
   const copies = names.map((n) => BACKUP_NAME.exec(n)).filter((m): m is RegExpExecArray => Boolean(m));
   const times = copies.map((m) => Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])).filter((t) => Number.isFinite(t));
@@ -383,6 +405,35 @@ export function clientIpCheck(req: Request): CloudCheck {
   return { id: "client-ip", label, state: "ok", detail: ip ? `This request counted as ${ip} (${from}).` : `This request carried no address (${from}).` };
 }
 
+/**
+ * What the file storage is asked, for the lines about it.
+ * >>> WHY all that follows the first question is asked at once: a list that never comes held up the question whether everybody on the
+ * internet can read the files, and nothing else on the page would say so (#card2011).
+ */
+async function askStorage(objects: ObjectStore, bucket: string, ask: Ask, repair = false) {
+  // At the root, outside every folder in BUCKET_LAYOUT: a probe left behind by a crash must not
+  // show up as a stray file in a feature's folder (the Files view lists `rich/`, for one).
+  // >>> WHY no two checks share a name, here and in `privacyCheck`: when the page opens in two windows, both ask at the same moment. Named
+  // by the time, one deleted the file that the other was about to read: "did not read back", or an open bucket that read as private.
+  // The name is short, because a storage that refuses repeats it in its sentence.
+  const probeKey = `.selfcheck-${crypto.randomUUID().slice(0, 8)}`;
+  const obj = await timed(async () => {
+    await objects.put(probeKey, "ok", "text/plain");
+    const back = (await objects.get(probeKey))?.toString("utf8");
+    await objects.delete(probeKey);
+    return back === "ok";
+  });
+  if (obj.error) return { obj };
+  const [layout, signing, privacy] = await Promise.all([
+    // Making the folders is work, and whoever asks for it waits for longer (LONG_MS, the deploy script).
+    objects.backend === "fs" ? null : ask("Bucket folders", async () => repair ? ensureBucketLayout(objects) : { created: [], present: await foldersThere(objects) }, repair ? 4 * LINE_MS : LINE_MS),
+    signingCheck(objects, undefined, ask),
+    // Only where no setting guarantees it (see privacyCheck): one more small file, asked for with no key.
+    objects.backend === "s3" && obj.value ? privacyCheck(objects, bucket, ask) : null,
+  ]);
+  return { obj, layout, signing, privacy };
+}
+
 /** `scheduled`: a deploy has just set up the daily call of the clean-up (`noteScheduled`). */
 export async function cloudStatus(opts: { repair?: boolean; req?: Request; scheduled?: boolean } = {}): Promise<CloudStatus> {
   const cfg = loadConfig();
@@ -406,13 +457,28 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   const INDEX_FIX = process.env.K_SERVICE ? REDEPLOY : `On a computer with the gcloud command, run ${provision}. It is safe to repeat and creates only what is missing.`;
   const checks: CloudCheck[] = [];
   const add = (c: CloudCheck) => { checks.push(c); };
+  const end = opts.repair ? Infinity : Date.now() + CHECK_MS;
+  const unasked: string[] = [];
+  const ask: Ask = async (label, fn, limit = LINE_MS) => {
+    const left = end - Date.now();
+    const r = left < LEAST_MS ? null : await timed(fn, Math.min(limit, left));
+    // >>> RULE: silence says that a part is broken only after its usual time. Cut short by the end of the check, it can be one that is slow and well.
+    if (r && !(r.late && left < limit)) return r;
+    unasked.push(label);
+    return null;
+  };
+
+  // >>> WHY the storage is asked while the database is: with the server's way out cut, both are silent, and one wait after the other
+  // is as long as the page waits (#card2011). Its lines have their place further down.
+  const objects = getObjectStore();
+  const storage = askStorage(objects, cfg.objects.bucket ?? "", ask, opts.repair);
 
   /* ── database ─────────────────────────────────────────────────────────────────────── */
   const ping = await timed(async () => (await getStore()).ping());
   // >>> RULE: a line that reads the database is asked only while the database answers. Each would wait as long again, and the page would
   // get none of them (#card1920). The first line says what to do.
   let answers = !ping.error;
-  const fromDatabase = async <T>(fn: () => Promise<T>): Promise<Timed<T>> => { const r = await timed(fn); if (r.late) answers = false; return r; };
+  const fromDatabase: Ask = async (label, fn, limit) => { const r = await ask(label, fn, limit); if (r?.late) answers = false; return r; };
   add(ping.error
     ? { id: "db", label: "Database", state: "fail", detail: `Could not reach ${firestore ? "Firestore" : sqlite ? `the SQLite file ${sqliteName}` : postgres ? "PostgreSQL" : "the database"}: ${ping.error}`, fix: firestore ? "Check that the Firestore database exists and the service account has the Cloud Datastore User role. " + REDEPLOY : sqlite ? LOCAL_DISK_FIX : postgres ? PG_FIX : ASK_AGAIN }
     : postgres
@@ -431,16 +497,19 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
     // in two windows, or while a deploy ends) one reads back what the other wrote, and that proves a write as well as its own
     // does. Only the old mark means that nothing was written. It said "Failing" (#card1918).
     const mark = async () => (await (await getDocStore()).get<{ by?: string }>(SETTINGS, "selfcheck"))?.by;
-    const rt = await fromDatabase(async () => {
+    const rt = await fromDatabase("Database write", async () => {
       const before = await mark().catch(() => undefined);
       await (await getDocStore()).set(SETTINGS, "selfcheck", { at: new Date().toISOString(), by: crypto.randomUUID() });
       return (await mark()) !== before;
     });
-    add(rt.error || !rt.value
+    if (rt) add(rt.error || !rt.value
       ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `Could not write a document: ${rt.error}` : "A document was written but did not read back.", fix: sqlite ? LOCAL_DISK_FIX : postgres ? "The database user needs to own the schema, or at least to write to its tables. " + PG_FIX : "The service account needs the Cloud Datastore User role on this project." }
       : { id: "db-write", label: "Database write", state: "ok", detail: `Wrote and read back a document in ${rt.ms} ms.` });
     // On the Mac mini the server runs on this Mac: a commit must reach the disk, not its cache. A database elsewhere has a disk of its own.
-    if (answers && postgres && macmini && !databaseElsewhere()) add(await pgDurableCheck());
+    if (answers && postgres && macmini && !databaseElsewhere()) {
+      const durability = await pgDurableCheck(postgresFacts, fromDatabase);
+      if (durability) add(durability);
+    }
   }
 
   /* ── indexes ──────────────────────────────────────────────────────────────────────── */
@@ -449,23 +518,26 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   let missing: string[] | null = declared.indexes.length ? null : [];
   if (firestore && answers) {
     // Run each query that needs a composite index once; the adapters record the ones Firestore refuses, and those since now count.
+    // All at once: one after the other they took a slow database half of the time that the page waits.
     const began = performance.now();
-    const probe = await fromDatabase(async () => {
+    const probe = await fromDatabase("Indexes", async () => {
       const store = await getStore();
-      await store.listLog("selfcheck-no-such-project", 1);
-      await listSessions({ projectId: "selfcheck", limit: 1 });
-      await listSessions({ deviceId: "selfcheck", limit: 1 });
-      await listSessions({ projectId: "selfcheck", deviceId: "selfcheck", limit: 1 });
-      // Access → Browser sessions: a person's live sign-in sessions, latest expiry first
-      await listSignInSessions("selfcheck", 1);
+      await Promise.all([
+        store.listLog("selfcheck-no-such-project", 1),
+        listSessions({ projectId: "selfcheck", limit: 1 }),
+        listSessions({ deviceId: "selfcheck", limit: 1 }),
+        listSessions({ projectId: "selfcheck", deviceId: "selfcheck", limit: 1 }),
+        // Access → Browser sessions: a person's live sign-in sessions, latest expiry first
+        listSignInSessions("selfcheck", 1),
+      ]);
     });
     const refused = [
       ...missingRowIndexes(began).map((m) => `${collectionPrefix()}_${m.table} (${m.fields.join(", ")})`),
       ...missingFirestoreIndexes(began).map((m) => `${m.collectionGroup} (${m.fields.map(([f, d]) => `${f} ${d}`).join(", ")})`),
     ];
     // What was refused before the questions broke off is known. That nothing was refused is known only when all were answered.
-    if (refused.length || !probe.error) missing = refused;
-    add(probe.error
+    if (refused.length || (probe && !probe.error)) missing = refused;
+    if (probe) add(probe.error
       ? { id: "indexes", label: "Indexes", state: "warn", detail: `Could not check the indexes: ${probe.error}`, fix: ASK_AGAIN }
       : refused.length
         ? { id: "indexes", label: "Indexes", state: "warn", detail: `${refused.length} of ${declared.indexes.length} composite indexes are missing or still building. The app works without them, but those lists are slower and read more documents.`, fix: "A new index takes a few minutes to build. If this persists: " + INDEX_FIX }
@@ -473,24 +545,12 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   }
 
   /* ── bucket ───────────────────────────────────────────────────────────────────────── */
-  const objects = getObjectStore();
+  const { obj, layout, signing, privacy } = await storage;
   const gcs = objects.backend === "gcs";
   // Google Cloud Storage or an S3 bucket: anything but the folder on this machine's own disk.
   const bucketed = objects.backend !== "fs";
   const S3_FIX = "Check the bucket's name and region (PHD_S3_BUCKET, PHD_S3_REGION, and PHD_S3_ENDPOINT for a service other than Amazon), and that the access key may read, write, delete and list in it. deploy/CLOUDS.md lists the permissions.";
   const STORAGE_FIX = gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : bucketed ? S3_FIX : LOCAL_DISK_FIX;
-  // At the root, outside every folder in BUCKET_LAYOUT: a probe left behind by a crash must not
-  // show up as a stray file in a feature's folder (the Files view lists `rich/`, for one).
-  // >>> WHY no two checks share a name, here and in `privacyCheck`: when the page opens in two windows, both ask at the same moment. Named
-  // by the time, one deleted the file that the other was about to read: "did not read back", or an open bucket that read as private.
-  // The name is short, because a storage that refuses repeats it in its sentence.
-  const probeKey = `.selfcheck-${crypto.randomUUID().slice(0, 8)}`;
-  const obj = await timed(async () => {
-    await objects.put(probeKey, "ok", "text/plain");
-    const back = (await objects.get(probeKey))?.toString("utf8");
-    await objects.delete(probeKey);
-    return back === "ok";
-  });
   add(obj.error || !obj.value
     ? { id: "bucket", label: "File storage", state: "fail", detail: obj.error ? `Could not write to ${bucketed ? `the bucket ${cfg.objects.bucket ?? ""}` : "the files folder"}: ${obj.error}` : "A file was written but did not read back.", fix: STORAGE_FIX }
     : gcs
@@ -503,32 +563,21 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
         : { id: "bucket", label: "File storage", state: "ok", detail: hosted ? "Files are stored in a folder on this machine's disk (PHD_DISK_DURABLE=1 says the disk outlives the dashboard)." : "Files are stored in a folder on this machine." });
 
   let folders: CloudStatus["bucket"]["folders"] = BUCKET_LAYOUT.map((f) => ({ ...f, present: bucketed ? null : true }));
-  if (bucketed && !obj.error) {
-    // Making the folders is work, and whoever asks for it waits for longer (LONG_MS, the deploy script).
-    const layout = await timed(async () => opts.repair ? ensureBucketLayout(objects) : { created: [], present: await foldersThere(objects) }, opts.repair ? 4 * LINE_MS : LINE_MS);
-    if (layout.value) {
-      const { created, present } = layout.value, there = new Set([...present, ...created]);
-      folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: there.has(f.prefix) }));
-      const all = folders.filter((f) => f.present || !f.emptied).length;
-      // >>> RULE: a folder that is not there yet is no warning. It comes with its first file, so nobody has anything to do (#card1917).
-      add({
-        id: "folders", label: "Bucket folders", state: "ok",
-        detail: there.size < all ? `${there.size} of ${all} folders are in place. A folder appears by itself with its first file.`
-          : created.length ? `Created ${plural(created.length, "folder")}; all ${all} are in place.` : `All ${all} folders are in place.`,
-      });
-    } else {
-      add({ id: "folders", label: "Bucket folders", state: "warn", detail: `Could not check the folders: ${layout.error}`, fix: `${ASK_AGAIN} If this persists: ${STORAGE_FIX}` });
-    }
+  if (layout?.value) {
+    const { created, present } = layout.value, there = new Set([...present, ...created]);
+    folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: there.has(f.prefix) }));
+    const all = folders.filter((f) => f.present || !f.emptied).length;
+    // >>> RULE: a folder that is not there yet is no warning. It comes with its first file, so nobody has anything to do (#card1917).
+    add({
+      id: "folders", label: "Bucket folders", state: "ok",
+      detail: there.size < all ? `${there.size} of ${all} folders are in place. A folder appears by itself with its first file.`
+        : created.length ? `Created ${plural(created.length, "folder")}; all ${all} are in place.` : `All ${all} folders are in place.`,
+    });
+  } else if (layout) {
+    add({ id: "folders", label: "Bucket folders", state: "warn", detail: `Could not check the folders: ${layout.error}`, fix: `${ASK_AGAIN} If this persists: ${STORAGE_FIX}` });
   }
-  if (!obj.error) {
-    const signing = await signingCheck(objects);
-    if (signing) add(signing);
-    // Only where no setting guarantees it (see privacyCheck): one more small file, asked for with no key.
-    if (objects.backend === "s3" && obj.value) {
-      const privacy = await privacyCheck(objects, cfg.objects.bucket ?? "");
-      if (privacy) add(privacy);
-    }
-  }
+  if (signing) add(signing);
+  if (privacy) add(privacy);
 
   /* ── configuration that only matters once other people can reach the app ──────────── */
   if (hosted) {
@@ -548,19 +597,23 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
         : { id: "url", label: "Public address", state: "fail", detail: `People who are not signed in get an error page. The setting PHD_PUBLIC_URL is "${fixed}", which is not the address alone.`, fix: setAddress });
     if (answers) {
       // The deploy's note belongs to this line: when the database does not take it, the line is there all the same.
-      const c = await fromDatabase(async () => { if (opts.scheduled) await noteScheduled().catch(() => {}); return cleanupCheck(); });
-      add(c.value ?? { id: "cron", label: "Daily clean-up", state: "warn", detail: `Could not read when it last ran: ${c.error}`, fix: ASK_AGAIN });
+      const c = await fromDatabase("Daily clean-up", async () => { if (opts.scheduled) await noteScheduled().catch(() => {}); return cleanupCheck(); });
+      if (c) add(c.value ?? { id: "cron", label: "Daily clean-up", state: "warn", detail: `Could not read when it last ran: ${c.error}`, fix: ASK_AGAIN });
     }
     if (opts.req) add(clientIpCheck(opts.req));
   }
   const backupDir = process.env.PHD_BACKUP_DIR?.trim();
-  if (backupDir) add(await backupCheck(backupDir, Date.now(), cfg.objects.backend === "fs"));
+  if (backupDir) {
+    // The folder can be on a disk of the network, which hangs when the other computer is gone.
+    const copies = await ask("Nightly backup", () => backupCheck(backupDir, Date.now(), cfg.objects.backend === "fs"));
+    if (copies) add(copies.value ?? { id: "backup", label: "Nightly backup", state: "warn", detail: `Could not read the backup folder: ${copies.error}`, fix: BACKUP_FOLDER_FIX });
+  }
   const signIn = authRequired(), noWayIn = signIn && identityCheck();
   if (signIn && answers) {
     // >>> "Could not ask" is never "nobody": while the database was away, the owner of a running workspace read that it has none (#card1918).
-    const claimed = (await fromDatabase(isClaimed)).value;
+    const owner = await fromDatabase("Owner", isClaimed), claimed = owner?.value;
     const code = process.env.K_SERVICE ? "the setup code the deploy script printed" : macmini ? "the setup code that this shows on the Mac: sudo /opt/phd/bin/phdctl setup-code" : "the setup code you set as PHD_SETUP_CODE";
-    add(claimed
+    if (owner) add(claimed
       ? { id: "owner", label: "Owner", state: "ok", detail: "The workspace has an owner." }
       : claimed === undefined
         ? { id: "owner", label: "Owner", state: "warn", detail: "Could not read whether the workspace has an owner.", fix: ASK_AGAIN }
@@ -568,15 +621,27 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   }
   if (noWayIn) add(noWayIn);
   else if (signIn && answers) {
-    const ways = await fromDatabase(signInCheck);
-    add(ways.value ?? { id: "providers", label: "Sign-in", state: "warn", detail: `The sign-in settings could not be read: ${ways.error}`, fix: ASK_AGAIN });
+    const ways = await fromDatabase("Sign-in", signInCheck);
+    if (ways) add(ways.value ?? { id: "providers", label: "Sign-in", state: "warn", detail: `The sign-in settings could not be read: ${ways.error}`, fix: ASK_AGAIN });
   }
-  if (signIn && !noWayIn) {
+  if (signIn && !noWayIn && firebaseKeepsPasswords()) {
     // Firebase keeps the passwords (PHD_IDENTITY=firebase): does it answer, and may this address receive Google sign-ins?
     let host: string | null = null;
     try { host = new URL(publicOrigin(opts.req)).hostname; } catch { host = null; }
-    const fb = await firebaseCheck(host).catch((e: unknown) => ({ id: "firebase", label: "Passwords (Firebase)", state: "fail" as const, detail: `The Firebase settings could not be read: ${faultLine(e)}`, fix: ASK_AGAIN }));
-    if (fb) add(fb);
+    const fb = await ask("Passwords (Firebase)", () => firebaseCheck(host));
+    if (fb?.error) add({ id: "firebase", label: "Passwords (Firebase)", state: "fail", detail: `The Firebase settings could not be read: ${fb.error}`, fix: ASK_AGAIN });
+    else if (fb?.value) add(fb.value);
+  }
+
+  // >>> RULE: what the end of the check left out is named. Without this line the list looks complete, with nothing wrong in it
+  // (#card2011). What is not asked because a part is silent is not named: the line of that part says what to do.
+  // The button is on the page for every kind of server, and its check has no end (CHECK_MS).
+  if (unasked.length) {
+    add({
+      id: "unasked", label: "Not checked", state: "warn",
+      detail: `This list is not complete. The answers took so long that there was no time left for ${listed(unasked)}.`,
+      fix: "Start with any other line here that is not Working. If there is none, press Create folders further down. It waits longer for the answers and then shows the whole list. It also makes the folders that the storage does not have yet.",
+    });
   }
 
   return {
