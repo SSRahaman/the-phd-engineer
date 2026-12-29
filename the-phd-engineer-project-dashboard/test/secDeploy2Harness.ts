@@ -39,7 +39,7 @@ const flag = (n) => { const a = rest.find((x) => x.startsWith("--" + n + "=")); 
 const out = (s) => { process.stdout.write(s); process.exit(0); };
 const fail = (s) => { process.stderr.write("ERROR: " + s + "\\n"); process.exit(1); };
 const has = (p) => cmd.startsWith(p);
-if (has("config get-value")) out("");
+if (has("config get-value")) out(rest[2] === "run/region" ? (state.gcloudRegion ?? "") + "\\n" : "");
 if (has("projects describe")) out(state.projectNumber + "\\n");
 if (has("auth print-access-token")) out(state.token + "\\n");
 if (has("firestore databases describe")) {
@@ -75,6 +75,7 @@ if (has("secrets create")) { state.secretData = { ...state.secretData, [rest[2]]
 // The regions of one service, or everything the project runs: the service of this run and the others.
 if (has("run services list")) {
   if (state.listError) fail("(gcloud.run.services.list) " + state.listError);
+  if (state.silentRegions) process.stderr.write("WARNING: The following Cloud Run regions did not respond: " + state.silentRegions.join(", ") + ". List results may be incomplete.\\n");
   const own = state.service ? [{ metadata: { name: "phd-engineer", labels: { "cloud.googleapis.com/location": "us-central1" } }, ...state.service }] : [];
   out(flag("format") === "json" ? JSON.stringify([...own, ...(state.others ?? [])]) : (state.regions ?? []).map((r) => r + "\\n").join(""));
 }
@@ -296,11 +297,14 @@ export type State = {
   jobState?: "ENABLED" | "PAUSED";
   schedulerRegions?: readonly string[];
   schedulerOff?: boolean;
-  // The regions in which the project has a service of this name.
+  // The regions in which the project has a service of this name, and the region that gcloud on this computer is set to.
   regions?: readonly string[];
+  gcloudRegion?: string;
   // What else the project runs, as `gcloud run services list` shows it, and that it cannot be listed: the text after "(gcloud.run.services.list) ".
   others?: readonly unknown[];
   listError?: string;
+  // Regions that did not answer the list. gcloud only warns then, and ends well.
+  silentRegions?: readonly string[];
   // gcloud cannot describe the service: the text after "(gcloud.run.services.describe) ".
   serviceError?: string;
   // The address that Cloud Run says the service has.
@@ -339,7 +343,9 @@ export async function deploy(args: string[], opts: { state?: Partial<State>; rul
     STUB_STATE: path.join(dir, "state.json"), STUB_LOG: path.join(dir, "gcloud.log"), STUB_CURL_LOG: path.join(dir, "curl.log"),
     STUB_PY_LOG: path.join(dir, "python.log"),
     // No real waiting for a just-enabled API: the stand-ins decide how many answers say "off".
-    PHD_TEST_RULES_API: api, PHD_TEST_IDENTITY_API: identityApi, PHD_TEST_WAIT_SECONDS: "0", ...opts.env,
+    PHD_TEST_RULES_API: api, PHD_TEST_IDENTITY_API: identityApi, PHD_TEST_WAIT_SECONDS: "0",
+    // `release` packs the agent with the real npm, which would ask its registry for a newer npm.
+    npm_config_offline: "true", npm_config_update_notifier: "false", ...opts.env,
   };
   const { code, out, err } = await new Promise<{ code: number; out: string; err: string }>((done) => {
     const run = [SCRIPT, "--project", project, "--region", "us-central1", ...args];      // what the test names wins

@@ -347,8 +347,9 @@ The dashboard can use a PostgreSQL on another server instead. The Mac must have 
 
 4. **[Load the backup](#load-a-downloaded-backup)**, when the new database is empty.
 
-To go back to the Mac's own database, store `postgresql://_phd@/phd?host=/opt/phd/run` the same way and restart. It
-holds what it held on the day you left it.
+To go back to the Mac's own database, take the same steps with `postgresql://_phd@/phd?host=/opt/phd/run` as the
+address, the backup among them. The Mac's database holds what it held on the day you left it, but the files do not: the
+daily clean-up deletes files that the database in use does not know.
 
 **From then on the nightly copy holds the files only. Make backups of that database where it runs.**
 The copy is made by a user that may not see the address, so it knows only the Mac's own database. It is told

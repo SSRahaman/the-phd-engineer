@@ -85,6 +85,21 @@ test("the daily clean-up is set up and never started by a deploy, and the page h
   assert.deepEqual(posts(), ["POST /api/cron/setup"]);
 });
 
+test("the whole deploy ends in this order: the service, the job of the clean-up at an address that answers, one self-check (#card1921)", async () => {
+  answer = { status: 200, body: JSON.stringify({ ok: true, checks: [ROW] }) };
+  // A new dashboard, and an update that names a silent address: there the one that Cloud Run reports counts.
+  for (const [at, state] of [[url(), {}], ["http://127.0.0.1:9", { service: {}, reportedUrl: url() }]] as const) {
+    asked = [];
+    const r = await deploy(["--yes", "--url", at], { state: { ...EXISTING, ...state } });
+    assert.equal(r.code, 0, r.err);
+    const order = r.calls.map((c) => c.filter((a) => !a.startsWith("-")).join(" ")).filter((c) => /run deploy |jobs create /.test(c)).map((c) => (c.includes("run deploy") ? "deploy" : "job"));
+    assert.deepEqual(order, ["deploy", "job"]);
+    const [job] = called(r, "scheduler jobs create");
+    assert.equal(job[job.indexOf("--uri") + 1], `${url()}/api/cron/housekeeping`);
+    assert.deepEqual(asked.filter((a) => a.startsWith("POST ")), ["POST /api/cron/setup?scheduled=1"]);
+  }
+});
+
 test("where Cloud Run has no Cloud Scheduler, the job of the clean-up is in a region nearby (#card1921)", async () => {
   answer = { status: 200, body: JSON.stringify({ ok: true, checks: [ROW] }) };
   const at = (c: string[]) => `${c[c.indexOf("jobs") + 1]} ${c[c.indexOf("--location") + 1]}`;

@@ -75,9 +75,12 @@ the new one. The script goes on only if no rules are published, or if every rule
 `allow …: if false`. Otherwise it stops before writing or creating anything, shows the rule, and
 offers ways forward:
 
-- **A separate database for the dashboard**: run again with `--database phd-engineer`. The script
+- **A separate database for a new dashboard**: run again with `--database phd-engineer`. The script
   checks that database's rules in the same way. Only the `(default)` database is covered by
   Firestore's free daily quota, so a named one is billed from its first read.
+- **Closed rules for a dashboard that runs already**: its data is in this database, so another one is
+  no way out. Publish rules that let nobody in (`allow read, write: if false;`) in the Firebase console,
+  under **Firestore Database**, **Rules**, and run again.
 - **Keep the database**: once you have checked that none of your rules match collections that
   start with `phd_` (a rule on `/{document=**}` does), run again with `--accept-existing-rules`.
 - **Rules left from a deleted database** (the stop message says so, and prints this command with
@@ -109,7 +112,8 @@ Never publish Firebase security rules that open the dashboard's database to web 
 ```text
 --project ID             the project (default: the one gcloud is set to)
 --region REGION          Cloud Run region: asia-south1, us-central1, europe-west1 …
-                         (default: the one gcloud is set to, or it asks)
+                         (default: where the dashboard runs. For a new one the region that gcloud
+                         is set to, or it asks)
 --firestore-location L   where the database lives, when it is not the region (nam5, eur3 …)
 --bucket NAME            Cloud Storage bucket name (default: the service's own; for a new service
                          <project>-phd-files, or <project>-<service>-files when the project has a
@@ -123,8 +127,10 @@ Never publish Firebase security rules that open the dashboard's database to web 
 --files-copied           the files are in the store this run names: point the service at it.
                          Without it the deploy refuses to move a running service's files
 --database ID            Firestore database id (default "(default)", or the service's name when the
-                         project has a dashboard already). Nothing is copied when a running service
-                         gets another one
+                         project has a dashboard already)
+--data-copied            the data is in the database this run names: point the service at it. Without
+                         it the deploy refuses to leave the data of a running service behind
+                         ("Moving to another database")
 --service NAME           Cloud Run service name (default phd-engineer), 6 to 30 characters. Another
                          name makes a second dashboard ("A second dashboard in the same project")
 --url https://…          the address people use, when you map your own domain (default: the one
@@ -145,8 +151,9 @@ Never publish Firebase security rules that open the dashboard's database to web 
 
 Each can also be given as an environment variable (see the top of `deploy.sh`). For
 `--accept-existing-rules` that is `PHD_ACCEPT_EXISTING_RULES=1`: only the value `1` turns the
-rules check off. Two things have no environment variable on purpose: `--files-copied`, and an S3
-bucket's access key, which the deploy asks for on the terminal and keeps in Secret Manager.
+rules check off. Three things have no environment variable on purpose: `--files-copied`,
+`--data-copied`, and an S3 bucket's access key, which the deploy asks for on the terminal and keeps in
+Secret Manager.
 
 ### Memory and requests at a time
 
@@ -155,7 +162,8 @@ until the upload ends, before the app's own checks run, and the upload then read
 second copy: about 64 MiB at the peak. So for upload-heavy use the memory of an instance should
 cover `--concurrency` × 64 MiB, plus room for the app itself: for example `--concurrency 12` at
 `1Gi`, or `--memory 4Gi` with the default `--concurrency 40` (4Gi is the most Cloud Run allows
-with the one CPU the script sets). The defaults (`1Gi`, 40) suit ordinary use: most requests are
+with the one CPU that a new service gets. For more, give the service a second CPU in the Cloud Run
+console: later runs keep it). The defaults (`1Gi`, 40) suit ordinary use: most requests are
 small, and only signed-in people can send large uploads. With live updates on
 (`PHD_LIVE_UPDATES=1`, off by default) each open browser tab also keeps one long-lived request, so a
 much lower concurrency starts more instances.
@@ -173,9 +181,10 @@ sign-in sessions and stored git credentials, and replacing it would invalidate b
 
 **An update keeps what the dashboard has.** Settings are added to the service, never taken away by
 leaving a flag out: the region, the database and the prefix of its collections, the place of the
-files, the address people use, the memory and the number of instances, the allow-list and the
-sign-in providers. Each run checks the database that the service uses. The confirmation screen shows all of
-this before anything changes. When the service is there but cannot be read, for example because your
+files, the address people use, the memory, the CPUs and the number of instances, the allow-list and the
+sign-in providers. Without `--region` the script finds the region where the dashboard runs, also when gcloud on
+your computer is set to another one. Each run checks the database that the service uses. The confirmation screen
+shows all of this before anything changes. When the service is there but cannot be read, for example because your
 account may not see it, the run stops: it is never taken for a new one.
 
 To change one of them, name it. To go back to the start:
@@ -183,11 +192,55 @@ To change one of them, name it. To go back to the start:
 ```bash
 ./deploy/deploy.sh --allowed-emails ""            # only invited people can join
 ./deploy/deploy.sh --remove-sign-in google        # or github
-./deploy/deploy.sh --database "(default)"         # the first database again
 ```
+
+The database and the place of the files are the two that do not change that easily, because what is in them
+would stay behind: [Moving to another database](#moving-to-another-database), and for the files
+[GOOGLE-UTHO.md](GOOGLE-UTHO.md#moving-a-dashboard-that-already-has-files).
 
 A deploy made with an earlier version of the script gave the service account Firestore access on
 the whole project. Running this version replaces that with access to the dashboard's database only.
+
+## Moving to another database
+
+For example when another app of the project needs the `(default)` one. The files stay in their bucket, and the
+daily clean-up deletes files that the database in use does not know, for good. So the data goes first. A run that
+would leave it behind stops and changes nothing.
+
+Do all steps at a quiet time: what people and `phd` save after step 2 began is not copied.
+
+1. Make the new database, with its indexes. The dashboard keeps using the old one:
+
+   ```bash
+   ./deploy/deploy.sh provision --project YOUR_PROJECT --region YOUR_REGION --database NEW_NAME
+   ```
+
+2. Copy the data, through a bucket that is only for this. For each document Google bills one read and one write:
+
+   ```bash
+   gcloud storage buckets create gs://YOUR_PROJECT-move --project YOUR_PROJECT --location=YOUR_REGION \
+     --uniform-bucket-level-access --public-access-prevention
+   gcloud firestore export gs://YOUR_PROJECT-move/data --project YOUR_PROJECT --database='(default)'
+   gcloud firestore import gs://YOUR_PROJECT-move/data --project YOUR_PROJECT --database=NEW_NAME
+   ```
+
+3. Point the dashboard at it:
+
+   ```bash
+   ./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --database NEW_NAME --data-copied
+   ```
+
+4. Open the dashboard and look at your projects, a board and a picture.
+5. Delete the bucket of step 2, because the whole database is in it:
+   `gcloud storage rm --recursive gs://YOUR_PROJECT-move`. If the old database had a daily copy
+   ([Backups](#backups)), set one up for the new one too.
+
+The old database stays as it was. **To go back later, copy the data back in the same way.** The old one does not
+know the files that came in after the move, so the clean-up would delete them.
+
+These steps come from Google's
+[page on export and import](https://docs.cloud.google.com/firestore/docs/manage-data/export-import) (read
+29 December 2026). They have not been run on a real project yet.
 
 ## A second dashboard in the same project
 
@@ -210,13 +263,36 @@ and skill files, for good and without an error. The script stops before it makes
 Cloud Run services of the project, in every region. A dashboard on another server that uses the same bucket is
 not among them.
 
-To open **one** dashboard at two addresses, name both places of the first one:
-`--service second --database "(default)" --bucket YOUR_PROJECT-phd-files`.
+**One dashboard at a second address** needs no second service: [your own domain](#your-own-domain) leads to the
+same one. If you do want another service for it, for example in another region, name both places of the first one:
+
+```bash
+./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --service second \
+  --database "(default)" --bucket YOUR_PROJECT-phd-files
+```
+
+It gets the encryption secret of the first one, so a saved Git account works at both addresses. Its sign-in
+options are its own: name the ones that the first one has.
 
 ### Two that share a bucket already
 
 Until 29 December 2026 a second dashboard got the bucket of the first. The script says so at each update.
-Give the second one a bucket of its own:
+Give the second one a bucket of its own. Do all steps on one day, before 03:17 UTC, when the clean-up runs, and at a
+quiet time.
+
+**Pictures or skills that are gone already** come back first. Google keeps a deleted file for seven days, unless
+somebody changed that for the bucket. Run the three commands one by one. One that finds nothing ends with an
+error: go on with the next.
+
+```bash
+gcloud storage restore "gs://YOUR_PROJECT-phd-files/rich/**"
+gcloud storage restore "gs://YOUR_PROJECT-phd-files/skills/blobs/**"
+gcloud storage restore "gs://YOUR_PROJECT-phd-files/skills/manifests/**"
+```
+
+The clean-up deletes from these three folders only. **Do not restore the whole bucket:** the command puts the last
+deleted version over the file that is there now, so work prompts, feature notes and product notes would go back
+to older words.
 
 1. Make the bucket:
 
@@ -238,12 +314,17 @@ Give the second one a bucket of its own:
      --bucket YOUR_PROJECT-second-files --files-copied
    ```
 
-4. Open a project in each of the two and look at its pictures.
+4. Copy once more. Until step 3 was done the second dashboard still wrote to the old bucket. `--no-clobber` leaves
+   everything alone that is in the new one already:
 
-Each bucket then holds some files of the other dashboard. The clean-up takes them away later.
+   ```bash
+   gcloud storage rsync --recursive --no-clobber gs://YOUR_PROJECT-phd-files gs://YOUR_PROJECT-second-files
+   ```
 
-**Pictures that are gone already:** Google keeps a deleted file for seven days, unless somebody changed that
-for the bucket. Bring them back before step 2: `gcloud storage restore "gs://YOUR_PROJECT-phd-files/**"`.
+5. Open a project in each of the two and look at its pictures.
+
+Each bucket then holds files of the other dashboard too. The clean-up takes away its pictures and skill files. The
+rest stays: nobody sees it, and Google bills the space.
 
 ## The daily clean-up without Cloud Scheduler
 

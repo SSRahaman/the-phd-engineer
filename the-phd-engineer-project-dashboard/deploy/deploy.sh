@@ -68,7 +68,9 @@ S3_REGION="${PHD_S3_REGION:-}"
 S3_ADDRESSING="${PHD_S3_ADDRESSING:-}"
 # >>> RESTRICTION: only the flag says the files were copied (guard_files_store). There is no
 # environment variable for it: a value left in a shell must never move a service off its files.
+# The same holds for the data (guard_data).
 FILES_COPIED=""
+DATA_COPIED=""
 DATABASE="${PHD_FIRESTORE_DATABASE:-}"
 FIRESTORE_LOCATION="${PHD_FIRESTORE_LOCATION:-}"
 PREFIX="${PHD_FIRESTORE_PREFIX:-}"
@@ -99,6 +101,7 @@ GOOGLE_VIA_FIREBASE="With --identity firebase, Google sign-in goes through Fireb
 # by PHD_ACCEPT_EXISTING_RULES=0 or =false, which read as "do not accept".
 ACCEPT_EXISTING_RULES="${PHD_ACCEPT_EXISTING_RULES:-}"
 MEMORY="${PHD_MEMORY:-}"
+CPU=""      # no flag: a new service gets one, and a running one keeps what it has
 CONCURRENCY="${PHD_CONCURRENCY:-}"
 CONCURRENCY_GIVEN="${CONCURRENCY:+1}"
 MAX_INSTANCES="${PHD_MAX_INSTANCES:-}"
@@ -116,7 +119,8 @@ Options:
   (Left out, a running service keeps what it has. The defaults are for a new one.)
   --project ID             Google Cloud project (default: the gcloud configuration's)
   --region REGION          Cloud Run region, e.g. asia-south1, us-central1, europe-west1
-                           (default: the gcloud configuration's, or asked for)
+                           (default: where the dashboard runs. For a new one the gcloud
+                           configuration's, or asked for)
   --service NAME           Cloud Run service name (default: phd-engineer). With another name this makes a
                            second dashboard (deploy/README.md, "A second dashboard in the same project")
   --bucket NAME            Cloud Storage bucket name (default: <project>-phd-files, and for a second
@@ -135,7 +139,10 @@ Options:
                            service at it. Without this flag the deploy refuses to move a service
                            to another bucket, where its files are not.
   --database ID            Firestore database id (default: (default), and for a second dashboard the
-                           service's name). Nothing is copied when a running service gets another one
+                           service's name)
+  --data-copied            the data is now in the database this run names: point the running service at
+                           it. Without this flag the deploy refuses to move a service to another
+                           database, where its data is not.
   --firestore-location L   where the database lives, if not the region (e.g. nam5, eur3)
   --url https://…          the address people will use, if you map a custom domain
                            (default: the address that Cloud Run gives the service)
@@ -174,6 +181,7 @@ while [ $# -gt 0 ]; do
     --s3-addressing) S3_ADDRESSING="$2"; shift 2 ;;
     --files-copied) FILES_COPIED=1; shift ;;
     --database) DATABASE="$2"; shift 2 ;;
+    --data-copied) DATA_COPIED=1; shift ;;
     --firestore-location) FIRESTORE_LOCATION="$2"; shift 2 ;;
     --url) PUBLIC_URL="$2"; shift 2 ;;
     --allowed-emails) ALLOWED_EMAILS="$2"; ALLOWED_EMAILS_GIVEN=1; shift 2 ;;
@@ -307,6 +315,32 @@ db_kind() {
 }
 
 # ── what we are deploying to ─────────────────────────────────────────────────────────────────
+# Settles the region: the one that the person names, then the one where the dashboard runs, then the one that gcloud is set to.
+# >>> WHY gcloud's comes last: it is about the whole computer and may be the region of other work. The run then found no dashboard
+# there and made a second, empty one, and the one that people use was not updated (#card1998).
+resolve_region() {
+  [ -z "$REGION" ] || return 0
+  local set runs
+  set="$(gcloud config get-value run/region 2>/dev/null || true)"; [ "$set" != "(unset)" ] || set=""
+  runs="$(gcloud --project "$PROJECT" --quiet run services list --filter="metadata.name~^$SERVICE\$" --format='value(metadata.labels."cloud.googleapis.com/location")' 2>/dev/null || true)"
+  case "$runs" in
+    "") REGION="$set" ;;
+    *$'\n'*)
+      case $'\n'"$runs"$'\n' in
+        *$'\n'"$set"$'\n'*) REGION="$set" ;;
+        *) die "$SERVICE runs in more than one region: ${runs//$'\n'/, }. Say which one this run is for: --region." ;;
+      esac ;;
+    *) REGION="$runs"
+      [ -z "$set" ] || [ "$set" = "$runs" ] || note "$SERVICE runs in $runs, so this run is about that one. gcloud on this computer is set to $set; to use that region, add --region $set." ;;
+  esac
+  if [ -z "$REGION" ]; then
+    if [ -t 0 ] && [ -z "$ASSUME_YES" ]; then
+      printf 'Region [us-central1] (pick the one nearest you, e.g. asia-south1, europe-west1): '; read -r REGION
+    fi
+    REGION="${REGION:-us-central1}"
+  fi
+}
+
 resolve_settings() {
   need gcloud "Open https://shell.cloud.google.com (it is already there), or install the Google Cloud CLI."
   need python3 "It ships with Cloud Shell and with the Google Cloud CLI."
@@ -320,23 +354,10 @@ resolve_settings() {
   fi
   [ -n "$PROJECT" ] || die "No project. Pass --project <id>."
 
-  [ -n "$REGION" ] || REGION="$(gcloud config get-value run/region 2>/dev/null || true)"
-  [ "$REGION" = "(unset)" ] && REGION=""
-  # Left out: where the dashboard runs. A default here made a second one beside it (#card1998).
-  if [ -z "$REGION" ]; then
-    REGION="$(gcloud --project "$PROJECT" --quiet run services list --filter="metadata.name=$SERVICE" --format='value(metadata.labels."cloud.googleapis.com/location")' 2>/dev/null || true)"
-    case "$REGION" in *$'\n'*) die "$SERVICE runs in more than one region: ${REGION//$'\n'/, }. Say which one this run is for: --region." ;; esac
-  fi
-  if [ -z "$REGION" ]; then
-    if [ -t 0 ] && [ -z "$ASSUME_YES" ]; then
-      printf 'Region [us-central1] (pick the one nearest you, e.g. asia-south1, europe-west1): '; read -r REGION
-    fi
-    REGION="${REGION:-us-central1}"
-  fi
+  resolve_region
   FIRESTORE_LOCATION="${FIRESTORE_LOCATION:-$REGION}"
   SA_NAME="$SERVICE"
   SA="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
-  SECRET_MAIN="${SERVICE}-secret"
   SECRET_SETUP="${SERVICE}-setup-code"
   SECRET_CRON="${SERVICE}-cron-secret"
   SECRET_GOOGLE="${SERVICE}-google-oauth-secret"
@@ -354,7 +375,9 @@ resolve_settings() {
   STABLE_URL="https://${SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
   G=(gcloud --project "$PROJECT" --quiet)
   read_service
+  SECRET_MAIN="$(service_secret)"; SECRET_MAIN="${SECRET_MAIN:-${SERVICE}-secret}"
   read_others
+  guard_region
   resolve_place
   resolve_files
   resolve_identity
@@ -389,13 +412,35 @@ read_service() {
   rm -f "$err"
 }
 
+# The secret in Secret Manager from which a service reads PHD_SECRET, the key of the stored Git credentials and of the sign-in
+# sessions. Empty: none, no service yet, or a secret of another project (gcloud keeps an alias for one).
+# >>> WHY it is read, and not always SERVICE-secret: an update that names another secret signs everybody out and makes the stored
+# credentials unreadable. A dashboard at a second address uses the first one's (guard_others).
+service_secret() {
+  SERVICE_JSON="$SERVICE_JSON" python3 - <<'PY'
+import json, os
+try:
+    t = json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]
+    aliases = ((t.get("metadata") or {}).get("annotations") or {}).get("run.googleapis.com/secrets", "")
+    names = [e["valueFrom"]["secretKeyRef"]["name"] for c in t["spec"].get("containers", []) for e in c.get("env", []) or []
+             if e.get("name") == "PHD_SECRET" and "valueFrom" in e]
+    if names and names[0] not in [a.split(":")[0].strip() for a in aliases.split(",")]:
+        print(names[0])
+except Exception:
+    pass
+PY
+}
+
 # Sets OTHERS to the other dashboards of this project, in every region: the name of each, its region and gcloud's description of it (JSON),
-# one per line. OTHER is the first of them that has another name. A service is a dashboard when it has PHD_MODE, which each run of this
-# script writes, or a bucket. OTHERS_WHY is the reason when gcloud did not say (guard_others decides what that means).
-OTHERS="" OTHER="" OTHERS_WHY=""
+# one per line. A service is a dashboard when it has PHD_MODE, which each run of this script writes, or a bucket. OTHERS_WHY is the reason
+# when gcloud did not say, or not for every region (guard_others decides what that means). Then
+#   OTHER      the first of them that has another name
+#   SAME       the region of one that has this name, and SAME_JSON its description (guard_region)
+#   OWN_NAMES  1 when the database and the bucket of a new dashboard get its name, because the short names belong to another one
+OTHERS="" OTHER="" OTHERS_WHY="" SAME="" SAME_JSON="" OWN_NAMES=""
 read_others() {
   case "$STEP" in status|uploads) return 0 ;; esac
-  local all err name where json; all="$(mktemp)"; err="$(mktemp)"
+  local all err name where json database prefix first=""; all="$(mktemp)"; err="$(mktemp)"
   if "${G[@]}" run services list --format=json >"$all" 2>"$err"; then
     OTHERS="$(python3 - "$SERVICE" "$REGION" "$all" 2>/dev/null <<'PY'
 import json, sys
@@ -409,24 +454,56 @@ for s in json.load(open(path, encoding="utf-8")):
         print(at["name"], where, json.dumps(s), sep="\n")
 PY
 )" || { OTHERS=""; OTHERS_WHY="gcloud's list of the services could not be read"; }
+    # gcloud only warns when a region is silent, and ends well. A dashboard that is not on the list may be there.
+    if grep -qF 'did not respond' "$err"; then OTHERS_WHY="$(tr -s '[:space:]' ' ' <"$err" | sed 's/^ //; s/ $//' | cut -c1-300)"; fi
   elif ! api_off "$err" run.googleapis.com; then
     OTHERS_WHY="$(tr -s '[:space:]' ' ' <"$err" | sed 's/^ //; s/ $//' | cut -c1-300)"; OTHERS_WHY="${OTHERS_WHY:-gcloud gave no reason}"
   fi
   rm -f "$all" "$err"
   while read -r name && read -r where && IFS= read -r json; do
-    if [ -z "$OTHER" ] && [ "$name" != "$SERVICE" ]; then OTHER="$name"; fi
+    if [ "$name" = "$SERVICE" ]; then
+      [ -n "$SAME" ] || { SAME="$where"; SAME_JSON="$json"; }
+      continue
+    fi
+    OTHER="${OTHER:-$name}"
+    { read -r database; read -r prefix; } < <(SERVICE_JSON="$json" service_place || true) || true
+    [ "${database:-(default)}|${prefix:-phd}" != "(default)|phd" ] || first=1
   done <<<"$OTHERS"
+  # >>> WHY phd-engineer is different: it is the usual first dashboard, and the short names are its places. Deleted and deployed again
+  # beside a second one, it came up empty on new ones, and its data lay in "(default)" (#card1998).
+  if [ -n "$OTHER" ] && { [ -n "$first" ] || [ "$SERVICE" != phd-engineer ]; }; then OWN_NAMES=1; fi
+}
+
+# The flags that name the places of a dashboard, from gcloud's description of it.
+place_flags() { # json
+  local store gcs s3 endpoint region database prefix _
+  { read -r store; read -r gcs; read -r s3; read -r endpoint; read -r region; } < <(SERVICE_JSON="$1" service_files || true) || true
+  { read -r database; read -r prefix; } < <(SERVICE_JSON="$1" service_place || true) || true
+  printf -- '--database "%s"' "${database:-(default)}"
+  if [ "$store" = s3 ]; then printf -- ' --objects s3 --s3-bucket %s' "$s3"; if [ -n "$endpoint" ]; then printf -- ' --s3-endpoint %s' "$endpoint"; else printf -- ' --s3-region %s' "$region"; fi
+  else printf -- ' --bucket %s' "$gcs"; fi
+  [ "${prefix:-phd}" = "${PREFIX:-phd}" ] || printf ', with PHD_FIRESTORE_PREFIX=%s in front of the command' "${prefix:-phd}"
+}
+
+# >>> RULE: a service of this name in another region is the same dashboard to whoever types the command, and mostly the region is the
+# mistake. A run that would put a second one beside it stops, unless it names the data and the files. Without this the new one came
+# up empty when a second dashboard was there, or when the running one has places of its own (#card1998).
+guard_region() {
+  if [ -z "$SAME" ] || [ -n "$SERVICE_JSON" ] || { [ -n "$DATABASE" ] && [ -n "$BUCKET$S3_BUCKET" ]; }; then return 0; fi
+  die "$SERVICE runs in $SAME, and this run is for $REGION, where it would make a second one. Nothing was changed.
+  To update the one that runs, run this again with --region $SAME.
+  To open the same dashboard in $REGION as well, for example to move it there, run this again with $(place_flags "$SAME_JSON")."
 }
 
 # Where the running service keeps its data, at which address people open it and how big it is, one per line: database, prefix of the
-# collections, address, memory, requests at a time, smallest and largest number of instances. Empty: not set, or no service yet.
+# collections, address, memory, CPUs, requests at a time, smallest and largest number of instances. Empty: not set, or no service yet.
 # "?": read from a secret, which this script cannot see.
 # >>> WHY PHD_MODE: each run of this script writes it. A service that the Cloud Run button has just made has none, and gets this
 # script's defaults in `finish`.
 service_place() {
   SERVICE_JSON="$SERVICE_JSON" python3 - <<'PY'
-import json, os
-env, size = {}, [""] * 4
+import json, os, re
+env, size = {}, [""] * 5
 try:
     t = json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]
     for c in t["spec"].get("containers", []):
@@ -437,8 +514,11 @@ try:
         env.setdefault("PHD_FIRESTORE_PREFIX", "phd")
         notes = (t.get("metadata") or {}).get("annotations") or {}
         limits = (t["spec"]["containers"][0].get("resources") or {}).get("limits") or {}
-        size = [limits.get("memory", ""), t["spec"].get("containerConcurrency", ""),
+        cpu = re.sub(r"^(\d+)000m$", r"\1", str(limits.get("cpu", "")))      # "1000m" is Google's other way to write 1
+        size = [limits.get("memory", ""), cpu, t["spec"].get("containerConcurrency", ""),
                 notes.get("autoscaling.knative.dev/minScale", 0), notes.get("autoscaling.knative.dev/maxScale", "")]
+    if env.get("PHD_FIRESTORE_DATABASE"):      # set by hand, without PHD_MODE: the app takes "phd" then, too
+        env.setdefault("PHD_FIRESTORE_PREFIX", "phd")
 except Exception:
     pass
 for name in ("PHD_FIRESTORE_DATABASE", "PHD_FIRESTORE_PREFIX", "PHD_PUBLIC_URL"):
@@ -453,9 +533,9 @@ PY
 # >>> WHY: "run it again, it is safe to repeat" is what Settings → Cloud says. Without this, a run without --database moved the
 # dashboard to the empty (default) database, and the next clean-up found every picture in the bucket unused (#card1998).
 resolve_place() {
-  local memory="" requests="" min="" max="" n v own="(default)"
+  local memory="" cpu="" requests="" min="" max="" n v own="(default)"
   CUR_DATABASE="" CUR_PREFIX="" CUR_URL=""
-  { read -r CUR_DATABASE; read -r CUR_PREFIX; read -r CUR_URL; read -r memory; read -r requests; read -r min; read -r max; } \
+  { read -r CUR_DATABASE; read -r CUR_PREFIX; read -r CUR_URL; read -r memory; read -r cpu; read -r requests; read -r min; read -r max; } \
     < <(service_place || true) || true
   CUR_URL="${CUR_URL%/}"
   case "$STEP" in
@@ -474,9 +554,9 @@ resolve_place() {
   esac
   # Beside another dashboard of the project a new one gets a database of its own, named after the service, and a bucket (resolve_files).
   # Whoever names another prefix has a place of their own in "(default)" already.
-  [ -z "$OTHER" ] || [ -n "$PREFIX" ] || own="$SERVICE"
+  [ -z "$OWN_NAMES" ] || [ -n "$PREFIX" ] || own="$SERVICE"
   DATABASE="${DATABASE:-${CUR_DATABASE:-$own}}"; PREFIX="${PREFIX:-${CUR_PREFIX:-phd}}"
-  MEMORY="${MEMORY:-${memory:-1Gi}}"; CONCURRENCY="${CONCURRENCY:-${requests:-40}}"
+  MEMORY="${MEMORY:-${memory:-1Gi}}"; CPU="${cpu:-1}"; CONCURRENCY="${CONCURRENCY:-${requests:-40}}"
   MIN_INSTANCES="${MIN_INSTANCES:-${min:-0}}"; MAX_INSTANCES="${MAX_INSTANCES:-${max:-3}}"
   URL_GIVEN="$PUBLIC_URL"
   PUBLIC_URL="${PUBLIC_URL:-${CUR_URL:-$STABLE_URL}}"
@@ -487,14 +567,26 @@ resolve_place() {
 
 database_name() { if [ "$1" = "?" ]; then printf 'a database whose name is read from a secret'; else printf 'database "%s"' "$1"; fi; }
 
-# >>> WHY only a warning: whoever names another database or prefix means it, and what the old one holds stays there.
-MOVES_SAID=""
-say_moves() {
-  [ -z "$MOVES_SAID" ] || return 0
-  MOVES_SAID=1
-  local gone="Nothing is copied: people then see what is in the new place, and what the dashboard has now stays in the old one."
-  [ -z "$CUR_DATABASE" ] || [ "$CUR_DATABASE" = "$DATABASE" ] || warn "The service moves from $(database_name "$CUR_DATABASE") to \"$DATABASE\". $gone"
-  [ -z "$CUR_PREFIX" ] || [ "$CUR_PREFIX" = "$PREFIX" ] || warn "The service moves from the collections that start with \"${CUR_PREFIX}_\" to those that start with \"${PREFIX}_\". $gone"
+# >>> RULE: a deploy never points a running service at another database, or at other collections in it, unless --data-copied says that
+# the data is there. This is the other half of guard_files_store. People would find an empty dashboard, and there would be no way back:
+# the files stay in the bucket, and the daily clean-up deletes the ones that the NEW database does not know, skill files from the first
+# night on (#card1998). `provision` does not ask: it makes the database that the data is then copied to.
+DATA_CHECKED=""
+guard_data() {
+  [ -z "$DATA_CHECKED" ] || return 0
+  DATA_CHECKED=1
+  [ -n "$CUR_DATABASE" ] || return 0      # no service yet, or none that this script set up: nothing to leave behind
+  local now want files=""; now="$(data_place "$CUR_DATABASE" "$CUR_PREFIX")"; want="$(data_place "$DATABASE" "$PREFIX")"
+  [ "$now" != "$want" ] || return 0
+  # The files stay in the same place: then the clean-up is the danger.
+  [ "$(store_name "$CUR_OBJECTS" "$CUR_GCS" "$CUR_S3_BUCKET" "$CUR_S3_ENDPOINT" "$CUR_S3_REGION")" != "$(store_name "$OBJECTS" "$BUCKET" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION")" ] || files=1
+  if [ -z "$DATA_COPIED" ]; then
+    die "The running service keeps its data in $now. This run would point it at $want, where that data is not: people would find an empty dashboard${files:+, and the daily clean-up would delete the files that belong to the old data, for good}. Nothing was changed.
+  To keep the data where it is: run again without the new database or prefix. An update keeps the service's own by itself.
+  To move it: copy the data first (deploy/README.md, \"Moving to another database\"), then run again with --data-copied.
+  To start empty: make a second dashboard beside this one, with --service NAME."
+  fi
+  warn "the service moves from $now to $want (--data-copied): what was not copied there will show as missing${files:+, and the daily clean-up deletes its files}"
 }
 
 # The running service's allow-list and client ids, one per line (empty: not set, or no service yet).
@@ -574,7 +666,7 @@ resolve_files() {
       die "--s3-bucket and the other S3 settings (as flags, or as PHD_S3_… in this shell) need --objects s3 with them. Without it this run keeps the files in Cloud Storage."
     fi
     # The first dashboard of a project gets the short name, and one beside it a name with the service in it (63 characters at most).
-    local own=phd; [ -z "$OTHER" ] || own="${SERVICE:0:26}"
+    local own=phd; [ -z "$OWN_NAMES" ] || own="${SERVICE:0:26}"
     BUCKET="${BUCKET:-${CUR_GCS:-${PROJECT//[:.]/-}-$own-files}}"
     [ "$BUCKET" != "?" ] || die "The running service reads its bucket's name from a secret, which this script cannot see. Pass it: --bucket NAME."
   fi
@@ -677,12 +769,13 @@ data_place() { printf '%s (collections "%s_…")' "$(database_name "$1")" "$2"; 
 # OWN database does not know. With one bucket and two databases they delete each other's pictures and skill files, for good, and no run
 # reports an error. With one database and two buckets each misses what came in at the other. Sharing both is one dashboard with two
 # addresses. A service that is in such a pair already is updated with a warning: an update makes it no worse.
-# Sets SHARES to the dashboard that has both in common with this one.
+# Sets SHARES to the dashboard that has both in common with this one. A new service then gets that one's encryption secret: with one of
+# its own it could not open the Git accounts that were saved at the first address, and saving them again there would lock out the first.
 OTHERS_CHECKED="" SHARES=""
 guard_others() {
   [ -z "$OTHERS_CHECKED" ] || return 0
   OTHERS_CHECKED=1
-  local files data stays="" name where json store gcs s3 endpoint region folder s3folder database prefix f d what own same _
+  local files data stays="" name where json store gcs s3 endpoint region folder s3folder database prefix f d what own _
   files="$(files_place "$OBJECTS" "$BUCKET" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION" "$CUR_GCS_FOLDER" "$CUR_S3_FOLDER")"
   data="$(data_place "$DATABASE" "$PREFIX")"
   if [ "$CUR_DATABASE|$CUR_PREFIX" = "$DATABASE|$PREFIX" ] && [ "$files" = "$(files_place "$CUR_OBJECTS" "$CUR_GCS" "$CUR_S3_BUCKET" "$CUR_S3_ENDPOINT" "$CUR_S3_REGION" "$CUR_GCS_FOLDER" "$CUR_S3_FOLDER")" ]; then
@@ -698,14 +791,17 @@ guard_others() {
     database="${database:-(default)}"; prefix="${prefix:-phd}"
     f="$(files_place "$store" "$gcs" "$s3" "$endpoint" "$region" "$folder" "$s3folder")"
     d="$(data_place "$database" "$prefix")"
-    if [ "$f|$d" = "$files|$data" ]; then SHARES="$name ($where)"; continue; fi
+    if [ "$f|$d" = "$files|$data" ]; then
+      SHARES="$name ($where)"
+      if [ -z "$SERVICE_JSON" ]; then what="$(SERVICE_JSON="$json" service_secret)"; SECRET_MAIN="${what:-$SECRET_MAIN}"; fi
+      continue
+    fi
     if [ "$f" = "$files" ]; then
       what="The dashboard $name ($where) keeps its files in $files too, but its data in $d. The data of $SERVICE is in $data. Two dashboards with the same files and different databases delete each other's pictures and skill files, every day and for good."
-      own="another bucket: --bucket NAME" same="the same database: --database \"$database\""
-      [ "$prefix" = "$PREFIX" ] || same="$same, with PHD_FIRESTORE_PREFIX=$prefix in front of the command"
+      own="another bucket: --bucket NAME"; [ "$OBJECTS" = gcs ] || own="another bucket: --s3-bucket NAME"
     elif [ "$d" = "$data" ]; then
       what="The dashboard $name ($where) keeps its data in $data too, but its files in $f. The files of $SERVICE are in $files. Two dashboards with the same data and different places for files miss each other's pictures and uploads."
-      own="another database: --database NAME" same="the same files: --bucket $gcs"; [ "$store" = gcs ] || same="the same files: the settings of that store"
+      own="another database: --database NAME"
       # Both are being moved, one after the other. The person says that the files are there.
       [ -z "$FILES_COPIED" ] || { warn "$what Move $name as well: run this for it with --files-copied too."; continue; }
     else
@@ -714,7 +810,7 @@ guard_others() {
     [ -z "$stays" ] || { warn "$what deploy/README.md says how to part them: \"A second dashboard in the same project\"."; continue; }
     die "$what Nothing was changed.
   For a dashboard of its own, run this again with $own.
-  For the same dashboard at a second address, run this again with $same."
+  For the same dashboard at a second address, run this again with its database and its files: $(place_flags "$json")."
   done <<<"$OTHERS"
 }
 
@@ -774,6 +870,7 @@ sign_in_plan() {
 confirm() {
   # Before the question: a run that would leave the service's files behind, or share only half with another dashboard, stops here, unasked.
   guard_files_store
+  guard_data
   guard_others
   local files="gs://$BUCKET" bills="Firestore and Cloud Storage bill for what is stored and read"
   if [ "$OBJECTS" = s3 ]; then
@@ -787,7 +884,7 @@ confirm() {
   Service      $SERVICE  →  $PUBLIC_URL
   Database     Firestore "$DATABASE" in $FIRESTORE_LOCATION   (collections start with "${PREFIX}_")
   Files        $files
-  Scale        $MIN_INSTANCES to $MAX_INSTANCES instances, $MEMORY each, at most $CONCURRENCY requests at a time on each
+  Scale        $MIN_INSTANCES to $MAX_INSTANCES instances, $MEMORY and $CPU CPU each, at most $CONCURRENCY requests at a time on each
 EOF
   sign_in_plan
   cat <<EOF
@@ -797,11 +894,10 @@ EOF
 EOF
   [ "$DATABASE" = "(default)" ] || note "Only the (default) database is covered by Firestore's free daily quota: \"$DATABASE\" is billed from its first read."
   if [ -n "$SHARES" ]; then
-    note "This is the same dashboard as $SHARES, at a second address: both use this database and these files."
+    note "This is the same dashboard as $SHARES, at a second address: both use this database and these files.$([ -n "$CUR_DATABASE" ] || printf ' Its sign-in options are its own, so name the ones that the first one has.')"
   elif [ -n "$OTHER" ] && [ -z "$CUR_DATABASE" ]; then
     note "The project has a dashboard already, $OTHER. This one gets a database and files of its own: what is in the one is not in the other."
   fi
-  say_moves
   [ -n "$ASSUME_YES" ] && return 0
   [ -t 0 ] || die "Not a terminal. Pass --yes to confirm."
   printf '\nCreate what is missing and deploy? [y/N] '; read -r answer
@@ -1125,6 +1221,11 @@ rules_stop() {
   local quota="" done_="This run has written nothing to database \"$DATABASE\"." more="" ways="Two"
   local first="A separate database that only the app uses: run again with --database $other."
   [ "$DATABASE" != "(default)" ] || quota=" Only the (default) database is covered by Firestore's free daily quota, so a named one is billed from its first read."
+  if [ "${2:-}" = open ] && [ "$CUR_DATABASE" = "$DATABASE" ]; then
+    # The dashboard's data is in this database, so another one is no way out (guard_data).
+    first="Close them: publish rules that let nobody in (allow read, write: if false;) in the Firebase console, under Firestore Database, Rules. When another app needs rules of its own, keep those, and let none of them match collections starting with \"${PREFIX}_\". Then run again."; quota=""
+  fi
+  if [ -z "${2:-}" ] && [ "$CUR_DATABASE" = "$DATABASE" ]; then first="Run again once the rules can be read. The reason is above."; quota=""; fi
   if [ "${2:-}" = api ]; then
     # Every database's rules are read through that API, so another database would stop the same way.
     first="Turn the Firebase Rules API on (gcloud services enable firebaserules.googleapis.com --project $PROJECT), or ask someone who may, wait a minute, and run again."; quota=""
@@ -1365,10 +1466,15 @@ provision_identity() {
   # >>> RULE: roles/datastore.user granted on the project reaches every database in it, so the
   # grant carries a condition naming the one database. Another app's database in the same project
   # (for example a (default) one in Datastore mode) stays out of reach.
-  local out
-  retry "${G[@]}" projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role=roles/datastore.user \
-    --condition="expression=resource.name==\"projects/$PROJECT/databases/$DATABASE\",title=phd: database $DATABASE only" >/dev/null \
-    || die "Could not grant Firestore access to $SA."
+  # >>> WHY two of them during a move: the service reads its old database until the new version runs, and after `provision` alone
+  # until the data is copied. One from the time of the project-wide grant has no other grant for it, and that one goes below.
+  local out db databases=("$DATABASE")
+  case "$CUR_DATABASE" in ""|"?"|"$DATABASE") ;; *) databases+=("$CUR_DATABASE") ;; esac
+  for db in "${databases[@]}"; do
+    retry "${G[@]}" projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role=roles/datastore.user \
+      --condition="expression=resource.name==\"projects/$PROJECT/databases/$db\",title=phd: database $db only" >/dev/null \
+      || die "Could not grant Firestore access to $SA."
+  done
   # >>> WHY: earlier versions of this script granted the role on the whole project. Taking that
   # grant away (after the narrow one is in place) makes a re-deploy fix an existing install.
   if out="$("${G[@]}" projects remove-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role=roles/datastore.user --condition=None 2>&1)"; then
@@ -1558,7 +1664,7 @@ service_settings() {
     # app's own checks run (next.config.ts), and an upload route then reads the body into a second
     # copy. Memory should cover concurrency x 64 MiB for upload-heavy use (deploy/README.md); 40 at
     # 1Gi halves what 80 allowed and keeps room for live-feed streams.
-    --memory "$MEMORY" --cpu 1 --concurrency "$CONCURRENCY" --min-instances "$MIN_INSTANCES" --max-instances "$MAX_INSTANCES"
+    --memory "$MEMORY" --cpu "$CPU" --concurrency "$CONCURRENCY" --min-instances "$MIN_INSTANCES" --max-instances "$MAX_INSTANCES"
     # One hour: the live feed is a long-lived stream; the browser reconnects when it ends.
     --timeout 3600 --cpu-boost --port 8080
   )
@@ -1569,8 +1675,8 @@ service_settings() {
 # Everything a step that points the service somewhere checks first, whichever step it is.
 guard_targets() {
   guard_files_store
+  guard_data
   guard_others
-  say_moves
   guard_database
   if [ "$OBJECTS" = s3 ]; then guard_s3_keys; else guard_bucket; fi
   guard_firebase_key

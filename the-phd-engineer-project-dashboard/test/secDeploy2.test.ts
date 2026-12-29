@@ -221,8 +221,8 @@ test("--concurrency sets how many requests one instance takes (default 40 at 1Gi
 
   // Not a terminal and no --yes: the plan is printed, then nothing changes.
   const [shown, shownBig] = await Promise.all([deploy([]), deploy(["--concurrency", "12", "--memory", "2Gi"])]);
-  assert.match(shown.out, /Scale {8}0 to 3 instances, 1Gi each, at most 40 requests at a time on each/);
-  assert.match(shownBig.out, /2Gi each, at most 12 requests at a time on each/);
+  assert.match(shown.out, /Scale {8}0 to 3 instances, 1Gi and 1 CPU each, at most 40 requests at a time on each/);
+  assert.match(shownBig.out, /2Gi and 1 CPU each, at most 12 requests at a time on each/);
   for (const r of [shown, shownBig]) assert.equal(called(r, "services enable").length, 0);
 
   const help = await deploy(["--help"]);

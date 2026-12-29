@@ -249,7 +249,7 @@ s3://my-files at https://innoida.utho.io, where those files are not: …
 
 To move from Cloud Storage to Utho:
 
-1. Copy **every** object from the old bucket to the new one, **keeping each name exactly**. The
+1. At a quiet time, copy **every** object from the old bucket to the new one, **keeping each name exactly**. The
    app has no button for this yet. Any tool that copies from Cloud Storage to an S3 bucket does it.
 2. Run the deploy with the new store and `--files-copied`:
 
@@ -260,8 +260,10 @@ To move from Cloud Storage to Utho:
 
    `--files-copied` is only a flag. No environment variable sets it, so a value left in a shell
    cannot move a service off its files.
-3. Open Settings → Cloud, then open a project and one of its attachments.
-4. Keep the old bucket until you have seen your files from the new one.
+3. Copy once more, only what the new bucket does not have. Until step 2 was done the dashboard still wrote to the
+   old one: pictures, and a piece of the conversation after each answer of Claude Code.
+4. Open Settings → Cloud, then open a project and one of its attachments.
+5. Keep the old bucket until you have seen your files from the new one.
 
 The same guard works in the other direction, from Utho back to Cloud Storage.
 
