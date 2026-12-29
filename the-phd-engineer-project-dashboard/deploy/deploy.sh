@@ -814,6 +814,8 @@ except Exception:
     pass
 for name in ("PHD_ALLOWED_EMAILS", "GOOGLE_OAUTH_CLIENT_ID", "GITHUB_OAUTH_CLIENT_ID"):
     print(env.get(name, ""))
+# Only that it is there: the value is a key.
+print("set" if env.get("PHD_FIREBASE_GITHUB_WEB_KEY") else "")
 PY
 }
 
@@ -1096,7 +1098,7 @@ guard_others() {
   files="$(files_place "$OBJECTS" "$BUCKET" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION" "$CUR_GCS_FOLDER" "$CUR_S3_FOLDER")"
   data="$(data_place "$DATABASE" "$PREFIX")"
   now_files="$(files_place "$CUR_OBJECTS" "$CUR_GCS" "$CUR_S3_BUCKET" "$CUR_S3_ENDPOINT" "$CUR_S3_REGION" "$CUR_GCS_FOLDER" "$CUR_S3_FOLDER")"
-  now_data="$(data_place "$CUR_DATABASE" "$CUR_PREFIX")"
+  now_data="$(data_place "$CUR_DATABASE" "$CUR_PREFIX")${CUR_PROJECT:+ of the project $CUR_PROJECT}"
   [ "$files|$data" != "$now_files|$now_data" ] || stays=1
   if [ -n "$OTHERS_WHY" ]; then
     [ -n "$stays" ] || die "Could not list the services of $PROJECT ($OTHERS_WHY). The deploy does not go on without knowing whether the project has another dashboard, because two of them on one bucket delete each other's files. Nothing was changed. Listing them needs the role Cloud Run Viewer (roles/run.viewer). Run this again once this shows them: gcloud run services list --project $PROJECT"
@@ -1164,8 +1166,8 @@ part_of_traffic() {
 # Who can sign in once this run is done. Settings are merged into the service, so what is already
 # on it stays unless this run changes it: show that, so nobody believes a left-out flag removed it.
 sign_in_plan() {
-  local cur_allowed="" cur_google="" cur_github=""
-  { read -r cur_allowed; read -r cur_google; read -r cur_github; } < <(service_sign_in || true) || true
+  local cur_allowed="" cur_google="" cur_github="" cur_github_key=""
+  { read -r cur_allowed; read -r cur_google; read -r cur_github; read -r cur_github_key; } < <(service_sign_in || true) || true
 
   if [ -n "$ALLOWED_EMAILS" ]; then
     printf '  Allow-list   %s — may join by signing in with Google or GitHub, without an invitation\n' "$ALLOWED_EMAILS"
@@ -1208,6 +1210,8 @@ sign_in_plan() {
       printf '  %-12s off — there is no secret %s in Secret Manager yet (deploy/README.md)\n' "$label" "$secret"
     elif [ -n "$current_id" ]; then
       printf '  %-12s stays on, as set on the running service (--remove-sign-in %s turns it off)\n' "$label" "$p"
+    elif [ "$p" = github ] && [ "$IDENTITY" = firebase ] && [ -n "$cur_github_key" ]; then
+      printf '  %-12s stays on through Firebase, as set on the running service (--remove-sign-in github turns it off)\n' "$label"
     else
       printf '  %-12s off\n' "$label"
     fi
@@ -1590,7 +1594,7 @@ rules_stop() {
   # The data of a running service is somewhere already, or was copied to this database, and a second address (SHARES) uses the first one's.
   # Another database is no way out then: it would be empty.
   if [ "${2:-}" = open ] && [ -n "$CUR_DATABASE$SHARES" ]; then
-    first="When no web or mobile app uses this database, publish rules that let nobody in (allow read, write: if false;) in the Firebase console, under Firestore Database, Rules, and run again."; quota=""
+    first="When no web or mobile app uses this database, publish rules that let nobody in (allow read, write: if false;) in the Firebase console, under Databases & Storage, Firestore, Rules, and run again."; quota=""
   fi
   if [ -z "${2:-}" ] && [ -n "$CUR_DATABASE$SHARES" ]; then first="Run again once the rules can be read. The reason is above."; quota=""; fi
   if [ "${2:-}" = api ]; then
@@ -2040,7 +2044,9 @@ service_settings() {
     remove_env="${remove_env:+$remove_env,}GOOGLE_OAUTH_CLIENT_ID"; remove_secrets="${remove_secrets:+$remove_secrets,}GOOGLE_OAUTH_CLIENT_SECRET"
   fi
   if [ -n "$REMOVE_GITHUB" ]; then
-    remove_env="${remove_env:+$remove_env,}GITHUB_OAUTH_CLIENT_ID"; remove_secrets="${remove_secrets:+$remove_secrets,}GITHUB_OAUTH_CLIENT_SECRET"
+    # GitHub has two ways in, its own client and Firebase (deploy/README.md). Both go, or people could still sign in with it.
+    remove_env="${remove_env:+$remove_env,}GITHUB_OAUTH_CLIENT_ID,PHD_FIREBASE_GITHUB_WEB_KEY"
+    remove_secrets="${remove_secrets:+$remove_secrets,}GITHUB_OAUTH_CLIENT_SECRET,PHD_FIREBASE_GITHUB_WEB_KEY"
   fi
   # Who keeps the passwords. >>> RULE: PHD_FIREBASE_GOOGLE says only what this run read from Firebase
   # (check_firebase): set when Google is on there, removed when it is not, never kept from before.
@@ -2054,8 +2060,8 @@ service_settings() {
     # (gcloud skips a name the service does not have.)
     # Each is removed both as a plain setting and as one read from Secret Manager, like
     # PHD_FIRESTORE_DATABASE above: a hand-made secret setting must not leave Firebase half on.
-    remove_env="${remove_env:+$remove_env,}PHD_IDENTITY,PHD_FIREBASE_PROJECT,PHD_FIREBASE_GOOGLE"
-    remove_secrets="${remove_secrets:+$remove_secrets,}PHD_FIREBASE_API_KEY,PHD_IDENTITY,PHD_FIREBASE_PROJECT,PHD_FIREBASE_GOOGLE"
+    remove_env="${remove_env:+$remove_env,}PHD_IDENTITY,PHD_FIREBASE_PROJECT,PHD_FIREBASE_GOOGLE,PHD_FIREBASE_GITHUB_WEB_KEY"
+    remove_secrets="${remove_secrets:+$remove_secrets,}PHD_FIREBASE_API_KEY,PHD_IDENTITY,PHD_FIREBASE_PROJECT,PHD_FIREBASE_GOOGLE,PHD_FIREBASE_GITHUB_WEB_KEY"
   fi
   # >>> WHY: gcloud refuses a setting from a secret where a plain one of that name is, an empty one too, unless the plain one goes in the
   # same update. A service made by hand can have them, and Settings → Cloud sends people here when one of them is empty (#card2010).
@@ -2384,9 +2390,10 @@ schedule_cleanup() {
     "${G[@]}" scheduler jobs update http "$JOB" "${common[@]}" --update-headers "Authorization=Bearer $cron" >/dev/null 2>&1 \
       && ok "job $JOB updated$there" || { warn "Could not update the job $JOB in Cloud Scheduler ($where). It may not start the clean-up any more."; return 0; }
     [ -n "$state" ] || state="$("${ask[@]}" 2>/dev/null || true)"
-    [ -n "$state" ] || { warn "Could not read whether the job $JOB is paused. If it is, nothing starts the clean-up. Look at it: gcloud scheduler jobs describe $JOB --location $where --project $PROJECT"; return 0; }
-    # It stays paused: somebody may have stopped the deleting on purpose.
-    [ "$state" != PAUSED ] || { warn "The job $JOB is paused, so nothing starts the clean-up. To let it run again: gcloud scheduler jobs resume $JOB --location $where --project $PROJECT"; return 0; }
+    [ -n "$state" ] || { warn "Could not read whether the job $JOB is paused. If it is, the clean-up runs only on days when someone opens Files. Look at it: gcloud scheduler jobs describe $JOB --location $where --project $PROJECT"; return 0; }
+    # It stays paused: somebody may have stopped the deleting on purpose. The sentence says what else starts it (`housekeepingIfDue` in
+    # src/lib/files.ts), or that person counts on nothing being deleted.
+    [ "$state" != PAUSED ] || { warn "The job $JOB is paused, so the clean-up runs only on days when someone opens Files. To keep what is in the Bin, and pasted files that nothing uses, enter 0 for both under Settings, Files. To let the job run again: gcloud scheduler jobs resume $JOB --location $where --project $PROJECT"; return 0; }
   else
     warn "Could not make the job $JOB in Cloud Scheduler ($where). The clean-up runs only on days when someone opens Files, or when another computer starts it: deploy/README.md, \"The daily clean-up without Cloud Scheduler\"."; return 0
   fi
@@ -2450,9 +2457,10 @@ summary() {
 
   On each computer where you use Claude Code:
       Open $PUBLIC_URL/connect and copy the macOS or Linux install command into Terminal.
+      Then run these, one after the other. The last one belongs in the folder of a project.
       phd login --url $PUBLIC_URL
-      phd setup                                # the skill, the hooks and the MCP server
-      cd <a project> && phd link
+      phd setup
+      phd link
   Only the tools, nothing installed (any MCP client):
       claude mcp add --transport http phd $PUBLIC_URL/api/mcp
 
@@ -2468,7 +2476,7 @@ left_to_do() {
   [ -z "$NEXT_URL" ] || LEFT+=("The dashboard is at $PUBLIC_URL, not at $NEXT_URL yet. When $NEXT_URL/api/health opens in your browser, run this:
       ./deploy/deploy.sh $(flags_for "$SERVICE" "$REGION") --url $NEXT_URL")
   # >>> WHY the script does not do this itself: people use the old version, and with it the old database, until the new one has taken over.
-  case "$CUR_DATABASE" in
+  [ -n "$CUR_PROJECT" ] || case "$CUR_DATABASE" in
     ""|"?"|"$DATABASE") ;;
     *) [ -n "$OLD_USED" ] || LEFT+=("The account of the dashboard can still use the old database \"$CUR_DATABASE\". When everything is there in the new one, and nobody uses the old version of the dashboard any more, take that access away:
       gcloud projects remove-iam-policy-binding $PROJECT --member=serviceAccount:$SA --role=roles/datastore.user --condition='$(only_database "$CUR_DATABASE")'") ;;

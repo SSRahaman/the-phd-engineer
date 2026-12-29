@@ -286,7 +286,7 @@ test("a slip in the name of the new database or bucket stops the move: the data 
 
 test("open rules never send a dashboard whose data is somewhere to another, empty database", async () => {
   const at = { service: service({ ...SET, ...PLACE }) };
-  const close = "1. When no web or mobile app uses this database, publish rules that let nobody in (allow read, write: if false;) in the Firebase console, under Firestore Database, Rules, and run again.\n    2. Once you have checked that none of the published rules match";
+  const close = "1. When no web or mobile app uses this database, publish rules that let nobody in (allow read, write: if false;) in the Firebase console, under Databases & Storage, Firestore, Rules, and run again.\n    2. Once you have checked that none of the published rules match";
   const open = (database: string) => published(wrap("allow read: if true;"), database === "(default)" ? "cloud.firestore" : `cloud.firestore/${database}`);
   const second = dashboard("phd-engineer", { ...SET, PHD_GCS_BUCKET: "first-files" });
   for (const r of await Promise.all([
@@ -508,4 +508,25 @@ test("a slip in PHD_IDENTITY does not lose the Firebase project that keeps the p
     const named = await deploy(["--identity", "firebase", "--firebase-project", "fire-named"], at);
     assert.ok(named.out.includes("Firebase Authentication (project fire-named)"), named.out);
   }
+});
+
+test("data in another project is another place, also when the names there are the same", async () => {
+  const databases = { "(default)": "FIRESTORE_NATIVE", other: "FIRESTORE_NATIVE", team: "FIRESTORE_NATIVE" } as const;
+  const far = { ...SET, PHD_GCP_PROJECT: "far-away", PHD_PUBLIC_URL: STABLE };
+
+  // By their names alone, the places before and after are the same, and a harmful pair would only be warned about as an old one.
+  const pair = await deploy(["configure", "--data-copied"], { state: state({
+    databases, service: service({ ...far, PHD_GCS_BUCKET: "acme-2-phd-files" }),
+    others: [dashboard("team-dash", { ...SET, PHD_GCS_BUCKET: "acme-2-phd-files", PHD_FIRESTORE_DATABASE: "team" })],
+  }) });
+  assert.equal(pair.code, 1, pair.err);
+  assert.match(pair.err, /team-dash \(us-central1\) keeps its files in gs:\/\/acme-2-phd-files too/);
+  assert.equal(called(pair, "run services update").length, 0);
+
+  // Somebody gave the account its access in that project by hand, so there is no grant here to take away.
+  const moved = await deploy(["configure", "--database", "other", "--data-copied"], { state: state({
+    databases, service: service({ ...far, PHD_FIRESTORE_DATABASE: "team", PHD_GCS_BUCKET: "acme-1-phd-files" }),
+  }) });
+  assert.equal(moved.code, 0, moved.err);
+  assert.doesNotMatch(moved.err, /remove-iam-policy-binding/);
 });

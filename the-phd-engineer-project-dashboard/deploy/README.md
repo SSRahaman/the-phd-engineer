@@ -129,13 +129,14 @@ Never publish Firebase security rules that open the dashboard's database to web 
 --s3-endpoint URL        with --objects s3: the storage's address (Utho: https://innoida.utho.io)
 --s3-region NAME         with --objects s3 on Amazon: the bucket's region
 --s3-addressing path|virtual   only if the storage refuses the default
---files-copied           the files are in the store this run names: point the service at it.
-                         Without it the deploy refuses to move a running service's files
+--files-copied           the files are in the store this run names: point the service at it. A Cloud
+                         Storage bucket that is not there stops the run. Without this option the
+                         deploy refuses to move a running service's files
 --database ID            Firestore database id (default "(default)", or the service's name when the
                          project has a dashboard already)
---data-copied            the data is in the database this run names: point the service at it. Without
-                         it the deploy refuses to leave the data of a running service behind
-                         ("Moving to another database")
+--data-copied            the data is in the database this run names: point the service at it. A database
+                         that is not there stops the run. Without this option the deploy refuses to
+                         leave the data of a running service behind ("Moving to another database")
 --service NAME           Cloud Run service name (default phd-engineer), 6 to 30 characters. Another
                          name makes a second dashboard ("A second dashboard in the same project")
 --url https://…          the address people use, when you map your own domain (default: the one
@@ -195,7 +196,17 @@ your computer is set to another one. Each run checks the database that the servi
 shows all of this before anything changes. When the service is there but cannot be read, for example because your
 account may not see it, the run stops: it is never taken for a new one.
 
-To change one of them, name it. To go back to the start:
+**It goes by the version that people use.** The newest one can be another, for example when it did not start. The
+script then names the version that people use and starts from the settings of that one.
+
+**People still see the old version after an update?** Then somebody has fixed the traffic to a version by its name,
+and a new one gets none. The script says so before the question and at the end, with the command that gives
+everybody the newest version.
+
+**A setting that the service reads from a secret** is one that the script cannot see. Where it matters, the run
+stops before anything changes and says which setting to make a plain one.
+
+To change one of the settings, name it. To go back to the start:
 
 | Command | What it does |
 |---|---|
@@ -394,6 +405,8 @@ The secret is in Secret Manager under `phd-engineer-cron-secret` (with another `
 To enable **Log in with GitHub** and **Connect GitHub** on a Firebase dashboard, follow [Firebase's setup steps](https://firebase.google.com/docs/auth/web/github-auth). Enable GitHub in Firebase Authentication, add the dashboard hostname to Authorized domains and register `https://PROJECT_ID.firebaseapp.com/__/auth/handler` in the GitHub OAuth app. Keep the client secret in Firebase.
 
 Set `PHD_FIREBASE_GITHUB_WEB_KEY` on the running service to a separate Web SDK key for the same project. Restrict the key to the dashboard and Firebase auth handler origins and the Identity Toolkit and Secure Token APIs. The browser receives this key. The server's `PHD_FIREBASE_API_KEY` remains private. The dashboard rejects a duplicate key. Leave the direct GitHub client variables unset for the Firebase popup. The direct OAuth flow below takes precedence when configured.
+
+The key stays on the service when you run the script again. `./deploy/deploy.sh --remove-sign-in github` takes it off, and then nobody signs in with GitHub.
 
 **Access → Sign-in** controls new workspace sign-ins. Signing in does not save an account for pull requests. An administrator can connect an account from the project editor or **Code → Git** and confirm the repository. Review [GitHub OAuth permissions](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) before authorizing. Use a fine-grained token for a single repository.
 

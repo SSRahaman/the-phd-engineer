@@ -349,8 +349,8 @@ test("a job that is there gets the address and the secret also when the question
   const job = "phd-engineer-housekeeping", ALL = ["describe", "create", "update", "describe"];
   for (const [state, verbs, said, runsDaily] of [
     [{ jobs: [job], jobDescribeFails: 1 }, ALL, `✓ job ${job} updated\n`, true],
-    [{ jobs: [job], jobDescribeFails: 1, jobState: "PAUSED" }, ALL, `! The job ${job} is paused, so nothing starts the clean-up.`, false],
-    [{ jobs: [job], jobDescribeFails: 2, jobState: "PAUSED" }, ALL, `! Could not read whether the job ${job} is paused. If it is, nothing starts the clean-up. Look at it: gcloud scheduler jobs describe ${job} --location us-central1 --project PROJECT\n`, false],
+    [{ jobs: [job], jobDescribeFails: 1, jobState: "PAUSED" }, ALL, `! The job ${job} is paused, so the clean-up runs only on days when someone opens Files.`, false],
+    [{ jobs: [job], jobDescribeFails: 2, jobState: "PAUSED" }, ALL, `! Could not read whether the job ${job} is paused. If it is, the clean-up runs only on days when someone opens Files. Look at it: gcloud scheduler jobs describe ${job} --location us-central1 --project PROJECT\n`, false],
     [{ jobDescribeFails: 1 }, ["describe", "create"], `✓ job ${job} runs every day at 03:17 UTC\n`, true],
   ] as const) {
     home.asked.length = 0;
@@ -414,6 +414,15 @@ test("a bucket that cannot be used is not called empty: a running dashboard has 
   assert.equal(r.code, 1);
   assert.match(r.err, /cannot hold the app's files:\n.*\n {2}This run stored nothing in it and granted no access to it\.\n$/);
   nothingWritten(r);
+});
+
+test("the last words of a deploy can be pasted: no remark behind a command, and no gap to fill in", async () => {
+  // `phd setup    # the skill, the hooks and the MCP server`: the Mac's own shell gives the words behind # to the command (#card2009).
+  const r = await run((p) => ({ args: ["finish"], state: { service: at(home.url)(p) } }));
+  assert.equal(r.code, 0, r.err);
+  const lines = commands(r.out.slice(r.out.indexOf("  Open  ")));
+  for (const c of ["phd login --url ", "phd setup", "phd link", "claude mcp add "]) assert.ok(lines.some((l) => l.startsWith(c)), `${c}: ${lines.join("\n")}`);
+  for (const l of lines) assert.doesNotMatch(l, /\s#\s|<[a-z]/, l);
 });
 
 test("during a move the script names both databases that it grants, and the command that takes the old one away fits the grant", async () => {

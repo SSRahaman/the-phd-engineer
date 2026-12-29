@@ -220,8 +220,8 @@ test("--remove-sign-in turns a provider off on the service", async () => {
   // >>> Changed in round three: PHD_FIRESTORE_DATABASE is also removed as a Secret Manager setting.
   assert.equal(updateOf(google).removeSecrets, `${DB},GOOGLE_OAUTH_CLIENT_SECRET`);
   assert.equal(both.code, 0, both.err);
-  assert.equal(updateOf(both).removeEnv, `${DB},PHD_ALLOWED_EMAILS,GOOGLE_OAUTH_CLIENT_ID,GITHUB_OAUTH_CLIENT_ID`);
-  assert.equal(updateOf(both).removeSecrets, `${DB},GOOGLE_OAUTH_CLIENT_SECRET,GITHUB_OAUTH_CLIENT_SECRET`);
+  assert.equal(updateOf(both).removeEnv, `${DB},PHD_ALLOWED_EMAILS,GOOGLE_OAUTH_CLIENT_ID,GITHUB_OAUTH_CLIENT_ID,PHD_FIREBASE_GITHUB_WEB_KEY`);
+  assert.equal(updateOf(both).removeSecrets, `${DB},GOOGLE_OAUTH_CLIENT_SECRET,GITHUB_OAUTH_CLIENT_SECRET,PHD_FIREBASE_GITHUB_WEB_KEY`);
 
   const [contradiction, unknown] = await Promise.all([
     deploy(["configure", "--remove-sign-in", "google"], { env: { GOOGLE_OAUTH_CLIENT_ID: "1234-abc.apps.googleusercontent.com" } }),

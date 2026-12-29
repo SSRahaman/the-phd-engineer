@@ -155,7 +155,7 @@ test("open rules under a running dashboard are to be closed: another database wo
   const open = published(wrap("allow read: if true;"), "cloud.firestore/team-db");
   const r = await deploy(["release"], { state: state(running({ ...SET, ...PLACE })), rules: open });
   assert.equal(r.code, 1);
-  assert.match(r.err, /Two ways forward:\n {4}1\. When no web or mobile app uses this database, publish rules that let nobody in \(allow read, write: if false;\) in the Firebase console, under Firestore Database, Rules, and run again\.\n {4}2\. Once you have checked .* --accept-existing-rules\./);
+  assert.match(r.err, /Two ways forward:\n {4}1\. When no web or mobile app uses this database, publish rules that let nobody in \(allow read, write: if false;\) in the Firebase console, under Databases & Storage, Firestore, Rules, and run again\.\n {4}2\. Once you have checked .* --accept-existing-rules\./);
   assert.doesNotMatch(r.err, /--database/);
   nothingWritten(r);
   const unread = await deploy(["release"], { state: state(running({ ...SET, ...PLACE }), { token: "" }) });

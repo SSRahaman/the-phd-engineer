@@ -77,11 +77,12 @@ test("the daily clean-up is set up and never started by a deploy, and the page h
   assert.equal(refused.code, 0, refused.err);
   assert.match(refused.err, /Could not update the job phd-engineer-housekeeping in Cloud Scheduler \(us-central1\)\./);
   assert.deepEqual(posts(), ["POST /api/cron/setup"]);
-  // Somebody paused it, perhaps on purpose: it stays so, and nobody is told that a run is coming.
+  // Somebody paused it, perhaps on purpose: it stays so, and nobody is told that a run is coming. A visit to Files still starts one. "Nothing
+  // starts the clean-up" stood here, and whoever had paused the job to keep the Bin lost it the next day (#card2088).
   const paused = await finish({ jobs: [job], jobState: "PAUSED" });
   assert.equal(paused.code, 0, paused.err);
   assert.deepEqual(verbs(paused), ["describe", "update"]);
-  assert.match(paused.err, /is paused, so nothing starts the clean-up\. To let it run again: gcloud scheduler jobs resume phd-engineer-housekeeping --location us-central1 /);
+  assert.match(paused.err, /is paused, so the clean-up runs only on days when someone opens Files\. .* enter 0 for both under Settings, Files\. To let the job run again: gcloud scheduler jobs resume phd-engineer-housekeeping --location us-central1 /);
   assert.deepEqual(posts(), ["POST /api/cron/setup"]);
 });
 

@@ -283,11 +283,11 @@ test("a re-run without --identity keeps Firebase and its project (the documented
   }
 });
 
-test("--identity app takes the four Firebase settings off the service and deletes no secret", async () => {
+test("--identity app takes every Firebase setting off the service and deletes no secret", async () => {
   const r = await deploy(["configure", "--identity", "app"], { state: { ...READY, service: onFirebase("fire-gone") } });
   assert.equal(r.code, 0, r.err);
   const s = settingsOf(r);
-  for (const n of ["PHD_IDENTITY", "PHD_FIREBASE_PROJECT", "PHD_FIREBASE_GOOGLE"]) assert.ok(list(s.removeEnv).includes(n), `${n}: ${s.removeEnv}`);
+  for (const n of ["PHD_IDENTITY", "PHD_FIREBASE_PROJECT", "PHD_FIREBASE_GOOGLE", "PHD_FIREBASE_GITHUB_WEB_KEY"]) assert.ok(list(s.removeEnv).includes(n), `${n}: ${s.removeEnv}`);
   assert.ok(list(s.removeSecrets).includes("PHD_FIREBASE_API_KEY"), s.removeSecrets);
   assert.doesNotMatch(s.env + s.secrets, /FIREBASE|PHD_IDENTITY/);
   assert.ok(!r.calls.some((c) => c.includes("delete")), "a secret was deleted");
@@ -309,6 +309,24 @@ test("a service that reads PHD_IDENTITY from a secret: the person says which; Fi
   for (const r of [unsaid, fb]) { assert.equal(called(r, "run services update").length, 0); assert.equal(askedIdentity(r).length, 0); }
   assert.equal(app.code, 0, app.err);
   for (const n of ["PHD_FIREBASE_API_KEY", "PHD_IDENTITY", "PHD_FIREBASE_PROJECT", "PHD_FIREBASE_GOOGLE"]) assert.ok(list(settingsOf(app).removeSecrets).includes(n), n);
+});
+
+test("GitHub through Firebase: the plan says that it stays on, an update keeps its key, and --remove-sign-in github takes it off (#card2010)", async () => {
+  const key = "AIzaSyD-made-up-browser-key-THAT-must-never-leak_43", id = firebase({}, "on", "fire-gh");
+  const state = { ...READY, service: service({ PHD_GCS_BUCKET: "b", PHD_IDENTITY: "firebase", PHD_FIREBASE_PROJECT: "fire-gh", PHD_FIREBASE_GOOGLE: "1", PHD_FIREBASE_GITHUB_WEB_KEY: key }, ["PHD_FIREBASE_API_KEY"]) };
+  const [plan, off, away, kept, removed] = await Promise.all([
+    deploy([], { state }), deploy(["--remove-sign-in", "github"], { state }), deploy(["--identity", "app"], { state }),
+    deploy(["configure"], { state, identity: id }), deploy(["configure", "--remove-sign-in", "github"], { state, identity: id }),
+  ]);
+  assert.match(plan.out, /GitHub {7}stays on through Firebase, as set on the running service \(--remove-sign-in github turns it off\)\n/);
+  assert.match(off.out, /GitHub {7}turned off by this run\n/);
+  assert.match(away.out, /GitHub {7}off\n/, "the key does nothing without Firebase");
+  for (const r of [kept, removed]) assert.equal(r.code, 0, r.err);
+  const said = (r: Run) => { const s = settingsOf(r); return s.env + s.secrets + (s.removeEnv ?? "") + (s.removeSecrets ?? ""); };
+  assert.doesNotMatch(said(kept), /GITHUB/, "what an update does not name stays on the service");
+  // A plain setting, or one from Secret Manager.
+  for (const names of [settingsOf(removed).removeEnv, settingsOf(removed).removeSecrets]) assert.ok(list(names).includes("PHD_FIREBASE_GITHUB_WEB_KEY"), names);
+  for (const r of [plan, off, away, kept, removed]) assert.ok(!text(r).includes(key) && !r.py.includes(key) && !r.calls.some((c) => c.join(" ").includes(key)), "the key was printed, or is on a command line");
 });
 
 test("the confirmation says who keeps the passwords, before anything changes", async () => {
