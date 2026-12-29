@@ -593,13 +593,18 @@ grep -q "^disk	$W/Volumes/STICK_EXFAT	.*	STICK_EXFAT is formatted as exfat" "$WO
 grep -qx "tailscale	mini.tail-test.ts.net" "$WORK/out-facts.txt" && grep -qx "ssh-keys	yes" "$WORK/out-facts.txt" && grep -qx "remote-login	off" "$WORK/out-facts.txt" \
   && pass "facts: this Mac's Tailscale name, its SSH keys, Remote Login" || fail "facts: $(tr '\n' '|' < "$WORK/out-facts.txt")"
 
+# The page that the wizard gave to the browser, as soon as it is there. >>> Not as soon as `open` was called: its stand-in notes
+# that first and copies the page after it, and on a busy Mac the page was looked for between the two.
+opened_page() {
+  local f
+  for _ in $(seq 1 150); do f="$(ls "$ST/opened-files"/*.html 2>/dev/null | head -n 1 || true)"; [ -s "$f" ] && { printf '%s' "$f"; return 0; }; sleep 0.2; done
+  return 1
+}
 : > "$ST/opened"; rm -rf "$ST/opened-files"; : > "$ST/calls.log"
 ( export PHD_MACMINI_ROOT="$W" PHD_WIZARD_NODE="$NODE" PHD_WIZARD_IDLE_SECONDS=900; exec /bin/bash "$CMDF" ) > "$WORK/out-wizard.txt" 2>&1 < /dev/null &
 WPID=$!
-for _ in $(seq 1 150); do [ -s "$ST/opened" ] && break; sleep 0.2; done
 umask 077
-OPENER="$(ls "$ST/opened-files"/*.html 2>/dev/null | head -n 1 || true)"
-[ -s "$OPENER" ] || { fail "wizard opener missing"; exit 1; }
+OPENER="$(opened_page)" || { fail "wizard opener missing"; exit 1; }
 URL="$(sed -n 's/.*url=\([^"]*\)".*/\1/p' "$OPENER" 2>/dev/null | sed 's/&amp;/\&/g')"
 WPORT="$(printf '%s' "$URL" | sed -n 's#^http://127.0.0.1:\([0-9]*\)/.*#\1#p')"; WKEYT="${URL##*t=}"
 [ -n "$WPORT" ] && [ ${#WKEYT} -ge 40 ] && pass "the .command started the wizard on 127.0.0.1, and open got a file holding the address" || { fail "wizard did not start"; exit 1; }
@@ -1073,8 +1078,8 @@ fi
 : > "$ST/opened"; rm -rf "$ST/opened-files"; : > "$ST/calls.log"
 ( export PHD_MACMINI_ROOT="$RR" PHD_WIZARD_IDLE_SECONDS=900; exec /bin/bash "$APPD/deploy/macmini/Setup PhD Engineer.command" ) > "$WORK/out-rswiz.txt" 2>&1 < /dev/null &
 WPID=$!
-for _ in $(seq 1 150); do [ -s "$ST/opened" ] && break; sleep 0.2; done
-URL="$(sed -n 's/.*url=\([^"]*\)".*/\1/p' "$ST/opened-files"/*.html | sed 's/&amp;/\&/g')"
+OPENER="$(opened_page)" || { fail "wizard opener missing"; exit 1; }
+URL="$(sed -n 's/.*url=\([^"]*\)".*/\1/p' "$OPENER" | sed 's/&amp;/\&/g')"
 WB="$(printf '%s' "$URL" | sed -n 's#^\(http://127.0.0.1:[0-9]*\)/.*#\1#p')"; WKEYT="${URL##*t=}"
 ( umask 077; printf '%s\n' "$WKEYT" > "$WORK/wiz-key"; printf '%s\n' "$WORDS" > "$WORK/wiz-secrets" )
 python3 -I - "$BK" "$CR" "$WORDS" "$WORK" <<'PY'
