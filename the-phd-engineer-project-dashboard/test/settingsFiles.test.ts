@@ -1,17 +1,18 @@
-/** Settings as an owner and as a member: who can change how long files are kept, and what the page of a member does not ask for. */
+/** Settings as an owner and as a member: who can change how long files are kept, what the page of a member does not ask for, and the folders on the Cloud tab. */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import type { CloudStatus } from "../src/lib/cloudStatus";
 
 const root = path.resolve(import.meta.dirname, "..");
 const draw = await (async () => {
   const { build } = await import("esbuild");
   const stubs: Record<string, string> = {
     "next/navigation": `module.exports = { useSearchParams: () => new URLSearchParams("tab=" + globalThis.shown.tab), useRouter: () => ({}), usePathname: () => "/settings" };`,
-    "./ui/useFetched": `module.exports = { useFetched: (url) => (url && globalThis.shown.asked.push(url), { data: url === "/api/files/settings" ? { settings: { attachmentRetentionDays: 30, binRetentionDays: 14 }, lastRun: null } : undefined, failed: null, reload() {}, setData() {} }) };`,
+    "./ui/useFetched": `module.exports = { useFetched: (url) => (url && globalThis.shown.asked.push(url), { data: url === "/api/files/settings" ? { settings: { attachmentRetentionDays: 30, binRetentionDays: 14 }, lastRun: null } : url === "/api/cloud/status" ? globalThis.shown.cloud : undefined, failed: null, reload() {}, setData() {} }) };`,
   };
   const out = await build({
     stdin: {
@@ -38,7 +39,7 @@ const draw = await (async () => {
 })();
 
 /** What the stand-ins of the page hear: the tab in the address, and each address that the page asks for. */
-const shown = { tab: "files", asked: [] as string[] };
+const shown = { tab: "files", asked: [] as string[], cloud: undefined as CloudStatus | undefined };
 Object.assign(globalThis, { shown });
 
 test("a member sees how long files are kept, and only an owner gets the fields and Save", () => {
@@ -66,4 +67,27 @@ test("the page of a member asks for nothing that only an owner may read", () => 
   assert.deepEqual(asked, []);
   assert.ok(page.includes("Only an owner can manage Git credentials."));
   assert.ok(!page.includes(">Cloud<") && !page.includes(">Backup<"));
+});
+
+test("the Cloud tab calls a folder present, empty or unknown, and never missing", () => {
+  // "2 folders missing." stood here in the colour of a warning, and nothing was wrong (#card1917). The line above it: cloudFolders.test.ts.
+  shown.tab = "cloud";
+  const look = (folders: CloudStatus["bucket"]["folders"]) => {
+    shown.cloud = {
+      ok: true, at: "2026-12-29T03:00:00.000Z", mode: "hosted", checks: [], indexes: { declared: [], missing: [] },
+      database: { backend: "firestore", project: "demo", databaseId: "(default)", prefix: "phd", emulator: false, file: null, schema: null },
+      bucket: { backend: "gcs", name: "demo-files", prefix: null, folders },
+    };
+    try {
+      const page = draw("owner");
+      return {
+        rows: [...page.matchAll(/<td data-label="State">.*?dot-(\w+)".*?status-label">([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`),
+        note: page.includes("An empty folder appears in the storage by itself with its first file."),
+      };
+    } finally { shown.cloud = undefined; }
+  };
+  const folder = (prefix: string, present: boolean | null, emptied?: true) => ({ prefix, holds: "files of a test", present, ...(emptied && { emptied }) });
+  assert.deepEqual(look([folder("drive/", true), folder("skills/staging/", false, true)]), { rows: ["ok Present", "muted Empty"], note: false });
+  assert.deepEqual(look([folder("drive/", false), folder("skills/staging/", false, true)]), { rows: ["muted Empty", "muted Empty"], note: true });
+  assert.deepEqual(look([folder("drive/", null), folder("skills/staging/", null, true)]), { rows: ["muted Unknown", "muted Unknown"], note: false });
 });

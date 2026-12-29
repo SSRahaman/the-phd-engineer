@@ -483,7 +483,8 @@ function objectConformance(h: Harness): void {
   });
 
   t("ensureBucketLayout is idempotent and its markers never show up in a listing", async ({ store }) => {
-    const all = BUCKET_LAYOUT.map((l) => l.prefix);
+    // On a disk every folder counts as there. In a bucket the one that is cleared every day gets no marker (#card1917).
+    const all = BUCKET_LAYOUT.filter((l) => store.backend === "fs" || !l.emptied).map((l) => l.prefix);
     const first = await ensureBucketLayout(store);
     assert.deepEqual([...first.created, ...first.present].sort(), [...all].sort());
     assert.deepEqual(first.created, store.backend === "fs" ? [] : all, "markers are written to a bucket — never to a folder on disk");

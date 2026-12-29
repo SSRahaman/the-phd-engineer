@@ -171,7 +171,7 @@ function CloudPanel({ status, failed, onStatus }: { status: CloudStatus | null |
   }
 
   if (!status) return failed ? <LoadFailed what="The cloud setup" {...failed} /> : <Spinner label="Checking the cloud setup" />;
-  const missingFolders = status.bucket.folders.filter((f) => !f.present).length;
+  const empty = status.bucket.folders.some((f) => f.present === false && !f.emptied);
 
   return (
     <div className="stack">
@@ -220,13 +220,13 @@ function CloudPanel({ status, failed, onStatus }: { status: CloudStatus | null |
                   <tr key={f.prefix}>
                     <td data-label="Folder" className="mono">{f.prefix}</td>
                     <td data-label="Holds">{f.holds}</td>
-                    <td data-label="State"><StatusDot tone={f.present ? "ok" : "warn"} label={f.present ? "Present" : "Missing"} /></td>
+                    <td data-label="State"><StatusDot tone={f.present ? "ok" : "muted"} label={f.present ? "Present" : f.present === null ? "Unknown" : "Empty"} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-          {missingFolders > 0 && <p className="meta">{plural(missingFolders, "folder")} missing.</p>}
+          {empty && <p className="meta">An empty folder appears in the storage by itself with its first file. “Create folders” makes it now.</p>}
         </div>
       </section>
 

@@ -78,6 +78,17 @@ The question is asked by the page (`src/components/useUpload.tsx`), once for the
 
 A folder name goes through `assetFolder` in `src/lib/assetKey.ts`, wherever it comes in, also in the address that lists one folder (`?folder=`) and on the page: a new folder is opened under the name that the server gave it. `./icons` would be a second folder beside `icons` that looks like the same one.
 
+## The folders of the bucket
+
+`BUCKET_LAYOUT` in `src/lib/store/bucketLayout.ts` names every folder, and **Settings → Cloud** lists them. A bucket has no real folders. One shows when a file is in it, or a marker (`.keep`) that the deploy script and **Create folders** write (`foldersThere`).
+
+- **A folder that is not there yet is no warning** (#card1917). It comes with its first file, so nobody has anything to do. Only a bucket that cannot be asked is a warning. Until 29 December 2026 the page said **Needs attention** for every folder without a marker, also for one with pictures in it.
+- **`skills/staging/` gets no marker** (`emptied`). The bucket's own rule deletes everything in it after a day. A marker was gone a day after **Create folders**, and the warning was back.
+- **The table says Present, Empty or Unknown.** Unknown (`present: null`) means that the bucket could not be asked. Without it, folders full of files would be called empty during an outage.
+- **A new folder in the list needs no step after a release.** `gcloud run deploy` makes no markers.
+
+`test/cloudFolders.test.ts` runs this on stand-ins for Cloud Storage and S3.
+
 ## Cost and memory
 
 - The search runs when Files is opened, when the reader comes back to the open page (at most every 30 seconds), when a file has not been looked up yet, when the page learns that what it shows is out of date, and before a delete. The daily clean-up runs it when a pasted file is old enough to be removed. **No open page runs it on a timer.** Every time it reads all rows again.

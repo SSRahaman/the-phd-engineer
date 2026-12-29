@@ -1,6 +1,17 @@
 import "server-only";
 import type { ObjectStore } from "./types";
 
+export interface BucketFolder {
+  prefix: string;
+  holds: string;
+  /**
+   * It holds only what is on its way, and is empty most of the time. It gets no marker, and nobody is told that it is not there.
+   * >>> WHY: the bucket's own rule deletes everything in it after a day (`bucket_upload_settings` in deploy/deploy.sh), a
+   * marker too. With one, Settings → Cloud warned again a day after "Create folders" (#card1917).
+   */
+  emptied?: true;
+}
+
 /**
  * The ONE list of key prefixes the app stores objects under.
  *
@@ -10,10 +21,11 @@ import type { ObjectStore } from "./types";
  * (a rule is scoped by prefix, so it must know which prefix holds what).
  *
  * >>> RULE: a feature that writes under a NEW prefix adds it here in the same change, and a prefix
- * nothing writes under any more is removed: the deploy creates every folder listed, and an empty
- * folder nobody fills reads as a feature that is broken. A prefix is a full folder path ending in "/".
+ * nothing writes under any more is removed: the deploy creates every folder listed that is not
+ * `emptied`, and an empty folder nobody fills reads as a feature that is broken. A prefix is a full
+ * folder path ending in "/".
  */
-export const BUCKET_LAYOUT: readonly { prefix: string; holds: string }[] = [
+export const BUCKET_LAYOUT: readonly BucketFolder[] = [
   { prefix: "rich/", holds: "files pasted or attached into prompts and rich text" },
   { prefix: "assets/", holds: "project assets: logo, icons, images (assets/<projectId>/<random id>/<name in plain letters>, one for each version)" },
   { prefix: "drive/", holds: "workspace Drive file bytes (drive/<random id>, one for each version)" },
@@ -26,7 +38,7 @@ export const BUCKET_LAYOUT: readonly { prefix: string; holds: string }[] = [
   { prefix: "gcp-icons/", holds: "custom Google Cloud icon overrides (SVG)" },
   { prefix: "skills/blobs/", holds: "skills library: every file of every skill version, stored once under its SHA-256" },
   { prefix: "skills/manifests/", holds: "skills library: one file list (JSON) per skill version, named by its digest" },
-  { prefix: "skills/staging/", holds: "skills library: uploads in progress; emptied when an upload is committed, cancelled or expires" },
+  { prefix: "skills/staging/", holds: "skills library: uploads in progress; emptied when an upload is committed, cancelled or expires", emptied: true },
 ];
 
 /** Where the picture of a documentation page is. Its name is its hash, so two pages of a project can share one file. */
@@ -36,20 +48,29 @@ export const imageKey = (projectId: string, sha256: string) => `documentation/${
 const MARKER = ".keep";
 
 /**
+ * The folders that somebody who opens the bucket sees: those with a marker, or with a file in them.
+ *
+ * >>> WHY a file counts too: a folder needs no marker once something is in it. Only the marker was asked for, and
+ * `documentation/` was called missing with pictures in it (#card1917). `gcloud run deploy` makes no
+ * markers (deploy.sh and the button do), so a folder that joins the list has none until one of them runs.
+ */
+export async function foldersThere(store: ObjectStore): Promise<string[]> {
+  const there = await Promise.all(BUCKET_LAYOUT.map(async ({ prefix }) =>
+    store.backend === "fs" || (await store.get(prefix + MARKER)) !== null || (await store.list(prefix, 1)).length > 0));
+  return BUCKET_LAYOUT.filter((_, i) => there[i]).map((f) => f.prefix);
+}
+
+/**
  * Make every prefix show up as a folder in the Cloud Console, by writing a zero-byte
- * `<prefix>.keep` where there is none. Idempotent — safe to run on every deploy.
+ * `<prefix>.keep` for each that is not there. Idempotent — safe to run on every deploy.
  *
  * >>> WHY not on the filesystem backend: a directory there appears the moment the first file is
  * written and nobody browses it through a console; marker files would only be clutter that a
  * backup then carries around. Every prefix is reported as present and nothing is written.
  */
 export async function ensureBucketLayout(store: ObjectStore): Promise<{ created: string[]; present: string[] }> {
-  const created: string[] = [];
-  const present: string[] = [];
-  for (const { prefix } of BUCKET_LAYOUT) {
-    if (store.backend === "fs" || (await store.get(prefix + MARKER)) !== null) { present.push(prefix); continue; }
-    await store.put(prefix + MARKER, Buffer.alloc(0), "application/octet-stream");
-    created.push(prefix);
-  }
+  const present = await foldersThere(store);
+  const created = BUCKET_LAYOUT.filter((f) => !f.emptied && !present.includes(f.prefix)).map((f) => f.prefix);
+  for (const prefix of created) await store.put(prefix + MARKER, Buffer.alloc(0), "application/octet-stream");
   return { created, present };
 }

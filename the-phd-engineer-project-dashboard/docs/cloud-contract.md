@@ -200,8 +200,10 @@ Bucket layout (the "folders" the deploy creates and the app maps):
 | `gcp-icons/` | custom Google Cloud icon overrides (SVG) |
 | `skills/blobs/`, `skills/manifests/`, `skills/staging/` | the skills library: files, file lists, uploads in progress |
 
-The list in code is `BUCKET_LAYOUT` (`src/lib/store/bucketLayout.ts`); the deploy and the cloud
-self-check create and report exactly these folders.
+The list in code is `BUCKET_LAYOUT` (`src/lib/store/bucketLayout.ts`). The cloud self-check reports
+exactly these folders, and the deploy creates all but `skills/staging/` (`emptied`): the bucket's own
+rule clears that one, a marker too. A folder is there when it holds a marker (`.keep`) or a file
+(`foldersThere()`). One that is not there yet is no warning, because it comes with its first file.
 
 ## 3. Auth (hosted, or local with `PHD_AUTH=required`)
 

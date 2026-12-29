@@ -1892,7 +1892,9 @@ Open **Settings → Cloud**. It checks the database, the file storage, the secre
 
 ![Settings with the tab Cloud, where each part says Working or Needs attention](/guide/cloud-checks.webp)
 
-**Working** needs nothing. **Needs attention** says below the name what to do. **Create folders**, further down, makes missing folders in the file storage.
+**Working** needs nothing. **Needs attention** says below the name what to do.
+
+Further down are the folders of the file storage. **Empty** beside one is no fault: a folder appears by itself with its first file. You do not need **Create folders** for that.
 
 ### What the command makes
 

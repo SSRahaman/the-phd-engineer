@@ -127,10 +127,10 @@ test("the self-check does each thing for real, creates the bucket's folders, and
     assert.equal(byId.db.state, before.database.backend === "postgres" ? "ok" : "warn", "the in-memory database is a warning locally");
   }
   if (gcsEmulated) {
-    assert.equal(byId.folders.state, "warn", "nothing has been created yet");
+    assert.equal(byId.folders.state, "ok", "a folder that nobody used yet is no warning (cloudFolders.test.ts)");
     assert.ok(before.bucket.folders.every((f) => !f.present));
     const repaired = await cloudStatus({ repair: true });
-    assert.ok(repaired.bucket.folders.every((f) => f.present));
+    assert.ok(repaired.bucket.folders.every((f) => f.present || f.emptied));
     const again = await cloudStatus();
     assert.equal(again.checks.find((c) => c.id === "folders")!.state, "ok");
     assert.equal(again.bucket.folders.length, BUCKET_LAYOUT.length);

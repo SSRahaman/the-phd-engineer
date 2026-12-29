@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import { authRequired, diskIsDurable, isHosted, publicOrigin, redeployHint } from "./runtime";
 import { getDocStore, getObjectStore, getStore, postgresFacts } from "./store";
 import { SETTINGS } from "./store/collections";
-import { BUCKET_LAYOUT, ensureBucketLayout } from "./store/bucketLayout";
+import { BUCKET_LAYOUT, ensureBucketLayout, foldersThere, type BucketFolder } from "./store/bucketLayout";
 import { SIGNED_PUT_PREFIX } from "./store/objectKey";
 import { DEFAULT_SQLITE_FILE } from "./store/sqlite/db";
 import type { ObjectStore } from "./store/types";
@@ -18,6 +18,7 @@ import { listSessions as listSignInSessions } from "./auth/sessions";
 import { isClaimed } from "./auth/users";
 import { firebaseCheck, signInCheck } from "./auth/signInCheck";
 import { clientAddress, clientIpHeaderSetting, CLIENT_IP_HEADERS, isLoopback } from "./auth/clientAddress";
+import { plural } from "./fmt";
 
 /**
  * "Is this deployment wired up?" — answered by DOING each thing, not by reading configuration.
@@ -61,7 +62,8 @@ export interface CloudStatus {
    * for every other database. The PostgreSQL address is never here: it may hold a password.
    */
   database: { backend: string; project: string | null; databaseId: string; prefix: string; emulator: boolean; file: string | null; schema: string | null };
-  bucket: { backend: string; name: string | null; prefix: string | null; folders: { prefix: string; holds: string; present: boolean }[] };
+  /** `present` is null when the bucket could not be asked: nobody knows then what is in it. */
+  bucket: { backend: string; name: string | null; prefix: string | null; folders: (BucketFolder & { present: boolean | null })[] };
   indexes: { declared: string[]; missing: string[] };
   checks: CloudCheck[];
 }
@@ -319,6 +321,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   // Google Cloud Storage or an S3 bucket: anything but the folder on this machine's own disk.
   const bucketed = objects.backend !== "fs";
   const S3_FIX = "Check the bucket's name and region (PHD_S3_BUCKET, PHD_S3_REGION, and PHD_S3_ENDPOINT for a service other than Amazon), and that the access key may read, write, delete and list in it. deploy/CLOUDS.md lists the permissions.";
+  const STORAGE_FIX = gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : bucketed ? S3_FIX : LOCAL_DISK_FIX;
   // At the root, outside every folder in BUCKET_LAYOUT: a probe left behind by a crash must not
   // show up as a stray file in a feature's folder (the Files view lists `rich/`, for one).
   const probeKey = `.selfcheck-${Date.now().toString(36)}`;
@@ -329,7 +332,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     return back === "ok";
   });
   add(obj.error || !obj.value
-    ? { id: "bucket", label: "File storage", state: "fail", detail: obj.error ? `Could not write to ${bucketed ? `the bucket ${cfg.objects.bucket ?? ""}` : "the files folder"}: ${obj.error}` : "A file was written but did not read back.", fix: gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : bucketed ? S3_FIX : LOCAL_DISK_FIX }
+    ? { id: "bucket", label: "File storage", state: "fail", detail: obj.error ? `Could not write to ${bucketed ? `the bucket ${cfg.objects.bucket ?? ""}` : "the files folder"}: ${obj.error}` : "A file was written but did not read back.", fix: STORAGE_FIX }
     : gcs
       ? { id: "bucket", label: "File storage", state: "ok", detail: `Wrote, read and deleted a file in gs://${cfg.objects.bucket} in ${obj.ms} ms.` }
       : bucketed
@@ -339,23 +342,21 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
         ? { id: "bucket", label: "File storage", state: "fail", detail: "Files are stored on the container's own disk, which is erased whenever an instance stops.", fix: "Set PHD_GCS_BUCKET (Google Cloud Storage) or PHD_S3_BUCKET (Amazon S3, Utho and other services that speak its protocol). On a machine of your own whose disk outlives the dashboard, set PHD_DISK_DURABLE=1 instead." }
         : { id: "bucket", label: "File storage", state: "ok", detail: hosted ? "Files are stored in a folder on this machine's disk (PHD_DISK_DURABLE=1 says the disk outlives the dashboard)." : "Files are stored in a folder on this machine." });
 
-  let folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: !bucketed }));
+  let folders: CloudStatus["bucket"]["folders"] = BUCKET_LAYOUT.map((f) => ({ ...f, present: bucketed ? null : true }));
   if (bucketed && !obj.error) {
-    const layout = await timed(async () => {
-      if (opts.repair) return ensureBucketLayout(objects);
-      const present: string[] = [];
-      for (const { prefix } of BUCKET_LAYOUT) if ((await objects.get(`${prefix}.keep`)) !== null) present.push(prefix);
-      return { created: [] as string[], present };
-    });
+    const layout = await timed(async () => opts.repair ? ensureBucketLayout(objects) : { created: [], present: await foldersThere(objects) });
     if (layout.value) {
-      const have = new Set([...layout.value.present, ...layout.value.created]);
-      folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: have.has(f.prefix) }));
-      const absent = folders.filter((f) => !f.present).length;
-      add(absent
-        ? { id: "folders", label: "Bucket folders", state: "warn", detail: `${absent} of ${folders.length} folders have not been created yet. Files still save: a folder appears with its first file.`, fix: "Use “Create folders” here, or run the deploy script again." }
-        : { id: "folders", label: "Bucket folders", state: "ok", detail: layout.value.created.length ? `Created ${layout.value.created.length} folders; all ${folders.length} are in place.` : `All ${folders.length} folders are in place.` });
+      const { created, present } = layout.value, there = new Set([...present, ...created]);
+      folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: there.has(f.prefix) }));
+      const all = folders.filter((f) => f.present || !f.emptied).length;
+      // >>> RULE: a folder that is not there yet is no warning. It comes with its first file, so nobody has anything to do (#card1917).
+      add({
+        id: "folders", label: "Bucket folders", state: "ok",
+        detail: there.size < all ? `${there.size} of ${all} folders are in place. A folder appears by itself with its first file.`
+          : created.length ? `Created ${plural(created.length, "folder")}; all ${all} are in place.` : `All ${all} folders are in place.`,
+      });
     } else {
-      add({ id: "folders", label: "Bucket folders", state: "warn", detail: `Could not check the folders: ${layout.error}` });
+      add({ id: "folders", label: "Bucket folders", state: "warn", detail: `Could not check the folders: ${layout.error}`, fix: STORAGE_FIX });
     }
   }
   if (!obj.error) {

@@ -362,7 +362,8 @@ it lets nobody send anything.
 
 or, signed in as the owner, **Settings → Cloud**. Both run the same check
 (`src/lib/cloudStatus.ts`): it writes and reads a document, writes and reads a file, runs each
-query that needs an index, and lists the bucket's folders. On Cloud Storage it also asks the app
+query that needs an index, and lists the bucket's folders. A folder that is not there yet is no
+warning, because it comes with its first file. On Cloud Storage it also asks the app
 to sign one upload address, which it throws away, and shows the answer as **Big files**: fine
 when the app can sign, and a warning with the fix when it cannot. That line is never a failure,
 because without signing big skill files pass through the app in parts and everything works.

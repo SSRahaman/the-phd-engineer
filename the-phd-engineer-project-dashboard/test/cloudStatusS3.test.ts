@@ -39,13 +39,13 @@ test("the self-check on an S3 bucket: writes for real, creates the folders, says
   assert.equal(byId(before).bucket.state, "ok", byId(before).bucket.detail);
   assert.match(byId(before).bucket.detail, new RegExp(`^Wrote, read and deleted a file in the S3 bucket ${BUCKET} at http://127\\.0\\.0\\.1:\\d+ in \\d+ ms\\.$`));
   assert.deepEqual(before.bucket, { backend: "s3", name: BUCKET, prefix: null, folders: BUCKET_LAYOUT.map((f) => ({ ...f, present: false })) });
-  assert.equal(byId(before).folders.state, "warn", "nothing has been created yet");
+  assert.equal(byId(before).folders.state, "ok", "a folder that nobody used yet is no warning (cloudFolders.test.ts)");
   assert.equal(byId(before).signing.state, "ok");
   assert.equal(fake.objects(BUCKET).size, 0, "the probe was deleted, and signing an address wrote nothing");
 
   const repaired = await cloudStatus({ repair: true });
-  assert.ok(repaired.bucket.folders.every((f) => f.present));
-  assert.equal(fake.objects(BUCKET).size, BUCKET_LAYOUT.length, "one marker per folder");
+  assert.ok(repaired.bucket.folders.every((f) => f.present || f.emptied));
+  assert.equal(fake.objects(BUCKET).size, BUCKET_LAYOUT.filter((f) => !f.emptied).length, "one marker for each folder that is not cleared");
   assert.equal(byId(await cloudStatus()).folders.state, "ok");
 
   const all = JSON.stringify([before, repaired]);
