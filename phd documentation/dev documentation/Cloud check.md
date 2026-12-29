@@ -45,7 +45,16 @@ The owner asked about a warning that meant nothing (#card1917). Readers of that 
 - **Two nights are given once.** A note that no run followed keeps its time, however often somebody deploys. With a new time each day the line said "in the coming night" for ever, also when the job never got through. The warning then names the day on which the job was set up and sends the owner to the job in Cloud Scheduler, because another deploy would mend nothing.
 - **The job may live in another region than the dashboard.** Nine regions of Cloud Run have no Cloud Scheduler. It only calls the address, so `scheduler_region` in `deploy/deploy.sh` takes one nearby. A job that somebody paused stays paused, and the script says so.
 
-**A database elsewhere.** A Mac's nightly copy can hold only the Mac's own PostgreSQL. When `PHD_DATABASE_URL` names another one, the copy holds the files and nothing else (#card1919). This is said in the name of the line and not as a warning. Whether the other server makes backups cannot be seen from here, so a warning would stand for ever, also for somebody who took care of it. The address may hold a password, so neither the page nor the script of the night reads it for this: `phd-start.sh` compares it at each start and passes on `PHD_DATABASE_ELSEWHERE=1`, to the app as a setting and to the script in `/opt/phd/etc/database.env`. An app that an older kit started left no such note. `setup.sh` then asks `phdctl database-elsewhere` about the stored address and writes the first one itself, before the first update makes its copy.
+**A database elsewhere.** A Mac's nightly copy can hold only the Mac's own PostgreSQL. When `PHD_DATABASE_URL` names another one, the copy holds the files and nothing else (#card1919). This is said in the name of the line and not as a warning. Whether the other server makes backups cannot be seen from here, so a warning would stand for ever, also for somebody who took care of it. The address may hold a password, so neither the page nor the script of the night reads it for this: `phd-start.sh` compares it at each start and passes on `PHD_DATABASE_ELSEWHERE=1`, to the app as a setting and to the script in `/opt/phd/etc/database.env`.
+
+Only a start of the dashboard writes that note (#card2012), because only a start opens the stored address. `setup.sh` once wrote the first one itself where an older kit had left none. When the build failed or nothing was new, no start followed, and each night then left out the database that was still in use. So these are two questions:
+
+| Question | Answered by | Asked by |
+|---|---|---|
+| Which database does the app use now? | The note | The nightly copy, `phdctl status` |
+| Which one does its next start open? | The stored address (`phdctl database-elsewhere`) | An update and a roll-back, for what they promise and for the way back that they name |
+
+The nightly copy goes by the first answer alone. `phdctl backup-now`, which an update and a removal use too, leaves the Mac's own database out only when both answers are "one elsewhere". Between a new address and the restart they differ, and an app that an older kit started has left no note at all. Then that copy holds the Mac's own database in any case, `phdctl status` names the restart, and `phdctl restore` wants it first. A copy too many does no harm. One without the data in use does.
 
 ## How long a check may take
 

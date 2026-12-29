@@ -100,12 +100,18 @@ v=""
 # >>> WHY a note of its own: the nightly copy (phd-store-backup.sh) runs as the service user and never sees the address,
 #     which may hold a password. While the app used a database elsewhere, it went on copying the Mac's own, unused one, and
 #     Settings → Cloud called that a working backup (#card1919). So both are told, without the address.
-# >>> RULE: written here. It speaks of the app that starts now, not of an address that was stored and is not in use yet. Only
-#     where an older kit started the app, and left no note, does setup.sh write the first one (stored_elsewhere). And a note that cannot be written never keeps the app from starting. Its draft lies beside it, in the
-#     folder that only root writes, and not in /tmp.
+# >>> RULE: written here and nowhere else. It speaks of the app that starts now, not of an address that was stored and is not in use
+#     yet. setup.sh wrote the first note itself, from the stored address, where an older kit had left none. No start followed when
+#     the build failed or nothing was new, and from then on each night left out the database that the app still used (#card2012).
+#     Who has to know what the NEXT start opens asks for the stored address: `phdctl database-elsewhere`.
+# >>> RULE: a note that cannot be written never keeps the app from starting. But then an old one that says something else goes:
+#     without a note the Mac's own database is copied in any case. The draft lies beside it, in the folder that only root writes, and
+#     not in /tmp.
 if [ "${PHD_DB_BACKEND:-}" = postgres ] && [ -z "$RESTORE" ]; then
   own_database "$PHD_DATABASE_URL" || export PHD_DATABASE_ELSEWHERE=1
-  ( TMPDIR="$PHD_HOME/etc"; printf 'PHD_DATABASE_ELSEWHERE=%s\n' "${PHD_DATABASE_ELSEWHERE:-}" | install_content "$PHD_HOME/etc/database.env" root "$(id -gn root)" 644 ) > /dev/null || true
+  DATABASE_NOTE="$PHD_HOME/etc/database.env"; says="PHD_DATABASE_ELSEWHERE=${PHD_DATABASE_ELSEWHERE:-}"
+  ( TMPDIR="$PHD_HOME/etc"; printf '%s\n' "$says" | install_content "$DATABASE_NOTE" root "$(id -gn root)" 644 ) > /dev/null || true
+  grep -qsx "$says" "$DATABASE_NOTE" || rm -f "$DATABASE_NOTE" || true
 fi
 
 NODE="$PHD_HOME/runtime/node/bin/node"

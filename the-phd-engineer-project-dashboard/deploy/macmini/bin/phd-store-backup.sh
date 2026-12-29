@@ -3,6 +3,7 @@
 # — the newest writes live in the -wal file), or a `pg_dump -Fc` of the PostgreSQL schema (online,
 # consistent, over the socket), plus the object folder. Runs as the service user (launchd UserName), so it
 # can read the data and nothing else. bin/phd-store-restore.sh puts such a copy back (`phdctl restore`).
+# `phd-store-backup.sh own`: with this Mac's own PostgreSQL also while the app uses one elsewhere (`phdctl backup-now` knows when).
 set -euo pipefail
 umask 077                                   # copies are 0600, like the live file
 # shellcheck source=../lib/store.sh
@@ -30,7 +31,7 @@ case "$BACKEND" in
     check="$("$SQLITE3" "$out/phd-store.sqlite" 'PRAGMA integrity_check')"
     [ "$check" = "ok" ] || { echo "backup failed integrity_check: $check" >&2; exit 1; } ;;
   postgres)
-    if database_is_elsewhere; then
+    if database_is_elsewhere && [ "${1:-}" != own ]; then
       # >>> WHY the Mac's own PostgreSQL is not copied either: the app does not use it. Old data would lie in every kept
       #     folder under the name of a backup, and one day somebody would restore it (#card1919).
       echo "The database is NOT in this copy: the dashboard uses another one than this Mac's own. Make backups of it where it runs."

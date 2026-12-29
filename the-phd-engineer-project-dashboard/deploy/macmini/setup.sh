@@ -465,11 +465,15 @@ backups_dir() { if [ "${BACKUPS_DISK:-mac}" = mac ]; then printf '%s/backups' "$
 pg_dir()      { if [ "${DB_DISK:-mac}" = mac ]; then printf '%s/pgdata' "$PHD_HOME"; else printf '%s/pgdata' "$(disk_root "$DB_DISK")"; fi; }
 # Does the app use a PostgreSQL that is not on this Mac? bin/phd-start.sh writes it down at each start. No copy made here holds
 # such a database, so no sentence may promise it (#card1919).
-database_elsewhere() { [ "$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)" = 1 ]; }
-# An app that an older kit started left no such note. Then the stored address answers. This clone's phdctl reads it, because the
-# installed one may be the older kit's.
-# >>> WHY: the first update from such a kit promised a copy of the database and named this Mac's unused one as the way back.
-stored_elsewhere() { [ ! -e "$PHD_HOME/etc/database.env" ] && as_root /bin/bash "$HERE/bin/phdctl" database-elsewhere 2>/dev/null; }
+DATABASE_NOTE="$PHD_HOME/etc/database.env"
+database_elsewhere() { [ "$(read_kv "$DATABASE_NOTE" PHD_DATABASE_ELSEWHERE)" = 1 ]; }
+# Does its next start open one? This clone's phdctl reads the stored address, because the installed one may be an older kit's.
+# >>> RULE: what is said about a step that starts the app (an update, a roll-back) goes by this one, never by the note. And no note is
+#     written here (bin/phd-start.sh says why). The two are not the same between a new address and the restart, and an app that an
+#     older kit started has no note at all: it may use the stored one or not (#card2012).
+stored_elsewhere() { as_root /bin/bash "$HERE/bin/phdctl" database-elsewhere 2>/dev/null; }
+# Is this Mac's own PostgreSQL out of use, now and after the next start? Only then a copy leaves it out (phdctl backup-now).
+own_database_is_unused() { database_elsewhere && stored_elsewhere; }
 # The live database, for the summary and Time Machine: the SQLite file, or the cluster folder.
 db_place()    { if [ "$DB" = postgres ]; then pg_dir; else printf '%s/phd-store.sqlite' "$(db_dir)"; fi; }
 ask_disk() { # ROLE — sets it from the person's answer; Enter (or --yes, or no terminal) keeps this Mac
@@ -776,8 +780,6 @@ DISKLIST
     as_root test -f "$PHD_HOME/logs/$d" || act "create logs/$d" as_root sh -c ': >> "$1" && chown "$2" "$1" && chmod 640 "$1"' _ "$PHD_HOME/logs/$d" "$SERVICE_USER:$SERVICE_GROUP"
   done
   install_helpers
-  # Now, because the copy before the switch is made by it. The app's next start uses the stored address in any case.
-  if stored_elsewhere; then printf 'PHD_DATABASE_ELSEWHERE=1\n' | install_content "$PHD_HOME/etc/database.env" root "$ROOT_GROUP" 644 || true; fi
   # The ledger of programs (step 5 fills it with --db postgres; with SQLite the kit takes nothing from Homebrew).
   ledger_init
 }
@@ -966,7 +968,7 @@ step_build() {
   fi
   [ -z "$(git -C "$APP" status --porcelain -- .)" ] || warn "uncommitted changes in $APP are NOT built (the release is the committed HEAD)"
   # Said before the minutes of the build, while there is time to stop. step_switch says what its copy holds.
-  if [ -n "$cur" ] && { database_elsewhere || stored_elsewhere; }; then warn "the database is not on this Mac, so this update makes no copy of it. Have a backup from where it runs before you go on (Ctrl-C stops here)"; fi
+  if [ -n "$cur" ] && stored_elsewhere; then warn "the new release opens the database whose address is stored. That one is not on this Mac, so this update makes no copy of it. Have a backup from where it runs before you go on (Ctrl-C stops here)"; fi
   name="$STAMP-$short"
   if [ -n "$DRY_RUN" ]; then note "[dry-run] would build commit $short into $PHD_HOME/releases/$name"; NEW_RELEASE="$name"; return 0; fi
   local B="$PHD_HOME/build/$name" NODEBIN="$PHD_HOME/runtime/node/bin"
@@ -1343,12 +1345,18 @@ step_switch() {
   # >>> RULE: a store backup right before the switch — a release that migrates the schema can only be
   # rolled back together with its data (README "Roll back").
   local out bk undo
-  out="$(as_root "$PHD_HOME/bin/phdctl" backup-now 2>&1)" || { printf '%s\n' "$out"; die "the pre-update backup failed; nothing was switched"; }
+  out="$(as_root "$PHD_HOME/bin/phdctl" backup-now 2>&1)" || {
+    printf '%s\n' "$out"
+    # This Mac's own PostgreSQL is copied also where the app does not use it (phdctl backup-now), and there somebody may have stopped it.
+    [ "$DB" != postgres ] || own_database_is_unused || label_loaded "$LABEL_PREFIX.postgres" \
+      || note "this Mac's own PostgreSQL does not run, and this copy needs it. Before you run the update again, start it:  sudo $PHD_HOME/bin/phdctl start"
+    die "the pre-update backup failed; nothing was switched"
+  }
   printf '%s\n' "$out"
   # The folder that it has just finished, by its own last line. The newest one can be a copy of long ago.
   bk="$(printf '%s\n' "$out" | sed -n 's/^backup ok: //p' | tail -n 1)"
-  if database_elsewhere; then
-    warn "no copy of the database was made, because it is not on this Mac${bk:+. The files are in $bk}"
+  if stored_elsewhere; then
+    warn "the new release opens a database that is not on this Mac, so no copy of that one was made${bk:+. What was copied is in $bk}"
     undo="restore the database from a backup that was made where it runs"
   else note "pre-update backup: $bk"; undo="load the pre-update backup: sudo $PHD_HOME/bin/phdctl restore ${bk##*/}"; fi
   local oldprev; oldprev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
@@ -1586,7 +1594,15 @@ summary() {
   say "Done: $CHANGES change(s), $WARNINGS warning(s). Log: $LOG"
   as_root sh -c 'cat "$1" > "$2" && chmod 640 "$2"' _ "$LOG" "$PHD_HOME/logs/setup-$STAMP.log" 2>/dev/null || true
   printf '  App        https://%s  (loopback 127.0.0.1:%s, release %s)\n' "$DOMAIN" "$PORT" "$(current_release)"
-  if database_elsewhere; then printf '  Database   another PostgreSQL than this Mac'"'"'s own (its address is in the %s store)\n' "$SECRETS"
+  # 1 is a database elsewhere: now, and after the next start. A run that starts the app ends with the stored one, and so does its
+  # preview (--dry-run). Without a note nobody knows the one of now, so the lines speak of the time after the restart they ask for.
+  local now="" next=""
+  if database_elsewhere; then now=1; fi
+  if stored_elsewhere; then next=1; fi
+  [ -z "$NEW_RELEASE$APP_CONFIG_CHANGED$RESTORE_FROM" ] || now="$next"
+  [ "$now" = "$next" ] || left "restart the app. The address of its database was changed, and it uses the new one for certain only after that:  sudo /opt/phd/bin/phdctl restart"
+  [ -e "$DATABASE_NOTE" ] || now="$next"
+  if [ -n "$now" ]; then printf '  Database   another PostgreSQL than this Mac'"'"'s own%s\n' "${next:+ (its address is in the $SECRETS store)}"
   elif [ "$DB" = postgres ]; then printf '  Database   PostgreSQL %s (%s), cluster %s, database phd, schema phd\n' "${PG_MAJOR:-$(ver POSTGRES_MAJOR)}" "${PG_FORMULA:-$(ver POSTGRES_FORMULA)}" "$(pg_dir)"
   else printf '  Database   %s\n' "$(db_dir)/phd-store.sqlite"; fi
   case "$OBJECTS" in
@@ -1594,8 +1610,8 @@ summary() {
     gcs) printf '  Files      Google Cloud Storage bucket %s\n' "$GCS_BUCKET" ;;
     s3) printf '  Files      S3 bucket %s %s\n' "$S3_BUCKET" "$S3_ENDPOINT" ;;
   esac
-  if database_elsewhere && [ "$OBJECTS" != fs ]; then printf '  Backups    none on this Mac: the database and the files are elsewhere\n'
-  else printf '  Backups    %s (nightly, 14 kept%s)\n' "$(backups_dir)" "$(! database_elsewhere || printf '; the files only')"; fi
+  if [ -n "$now" ] && [ "$OBJECTS" != fs ]; then printf '  Backups    none on this Mac: the database and the files are elsewhere\n'
+  else printf '  Backups    %s (nightly, 14 kept%s)\n' "$(backups_dir)" "${now:+; the files only}"; fi
   if [ "$DB_DISK$FILES_DISK$BACKUPS_DISK" != macmacmac ]; then
     left "keep the external disk connected. If it is unplugged the dashboard waits for it instead of starting empty; plug it back in and it starts within a minute"
   fi
@@ -1814,7 +1830,9 @@ cmd_rollback() {
   local cur prev; cur="$(current_release)"; prev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
   [ -n "$prev" ] && as_root test -d "$PHD_HOME/releases/$prev" || die "there is no previous release to go back to"
   say "Rolling back: $cur → $prev"
-  note "the data stays as it is. If $cur changed how it is stored, load the backup that the update made just before it switched. The list: sudo $PHD_HOME/bin/phdctl restore"
+  local undo="load the backup that the update made just before it switched. The list: sudo $PHD_HOME/bin/phdctl restore"
+  ! stored_elsewhere || undo="restore the database from a backup that was made where it runs"
+  note "the data stays as it is. If $cur changed how it is stored, $undo"
   confirm "switch to $prev and restart the app?" || die "nothing changed"
   if [ -n "$DRY_RUN" ]; then note "[dry-run] would switch"; return 0; fi
   set_link previous "$cur"; set_link current "$prev"
@@ -1839,15 +1857,14 @@ cmd_uninstall() {
   if [ -n "$PURGE" ]; then
     note "--purge-data: ALSO deletes the data, the backups, the secrets, the service users and the tunnel"
     if [ -n "$NO_BACKUP" ]; then warn "--no-backup: NO final backup is made. The data is gone for good after this"
-    elif database_elsewhere; then
+    elif own_database_is_unused; then
       [ "$(read_kv "$INSTALL_ENV" OBJECTS)" = fs ] || die "the database and the files are elsewhere, so there is nothing here for a final backup. To delete what is left on this Mac, its unused database and all older copies too, run it again with --no-backup. Nothing was changed"
       note "first, a final backup of the files to $BACKUP_PARENT/$STAMP-macmini (yours, 700)"
       warn "NO database is in it, because the dashboard uses one elsewhere. The unused database of this Mac is deleted, and so are its older copies"
-    # No note is written here: the address may be stored and not in use yet, and then the data is in the Mac's own database. So it
-    # is copied, whatever the address says.
-    elif stored_elsewhere; then
+    # Between a new address and the restart, either can be the one with the data. This Mac's own is copied, and the other one is named.
+    elif database_elsewhere || stored_elsewhere; then
       note "first, a final backup of what is on this Mac, its own database among it, to $BACKUP_PARENT/$STAMP-macmini (yours, 700)"
-      warn "the stored address names a database elsewhere. That one is NOT in the backup. Make one where it runs"
+      warn "the dashboard uses a database elsewhere, or its address is stored. That one is NOT in the backup. Make one where it runs"
     else note "first, a final backup of the database and the files to $BACKUP_PARENT/$STAMP-macmini (yours, 700)"; fi
   else note "keeps $PHD_HOME/data, $PHD_HOME/backups, the secrets and the service users (add --purge-data to delete them)"; fi
   confirm "continue?" || die "nothing changed"
@@ -1876,7 +1893,8 @@ cmd_uninstall() {
   note "power, firewall and update settings are left on (they are good for any server); the values before setup are in $PHD_HOME/etc/power-before.txt"
   note "a Node you installed yourself (Homebrew, nvm, nodejs.org) was never used by the kit and is not touched; only the kit's own copies in $PHD_HOME/runtime go"
   if [ "$(read_kv "$INSTALL_ENV" DB)" = postgres ] && [ -z "$PURGE" ]; then
-    note "the PostgreSQL cluster stays, and so does ${pg_formula:-its Homebrew formula}: the cluster can only be read by the server it was made with. --purge-data deletes the cluster (after a final backup), then the formula only if this kit installed it and nothing else uses it"
+    local copy="after a final backup"; ! own_database_is_unused || copy="without a copy of it, because the dashboard uses a database elsewhere"
+    note "the PostgreSQL cluster stays, and so does ${pg_formula:-its Homebrew formula}: the cluster can only be read by the server it was made with. --purge-data deletes the cluster ($copy), then the formula only if this kit installed it and nothing else uses it"
   fi
   if [ -n "$PURGE" ]; then
     local tn; tn="$(read_kv "$INSTALL_ENV" TUNNEL_NAME)"

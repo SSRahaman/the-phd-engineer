@@ -44,6 +44,18 @@ store_script() { # script arguments…
     /bin/bash "$PHD_HOME/bin/phd-store-$script.sh" "$@"
 }
 
+# ── this Mac's own PostgreSQL, or one elsewhere ──
+# What the app uses, by the note that its last start left (bin/phd-start.sh), and what its next start opens: the stored address.
+database_elsewhere() { [ "$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)" = 1 ]; }
+stored_database() { # → own or elsewhere. Nothing with SQLite, or when no address can be read
+  local v; [ "$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" = postgres ] && v="$(secret_get PHD_DATABASE_URL 2>/dev/null)" && [ -n "$v" ] || return 0
+  if own_database "$v"; then printf own; else printf elsewhere; fi
+}
+stored_elsewhere() { [ "$(stored_database)" = elsewhere ]; }
+# Are the two not the same? Without a note it cannot be known: an app that an older kit started may use either.
+# >>> Not when no address can be read. The app would not start again, so nobody may be sent to a restart.
+restart_is_due() { case "$(stored_database)" in own) database_elsewhere ;; elsewhere) ! database_elsewhere ;; *) return 1 ;; esac; }
+
 APP_PLIST="$LAUNCHD_DIR/$LABEL_PREFIX.app.plist"
 LOCK="$PHD_HOME/restoring"; LOCKED=""; BROUGHT=""; APP_DOWN=""
 no_restore_runs() {
@@ -106,6 +118,9 @@ restore() {
     store_script restore list
     printf '\nTo load one: %s restore NAME\n' "$me"; return 0
   fi
+  # >>> A restore ends with a start. What it had loaded into the one database would not be in the dashboard, which then opens the
+  #     other (#card2012).
+  [ -n "$delete" ] || ! restart_is_due || die "the address of the database was changed, and the dashboard uses the new one for certain only after a restart. First run $me restart and look at the dashboard. Then run this again. Nothing was changed"
 
   d="$(read_kv "$e" PHD_BACKUP_DIR)"
   case "$name" in
@@ -201,11 +216,12 @@ case "$cmd" in
     d="$(read_kv "$PHD_HOME/etc/phd.env" PHD_DISK_BACKUPS)"
     if [ -n "$d" ] && ! disk_ready "$d"; then printf '  last backup    not known: the disk %s is not connected\n' "$(basename "$d")"
     else printf '  last backup    %s\n' "${newest:+$(basename "$newest")}"; fi
-    if [ "$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)" = 1 ]; then
+    if database_elsewhere; then
       printf '                 %s\n' "without the database: the app uses another one than this Mac's own"
     elif [ -n "$newest" ] && [ ! -e "$newest/phd.dump" ] && [ ! -e "$newest/phd-store.sqlite" ]; then
       printf '                 %s\n' "without the database: it was made while the app used another one than this Mac's own"
     fi
+    ! restart_is_due || printf '  database       its address was changed. The app uses the new one for certain after: sudo %s/bin/phdctl restart\n' "$PHD_HOME"
     df -h "$PHD_HOME" | awk 'NR==2{print "  disk free      " $4 " of " $2}'
     port="$(read_kv "$PHD_HOME/etc/phd.env" PORT)"
     curl -fsS -m 5 "http://127.0.0.1:${port:-4319}/api/health" >/dev/null 2>&1 && echo "  health         ok" || echo "  health         NOT ANSWERING"
@@ -242,7 +258,15 @@ case "$cmd" in
     [ -n "$f" ] || die "there is no such log here yet"
     exec ${as:+sudo -n -u "$as" --} tail -n 200 -F "$f"
     ;;
-  backup-now) store_script backup ;;
+  backup-now)
+    # >>> RULE: this Mac's own database stays out only when the app uses another one now, and after its next start too. The copies
+    #     before an update and before a purge are made here. By the note alone, an update had no copy of the database that the new
+    #     release then opened (#card2012).
+    if database_elsewhere && stored_elsewhere; then store_script backup
+    else
+      store_script backup own
+      if database_elsewhere || stored_elsewhere; then note "This Mac's own database is in this copy. The one elsewhere is not. Make backups of that one where it runs."; fi
+    fi ;;
   restore) restore "$@" ;;
   secret-init) secrets_ensure_core ;;
   secret-set)
@@ -256,9 +280,10 @@ case "$cmd" in
     # The one moment at which a person decides it, so it is said here and not only in the log of the night (#card1919).
     if [ "$1" = PHD_DATABASE_URL ] && [ "$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" = sqlite ]; then
       warn "The app does not use it: this dashboard keeps its data in SQLite on this Mac."
-    elif [ "$1" = PHD_DATABASE_URL ] && ! own_database "$(secret_get "$1")"; then
+    elif [ "$1" = PHD_DATABASE_URL ]; then
       note "The app uses this database after: sudo $PHD_HOME/bin/phdctl restart"
-      if [ "$(read_kv "$PHD_HOME/etc/phd.env" PHD_OBJECTS_BACKEND)" = fs ]; then
+      if own_database "$(secret_get "$1")"; then note "From then on the nightly copy holds it."
+      elif [ "$(read_kv "$PHD_HOME/etc/phd.env" PHD_OBJECTS_BACKEND)" = fs ]; then
         warn "From then on the nightly copy holds the files only. Make backups of this database where it runs."
       else warn "From then on no nightly copy is made, because nothing is on this Mac. Make backups of this database where it runs."; fi
     fi
@@ -266,7 +291,6 @@ case "$cmd" in
   secret-has) [ -n "${1:-}" ] || die "secret-has NAME"; secret_exists "$1" ;;
   secret-delete) [ -n "${1:-}" ] || die "secret-delete NAME"; secret_delete "$1" ;;
   # For setup.sh, which may not see the address: exit 0 when the stored one is not the Mac's own database (prints nothing).
-  database-elsewhere)
-    [ "$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" = postgres ] && v="$(secret_get PHD_DATABASE_URL 2>/dev/null)" && [ -n "$v" ] && ! own_database "$v" ;;
+  database-elsewhere) stored_elsewhere ;;
   *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

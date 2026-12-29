@@ -903,34 +903,74 @@ rm -f "$ST/pg-dump-garbage"
 
 echo "== 14b2. the app uses a database elsewhere: the page and the nightly copy are told, never with its address (#card1919)"
 FAR="postgresql://phd:$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')@db.example.test:5432/phd?sslmode=require"   # a password of this run only
+# launchctl is a stand-in, so only this starts the app: after a switch or a restart in a run of the setup it has to be called.
 app_starts() { : > "$PP/logs/app.log"; PHD_MACMINI_ROOT="$RP" /bin/bash "$PP/bin/phd-start.sh" > "$WORK/far-start.log" 2>&1; }
 nightly() { sleep 1; : > "$ST/calls.log"; BK=""; PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" backup-now > "$WORK/out-far.txt" 2>&1 && BK="$(sed -n 's/^backup ok: //p' "$WORK/out-far.txt")"; }
+store() { printf '%s\n' "$1" | PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-farset.txt" 2>&1; }
+status() { RC=0; PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" status > "$WORK/out-farstatus.txt" 2>&1 || RC=$?; }
+# The address was changed, and the app did not start since: status names the restart, and a restore wants it first.
+waits_for_restart() {
+  status; [ "$RC" = 0 ] && grep -q "database       its address was changed\..*sudo $PP/bin/phdctl restart$" "$WORK/out-farstatus.txt" || return 1
+  RC=0; PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" restore "$(basename "$BK")" --replace-data > "$WORK/out-farrestore.txt" 2>&1 < /dev/null || RC=$?
+  [ "$RC" != 0 ] && grep -q "First run sudo $PP/bin/phdctl restart .*Nothing was changed" "$WORK/out-farrestore.txt" && [ -f "$ST/launchd/com.phdengineer.app" ]
+}
+# What an update says when its new release opens the database elsewhere: before the build, at the switch and after the roll-back.
+no_copy_of_far() { # output
+  grep -q "this update makes no copy of it" "$1" && grep -q "the new release opens a database that is not on this Mac, so no copy of that one was made" "$1" \
+    && grep -q "changed the store, restore the database from a backup that was made where it runs" "$1" && ! grep -q "pre-update backup" "$1"
+}
 app_starts && grep -qx "PHD_DATABASE_ELSEWHERE=" "$PP/etc/database.env" && ! grep -q "a database elsewhere" "$PP/logs/app.log" \
   && pass "with the Mac's own database, nobody is told anything" || fail "own database: $(cat "$PP/etc/database.env" 2>&1) $(cat "$PP/logs/app.log")"
-printf '%s\n' "$FAR" | PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-farset.txt" 2>&1
+store "$FAR"
 grep -q "phdctl restart" "$WORK/out-farset.txt" && grep -q "no nightly copy is made, because nothing is on this Mac" "$WORK/out-farset.txt" \
   && pass "secret-set says at once that no nightly copy will be made (the files are in a bucket), and from when on" || fail "secret-set: $(cat "$WORK/out-farset.txt")"
 nightly && [ -f "$BK/phd.dump" ] && pass "stored and not in use yet: the running app's own database is still copied" || fail "copy before the restart: $(cat "$WORK/out-far.txt")"
+waits_for_restart && pass "until the restart, phdctl status names it, and a restore wants it first" || fail "before the restart (exit $RC): $(cat "$WORK/out-farstatus.txt" "$WORK/out-farrestore.txt" 2>&1)"
+# This release does not start. All the updates below are to it, so each of them goes back.
+echo broken > "$APPD/BROKEN"; commit "broken, with the database elsewhere"; : > "$ST/calls.log"
+PHD_MACMINI_ROOT="$RP" run_setup farnext update --yes --no-pull
+[ "$RC" != 0 ] && no_copy_of_far "$WORK/out-farnext.txt" && grep -q "^pg_dump" "$ST/calls.log" && [ "$(cat "$PP/etc/database.env")" = "PHD_DATABASE_ELSEWHERE=" ] \
+  && pass "an update in the place of that restart copies the database in use, and promises no copy of the one that it opens" || { fail "update before the restart (exit $RC)"; tail -15 "$WORK/out-farnext.txt"; }
 app_starts && grep -q "a database elsewhere" "$PP/logs/app.log" && [ "$(meta "$PP/etc/database.env")" = "root:$ROOT_GROUP:644" ] && [ "$(cat "$PP/etc/database.env")" = "PHD_DATABASE_ELSEWHERE=1" ] \
   && pass "after a restart the app and the nightly copy know it (root-owned, one line, no address)" || fail "database.env: $(meta "$PP/etc/database.env") $(cat "$PP/etc/database.env" 2>&1)"
 before="$(pgb)"; nightly && [ "$(pgb)" = "$before" ] && grep -q "nothing to back up here" "$WORK/out-far.txt" \
   && pass "with the files in a bucket nothing is on this Mac: it says so and makes no folder" || fail "nothing here: $(cat "$WORK/out-far.txt")"
-# An app that an older kit started left no note. A purge then goes by the stored address, and copies the Mac's own database all the same.
+: > "$ST/calls.log"
+PHD_MACMINI_ROOT="$RP" run_setup farbad update --yes --no-pull
+[ "$RC" != 0 ] && no_copy_of_far "$WORK/out-farbad.txt" && grep -q "no copy of that one was made$" "$WORK/out-farbad.txt" && ! grep -q "^pg_dump" "$ST/calls.log" \
+  && pass "an update promises no copy of a database elsewhere (not before the build, not at the switch, not after the roll-back), and copies no unused one" || { fail "update with a database elsewhere (exit $RC)"; tail -15 "$WORK/out-farbad.txt"; }
+ln -sfn "$(readlink "$PP/current")" "$PP/previous"
+PHD_MACMINI_ROOT="$RP" run_setup farroll rollback --dry-run --yes
+grep -q "changed how it is stored, restore the database from a backup that was made where it runs$" "$WORK/out-farroll.txt" && pass "a roll-back does not send anybody to a copy without the database either" || fail "roll-back (exit $RC): $(cat "$WORK/out-farroll.txt")"
+rm -f "$PP/previous"
+PHD_MACMINI_ROOT="$RP" run_setup farplain uninstall --dry-run --yes
+grep -q "deletes the cluster (without a copy of it, because the dashboard uses a database elsewhere)" "$WORK/out-farplain.txt" && pass "a plain uninstall says that a purge deletes the unused cluster without a copy" || fail "plain uninstall (exit $RC): $(grep "the cluster" "$WORK/out-farplain.txt")"
+PHD_MACMINI_ROOT="$RP" run_setup farsum --yes --no-pull
+grep -q "Database   another PostgreSQL than this Mac's own (its address is in the keychain store)" "$WORK/out-farsum.txt" && grep -q "Backups    none on this Mac: the database and the files are elsewhere" "$WORK/out-farsum.txt" && ! grep -q "restart the app" "$WORK/out-farsum.txt" \
+  && pass "the summary promises no nightly copy either" || { fail "summary (exit $RC)"; tail -15 "$WORK/out-farsum.txt"; }
+# An app that an older kit started left no note, so nobody knows which of the two it uses (#card2012).
 rm -f "$PP/etc/database.env"
 PHD_MACMINI_ROOT="$RP" run_setup faroldpurge uninstall --purge-data --dry-run --yes
-[ "$RC" = 0 ] && grep -q "a final backup of what is on this Mac, its own database among it, to " "$WORK/out-faroldpurge.txt" && grep -q "names a database elsewhere. That one is NOT in the backup" "$WORK/out-faroldpurge.txt" \
-  && [ ! -e "$PP/etc/database.env" ] && pass "no note yet (an older kit): a purge says that the database elsewhere is not in the final backup" || fail "purge without a note (exit $RC): $(grep -n 'backup' "$WORK/out-faroldpurge.txt")"
-# The first update from that kit, to a release that does not start: what was copied, and what to go back to.
-echo broken > "$APPD/BROKEN"; commit "broken, with the database elsewhere"; : > "$ST/calls.log"
-PHD_MACMINI_ROOT="$RP" run_setup farbad update --yes --no-pull
-grep -q "wrote $PP/etc/database.env" "$WORK/out-farbad.txt" && [ "$(meta "$PP/etc/database.env")" = "root:$ROOT_GROUP:644" ] && ! grep -q "^pg_dump" "$ST/calls.log" \
-  && pass "the first update from an older kit leaves the note itself, and copies no unused database" || fail "no note before the copy: $(grep -n "database.env" "$WORK/out-farbad.txt") $(grep "^pg_dump" "$ST/calls.log")"
-[ "$RC" != 0 ] && grep -q "this update makes no copy of it" "$WORK/out-farbad.txt" && grep -q "no copy of the database was made, because it is not on this Mac$" "$WORK/out-farbad.txt" \
-  && grep -q "changed the store, restore the database from a backup that was made where it runs" "$WORK/out-farbad.txt" && ! grep -q "pre-update backup" "$WORK/out-farbad.txt" \
-  && pass "an update promises no copy of a database elsewhere: not before the build, not at the switch, not after the roll-back" || { fail "update with a database elsewhere (exit $RC)"; tail -15 "$WORK/out-farbad.txt"; }
-rm -f "$APPD/BROKEN"; commit "whole again"
-PHD_MACMINI_ROOT="$RP" run_setup farsum --yes --no-pull
-grep -q "Backups    none on this Mac: the database and the files are elsewhere" "$WORK/out-farsum.txt" && pass "the summary promises no nightly copy either" || { fail "summary (exit $RC)"; tail -15 "$WORK/out-farsum.txt"; }
+[ "$RC" = 0 ] && grep -q "a final backup of what is on this Mac, its own database among it, to " "$WORK/out-faroldpurge.txt" && grep -q "a database elsewhere, or its address is stored. That one is NOT in the backup" "$WORK/out-faroldpurge.txt" \
+  && pass "no note yet (an older kit): a purge copies this Mac's own database, and says that the one elsewhere is not in the final backup" || fail "purge without a note (exit $RC): $(grep -n 'backup' "$WORK/out-faroldpurge.txt")"
+PHD_MACMINI_ROOT="$RP" run_setup fardry update --dry-run --yes --no-pull
+[ "$RC" = 0 ] && grep -q "Database   another PostgreSQL than this Mac's own" "$WORK/out-fardry.txt" && grep -q "Backups    none on this Mac" "$WORK/out-fardry.txt" && ! grep -qE "restart the app|database\.env" "$WORK/out-fardry.txt" \
+  && pass "the preview of the first update from that kit ends with the database elsewhere too" || { fail "preview of the first update (exit $RC)"; tail -15 "$WORK/out-fardry.txt"; }
+PHD_MACMINI_ROOT="$RP" run_setup faragain --yes --no-pull
+[ "$RC" = 0 ] && [ ! -e "$PP/etc/database.env" ] && nightly && [ -f "$BK/phd.dump" ] \
+  && pass "a run of the setup that does not start the app writes no note, so the database that may be in use stays in the nightly copy" || fail "re-run without a note (exit $RC): $(cat "$PP/etc/database.env" "$WORK/out-far.txt" 2>&1)"
+grep -q "^  - restart the app\..*:  sudo /opt/phd/bin/phdctl restart$" "$WORK/out-faragain.txt" && grep -q "Database   another PostgreSQL than this Mac's own" "$WORK/out-faragain.txt" && grep -q "Backups    none on this Mac" "$WORK/out-faragain.txt" && waits_for_restart \
+  && pass "its end asks for the restart that makes it certain, and promises no copy of that database" || { fail "end of the re-run"; tail -15 "$WORK/out-faragain.txt"; }
+: > "$ST/calls.log"
+PHD_MACMINI_ROOT="$RP" run_setup farfirst update --yes --no-pull
+[ "$RC" != 0 ] && no_copy_of_far "$WORK/out-farfirst.txt" && [ ! -e "$PP/etc/database.env" ] && grep -q "^pg_dump" "$ST/calls.log" \
+  && pass "that update writes no note itself, copies this Mac's own database all the same, and names the right way back" || { fail "first update from an older kit (exit $RC)"; tail -15 "$WORK/out-farfirst.txt"; }
+rm -f "$ST/launchd/com.phdengineer.postgres"; touch "$ST/pg-dump-fail"
+PHD_MACMINI_ROOT="$RP" run_setup farstopped update --yes --no-pull
+[ "$RC" != 0 ] && grep -q "PostgreSQL does not run, and this copy needs it\..*:  sudo $PP/bin/phdctl start$" "$WORK/out-farstopped.txt" && grep -q "nothing was switched" "$WORK/out-farstopped.txt" \
+  && pass "when somebody has stopped the unused server, the update stops and says how to start it" || { fail "update with the server stopped (exit $RC)"; tail -8 "$WORK/out-farstopped.txt"; }
+rm -f "$ST/pg-dump-fail"; PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" start > /dev/null 2>&1
+app_starts
 PHD_MACMINI_ROOT="$RP" run_setup farpurge uninstall --purge-data --dry-run --yes
 [ "$RC" != 0 ] && grep -q "nothing here for a final backup.*--no-backup" "$WORK/out-farpurge.txt" && pass "a purge with nothing to back up stops before it asks, and names --no-backup" || fail "purge, all elsewhere (exit $RC): $(tail -3 "$WORK/out-farpurge.txt")"
 sed -i '' 's/^OBJECTS=gcs$/OBJECTS=fs/' "$PP/etc/install.env"
@@ -943,17 +983,37 @@ nightly && [ -n "$BK" ] && [ ! -e "$BK/phd.dump" ] && tar -tzf "$BK/objects.tar.
   && grep -q "The database is NOT in this copy" "$WORK/out-far.txt" && ! grep -q "^pg_dump" "$ST/calls.log" \
   && pass "the files are copied and checked, the unused database of this Mac is not, and the log says so" || fail "files only: $(ls "$BK" 2>&1) $(cat "$WORK/out-far.txt")"
 # Into a file first: `grep -q` leaves at the first match, and with `pipefail` the closed pipe then counts as a failure of phdctl.
-PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" status > "$WORK/out-farstatus.txt" 2>&1 || true
-grep -A1 "last backup" "$WORK/out-farstatus.txt" | grep "without the database" > /dev/null && pass "phdctl status says it under the last backup" || fail "phdctl status: $(cat "$WORK/out-farstatus.txt")"
+status
+grep -A1 "last backup" "$WORK/out-farstatus.txt" | grep "without the database" > /dev/null && ! grep -q "its address was changed" "$WORK/out-farstatus.txt" && pass "phdctl status says it under the last backup" || fail "phdctl status: $(cat "$WORK/out-farstatus.txt")"
 no_secret_in "$RP/Library" "$PP/etc" "$PP/logs" "$ST/calls.log" "$WORK/out-far.txt" "$WORK/out-farset.txt" "$WORK/far-start.log" && pass "the address of the other server is in the keychain only" || fail "the address leaked"
 sed -i '' 's/^PHD_OBJECTS_BACKEND=gcs$/PHD_OBJECTS_BACKEND=fs/' "$PP/etc/phd.env"
-printf '%s\n' "$FAR" | PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-farset.txt" 2>&1
+store "$FAR"
 grep -q "the nightly copy holds the files only" "$WORK/out-farset.txt" && pass "with the files on this Mac, secret-set says that the copy holds only them" || fail "secret-set, files here: $(cat "$WORK/out-farset.txt")"
 sed -i '' 's/^PHD_OBJECTS_BACKEND=fs$/PHD_OBJECTS_BACKEND=gcs/' "$PP/etc/phd.env"
-printf '%s\n' "$URL_WANT" | PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-farset.txt" 2>&1
-app_starts; PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" status > "$WORK/out-farstatus.txt" 2>&1 || true
+store "$URL_WANT"; app_starts; status
 grep -A1 "last backup" "$WORK/out-farstatus.txt" | grep "it was made while the app used another one" > /dev/null && pass "back on the Mac's own database, phdctl status says that the newest copy is still one without it" || fail "phdctl status, back: $(cat "$WORK/out-farstatus.txt")"
 app_starts && ! grep -q "files only" "$WORK/out-farset.txt" && nightly && [ -f "$BK/phd.dump" ] && pass "back on the Mac's own database, it is in the copy again" || fail "back again: $(cat "$WORK/out-farset.txt" "$WORK/out-far.txt")"
+store "$FAR"; app_starts
+mv "$ST/keychain/com.phdengineer.PHD_DATABASE_URL" "$ST/address-away"
+status; nightly && [ -f "$BK/phd.dump" ] && [ "$RC" = 0 ] && ! grep -q "phdctl restart" "$WORK/out-farstatus.txt" \
+  && pass "an address that cannot be read: this Mac's own database is copied, and nobody is sent to a restart, after which nothing would run" || fail "no address: $(cat "$WORK/out-farstatus.txt" "$WORK/out-far.txt")"
+mv "$ST/address-away" "$ST/keychain/com.phdengineer.PHD_DATABASE_URL"
+# The way back once more, without a restart: the app uses the one elsewhere, and its next start opens this Mac's own (#card2012).
+store "$URL_WANT"
+grep -q "phdctl restart" "$WORK/out-farset.txt" && grep -q "the nightly copy holds it" "$WORK/out-farset.txt" && nightly && [ -f "$BK/phd.dump" ] && grep -q "The one elsewhere is not" "$WORK/out-far.txt" && waits_for_restart \
+  && pass "this Mac's own address stored again: a copy holds its database from now on, and all of them name the restart" || fail "own address, before the restart: $(cat "$WORK/out-farset.txt" "$WORK/out-far.txt" "$WORK/out-farstatus.txt" "$WORK/out-farrestore.txt" 2>&1)"
+PHD_MACMINI_ROOT="$RP" run_setup farbackpurge uninstall --purge-data --dry-run --yes
+[ "$RC" = 0 ] && grep -q "its own database among it, to " "$WORK/out-farbackpurge.txt" && pass "before that restart a purge copies this Mac's own database too" || fail "purge on the way back (exit $RC): $(grep -n 'backup' "$WORK/out-farbackpurge.txt")"
+: > "$ST/calls.log"
+PHD_MACMINI_ROOT="$RP" run_setup farback update --yes --no-pull
+U="$(sed -n 's/^backup ok: //p' "$WORK/out-farback.txt")"
+[ "$RC" != 0 ] && grep -q "^pg_dump" "$ST/calls.log" && [ -f "$U/phd.dump" ] && grep -q "changed the store, load the pre-update backup: sudo $PP/bin/phdctl restore ${U##*/}$" "$WORK/out-farback.txt" && ! grep -q "makes no copy of it" "$WORK/out-farback.txt" \
+  && pass "an update in the place of that restart copies the database that it opens, and names that copy as the way back" || { fail "update on the way back (exit $RC)"; tail -15 "$WORK/out-farback.txt"; }
+rm -f "$APPD/BROKEN"; commit "whole again"
+mkdir "$PP/etc/database.env.phd-new"
+app_starts && [ -s "$PP/logs/app.log" ] && [ ! -e "$PP/etc/database.env" ] && pass "a note that cannot be written: the app starts, and the old one that says something else is gone" || fail "note not written: $(cat "$PP/etc/database.env" "$WORK/far-start.log" 2>&1)"
+rm -rf "$PP/etc/database.env.phd-new"
+app_starts
 rm -rf "$PP/data/objects"
 
 echo "== 14c. the server's wrapper: waits for the database's disk, and stops PostgreSQL the fast way"

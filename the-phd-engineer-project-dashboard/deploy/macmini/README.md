@@ -397,10 +397,22 @@ daily clean-up deletes files that the database in use does not know.
 
 **From then on the nightly copy holds the files only. Make backups of that database where it runs.**
 The copy is made by a user that may not see the address, so it knows only the Mac's own database. It is told
-that this one is not in use (`etc/database.env`, written when the app starts), and leaves it out: old data
-under the name of a backup would be restored by mistake one day. Settings → Cloud then calls the line
-**Nightly backup of the files**, and the log of each night says it as well. With the files in a bucket too,
-nothing is on this Mac, and no copy is made.
+that this one is not in use (`etc/database.env`), and leaves it out: old data under the name of a backup would be
+restored by mistake one day. Settings → Cloud then calls the line **Nightly backup of the files**, and the log of
+each night says it as well. With the files in a bucket too, nothing is on this Mac, and no copy is made.
+
+**Until the restart the app uses the old database,** also on the way back. Only a start of the app writes
+`etc/database.env`, so the nightly copy goes by the database in use, and never by an address that waits for the
+restart. `sudo /opt/phd/bin/phdctl status` says when one waits, and `phdctl restore` wants the restart first. An
+update is such a restart too. Until then a copy made by hand, before an update or before a removal always holds the
+Mac's own database, and the output says that the one elsewhere is not in it.
+
+**When the address was stored with an older kit,** there is no `etc/database.env` yet, and until the app starts again
+nobody can say which of the two it uses. So the Mac's own database is copied, also when it is out of use. The first
+update starts the app, and a run of the setup that does not start it asks for the restart at its end. The copy before
+that update needs the Mac's own PostgreSQL to run. If somebody has stopped it, the update says so and stops: start it
+with `sudo /opt/phd/bin/phdctl start`, then run the update again. Or restart the app first: after that an unused
+database is not copied any more.
 
 **A cluster keeps its major.** A cluster made by an older kit (PostgreSQL 17) keeps running on
 Homebrew's `postgresql@17`, which the setup installs again if it is missing. A server of another
@@ -676,7 +688,7 @@ Each of these is a command of its own, in the folder of the dashboard in your cl
 A roll-back changes the code, not the data. If the release that you leave changed how the data is stored,
 [load the backup](#load-a-nightly-copy) that the update made just before it switched. The update prints its
 folder, and `sudo /opt/phd/bin/phdctl restore` lists it.
-With [a database elsewhere](#a-database-elsewhere) that backup holds the files only. Make one of the database, where
+With [a database elsewhere](#a-database-elsewhere) that backup does not hold that database. Make one of it, where
 it runs, before you update.
 An update goes through the same steps as an install, so it never downgrades either.
 
@@ -707,8 +719,8 @@ output is `Final backup: <folder>`. If any of this fails, nothing is deleted.
 - With PostgreSQL the server must be running for `pg_dump`. After a plain `uninstall` it is not, so
   run `bash deploy/macmini/setup.sh --no-pull` first, then the purge.
 - `--no-backup` skips the final backup. It only happens when you say so, and the output says so.
-- With [a database elsewhere](#a-database-elsewhere) the final backup holds the files only. The output says so before it
-  asks. With the files in a bucket too, there is nothing here to back up, and the purge asks for `--no-backup`.
+- With [a database elsewhere](#a-database-elsewhere) the final backup does not hold that database. The output says so
+  before it asks. With the files in a bucket too, there is nothing here to back up, and the purge asks for `--no-backup`.
 - To load it into a new install, name its folder: `sudo /opt/phd/bin/phdctl restore ~/PhDEngineer-backups/` and
   behind it the name of the folder ([Load a nightly copy](#load-a-nightly-copy)).
 
@@ -844,6 +856,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | Settings → Cloud: "Nightly backup" is old, or none was ever finished | `sudo /opt/phd/bin/phdctl logs backup`, then `backup-now`. On the first day it says that the first one is made in the coming night, and nothing is wrong |
 | Settings → Cloud: "Nightly backup of the files" | the app uses [a database elsewhere](#a-database-elsewhere), and the nightly copy cannot hold it. Make backups of it where it runs |
 | Settings → Cloud: "The folder with the backups is not there", or "File storage" fails | an external disk is away. `sudo /opt/phd/bin/phdctl status` names it: connect it. If none is missing, run the setup again. It says what is wrong with the folders |
+| `phdctl status` or `phdctl restore`: the address of the database was changed | `sudo /opt/phd/bin/phdctl restart`, then look at the dashboard ([A database elsewhere](#a-database-elsewhere)) |
 | a backup says "the files folder … is not there" | connect the external disk with the files, then `sudo /opt/phd/bin/phdctl backup-now` |
 | `app.log` says "waiting for the disk" | connect the external disk; the app starts within a minute. If it is connected: is `PhDEngineer/.phd-engineer` still on it? |
 | "… does not belong to the dashboard's user" | that data came to the disk before its owners were turned on. If all of the folder is data of the dashboard, run the command that the message shows, then the setup again |
@@ -865,7 +878,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 
 ## Checked on a Mac
 
-On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **385 checks** with
+On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **403 checks** with
 simulated service accounts (29 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
 checksums and Git, and substitutes commands that would change this Mac. Both modes require the
 macOS sandbox, Python 3 from the developer tools and a Node executable.
