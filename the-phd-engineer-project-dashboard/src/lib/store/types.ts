@@ -1080,8 +1080,9 @@ export interface ObjectStore {
    * Null where it is not asked: files on this machine's disk, and Cloud Storage, whose bucket the
    * deploy refuses unless it PREVENTS public access (deploy/deploy.sh, step 3) — a setting, which
    * is stronger than a probe.
+   * `strangerMs`: how long the three may take. Without it, as long as a page can wait.
    */
-  publicAccess(key: string): Promise<PublicAccess | null>;
+  publicAccess(key: string, strangerMs?: number): Promise<PublicAccess | null>;
 }
 
 /** What a bucket lets a stranger do. All false is the only answer a workspace's files are safe with. */

@@ -178,16 +178,18 @@ export async function signingCheck(
  * >>> "Could not tell" is a warning that says so. It is never shown as "private". The sentence promises only what was asked:
  * the file lies at the top of the bucket, so a rule that opens one folder is not seen.
  */
-export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" | "publicAccess">, bucket: string, ask: Ask = alone): Promise<CloudCheck | null> {
+export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" | "publicAccess">, bucket: string, ask: Ask = alone, repair = false): Promise<CloudCheck | null> {
   const label = "File privacy";
   // At the root, like the other probe, and named apart from it: the two must not meet.
   const key = `.selfcheck-open-${crypto.randomUUID().slice(0, 8)}`;
   const asked = await ask(label, async () => {
     await objects.put(key, "ok", "text/plain");
-    try { return await objects.publicAccess(key); } finally { await objects.delete(key).catch(() => {}); }
-    // 5 seconds more than usual, for the questions of a stranger (`strangerMs`): what they found open has to come through, also when
-    // one of them gets no answer.
-  }, LINE_MS + 5_000);
+    try { return await objects.publicAccess(key, repair ? LINE_MS : undefined); } finally { await objects.delete(key).catch(() => {}); }
+    // More than usual, for the questions of a stranger (`strangerMs`, 5 seconds on the page): what they found open has to come through,
+    // also when one of them gets no answer.
+    // >>> WHY a check with repair gives them the time of a whole line: it decides whether a deploy ends well, and "could not check" is
+    // a warning. A storage that was slow and said twice that it is busy needed 5.3 seconds, and the deploy onto an open bucket went on.
+  }, repair ? 2 * LINE_MS : LINE_MS + 5_000);
   if (!asked) return null;
   if (asked.error) {
     return { id: "privacy", label, state: "warn", detail: `Could not check whether the bucket ${bucket} is private: ${asked.error}`, fix: "Check in the storage provider's panel that the bucket's access is Private, then open this page again." };
@@ -437,7 +439,7 @@ async function askStorage(objects: ObjectStore, bucket: string, ask: Ask, repair
     objects.backend === "fs" ? null : ask("Bucket folders", async () => repair ? ensureBucketLayout(objects) : { created: [], present: await foldersThere(objects) }, repair ? 4 * LINE_MS : LINE_MS),
     signingCheck(objects, undefined, ask),
     // Only where no setting guarantees it (see privacyCheck): one more small file, asked for with no key.
-    objects.backend === "s3" && obj.value ? privacyCheck(objects, bucket, ask) : null,
+    objects.backend === "s3" && obj.value ? privacyCheck(objects, bucket, ask, repair) : null,
   ]);
   return { obj, old, layout, signing, privacy };
 }
@@ -651,7 +653,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
     add({
       id: "unasked", label: "Not checked", state: "warn",
       detail: `This list is not complete. The answers took so long that there was no time left for ${listed(unasked)}.`,
-      fix: "Start with any other line here that is not Working. If there is none, press Create folders further down. It waits longer for the answers and then shows the whole list. It also makes the folders that the storage does not have yet.",
+      fix: "Start with any other line here that is not Working. If there is none, press Create folders further down. It waits longer for the answers. It also makes the folders that the storage does not have yet.",
     });
   }
 

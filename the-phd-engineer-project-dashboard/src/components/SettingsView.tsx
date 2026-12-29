@@ -246,7 +246,8 @@ function CloudPanel({ status, failed, onStatus }: { status: CloudStatus | null |
         <div className="stack">
           {status.indexes.missing && status.indexes.missing.length > 0 && (
             <div className="note note-warn stack-sm">
-              <span>Missing or still being built. {status.checks.find((c) => c.id === "indexes")?.fix}</span>
+              {/* The line is not there when the time was over between two of these questions (`unasked` in cloudStatus.ts). */}
+              <span>Missing or still being built. {status.checks.find((c) => c.id === "indexes")?.fix ?? "There was no time left to ask for all of them. Press Create folders above. It waits longer, and then this note says what to do."}</span>
               <ul className="mono-list">{status.indexes.missing.map((i) => <li key={i}>{i}</li>)}</ul>
             </div>
           )}

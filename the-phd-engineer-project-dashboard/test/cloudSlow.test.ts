@@ -36,6 +36,8 @@ const { CHECK_MS, cloudStatus } = await import("../src/lib/cloudStatus");
 interface Slow {
   /** Seconds until one answer comes, or NEVER. `list`: of the storage, to the question which files there are; `strangers`: the same, asked without the key. */
   database?: number; storage?: number; list?: number; strangers?: number; firebase?: number;
+  /** How often the storage tells a stranger "too busy" before it answers the question. */
+  busy?: number;
   /** What the bucket lets everybody do. */
   open?: ("read" | "list" | "write")[];
   env?: Record<string, string>;
@@ -49,8 +51,8 @@ const comes = (seconds: number, signal?: AbortSignal | null) => new Promise<void
 });
 
 /** An S3 storage in this process, and Firebase beside it. */
-function network({ storage = 0, list = storage, strangers = list, firebase = 0, open = [] }: Slow): typeof fetch {
-  const files = new Map<string, Uint8Array>(), refused = () => new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 });
+function network({ storage = 0, list = storage, strangers = list, firebase = 0, busy = 0, open = [] }: Slow): typeof fetch {
+  const files = new Map<string, Uint8Array>(), told = new Map<string, number>(), refused = () => new Response("<Error><Code>AccessDenied</Code></Error>", { status: 403 });
   return async (input, init) => {
     const url = new URL(String(input)), method = init!.method ?? "GET", stranger = !new Headers(init!.headers).has("authorization"), listing = url.searchParams.has("list-type");
     if (url.hostname !== "storage.example.com") {
@@ -58,7 +60,9 @@ function network({ storage = 0, list = storage, strangers = list, firebase = 0, 
       return Response.json({ projectId: "demo-phd", authorizedDomains: ["phd.example.com"] });
     }
     await comes(!listing ? storage : stranger ? strangers : list, init!.signal);
-    if (stranger && !open.includes(listing ? "list" : method === "PUT" ? "write" : "read")) return refused();
+    const what = listing ? "list" : method === "PUT" ? "write" : "read", before = told.get(what) ?? 0;
+    if (stranger && before < busy) { told.set(what, before + 1); return new Response("<Error><Code>SlowDown</Code></Error>", { status: 503 }); }
+    if (stranger && !open.includes(what)) return refused();
     if (listing) return new Response("<ListBucketResult></ListBucketResult>");
     if (method === "PUT") { files.set(url.pathname, init!.body as Uint8Array); return new Response(""); }
     if (method === "DELETE") { files.delete(url.pathname); return new Response(null, { status: 204 }); }
@@ -184,6 +188,20 @@ test("an open bucket is a failure also on a slow storage that leaves one questio
     t.mock.reset();
     const shut = await look(t, { storage: 2.4, repair });
     assert.equal(shut.line("privacy")!.state, "ok", shut.line("privacy")!.detail);
+    t.mock.reset();
+  }
+});
+
+test("a deploy onto an open bucket stops also when the storage is slow and says that it is busy, or keeps only strangers waiting", async (t) => {
+  // Three tries need more than the 5 seconds that a stranger has on the page. The deploy waits for longer, and had the same 5.
+  for (const slow of [{ storage: 1.5, busy: 2 }, { storage: 2.4, busy: 1 }, { storage: 0.3, strangers: 6 }] as Slow[]) {
+    const what = JSON.stringify(slow), open = await look(t, { ...slow, open: ["read"], repair: true });
+    assert.deepEqual([open.ok, open.line("privacy")!.state], [false, "fail"], `${what}: ${open.line("privacy")!.detail}`);
+    // deploy.sh and phdctl wait for two minutes.
+    assert.ok(open.seconds < 100, `${what}: ${open.seconds} seconds`);
+    t.mock.reset();
+    const shut = await look(t, { ...slow, repair: true });
+    assert.equal(shut.line("privacy")!.state, "ok", `${what}: ${shut.line("privacy")!.detail}`);
     t.mock.reset();
   }
 });

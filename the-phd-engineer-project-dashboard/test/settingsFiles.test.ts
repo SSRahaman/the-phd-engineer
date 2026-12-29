@@ -107,6 +107,9 @@ test("the Cloud tab says what to do about a missing index in the words of its ow
     assert.ok(page.includes(`Missing or still being built. ${fix}`), page.slice(-900));
     assert.ok(!page.includes("deploy.sh"));
     assert.ok(page.includes("1 declared, 1 missing"));
+    // The time was over after the first of these questions, so there is no line whose words it could use. The note ended after "built.".
+    shown.cloud = { ...shown.cloud, checks: [] };
+    assert.ok(draw("owner").includes("Missing or still being built. There was no time left to ask for all of them. Press Create folders above."));
     // Nobody could ask the database. "0 missing" stood here, beside the line that says so (#card2011).
     shown.cloud = { ...shown.cloud, checks: [], indexes: { ...shown.cloud.indexes, missing: null } };
     const unasked = draw("owner");

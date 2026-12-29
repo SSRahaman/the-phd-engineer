@@ -192,6 +192,6 @@ export function getObjectStore(): ObjectStore {
     compose: async (parts, to, contentType) => (await real()).compose(parts, to, contentType),
     signedPutUrl: async (key, o) => (await real()).signedPutUrl(key, o),
     signedGetUrl: async (key, o) => (await real()).signedGetUrl(key, o),
-    publicAccess: async (key) => (await real()).publicAccess(key),
+    publicAccess: async (key, strangerMs) => (await real()).publicAccess(key, strangerMs),
   };
 }

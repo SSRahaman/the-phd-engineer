@@ -185,7 +185,7 @@ export interface S3ObjectStoreOptions extends S3Place {
   pollMs?: number;
   /** Requests tried again after an outage answer or a dropped connection (0 = never). */
   retries?: number;
-  /** How long the questions of a stranger in `publicAccess` may take. All three are asked at once. */
+  /** How long the questions of a stranger in `publicAccess` may take, unless the caller has more time. All three are asked at once. */
   strangerMs?: number;
 }
 
@@ -1040,18 +1040,19 @@ export class S3ObjectStore implements ObjectStore {
     storage that drops what comes without a key held this up for 92 seconds, and Settings → Cloud waits 30
     for all of its lines, so it showed none. One after the other, a single question without an answer took
     the time of the other two. An open bucket on a slow storage then read as "could not check" (#card2011).
+    Whoever can wait for longer says so (`strangerMs`): a busy storage needs all three tries.
     >>> RESTRICTION: the write is one byte under the caller's own probe name, and it is deleted
     with the key the moment it got through — a stranger's write that worked must not stay. A
     delete that fails does not hide the finding: one stray byte is the lesser harm. A look at it
     that is refused does not hide it either: what a stranger stores may belong to nobody the key
     knows (an Amazon bucket with access lists), and then the listing still names it.
   */
-  async publicAccess(key: string): Promise<PublicAccess> {
+  async publicAccess(key: string, strangerMs = this.strangerMs): Promise<PublicAccess> {
     const action = "ask without a key what the bucket allows";
     const unanswered: unknown[] = [];
     const answered = async <T>(ask: Promise<T>): Promise<T | null> => ask.catch((e: unknown) => { unanswered.push(e); return null; });
     const mine = (await this.get(key))?.toString("utf8") ?? null;
-    const signal = AbortSignal.timeout(this.strangerMs);
+    const signal = AbortSignal.timeout(strangerMs);
     const stranger = (ask: Ask) => answered((async () => {
       const res = await this.send(action, { ...ask, anonymous: true, signal });
       if (res.status === 429 || res.status >= 500) throw await this.fail(action, res);

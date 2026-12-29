@@ -66,7 +66,7 @@ Something else? Find the row that matches what you see.
 | “Someone changed … after you began” | Claude or another person saved a newer text. Open **See the other text**, then choose **Keep my text** and save, or **Use the other text**. |
 | “This project was deleted for good” when you save | Somebody deleted the project, and it left the Bin too. This page is an old copy of it. Copy the text you still need before you close it. |
 | “A person” beside a line in place of a name | The dashboard does not know who it was. It keeps that since 28 December 2026. [See who did something](10-access.md#see-who-did-something) says what each word means. |
-| **Needs attention** in **Settings → Cloud** | The text below the name says what to do. A last line with the name **Not checked** means that the list is not complete. The answers took too long, and the line names what is missing. Further down, **Empty** beside a folder is no fault: the folder appears by itself with its first file. **Unknown** means that the storage did not answer in time. |
+| **Needs attention** in **Settings → Cloud** | The text below the name says what to do. A last line with the name **Not checked** means that the list is not complete. The answers took too long, and the line names what is missing. Further down, **Empty** beside a folder is no fault: the folder appears by itself with its first file. **Unknown** means that the storage could not be asked, or did not answer in time. The line **File storage** says more. |
 | A file seems lost | Check search filters, **Drive**, the original card and [Bin](09-files.md). Avoid emptying the Bin while investigating. |
 
 ## Help Terminal find the agent
