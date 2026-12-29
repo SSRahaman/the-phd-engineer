@@ -191,6 +191,14 @@ test("a new address that does not answer yet is not used: the dashboard goes bac
   assert.equal(called(asked, "run services update").length, 0);
 });
 
+test("the line that a run ends with updates this dashboard, and not the one with the usual name (#card1999)", async () => {
+  for (const [args, line] of [[[], "us-central1 --yes"], [["--service", "second"], "us-central1 --service second --yes"]] as const) {
+    const r = await deploy(["finish", "--url", url(), ...args], { state: state(null, { secrets: ["second-secret", "second-setup-code", "second-cron-secret", "phd-engineer-secret", "phd-engineer-setup-code", "phd-engineer-cron-secret"] }) });
+    assert.equal(r.code, 0, r.err);
+    assert.ok(r.out.includes(`Update later:  git pull && ./deploy/deploy.sh --project ${r.project} --region ${line}\n`), r.out);
+  }
+});
+
 test("`status` and `uploads` use the dashboard's own address, and `status` answers for a service whose settings make no sense", async () => {
   const own = await deploy(["uploads"], { state: state(running({ ...SET, ...PLACE })) });
   assert.equal(own.code, 0, own.err);

@@ -39,6 +39,7 @@ const { DEFAULT_SQLITE_FILE, sharedSqlite } = await import("../src/lib/store/sql
 const { SETTINGS } = await import("../src/lib/store/collections");
 const { cloudStatus } = await import("../src/lib/cloudStatus");
 const { diskIsDurable, redeployHint } = await import("../src/lib/runtime");
+const { setUpHint } = await import("../src/lib/auth/signInSettings");
 
 // Every folder a test makes is removed when the file is done (it used to leave about ten per run in the temp folder).
 const made: string[] = [];
@@ -116,7 +117,12 @@ test("PHD_DISK_DURABLE changes where a hosted dashboard keeps files, and only wh
 });
 
 test("what to do about a wrong setting names the Google script only on Google Cloud", async () => {
-  await withEnv({ K_SERVICE: "phd" }, () => { assert.match(redeployHint(), /deploy\/deploy\.sh/); });
+  await withEnv({ K_SERVICE: "phd-engineer" }, () => { assert.match(redeployHint(), /^Run \.\/deploy\/deploy\.sh again/); });
+  // Without its name the script would make, or change, the dashboard with the usual name (#card1999).
+  await withEnv({ K_SERVICE: "second" }, () => {
+    assert.match(redeployHint(), /^Run \.\/deploy\/deploy\.sh --service second again/);
+    assert.match(setUpHint("github"), / as second-github-oauth-secret, then run \.\/deploy\/deploy\.sh --service second again with GITHUB_OAUTH_CLIENT_ID set /);
+  });
   await withEnv({ PHD_MODE: "hosted", PHD_DISK_DURABLE: "1" }, () => { assert.doesNotMatch(redeployHint(), /deploy\.sh/); assert.match(redeployHint(), /restart the dashboard/); });
   await withEnv({ PHD_MODE: "hosted" }, () => { assert.doesNotMatch(redeployHint(), /deploy\.sh/); });
   await withEnv({ PHD_MODE: "hosted", PHD_DISK_DURABLE: "1", PHD_PLATFORM: "macmini" }, () => {

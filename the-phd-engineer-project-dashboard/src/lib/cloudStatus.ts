@@ -2,7 +2,7 @@ import "server-only";
 import { loadConfig, pgSchemaSetting } from "./config";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { authRequired, diskIsDurable, isHosted, publicOrigin, redeployHint } from "./runtime";
+import { authRequired, deployCommand, diskIsDurable, isHosted, publicOrigin, redeployHint } from "./runtime";
 import { getDocStore, getObjectStore, getStore, postgresFacts } from "./store";
 import { SETTINGS } from "./store/collections";
 import { BUCKET_LAYOUT, ensureBucketLayout, foldersThere, type BucketFolder } from "./store/bucketLayout";
@@ -496,7 +496,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     // Sign-in, invitations and the way to the sign-in page put their own path behind it. Without `https://`, or with more than the
     // name, nobody who is not signed in gets a page. `deploy.sh --url` takes the same (URL_RE there).
     const usable = URL.canParse(fixed) && /^https?:$/.test(new URL(fixed).protocol) && new URL(fixed).href === `${new URL(fixed).origin}/`;
-    const setAddress = process.env.K_SERVICE ? "Run ./deploy/deploy.sh --url https://your.domain with the address that people use. It has https:// in front and nothing after the name."
+    const setAddress = process.env.K_SERVICE ? `Run ${deployCommand()} --url https://your.domain with the address that people use. It has https:// in front and nothing after the name.`
       : `Set PHD_PUBLIC_URL to the address people use, with https:// in front and nothing after the name. ${REDEPLOY}`;
     add(!fixed
       ? { id: "url", label: "Public address", state: "warn", detail: "Links for sign-in and invitations use the address at which somebody opened the page, which can be the wrong one. The setting PHD_PUBLIC_URL is empty.", fix: setAddress }

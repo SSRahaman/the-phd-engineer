@@ -12,7 +12,7 @@ It asks which project and region, shows what it will create, and then:
 |---|---|---|
 | 1 | APIs | Cloud Run, Firestore, Cloud Storage, Secret Manager, Cloud Build, Artifact Registry, Cloud Scheduler, IAM, and the Firebase Rules API (only read, to check the database's security rules) |
 | 2 | Firestore | a Native-mode database, the composite indexes and the TTL policies listed in [`firestore.indexes.json`](firestore.indexes.json). A database, existing or about to be created, is used only if no Firebase security rules open it ([below](#an-existing-firebase-project)) |
-| 3 | Cloud Storage | one private bucket (`<project>-phd-files`) with uniform access and public access prevented. An existing bucket of that name is used only if it belongs to this project and has both settings |
+| 3 | Cloud Storage | one private bucket (`<project>-phd-files`, or `<project>-<service>-files` for [a second dashboard](#a-second-dashboard-in-the-same-project)) with uniform access and public access prevented. An existing bucket of that name is used only if it belongs to this project and has both settings |
 | 4 | Service account | `phd-engineer@<project>` — read/write in that one Firestore database (an IAM condition on its name), object access to that one bucket, and read access to its own secrets. The script grants it nothing else |
 | 5 | Secrets | the encryption secret, a one-time setup code, the scheduler's secret — in Secret Manager |
 | 6 | Cloud Run | builds this folder with the `Dockerfile` and deploys it, wired to 2–5 |
@@ -111,8 +111,9 @@ Never publish Firebase security rules that open the dashboard's database to web 
 --region REGION          Cloud Run region: asia-south1, us-central1, europe-west1 …
                          (default: the one gcloud is set to, or it asks)
 --firestore-location L   where the database lives, when it is not the region (nam5, eur3 …)
---bucket NAME            Cloud Storage bucket name (default: the service's own, or
-                         <project>-phd-files for a new service; names are global)
+--bucket NAME            Cloud Storage bucket name (default: the service's own; for a new service
+                         <project>-phd-files, or <project>-<service>-files when the project has a
+                         dashboard already; names are global)
 --objects gcs|s3         where the files live (default: where the running service keeps them,
                          gcs for a new one). s3: Utho object storage, Amazon S3 (GOOGLE-UTHO.md)
 --s3-bucket NAME         with --objects s3: the bucket's name
@@ -121,9 +122,11 @@ Never publish Firebase security rules that open the dashboard's database to web 
 --s3-addressing path|virtual   only if the storage refuses the default
 --files-copied           the files are in the store this run names: point the service at it.
                          Without it the deploy refuses to move a running service's files
---database ID            Firestore database id (default "(default)"). Nothing is copied when a
-                         running service gets another one
---service NAME           Cloud Run service name (default phd-engineer)
+--database ID            Firestore database id (default "(default)", or the service's name when the
+                         project has a dashboard already). Nothing is copied when a running service
+                         gets another one
+--service NAME           Cloud Run service name (default phd-engineer), 6 to 30 characters. Another
+                         name makes a second dashboard ("A second dashboard in the same project")
 --url https://…          the address people use, when you map your own domain (default: the one
                          that Cloud Run gives the service)
 --allowed-emails a@x,b@y who may sign in with Google or GitHub without an invitation
@@ -185,6 +188,62 @@ To change one of them, name it. To go back to the start:
 
 A deploy made with an earlier version of the script gave the service account Firestore access on
 the whole project. Running this version replaces that with access to the dashboard's database only.
+
+## A second dashboard in the same project
+
+Give it a name of its own, with 6 to 30 small letters, digits and hyphens:
+
+```bash
+./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --service second
+```
+
+It is a dashboard of its own, with its own address, people, setup code, database (`second`) and bucket
+(`YOUR_PROJECT-second-files`). What is in the one is not in the other. Only the `(default)` database has
+Firestore's free daily quota, so the second one is billed from its first read.
+
+Add `--service second` to every later command for it, also to an update. Without it the command is about the
+dashboard called `phd-engineer`.
+
+**Two dashboards share their database and their files, or neither.** The clean-up of each deletes the files
+that its own database does not know. With one bucket and two databases they would delete each other's pictures
+and skill files, for good and without an error. The script stops before it makes such a pair. It looks at the
+Cloud Run services of the project, in every region. A dashboard on another server that uses the same bucket is
+not among them.
+
+To open **one** dashboard at two addresses, name both places of the first one:
+`--service second --database "(default)" --bucket YOUR_PROJECT-phd-files`.
+
+### Two that share a bucket already
+
+Until 29 December 2026 a second dashboard got the bucket of the first. The script says so at each update.
+Give the second one a bucket of its own:
+
+1. Make the bucket:
+
+   ```bash
+   gcloud storage buckets create gs://YOUR_PROJECT-second-files --project YOUR_PROJECT --location=YOUR_REGION \
+     --uniform-bucket-level-access --public-access-prevention
+   ```
+
+2. Copy all files, with their names:
+
+   ```bash
+   gcloud storage rsync --recursive gs://YOUR_PROJECT-phd-files gs://YOUR_PROJECT-second-files
+   ```
+
+3. Point the second dashboard at it:
+
+   ```bash
+   ./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --service second \
+     --bucket YOUR_PROJECT-second-files --files-copied
+   ```
+
+4. Open a project in each of the two and look at its pictures.
+
+Each bucket then holds some files of the other dashboard. The clean-up takes them away later.
+
+**Pictures that are gone already:** Google keeps a deleted file for seven days, unless somebody changed that
+for the bucket. Bring them back before step 2: `gcloud storage restore "gs://YOUR_PROJECT-phd-files/**"`.
 
 ## The daily clean-up without Cloud Scheduler
 

@@ -58,6 +58,15 @@ export function allowedLocalHosts(): string[] {
 }
 
 /**
+ * What starts the deploy of THIS dashboard on Cloud Run. The script takes the service `phd-engineer` when none is named, so for one
+ * with another name the bare command would make a second dashboard beside it (#card1999).
+ */
+export function deployCommand(): string {
+  const service = process.env.K_SERVICE?.trim() || "phd-engineer";
+  return `./deploy/deploy.sh${service === "phd-engineer" ? "" : ` --service ${service}`}`;
+}
+
+/**
  * What to tell the owner when a setting of the deployment itself is wrong.
  *
  * >>> WHY it depends on where the app runs: on Cloud Run the answer is one script that is safe
@@ -66,7 +75,7 @@ export function allowedLocalHosts(): string[] {
  * never used it.
  */
 export function redeployHint(): string {
-  if (process.env.K_SERVICE) return "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing.";
+  if (process.env.K_SERVICE) return `Run ${deployCommand()} again — it is safe to repeat and creates only what is missing.`;
   // PHD_PLATFORM=macmini is written by deploy/macmini/setup.sh, which owns that Mac's settings: a hand
   // edit of its settings file would be undone by the next run, so the fix is the script again.
   if (process.env.PHD_PLATFORM?.trim() === "macmini") return "On the Mac, run bash deploy/macmini/setup.sh again from your clone (it is safe to repeat and changes only what differs), then check with: sudo /opt/phd/bin/phdctl check";

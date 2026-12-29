@@ -2,6 +2,7 @@ import "server-only";
 import { getDocStore } from "../store";
 import { SETTINGS } from "../store/collections";
 import { changeDoc } from "../store/docs";
+import { deployCommand } from "../runtime";
 import { evictAllCredentials } from "./credentialCache";
 import { firebaseKeepsPasswords } from "./firebase";
 import { providerConfigured } from "./providers";
@@ -215,7 +216,8 @@ export function setUpHint(m: "google" | "github"): string {
   const name = METHOD_LABEL[m];
   const create = `Create an OAuth client with ${name} and register the redirect address below with it.`;
   if (process.env.K_SERVICE) {
-    return `${create} Store its secret in Secret Manager as phd-engineer-${m}-oauth-secret, then run ./deploy/deploy.sh again with ${env}_ID set to its client id (deploy/README.md, "Sign in with Google or GitHub", has the commands).`;
+    // The script names every secret after the service (SECRET_GOOGLE there).
+    return `${create} Store its secret in Secret Manager as ${process.env.K_SERVICE}-${m}-oauth-secret, then run ${deployCommand()} again with ${env}_ID set to its client id (deploy/README.md, "Sign in with Google or GitHub", has the commands).`;
   }
   if (process.env.PHD_PLATFORM?.trim() === "macmini") {
     return `${create} Then, on the Mac, run bash deploy/macmini/setup.sh --${m}-client-id <client id> from your clone (or the setup wizard again): it asks for the secret and keeps it in the Mac's secret store.`;

@@ -72,7 +72,12 @@ if (has("projects remove-iam-policy-binding")) { if (state.projectWideGrant) { s
 if (has("secrets describe")) { state.secrets.includes(rest[2]) ? out("name: " + rest[2] + "\\n") : fail("NOT_FOUND: secret"); }
 if (has("secrets versions access")) out("stub-secret-value");
 if (has("secrets create")) { state.secretData = { ...state.secretData, [rest[2]]: fs.readFileSync(0, "utf8") }; state.secrets.push(rest[2]); save(); out(""); }
-if (has("run services list")) out((state.regions ?? []).map((r) => r + "\\n").join(""));
+// The regions of one service, or everything the project runs: the service of this run and the others.
+if (has("run services list")) {
+  if (state.listError) fail("(gcloud.run.services.list) " + state.listError);
+  const own = state.service ? [{ metadata: { name: "phd-engineer", labels: { "cloud.googleapis.com/location": "us-central1" } }, ...state.service }] : [];
+  out(flag("format") === "json" ? JSON.stringify([...own, ...(state.others ?? [])]) : (state.regions ?? []).map((r) => r + "\\n").join(""));
+}
 if (has("run services describe")) {
   if (state.serviceError) fail("(gcloud.run.services.describe) " + state.serviceError);
   if (!state.service) fail("(gcloud.run.services.describe) Cannot find service [" + rest[3] + "]");
@@ -293,6 +298,9 @@ export type State = {
   schedulerOff?: boolean;
   // The regions in which the project has a service of this name.
   regions?: readonly string[];
+  // What else the project runs, as `gcloud run services list` shows it, and that it cannot be listed: the text after "(gcloud.run.services.list) ".
+  others?: readonly unknown[];
+  listError?: string;
   // gcloud cannot describe the service: the text after "(gcloud.run.services.describe) ".
   serviceError?: string;
   // The address that Cloud Run says the service has.
