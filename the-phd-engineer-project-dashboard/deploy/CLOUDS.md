@@ -194,8 +194,9 @@ the same driver as Amazon S3 with one more setting.
 3. Check it the same way: **Settings → Cloud**. The line **File privacy** must be green: the app
    asks the bucket for a file, a listing and a write with no key at all, and all three must be
    refused. If it is red, set the bucket's access to Private. If it is yellow, the storage gave no
-   clear answer, for example because it was busy: open the page again before you store files. It asks
-   at the top level of the bucket, so a rule that opens only one folder is not seen.
+   clear answer, for example because it was busy: open the page again before you store files. If it is
+   not in the list, the last line, **Not checked**, names it: press **Create folders** further down.
+   The app asks at the top level of the bucket, so a rule that opens only one folder is not seen.
 
 **On Cloud Run** none of this is set by hand: `./deploy/deploy.sh --objects s3 --s3-bucket NAME
 --s3-endpoint https://HOST` asks for the access key and writes the settings

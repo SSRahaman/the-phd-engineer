@@ -145,7 +145,8 @@ read -rs V && printf '%s' "$V" | gcloud secrets create phd-engineer-firebase-api
 ## Checking it
 
 The deploy's last step asks the running app to prove what it depends on, and stops if one fails.
-**Settings → Cloud** shows the same lines at any time, and so does `./deploy/deploy.sh status`.
+**Settings → Cloud** shows the same lines at any time, and so does `./deploy/deploy.sh status`. When the answers
+take very long, the page has no time for all of them. Its last line, **Not checked**, then names the rest.
 
 | Line | What the app did |
 |---|---|

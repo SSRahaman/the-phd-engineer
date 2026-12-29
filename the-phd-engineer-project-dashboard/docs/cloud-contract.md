@@ -456,9 +456,9 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
   `id` here and in `POST /api/projects/{id}/docs`: `new-` and 24 hex digits, chosen by the caller, so that a save sent twice makes one. A taken one answers 200 with the note or page when the words are the same, 409 otherwise. Another shape is ignored.
 - `GET /api/projects/{id}/context?app=` — everything at once (project, sop, memory, recentLog, roadmap, boards, `openWork`, connected, git, frappeApps, rust). With `app`, `openWork` has that app's cards, and `cardsWithoutApp` is one line with the open cards that name no app. `&list=1`: the boards without the cards' descriptions, the project without its file tree, code graph and documentation index. `phd_project_context` gives a part of it, sized for one answer (`contextForModel.ts`)
 - `GET /api/resources?format=md` → the resource catalogue as one markdown digest (the server no longer writes into any skill folder).
-- `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` (`fix`, what to do, on every line that is not `ok`) ·
-  `POST /api/cloud/setup` (admin) → the same after repairing what it can (bucket folders) ·
-  `POST /api/cron/setup` (bearer `PHD_CRON_SECRET`; the deploy script calls it) → 200, or 503 when a check fails.
+- `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` (`fix`, what to do, on every line that is not `ok`; `indexes.missing` is null when nobody could ask the database). It ends 22 seconds after it began. A last line with the id `unasked` names what there was no time for ·
+  `POST /api/cloud/setup` (admin) → the same after repairing what it can (bucket folders), without that end ·
+  `POST /api/cron/setup` (the same as the one before, bearer `PHD_CRON_SECRET`; the deploy script calls it) → 200, or 503 when a check fails.
   `?scheduled=1` from the script, and from `phdctl restore` on a Mac: the daily call of the clean-up was set up in this run, or the
   data is another one now, so its line waits for the night.
 - `GET /api/host` (a signed-in person with admin; a token gets 403 `person_required`) → the machine the dashboard runs on:

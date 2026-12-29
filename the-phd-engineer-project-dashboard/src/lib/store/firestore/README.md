@@ -100,7 +100,8 @@ permission error or an outage is thrown.
 **How a missing index surfaces.** Once per distinct index: a `console.warn`, and an entry in
 `missingFirestoreIndexes()` — collection, collection id, ordered field list, and Firestore's own
 "create this index" console link when the error carried one. The list is per process and capped
-at 200 entries.
+at 200 entries. No check clears it: Settings → Cloud counts what was asked for in vain since its own
+check began (`missingFirestoreIndexes(since)`).
 
 ## TTL
 
