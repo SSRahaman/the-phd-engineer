@@ -3,7 +3,27 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 29 Dec 2026 — the open cards, sixth release: what is sent is stored whole or refused, agent 0.3.9 (live since 05:18)
+## 29 Dec 2026 — after the sixth release: **Settings → Cloud** warned about folders when nothing was wrong (live since 10:31)
+
+**Live:** commit `8cc8ab78`, revision `phd-engineer-00068-waz`, agent 0.3.9 as before. To go back: `phd-engineer-00066-lep`, and reload open tabs. No data changed its form.
+
+The owner saw **Needs attention: 2 of 13 folders have not been created yet** and asked why (#card1917). Nothing was wrong. The check asked only for a marker (`.keep`) in each folder of the bucket:
+
+- `documentation/` held pictures and no marker. It joined the list on 27 December, and `gcloud run deploy` makes no markers.
+- `skills/staging/` is cleared by the bucket's own rule after a day, a marker too. So the warning came back a day after **Create folders**.
+
+**What holds now** (`src/lib/store/bucketLayout.ts`, `test/cloudFolders.test.ts`, `Files.md`)
+
+- A folder is there when it holds a marker or a file. One that is not there yet is no warning, because it comes with its first file. A bucket that cannot be asked is a warning, and says what to do.
+- The table says **Present**, **Empty** or **Unknown**. Unknown (`present: null`) means that nobody could look. A reviewer found that an outage would have called full folders "Not used yet".
+- `skills/staging/` gets no marker (`emptied`), and nobody is told that it is not there.
+- A warning on this page means that a person has something to do. A new check that cannot say what to do is no warning.
+
+**Checked before the release:** the new test shows the owner's exact sentence with the code of before. The whole suite: 2,826 in memory, 2,826 on SQLite, 2,952 on PostgreSQL 19 (one old test read a list a moment before it was written, and waits now). The finished page in Chrome on stand-ins for both kinds of storage, wide and as narrow as a phone: 14 of 14 each. The candidate and the live site on the real bucket: "All 12 folders are in place.", every other line fine, and no marker was written. All pictures stay as they are.
+
+**Found on the way, not yet mended:** other lines of the page warn without a reason or name the wrong way out on a Mac and on a rented server (#card1918 to #card1921).
+
+## 29 Dec 2026 — the open cards, sixth release: what is sent is stored whole or refused, agent 0.3.9 (live from 05:18 to 10:31)
 
 **Live:** commit `4e712266`, revision `phd-engineer-00066-lep`, agent **0.3.9**. To go back: `phd-engineer-00063-dak`, and reload open tabs. No table is new, and one field is: `leftOut` in the record of a project's index, which release 5 ignores. Both releases read and write the same data. A tab that was opened before this release can say only "Try again." when the server refuses a value, because the old page does not show the reason. Load the page again.
 
