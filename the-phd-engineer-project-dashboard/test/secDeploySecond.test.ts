@@ -45,7 +45,7 @@ test("beside another dashboard a new one gets a database and a bucket of its own
   const shown = await run(["--service", "second"], (p) => ({ state: state([FIRST(p)]) }));
   assert.match(shown.out, new RegExp(`Database {5}Firestore "second" .*\\n {2}Files {8}gs://${shown.project}-second-files\\n`));
   assert.match(shown.out, /The project has a dashboard already, phd-engineer\. This one gets a database and files of its own: what is in the one is not in the other\./);
-  assert.match(shown.out, /"second" is billed from its first read/);
+  assert.match(shown.out, /Firestore's free daily quota covers one database of a project, as a rule the first one made in it\./);
   nothingWritten(shown);
   // Also when the first one has another name and the second the usual one, and when the first is in another region.
   const usual = await run(["configure"], (p) => ({ state: state([dashboard("team-dash", "asia-south1", { PHD_GCS_BUCKET: `${p}-phd-files` })], { databases: { "phd-engineer": "FIRESTORE_NATIVE" } }) }));
@@ -131,9 +131,11 @@ test("another region than the one where the dashboard runs stops, also beside a 
   assert.match(half.err, /Stopped: phd-engineer runs in asia-south1/);
   const both = await run(["--database", "(default)", "--bucket", `acme-${Number(project.slice(5)) + 1}-phd-files`], (p) => ({ state: state([there()(p), second]) }));
   assert.match(both.out, /This is the same dashboard as phd-engineer \(asia-south1\), at a second address: both use this database and these files\. Its sign-in options are its own, so name the ones that the first one has\./);
-  // `status` and `uploads` only ask, or touch the bucket.
-  const asked = await run(["uploads"], (p) => ({ state: state([there()(p)]) }));
-  assert.equal(asked.code, 0, asked.err);
+  // `uploads` makes no service, but it takes the address and the bucket from the one that runs. It gave this bucket a rule for an
+  // address where nothing runs (#card2010).
+  const bucket = await run(["uploads"], (p) => ({ state: state([there()(p)]) }));
+  assert.match(bucket.err, /Stopped: There is no service phd-engineer in us-central1\. .*\n {2}It runs in asia-south1: run this again with --region asia-south1\.\n/);
+  nothingWritten(bucket);
 });
 
 test("phd-engineer, deleted and deployed again beside a second dashboard, finds its data and its files", async () => {

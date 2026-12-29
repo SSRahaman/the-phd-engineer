@@ -144,7 +144,7 @@ test("an existing bucket is used only if it is in this project, uniform and clos
   results.forEach((r, i) => {
     assert.equal(r.code, 1, cases[i].why);
     assert.match(r.err, cases[i].says, `${cases[i].why}: ${r.err}`);
-    assert.match(r.err, /Nothing was stored in it, and no access to it was granted\./);
+    assert.match(r.err, /This run stored nothing in it and granted no access to it\./);
     assert.equal(called(r, "storage buckets add-iam-policy-binding").length, 0, `${cases[i].why}: access was granted`);
     assert.equal(called(r, "storage buckets describe", "--raw").length, 1);
   });

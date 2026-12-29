@@ -24,13 +24,15 @@ const staging = (prefix = "skills/staging/") => ({ action: { type: "Delete" }, c
 type Bucket = { lifecycle?: { rule: unknown[] }; cors?: unknown[] };
 const bucketOf = (r: Run) => r.state.bucket as Bucket;
 const updates = (r: Run, flag?: string) => called(r, "storage buckets update").filter((c) => !flag || c.some((a) => a.startsWith(`--${flag}=`)));
-const withBucket = (extra: Bucket) => ({ ...EXISTING, bucket: { ...OWN_BUCKET, ...extra } });
 // The rule the script prints for adding by hand: the one line of JSON in what it wrote.
 const printedRule = (text: string) => {
   const line = text.split("\n").map((l) => l.trim()).find((l) => l.startsWith("{") && l.includes("\"rule\""));
   return line ? (JSON.parse(line) as unknown) : undefined;
 };
 const service = (env: unknown[]) => ({ spec: { template: { spec: { containers: [{ env }] } } }, status: { url: ORIGIN } });
+// `uploads` takes the address and the bucket from the dashboard that runs, so there is one (#card2010).
+const RUNS = { ...EXISTING, service: service([{ name: "PHD_MODE", value: "hosted" }]) };
+const withBucket = (extra: Bucket) => ({ ...RUNS, bucket: { ...OWN_BUCKET, ...extra } });
 
 // ── the right to sign ─────────────────────────────────────────────────────────────────────────
 
@@ -78,7 +80,7 @@ test("a project that refuses the signing API or the signing right still deploys,
 // ── the bucket's two settings ────────────────────────────────────────────────────────────────
 
 test("uploads gives a bucket with no settings of its own exactly two: one clean-up rule for the staging folder, one browser rule for the dashboard's address", async () => {
-  const r = await deploy(["uploads"], { state: EXISTING });
+  const r = await deploy(["uploads"], { state: RUNS });
   assert.equal(r.code, 0, r.err);
   assert.equal(updates(r).length, 2);
   assert.equal(updates(r, "lifecycle-file").length, 1);
@@ -149,9 +151,9 @@ test("CORS entries the owner made stay as they are, in front of the new one", as
 
 test("the address the bucket is told about is the one people use: a custom domain, without the default port, and only https", async () => {
   const [domain, port, plain] = await Promise.all([
-    deploy(["uploads", "--url", "https://PhD.Example.com/"], { state: EXISTING }),
-    deploy(["uploads", "--url", "https://phd.example.com:443"], { state: EXISTING }),
-    deploy(["uploads", "--url", "http://phd.example.com"], { state: EXISTING }),
+    deploy(["uploads", "--url", "https://PhD.Example.com/"], { state: RUNS }),
+    deploy(["uploads", "--url", "https://phd.example.com:443"], { state: RUNS }),
+    deploy(["uploads", "--url", "http://phd.example.com"], { state: RUNS }),
   ]);
   for (const r of [domain, port]) {
     assert.equal(r.code, 0, r.err);
@@ -184,7 +186,7 @@ test("an address that is only half of one is refused before anything runs", asyn
 test("the clean-up rule follows the prefix the service keeps its files under, and is left out when the prefix cannot be read", async () => {
   const [set, fromEnv, secret] = await Promise.all([
     deploy(["uploads"], { state: { ...EXISTING, service: service([{ name: "PHD_MODE", value: "hosted" }, { name: "PHD_GCS_PREFIX", value: "/team-a/" }]) } }),
-    deploy(["uploads"], { state: EXISTING, env: { PHD_GCS_PREFIX: "team-b" } }),
+    deploy(["uploads"], { state: RUNS, env: { PHD_GCS_PREFIX: "team-b" } }),
     deploy(["uploads"], { state: { ...EXISTING, service: service([{ name: "PHD_GCS_PREFIX", valueFrom: { secretKeyRef: { name: "s", key: "latest" } } }]) } }),
   ]);
   assert.deepEqual(bucketOf(set).lifecycle, { rule: [staging("team-a/skills/staging/")] });
@@ -203,21 +205,21 @@ test("a bucket that is someone else's, or not private, is given no setting", asy
     { ...OWN_BUCKET, projectNumber: "999999999999" },
     { ...OWN_BUCKET, iamConfiguration: { uniformBucketLevelAccess: { enabled: true }, publicAccessPrevention: "inherited" } },
   ];
-  const results = await Promise.all(cases.map((bucket) => deploy(["uploads"], { state: { ...EXISTING, bucket } })));
+  const results = await Promise.all(cases.map((bucket) => deploy(["uploads"], { state: { ...RUNS, bucket } })));
   for (const r of results) {
     assert.equal(r.code, 1);
     assert.match(r.err, /cannot hold the app's files/);
     assert.equal(updates(r).length, 0);
   }
-  const none = await deploy(["uploads"], { state: { ...EXISTING, bucket: null } });
+  const none = await deploy(["uploads"], { state: { ...RUNS, bucket: null } });
   assert.equal(none.code, 1);
   assert.equal(updates(none).length, 0);
 });
 
 test("a refused setting, or one the bucket did not keep, is a warning with the way to finish it — never a stopped deploy, never a false 'set'", async () => {
   const [refused, forgot] = await Promise.all([
-    deploy(["uploads"], { state: { ...EXISTING, bucketUpdateFails: true } }),
-    deploy(["uploads"], { state: { ...EXISTING, bucketForgets: true } }),
+    deploy(["uploads"], { state: { ...RUNS, bucketUpdateFails: true } }),
+    deploy(["uploads"], { state: { ...RUNS, bucketForgets: true } }),
   ]);
   for (const r of [refused, forgot]) {
     assert.equal(r.code, 0, r.err);

@@ -59,9 +59,9 @@ test("a run that names nothing keeps the database, the prefix, the address and t
 
 test("what a run names wins, and with --data-copied the data moves as well", async () => {
   const service = running({ ...SET, ...PLACE }, { memory: "4Gi", requests: 12, min: "1", max: "7" });
-  const env = { PHD_FIRESTORE_DATABASE: "other", PHD_FIRESTORE_PREFIX: "beta", PHD_PUBLIC_URL: "https://new.example.com/", PHD_MEMORY: "2Gi", PHD_CONCURRENCY: "20", PHD_MIN_INSTANCES: "0", PHD_MAX_INSTANCES: "2" };
+  const env = { PHD_FIRESTORE_DATABASE: "other", PHD_FIRESTORE_PREFIX: "beta", PHD_PUBLIC_URL: `${url()}/`, PHD_MEMORY: "2Gi", PHD_CONCURRENCY: "20", PHD_MIN_INSTANCES: "0", PHD_MAX_INSTANCES: "2" };
   const [flags, shell, back, shown, prepared] = await Promise.all([
-    deploy(["configure", "--database", "other", "--data-copied", "--url", "https://new.example.com/", "--memory", "2Gi", "--concurrency", "20", "--min-instances", "0", "--max-instances", "2"], { state: state(service) }),
+    deploy(["configure", "--database", "other", "--data-copied", "--url", `${url()}/`, "--memory", "2Gi", "--concurrency", "20", "--min-instances", "0", "--max-instances", "2"], { state: state(service) }),
     deploy(["configure", "--data-copied"], { state: state(service), env }),
     deploy(["configure", "--database", "(default)", "--data-copied"], { state: state(service) }),
     deploy(["--database", "other", "--data-copied"], { state: state(service) }),
@@ -70,7 +70,7 @@ test("what a run names wins, and with --data-copied the data moves as well", asy
   for (const [r, prefix] of [[flags, "acme"], [shell, "beta"]] as const) {
     assert.equal(r.code, 0, r.err);
     const s = settingsOf(r);
-    assert.deepEqual([has(s.env, "PHD_FIRESTORE_DATABASE"), has(s.env, "PHD_FIRESTORE_PREFIX"), has(s.env, "PHD_PUBLIC_URL")], ["other", prefix, "https://new.example.com"]);
+    assert.deepEqual([has(s.env, "PHD_FIRESTORE_DATABASE"), has(s.env, "PHD_FIRESTORE_PREFIX"), has(s.env, "PHD_PUBLIC_URL")], ["other", prefix, url()]);
     assert.deepEqual(size(s), ["2Gi", "1", "20", "0", "2"]);
     assert.ok(r.err.includes(`! the service moves from database "team-db" (collections "acme_…") to database "other" (collections "${prefix}_…") (--data-copied): what was not copied there will show as missing, and the daily clean-up deletes its files\n`), r.err);
   }
@@ -215,8 +215,8 @@ test("a setting that is read from a secret is not guessed, and half an address i
     assert.ok(r.err.includes(`Stopped: The running service names "${half}" as the address people use (PHD_PUBLIC_URL)`), r.err);
     assert.ok(r.err.includes(`Say the right one: --url https://phd.example.com, or --url ${STABLE} for the one that Cloud Run gave it.`), r.err);
     nothingWritten(r);
-    const said = await deploy(["configure", "--url", "https://phd.example.com"], { state: state(service) });
-    assert.equal(has(settingsOf(said).env, "PHD_PUBLIC_URL"), "https://phd.example.com");
+    const said = await deploy(["configure", "--url", url()], { state: state(service) });
+    assert.equal(has(settingsOf(said).env, "PHD_PUBLIC_URL"), url());
   }
 });
 
@@ -245,12 +245,13 @@ test("the dashboard's own address stays when it does not answer for a moment, an
   }
 });
 
-test("a new address that does not answer yet is not used: the dashboard goes back to the one it had", async () => {
+test("a new address that does not answer yet is not used: the dashboard keeps the one it has", async () => {
   const had = running({ ...SET, ...PLACE, PHD_PUBLIC_URL: url() });
   const r = await deploy(["finish", "--url", SILENT], { state: state(had, { reportedUrl: "http://127.0.0.1:10" }) });
   assert.equal(r.code, 0, r.err);
-  assert.ok(r.err.includes(`${SILENT} does not answer; using ${url()}. Once it answers, run this again with --url ${SILENT}`), r.err);
-  assert.equal(called(r, "run services update").at(-1)?.at(-1), `PHD_PUBLIC_URL=${url()}`);
+  assert.ok(r.err.includes(`${SILENT} does not answer, so the address of the dashboard is ${url()} for now.`), r.err);
+  // It was written first and taken back later. A run that broke off in between left people with it (#card2010).
+  assert.deepEqual(called(r, "run services update").map((c) => has(c[c.indexOf("--update-env-vars") + 1], "PHD_PUBLIC_URL")), [url()]);
   // Half an address is no way back, although curl would find something there.
   const half = await deploy(["finish", "--url", SILENT], { state: state(running({ ...SET, ...PLACE, PHD_PUBLIC_URL: url().slice("http://".length) }), { reportedUrl: url() }) });
   assert.equal(half.code, 0, half.err);

@@ -119,11 +119,15 @@ if (has("scheduler locations list")) out((state.schedulerRegions ?? ["asia-east1
 if (has("scheduler jobs")) {
   const [, , verb, a, b] = rest, name = a === "http" ? b : a, jobs = state.jobs ?? [];
   if (state.schedulerOff && verb !== "describe") fail("(gcloud.scheduler.jobs." + verb + ") FAILED_PRECONDITION: Constraint constraints/gcp.resourceLocations violated.");
+  if (verb === "create" && jobs.includes(name)) fail("(gcloud.scheduler.jobs.create.http) ALREADY_EXISTS: Job already exists.");
   if (verb === "create") { state.jobs = [...jobs, name]; save(); out(""); }
+  if (verb === "describe" && state.jobDescribeFails > 0) { state.jobDescribeFails--; save(); fail("(gcloud.scheduler.jobs.describe) UNAVAILABLE: The service is currently unavailable."); }
   if (!jobs.includes(name)) fail("(gcloud.scheduler.jobs." + verb + ") NOT_FOUND: Job not found.");
   if (verb === "describe") out((state.jobState ?? "ENABLED") + "\\n");
   if (verb === "update") out("");
 }
+// The address of the service on its own, and not among the settings of a release.
+if (state.addressRefused && has("run services update") && rest.some((a) => a.startsWith("PHD_PUBLIC_URL="))) fail("(gcloud.run.services.update) PERMISSION_DENIED: Permission 'run.services.update' denied on resource (or resource may not exist).");
 const fine = ["firestore indexes", "firestore fields", "storage buckets add-iam-policy-binding", "iam service-accounts describe",
   "iam service-accounts create", "projects add-iam-policy-binding", "secrets add-iam-policy-binding", "run deploy", "run services update"];
 if (fine.some(has)) out("");
@@ -303,6 +307,8 @@ export type State = {
   jobState?: "ENABLED" | "PAUSED";
   schedulerRegions?: readonly string[];
   schedulerOff?: boolean;
+  // How many times the question about a job gets no answer.
+  jobDescribeFails?: number;
   // The regions in which the project has a service of this name, and the region that gcloud on this computer is set to.
   regions?: readonly string[];
   gcloudRegion?: string;
@@ -318,6 +324,8 @@ export type State = {
   revisionError?: string;
   // The address that Cloud Run says the service has.
   reportedUrl?: string;
+  // gcloud refuses to write another address on the service.
+  addressRefused?: boolean;
   // Written by the stub: what each secret this run created was created with (gcloud's standard input).
   secretData?: Record<string, string>;
 };
