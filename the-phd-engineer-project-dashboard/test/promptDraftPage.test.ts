@@ -20,9 +20,12 @@ const { openPromptDraft } = await import("../src/lib/promptDraft");
 type View = Parameters<Parameters<typeof openPromptDraft>[2]>[0];
 
 const project = await (await getStore()).createProject({ name: "Example", slug: "page" });
-let signedIn: string | null, connected: boolean, asked: string[], count = 0, url = "";
-/** Everything under way has been answered. */
-const settle = async () => { for (let i = 0; i < 60; i++) await new Promise((r) => setImmediate(r)); };
+let signedIn: string | null, connected: boolean, asked: string[], count = 0, url = "", underWay = 0;
+/**
+ * Everything under way has been answered, and the page has done what an answer makes it do.
+ * >>> WHY counted: a real database on a busy computer takes longer than any fixed number of turns.
+ */
+const settle = async () => { for (let quiet = 0; quiet < 60; quiet = underWay ? 0 : quiet + 1) await new Promise((r) => setImmediate(r)); };
 const wait = async (ms: number) => { mock.timers.tick(ms); await settle(); };
 
 beforeEach(() => {
@@ -34,7 +37,9 @@ beforeEach(() => {
     if (!connected) throw new TypeError("no connection");
     if (!signedIn) return Response.json({ error: "unauthorized" }, { status: 401 });
     const headers = { ...(init.headers as Record<string, string>), [PRINCIPAL_HEADER]: signPrincipal({ ...localPrincipal(), kind: "user", userId: signedIn }) };
-    return (init.method === "PUT" ? PUT : GET)(new Request("https://example.test" + to, { method: init.method, body: init.body, headers }), { params: Promise.resolve({ id: project.id }) });
+    underWay++;
+    try { return await (init.method === "PUT" ? PUT : GET)(new Request("https://example.test" + to, { method: init.method, body: init.body, headers }), { params: Promise.resolve({ id: project.id }) }); }
+    finally { underWay--; }
   });
 });
 afterEach(() => { mock.timers.reset(); mock.restoreAll(); });
