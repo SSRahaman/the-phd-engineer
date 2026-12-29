@@ -33,9 +33,10 @@ const { resetStores } = await import("../src/lib/store");
 const { resetConfigCache } = await import("../src/lib/config");
 const { cloudStatus, privacyCheck, signingCheck } = await import("../src/lib/cloudStatus");
 
+const byId = (s: Awaited<ReturnType<typeof cloudStatus>>) => Object.fromEntries(s.checks.map((c) => [c.id, c]));
+
 test("the self-check on an S3 bucket: writes for real, creates the folders, says big files go straight there, and shows no key", async () => {
   const before = await cloudStatus();
-  const byId = (s: typeof before) => Object.fromEntries(s.checks.map((c) => [c.id, c]));
   assert.equal(byId(before).bucket.state, "ok", byId(before).bucket.detail);
   assert.match(byId(before).bucket.detail, new RegExp(`^Wrote, read and deleted a file in the S3 bucket ${BUCKET} at http://127\\.0\\.0\\.1:\\d+ in \\d+ ms\\.$`));
   assert.deepEqual(before.bucket, { backend: "s3", name: BUCKET, prefix: null, folders: BUCKET_LAYOUT.map((f) => ({ ...f, present: false })) });
@@ -208,6 +209,27 @@ test("a storage that never answers a stranger holds the page up once, not once f
   } finally { fake.beforeStranger = null; }
   // The limit that production uses leaves the page time for its other lines.
   assert.equal((new S3ObjectStore({ bucket: BUCKET, region: fake.region, endpoint: fake.endpoint }) as unknown as { strangerMs: number }).strangerMs, 15_000);
+});
+
+/*
+  >>> WHY: a firewall that drops what is sent to the storage gives no error. The first write waited nine minutes, and the page, which
+  waits half a minute, had no line at all. Tried on a real server that was frozen (SeaweedFS), then written down here.
+*/
+test("a storage that answers nobody is named after 15 seconds, and the page keeps its other lines", async (t) => {
+  let asked = 0;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  fake.before = () => { asked++; return new Promise(() => {}); };
+  try {
+    const page = cloudStatus();
+    while (!asked) await new Promise((r) => setImmediate(r));
+    t.mock.timers.tick(15_000);
+    const checks = byId(await page);
+    assert.deepEqual([checks.bucket.state, checks.bucket.detail], ["fail", `Could not write to the bucket ${BUCKET}: no answer within 15 seconds.`]);
+    assert.match(checks.bucket.fix ?? "", /PHD_S3_ENDPOINT/);
+    assert.deepEqual([checks.folders, checks.signing, checks.privacy], [undefined, undefined, undefined], "what is behind it is not asked");
+    assert.equal(asked, 1);
+    assert.ok(checks.db, "the other lines are there");
+  } finally { fake.before = null; }
 });
 
 test("a stranger's file that the key may not look at is found in the listing, said, and taken away", async () => {

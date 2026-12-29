@@ -22,7 +22,7 @@ The owner asked about a warning that meant nothing (#card1917). Readers of that 
 | **Database write** | The mark in `settings/selfcheck` is the same after the write as before it | Another check wrote at the same moment. That proves a write too |
 | **Indexes** | Firestore refused a question for want of an index | |
 | **Bucket folders** | The storage cannot be asked ([Files](Files.md#the-folders-of-the-bucket)) | A folder is not there yet |
-| **File privacy** | It fails when somebody without the key can read a file, list the files or store one. It warns when that could not be found out: a dropped connection, an outage (5xx), "too many requests" (429) or an answer that breaks off is no refusal (#card1920). The three questions have 15 seconds together, because the page waits 30 for all of its lines | A Google bucket or files on a disk: the setting or the machine decides there, and no line is shown. A rule of the storage that opens only one folder: the questions are about the top level, and the line says so |
+| **File privacy** | It fails when somebody without the key can read a file, list the files or store one. It warns when that could not be found out: a dropped connection, an outage (5xx), "too many requests" (429) or an answer that breaks off is no refusal (#card1920). The three questions have 15 seconds together | A Google bucket or files on a disk: the setting or the machine decides there, and no line is shown. A rule of the storage that opens only one folder: the questions are about the top level, and the line says so |
 | **Big files** | On Cloud Run, or with an S3 bucket, the app cannot sign an upload address. One fault at Google is remembered for ten minutes, so the way out says to wait before it names the deploy | A Google bucket used from another server: the way through the app is the normal one there |
 | **Public address** | `PHD_PUBLIC_URL` is empty. It fails when it is not the address alone, such as `phd.example.com` or `https://phd.example.com/app`: every link puts its own path behind it, so nobody who is signed out gets a page. `deploy.sh --url` refuses such an address | |
 | **Visitor address** | A request came through a proxy and still counts as this machine | `phdctl check` asks on the Mac itself |
@@ -48,4 +48,5 @@ The owner asked about a warning that meant nothing (#card1917). Readers of that 
 
 1. Return a `CloudCheck`. Think first of the person who reads it: what should they do now? If there is nothing, the state is `ok`.
 2. Ask it on all three kinds of server. `test/cloudLines.test.ts` does: when all is well no line may warn, and when something is broken each line names a way out that fits the server.
-3. Never put a key, a token or a full path in a line. The page shows only whether a secret is set.
+3. Ask through `timed()`. It gives up after 15 seconds, because the page waits 30 for all of its lines together. A storage that never answers had held the first write for nine minutes, and the page showed nothing. When one part gave no answer, do not ask the next question about the same part.
+4. Never put a key, a token or a full path in a line. The page shows only whether a secret is set.

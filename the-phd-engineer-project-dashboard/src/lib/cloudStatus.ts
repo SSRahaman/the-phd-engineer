@@ -77,11 +77,23 @@ export interface CloudStatus {
   checks: CloudCheck[];
 }
 
-const timed = async <T>(fn: () => Promise<T>): Promise<{ ms: number; value?: T; error?: string }> => {
+/**
+ * How long one question may take.
+ * >>> WHY, beside the limits of the stores: the page waits 30 seconds for all of its lines (LIMIT_MS in components/board/api.ts). A
+ * storage that takes what is sent and never answers held the first write for nine minutes, so the page showed no line, also not
+ * the one that names the storage (#card1920). After a question without an answer the others about the same part are not asked,
+ * so a part that is silent costs this once.
+ */
+const LINE_MS = 15_000;
+
+const timed = async <T>(fn: () => Promise<T>, limit = LINE_MS): Promise<{ ms: number; value?: T; error?: string }> => {
   const t0 = Date.now();
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const silence = new Promise<never>((_, no) => { late = setTimeout(() => no(new Error(`no answer within ${limit / 1000} seconds.`)), limit); });
   // The value is awaited FIRST: inside one object literal `ms` would be computed before the call ran.
-  try { const value = await fn(); return { ms: Date.now() - t0, value }; }
+  try { const value = await Promise.race([fn(), silence]); return { ms: Date.now() - t0, value }; }
   catch (e) { return { ms: Date.now() - t0, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 300) : String(e) }; }
+  finally { clearTimeout(late); }
 };
 
 /**
@@ -153,7 +165,8 @@ export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" |
   const asked = await timed(async () => {
     await objects.put(key, "ok", "text/plain");
     try { return await objects.publicAccess(key); } finally { await objects.delete(key).catch(() => {}); }
-  });
+    // A stranger's questions have a limit of their own (`strangerMs`). What they found open by then has to come through.
+  }, LINE_MS + 5_000);
   if (asked.error) {
     return { id: "privacy", label, state: "warn", detail: `Could not check whether the bucket ${bucket} is private: ${asked.error}`, fix: "Check in the storage provider's panel that the bucket's access is Private, then open this page again." };
   }
@@ -474,7 +487,8 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
 
   let folders: CloudStatus["bucket"]["folders"] = BUCKET_LAYOUT.map((f) => ({ ...f, present: bucketed ? null : true }));
   if (bucketed && !obj.error) {
-    const layout = await timed(async () => opts.repair ? ensureBucketLayout(objects) : { created: [], present: await foldersThere(objects) });
+    // Making the folders is work, and whoever asks for it waits for longer (LONG_MS, the deploy script).
+    const layout = await timed(async () => opts.repair ? ensureBucketLayout(objects) : { created: [], present: await foldersThere(objects) }, opts.repair ? 4 * LINE_MS : LINE_MS);
     if (layout.value) {
       const { created, present } = layout.value, there = new Set([...present, ...created]);
       folders = BUCKET_LAYOUT.map((f) => ({ ...f, present: there.has(f.prefix) }));
