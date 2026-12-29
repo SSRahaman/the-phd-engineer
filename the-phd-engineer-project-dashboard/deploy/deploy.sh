@@ -1569,12 +1569,15 @@ schedule_cleanup() {
   local common=(--location "$REGION" --schedule "17 3 * * *" --time-zone "Etc/UTC" --uri "$PUBLIC_URL/api/cron/housekeeping" --http-method POST --attempt-deadline 300s)
   if exists "${G[@]}" scheduler jobs describe "$JOB" --location "$REGION"; then
     "${G[@]}" scheduler jobs update http "$JOB" "${common[@]}" --update-headers "Authorization=Bearer $cron" >/dev/null 2>&1 \
-      && ok "job $JOB updated" || warn "Could not update the scheduler job (the app also tidies up once a day when someone uses it)."
+      && ok "job $JOB updated" || { warn "Could not update the scheduler job (the app also tidies up once a day when someone uses it)."; return 0; }
   else
     create "${G[@]}" scheduler jobs create http "$JOB" "${common[@]}" --headers "Authorization=Bearer $cron" >/dev/null 2>&1 \
       && ok "job $JOB runs every day at 03:17 UTC" \
-      || warn "Cloud Scheduler is not available in $REGION. Skipped — the app also tidies up once a day when someone uses it."
+      || { warn "Cloud Scheduler is not available in $REGION. Skipped — the app also tidies up once a day when someone uses it."; return 0; }
   fi
+  # >>> WHY at once: Settings → Cloud says when the clean-up last ran. Somebody who deploys again because it had stopped would read
+  #     the old warning until the next night (#card1921). It only removes what the night would remove.
+  "${G[@]}" scheduler jobs run "$JOB" --location "$REGION" >/dev/null 2>&1 || true
 }
 
 self_check() {

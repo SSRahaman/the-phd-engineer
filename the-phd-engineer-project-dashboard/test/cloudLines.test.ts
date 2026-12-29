@@ -26,22 +26,25 @@ const ADDRESS = "https://phd.example.com";
 const COMMON = { PHD_MODE: "hosted", PHD_DATA_DIR: dir, PHD_PUBLIC_URL: ADDRESS, PHD_SECRET: randomBytes(24).toString("hex"), PHD_CRON_SECRET: randomBytes(24).toString("hex") };
 /** How a request arrives through a proxy that names the visitor. */
 const PROXIED = { host: "phd.example.com", "x-forwarded-host": "phd.example.com", "x-forwarded-for": "203.0.113.7", "x-forwarded-proto": "https" };
-interface Kind { env: Record<string, string>; asks: Record<string, string>; code: RegExp; elsewhere: RegExp }
+interface Kind { env: Record<string, string>; asks: Record<string, string>; code: RegExp; elsewhere: RegExp; start: RegExp; log: RegExp }
 const KINDS: Record<string, Kind> = {
   "Cloud Run": {
     env: { K_SERVICE: "phd-engineer", PHD_DB_BACKEND: "firestore", PHD_GCS_BUCKET: "phd-test", STORAGE_EMULATOR_HOST: gcs.address },
     asks: PROXIED, code: /enter the setup code the deploy script printed\.$/, elsewhere: /phdctl|macmini|restart/,
+    start: /^Run \.\/deploy\/deploy\.sh again .* the job phd-engineer-housekeeping in Cloud Scheduler and starts it\./, log: /Google Cloud console, service phd-engineer, Logs\.$/,
   },
   "a Mac": {
     env: { PHD_PLATFORM: "macmini", PHD_DB_BACKEND: "sqlite", PHD_OBJECTS_BACKEND: "fs", PHD_DISK_DURABLE: "1", PHD_BACKUP_DIR: path.join(dir, "backups") },
     // `phdctl check` asks on the Mac itself. Next adds the two last headers to a request that has neither (next/dist/server/base-server.js).
     asks: { host: "127.0.0.1:4319", "x-forwarded-host": "127.0.0.1:4319", "x-forwarded-for": "127.0.0.1" },
     code: /sudo \/opt\/phd\/bin\/phdctl setup-code\.$/, elsewhere: /deploy\/deploy\.sh/,
+    start: /^Start it by hand on the Mac: sudo \/opt\/phd\/bin\/phd-cron\.sh housekeeping\. .*deploy\/macmini\/setup\.sh again/, log: /sudo \/opt\/phd\/bin\/phdctl logs app\.$/,
   },
   "a rented server": {
     env: { PHD_DB_BACKEND: "firestore", PHD_S3_BUCKET: S3_BUCKET, PHD_S3_ENDPOINT: s3.endpoint, AWS_ACCESS_KEY_ID: key.accessKeyId, AWS_SECRET_ACCESS_KEY: key.secretAccessKey },
     // The whole deploy would put a second dashboard on Cloud Run. Its step `provision` starts no service.
     asks: PROXIED, code: /enter the setup code you set as PHD_SETUP_CODE\.$/, elsewhere: /phdctl|macmini|deploy\/deploy\.sh (?!provision )/,
+    start: /^Start it by hand on the server, with the line that deploy\/CLOUDS\.md gives .*\(sudo crontab -e\)\.$/, log: /the log has the whole error \(the dashboard's own log on the server\)\.$/,
   },
 };
 const OURS = [...new Set([...Object.keys(COMMON), ...Object.values(KINDS).flatMap((k) => Object.keys(k.env))])];
@@ -57,6 +60,8 @@ type Line = Awaited<ReturnType<typeof cloudStatus>>["checks"][number];
 test.after(async () => { await gcs.close(); await s3.close(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
 afterEach(() => { gcs.before = null; s3.before = null; });
 
+const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+
 /** A server of this kind whose workspace has an owner. `owned: false`: nobody claimed it yet. */
 async function begin(kind: Kind, { owned = true, without = [] as string[], env = {} as Record<string, string> } = {}) {
   for (const name of OURS) delete process.env[name];
@@ -65,8 +70,10 @@ async function begin(kind: Kind, { owned = true, without = [] as string[], env =
   resetConfigCache(); resetStores();
   if (kind.env.PHD_DB_BACKEND === "firestore") standInForFirestore();
   const docs = await getDocStore();
-  if (owned) await docs.set(SETTINGS, "claim", { by: "owner@example.com", at: "2026-12-29T00:00:00.000Z" });
+  // Claimed just now: the first clean-up is still to come (`cleanupCheck`).
+  if (owned) await docs.set(SETTINGS, "claim", { by: "owner@example.com", at: hoursAgo(0) });
   else await docs.delete(SETTINGS, "claim");
+  for (const id of ["housekeeping", "restored"]) await docs.delete(SETTINGS, id);
   // What a new instance knows: nothing.
   delete (globalThis as unknown as { __phdClaimed?: boolean }).__phdClaimed;
   forgetSignInSettings();
@@ -128,9 +135,52 @@ for (const [name, kind] of Object.entries(KINDS)) {
     docs.get = (async (coll: string, id: string) => { if (id === "claim" || id === "signIn") throw new Error("The database was away for a moment."); return get(coll, id); }) as typeof docs.get;
     const found = loud((await ask(kind)).checks);
     // One of the questions that need an index reads how long a sign-in lasts, so on Firestore that line says it too.
-    assert.deepEqual(found.map((c) => c.id), [...(kind.env.PHD_DB_BACKEND === "firestore" ? ["indexes"] : []), "owner", "providers"]);
+    assert.deepEqual(found.map((c) => c.id), [...(kind.env.PHD_DB_BACKEND === "firestore" ? ["indexes"] : []), "cron", "owner", "providers"]);
     for (const c of found) assert.deepEqual([c.state, c.fix], ["warn", "Open this page again in a few minutes."], c.label);
     assert.equal(line(found, "owner").detail, "Could not read whether the workspace has an owner.");
+    assert.equal(line(found, "cron").detail, "Could not read when it last ran: The database was away for a moment.");
+  });
+
+  test(`${name}: the clean-up says when it last ran, and warns only when somebody has to look (#card1921)`, async () => {
+    const docs = await begin(kind), what = "Old unused files and expired Bin entries are removed once a day.";
+    const part = { deleted: 0, bytes: 0 }, bin = { purged: 0, objects: 0 }, skills = { uploads: 0, purged: 0, files: 0, bytes: 0, sweep: "done" };
+    /** The line, after a run `ran` hours ago. `whole`: since when every part of it worked. */
+    const say = async (o: { ran?: number; whole?: number; fault?: string; claimed?: number; restored?: number }) => {
+      for (const id of ["housekeeping", "restored", "claim"]) await docs.delete(SETTINGS, id);
+      if (o.claimed !== undefined) await docs.set(SETTINGS, "claim", { by: "owner@example.com", at: hoursAgo(o.claimed) });
+      if (o.restored !== undefined) await docs.set(SETTINGS, "restored", { mark: "m", at: hoursAgo(o.restored) });
+      if (o.ran !== undefined) await docs.set(SETTINGS, "housekeeping", { attachments: part, bin: o.fault ? { ...bin, error: o.fault } : bin, skills, at: hoursAgo(o.ran), ...(o.whole !== undefined && { wholeAt: hoursAgo(o.whole) }) });
+      const c = line((await ask(kind)).checks, "cron");
+      if (c.fix) assert.doesNotMatch(c.fix, kind.elsewhere);
+      return c;
+    };
+    const well = async (o: Parameters<typeof say>[0], detail: string) => assert.deepEqual(await say(o), { id: "cron", label: "Daily clean-up", state: "ok", detail: `${what} ${detail}` }, JSON.stringify(o));
+    const ill = async (o: Parameters<typeof say>[0], detail: string | RegExp, fix: RegExp) => {
+      const c = await say(o);
+      assert.equal(c.state, "warn", JSON.stringify(o)); assert.match(c.fix!, fix);
+      if (typeof detail === "string") assert.equal(c.detail, detail); else assert.match(c.detail, detail);
+    };
+
+    await well({}, "The first run is in the coming night.");
+    await well({ claimed: 30 }, "The first run is in the coming night.");
+    await well({ claimed: 900, ran: 5, whole: 5 }, "Last run: 5 hours ago.");
+    await well({ claimed: 900, ran: 49, whole: 49 }, "Last run: 2 days ago.");
+    await well({ claimed: 900, ran: 5 }, "Last run: 5 hours ago.");                       // written before the report knew `wholeAt`
+    await well({ claimed: 900, ran: 5, whole: 29, fault: "no" }, "Last run: 5 hours ago. A part of it failed and is tried again in the next one.");
+    // A backup of another server was loaded here yesterday: its last run is no run of this one.
+    await well({ claimed: 900, restored: 20, ran: 200, whole: 200 }, "The first run is in the coming night.");
+    await well({ claimed: 900, restored: 20, ran: 5, whole: 200, fault: "no" }, "Last run: 5 hours ago. A part of it failed and is tried again in the next one.");
+
+    await ill({ claimed: 60 }, "It has never run, although the first nights are over. Old unused files and expired Bin entries stay until it runs.", kind.start);
+    await ill({ claimed: 900, restored: 60, ran: 200, whole: 200 }, /^It has never run, although the first nights are over\. /, kind.start);
+    await ill({ claimed: 900, ran: 75, whole: 75 }, "It has stopped. Last run: 3 days ago. Old unused files and expired Bin entries stay until it runs again.", kind.start);
+    await ill({ claimed: 900, ran: 75 }, /^It has stopped\. Last run: 3 days ago\. /, kind.start);
+    await ill({ claimed: 900, ran: 960, whole: 960 }, /^It has stopped\. Last run: \d{1,2} [A-Z][a-z]{2,3} \d{4}\. /, kind.start);
+    await ill({ claimed: 900, ran: 5, whole: 77, fault: "the storage did not answer\nat line 3" }, "It runs, but a part of it has not worked for 3 days: the storage did not answer", kind.log);
+    // The oldest workspaces have an owner and no claim.
+    await docs.set("users", "u1", { id: "u1", email: "owner@example.com", name: "Asha", role: "owner", createdAt: hoursAgo(900) });
+    await ill({}, /^It has never run, /, kind.start);
+    await docs.delete("users", "u1");
   });
 }
 

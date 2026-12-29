@@ -1,7 +1,6 @@
 import { caller, json, readJson, withBody, notWhole } from "@/lib/api";
-import { getDocStore } from "@/lib/store";
-import { SETTINGS } from "@/lib/store/collections";
 import { getFileSettings, MAX_DAYS, saveFileSettings } from "@/lib/attachments";
+import { lastHousekeeping } from "@/lib/files";
 import { publish } from "@/lib/live";
 
 /**
@@ -11,7 +10,7 @@ import { publish } from "@/lib/live";
 export async function GET(req: Request) {
   const p = await caller(req, "read");
   if (p instanceof Response) return p;
-  const last = await (await getDocStore()).get<Record<string, unknown>>(SETTINGS, "housekeeping");
+  const last = await lastHousekeeping();
   return json({ settings: await getFileSettings(), lastRun: last ? { at: last.at, attachments: last.attachments, bin: last.bin, skills: last.skills ?? null } : null });
 }
 

@@ -227,16 +227,22 @@ export async function emptyBin(): Promise<{ files: number; left: number }> {
   return removeForGood((before) => store.emptyTrash(before));
 }
 
-/** Do what an earlier purge could not. A file that a row or an entry names by now stays. One note that fails does not stop the others. */
-async function finishEarlier(): Promise<number> {
-  const store = await getStore();
-  const notes = await (await getDocStore()).query<{ unfinishedPurge: string; keys?: string[] }>(SETTINGS, { where: [["unfinishedPurge", ">", ""]] });
+/**
+ * Do what an earlier purge could not. A file that a row or an entry names by now stays. One note that fails does not stop the others.
+ * `left`: one of them is still there.
+ */
+async function finishEarlier(): Promise<{ files: number; left: boolean }> {
+  const store = await getStore(), docs = await getDocStore();
+  const unfinished = () => docs.query<{ unfinishedPurge: string; keys?: string[] }>(SETTINGS, { where: [["unfinishedPurge", ">", ""]] });
+  const notes = await unfinished();
   let files = 0;
   for (const { id, unfinishedPurge, keys } of notes) {
     try { files += await (keys ? finish({ keys: await store.unreferenced(keys), projects: [] }, [id]) : finish({ keys: [], projects: [unfinishedPurge] }, [])); }
     catch (e) { console.error("[bin] an earlier purge:", e instanceof Error ? e.message : e); }
   }
-  return files;
+  // Asked by id: somebody may have purged something else meanwhile.
+  const tried = new Set(notes.map((n) => n.id));
+  return { files, left: tried.size > 0 && (await unfinished()).some((n) => tried.has(n.id)) };
 }
 
 /** Entries read in the first step. A night with nothing to do reads no more than these. */
@@ -257,10 +263,12 @@ const HAS_FILE: ReadonlySet<string> = new Set(["asset", "drive"]);
  * The nightly run: finish what an earlier purge could not, then remove the entries that have been in
  * the Bin longer than `retentionDays` (0 = never), from the oldest on.
  * >>> WHY from the old end: the run read the newest 500 entries, so behind 500 of them an older one stayed for ever.
+ * `error` is the first thing that could not be removed: it stays longer than the owner chose, and Settings → Cloud says so (#card1921).
  */
-export async function cleanBin(retentionDays: number): Promise<{ purged: number; objects: number }> {
-  const store = await getStore();
-  const done = { purged: 0, objects: await finishEarlier() };
+export async function cleanBin(retentionDays: number): Promise<{ purged: number; objects: number; error?: string }> {
+  const store = await getStore(), earlier = await finishEarlier();
+  const done: Awaited<ReturnType<typeof cleanBin>> = { purged: 0, objects: earlier.files };
+  if (earlier.left) done.error = "Files of something that was deleted for good are still in the file storage.";
   if (!(retentionDays > 0)) return done;
   const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
   const stuck = new Set<string>();   // could not be removed tonight
@@ -279,8 +287,10 @@ export async function cleanBin(retentionDays: number): Promise<{ purged: number;
         done.objects += await deleteForGood(entry.id) ?? 0;
         done.purged++;
       } catch (e) {
+        const why = e instanceof Error ? e.message : String(e);
         stuck.add(entry.id);
-        console.error("[bin] entry:", e instanceof Error ? e.message : e);
+        done.error ??= `An entry of the Bin could not be deleted for good: ${why}`;
+        console.error("[bin] entry:", why);
       }
     }
     if (due.length < oldest.length || oldest.length < step) return done;

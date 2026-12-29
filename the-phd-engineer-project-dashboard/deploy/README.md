@@ -16,7 +16,7 @@ It asks which project and region, shows what it will create, and then:
 | 4 | Service account | `phd-engineer@<project>` — read/write in that one Firestore database (an IAM condition on its name), object access to that one bucket, and read access to its own secrets. The script grants it nothing else |
 | 5 | Secrets | the encryption secret, a one-time setup code, the scheduler's secret — in Secret Manager |
 | 6 | Cloud Run | builds this folder with the `Dockerfile` and deploys it, wired to 2–5 |
-| 7 | Cloud Scheduler | a daily call to the clean-up (old unused pasted files, expired bin entries) |
+| 7 | Cloud Scheduler | a daily call to the clean-up (old unused pasted files, expired bin entries). The script starts it once right away, and **Settings → Cloud** says when it last ran |
 
 Its last step calls the running service, which creates its folders in the bucket and proves it
 can reach its database and its bucket. The script stops with the reason if it cannot.

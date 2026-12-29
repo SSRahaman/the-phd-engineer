@@ -15,11 +15,12 @@ import { clearMissingRowIndexes, missingRowIndexes } from "./store/firestore/row
 import { clearMissingFirestoreIndexes, missingFirestoreIndexes } from "./store/firestore/docs";
 import { listSessions } from "./claude/sessions";
 import { listSessions as listSignInSessions } from "./auth/sessions";
-import { isClaimed } from "./auth/users";
+import { isClaimed, listUsers } from "./auth/users";
 import { firebaseCheck, signInCheck } from "./auth/signInCheck";
 import { clientAddress, clientIpHeaderSetting, CLIENT_IP_HEADERS, isLoopback } from "./auth/clientAddress";
 import { hostnameOf } from "./auth/policy";
-import { plural } from "./fmt";
+import { housekeepingFault, lastHousekeeping } from "./files";
+import { fmtRelative, plural } from "./fmt";
 
 /**
  * "Is this deployment wired up?" — answered by DOING each thing, not by reading configuration.
@@ -238,6 +239,53 @@ async function copiesCheck(dir: string, now: number, label: string): Promise<Clo
   return { id: "backup", label, state: "ok", detail: `The newest backup is ${hours === 0 ? "less than an hour" : hours === 1 ? "1 hour" : `${hours} hours`} old (${times.length} kept).` };
 }
 
+/** Two nights and two hours: one night may fail, and the next one tries again. */
+export const CLEANUP_STALE_MS = 50 * 3600_000;
+const RESTORED = "restored";   // of backup/target.ts, which brings every database driver along
+
+/**
+ * "Does the daily clean-up still run?" — from what its last run wrote down (`runHousekeeping` in lib/files.ts).
+ *
+ * >>> WHY: the line looked only whether the scheduler's secret is set. It said "removed once a day" also when no clean-up had run
+ * for weeks, for example because the scheduler's job was never made, and what somebody deleted stayed longer than the owner chose (#card1921).
+ * >>> Three different things, each with its own way out: nobody starts it, it starts and a part of it fails, and one bad night,
+ * which is no warning because the next night mends it.
+ */
+export async function cleanupCheck(now = Date.now()): Promise<CloudCheck> {
+  const id = "cron", label = "Daily clean-up";
+  if (!process.env.PHD_CRON_SECRET?.trim()) {
+    return { id, label, state: "warn", detail: "Old files and expired Bin entries are cleaned up only on days when someone uses the app. The scheduler cannot call it, because the setting PHD_CRON_SECRET is empty.", fix: redeployHint() };
+  }
+  const asked = await timed(async () => {
+    const docs = await getDocStore(), at = async (name: string) => (await docs.get<{ at?: string }>(SETTINGS, name))?.at ?? "";
+    // A backup brings the last run of the old server along. Here the counting starts with the restore.
+    const run = await lastHousekeeping(), restored = await at(RESTORED);
+    if (run && run.at > restored) return { run, since: [run.wholeAt ?? run.at, restored].sort()[1] };
+    // Nothing ran here yet: how long has this workspace been there? The oldest ones have an owner and no claim.
+    return { run: null, since: restored || (await at("claim")) || (await listUsers())[0]?.createdAt };
+  });
+  if (!asked.value) return { id, label, state: "warn", detail: `Could not read when it last ran: ${asked.error}`, fix: ASK_AGAIN };
+  const { run, since } = asked.value, age = since ? now - Date.parse(since) : 0;
+  const what = "Old unused files and expired Bin entries are removed once a day.";
+  if (age <= CLEANUP_STALE_MS) {
+    return { id, label, state: "ok", detail: !run ? `${what} The first run is in the coming night.`
+      : `${what} Last run: ${fmtRelative(run.at, now)}.${housekeepingFault(run) ? " A part of it failed and is tried again in the next one." : ""}` };
+  }
+  const service = process.env.K_SERVICE, macmini = process.env.PHD_PLATFORM?.trim() === "macmini";
+  if (run && now - Date.parse(run.at) <= CLEANUP_STALE_MS) {
+    return {
+      id, label, state: "warn", detail: `It runs, but a part of it has not worked for ${plural(Math.floor(age / 86_400_000), "day")}: ${(housekeepingFault(run) ?? "").split("\n")[0].slice(0, 300)}`,
+      fix: `Start with any other line here that is not Working. If there is none, the log has the whole error${service ? `: Cloud Run in the Google Cloud console, service ${service}, Logs` : macmini ? ": sudo /opt/phd/bin/phdctl logs app" : " (the dashboard's own log on the server)"}.`,
+    };
+  }
+  return {
+    id, label, state: "warn", detail: `${run ? `It has stopped. Last run: ${fmtRelative(run.at, now)}.` : "It has never run, although the first nights are over."} Old unused files and expired Bin entries stay until it runs${run ? " again" : ""}.`,
+    fix: service ? `${redeployHint()} It sets up the job ${service}-housekeeping in Cloud Scheduler and starts it. A minute later this line is right.`
+      : macmini ? "Start it by hand on the Mac: sudo /opt/phd/bin/phd-cron.sh housekeeping. It says what is wrong. When it works, only its nightly start is missing: run bash deploy/macmini/setup.sh again from your clone."
+      : "Start it by hand on the server, with the line that deploy/CLOUDS.md gives for the daily clean-up. It says what is wrong. When it works, only its daily start is missing: add the line to the server's timetable (sudo crontab -e).",
+  };
+}
+
 /**
  * Did the request come through a proxy? By its own marks, or because somebody asked for a name that is not this machine.
  *
@@ -443,9 +491,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       : usable
         ? { id: "url", label: "Public address", state: "ok", detail: fixed }
         : { id: "url", label: "Public address", state: "fail", detail: `People who are not signed in get an error page. The setting PHD_PUBLIC_URL is "${fixed}", which is no full address.`, fix: "Set PHD_PUBLIC_URL to the address people use, with https:// in front. " + REDEPLOY });
-    add(process.env.PHD_CRON_SECRET?.trim()
-      ? { id: "cron", label: "Daily clean-up", state: "ok", detail: "The scheduler's secret is set. Old unused files and expired bin entries are removed once a day." }
-      : { id: "cron", label: "Daily clean-up", state: "warn", detail: "Old files and expired Bin entries are cleaned up only on days when someone uses the app. The scheduler cannot call it, because the setting PHD_CRON_SECRET is empty.", fix: REDEPLOY });
+    add(await cleanupCheck());
     if (opts.req) add(clientIpCheck(opts.req));
   }
   const backupDir = process.env.PHD_BACKUP_DIR?.trim();

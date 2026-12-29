@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useState } from "react";
 import type { CloudStatus } from "@/lib/cloudStatus";
-import { humanBytes, plural } from "@/lib/fmt";
+import { humanBytes, listed, plural } from "@/lib/fmt";
 import { AbbrManager } from "./AbbrManager";
 import { BackupTab } from "./BackupTab";
 import { failure, LONG_MS, refusal, send } from "./board/api";
@@ -87,7 +87,7 @@ interface FileSettings { attachmentRetentionDays: number; binRetentionDays: numb
 interface FilesAnswer {
   settings: FileSettings;
   /** `skills` is absent on a run saved before the skills library had a clean-up of its own. */
-  lastRun: { at: string; attachments: { deleted: number }; bin: { purged: number }; skills?: { uploads: number; purged: number; files?: number; bytes?: number; error?: string } | null } | null;
+  lastRun: { at: string; attachments: { deleted: number; error?: string }; bin: { purged: number; error?: string }; skills?: { uploads: number; purged: number; files?: number; bytes?: number; error?: string } | null } | null;
 }
 
 /** The server takes ten years at most, and keeps the older number when it is given anything else (`days` in lib/attachments.ts). */
@@ -103,6 +103,8 @@ function Retention({ owner }: { owner: boolean }) {
 
   if (!data) return failed ? <LoadFailed what="The file settings" {...failed} /> : <Spinner label="Loading file settings" />;
   const shown = { attachments: String(data.settings.attachmentRetentionDays), bin: String(data.settings.binRetentionDays), ...draft };
+  const ran = data.lastRun;
+  const unfinished = [ran?.attachments?.error && "attachments", ran?.bin?.error && "the Bin", ran?.skills?.error && "skills"].filter((x): x is string => Boolean(x));
   // >>> RULE: an empty field is no 0. That is the word for "keep for ever", and nobody chooses it by clearing a field (#card1661).
   const wrong = (days: string) => checked && !isDays(days) ? `Type a whole number from 0 to ${MOST_DAYS}.` : undefined;
 
@@ -145,7 +147,7 @@ function Retention({ owner }: { owner: boolean }) {
               {(data.lastRun.skills?.purged ?? 0) > 0 && <>, {plural(data.lastRun.skills!.purged, "deleted skill")} removed for good</>}
               {/* `files` is absent on a run saved before the clean-up looked at the bucket. */}
               {(data.lastRun.skills?.files ?? 0) > 0 && <>, {plural(data.lastRun.skills!.files!, "unused skill file")} removed ({humanBytes(data.lastRun.skills!.bytes ?? 0)})</>}
-              {data.lastRun.skills?.error && <>. The skills clean-up did not finish and runs again tomorrow</>}
+              {unfinished.length > 0 && <>. The clean-up of {listed(unfinished)} did not finish and runs again tomorrow</>}
             </span>
           )}
         </div>

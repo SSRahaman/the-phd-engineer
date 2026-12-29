@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { deploy, EXISTING } from "./secDeploy2Harness";
+import { called, deploy, EXISTING } from "./secDeploy2Harness";
 
 /*
   The last step of deploy/deploy.sh asks the running service how it is (`self_check`). When it stops, the sentence has to be true:
@@ -52,4 +52,21 @@ test("an answer without a list of checks is shown, and nothing points at marks t
     assert.match(r.err, /Stopped: The service is running, but it did not say whether everything is wired up\. .*gcloud run services logs read/, what);
     assert.doesNotMatch(r.out + r.err, /see above|marked|Traceback/, what);
   }
+});
+
+test("the daily clean-up is started at once, so the page is right without waiting for a night (#card1921)", async () => {
+  answer = { status: 200, body: JSON.stringify({ ok: true, checks: [ROW] }) };
+  const job = "phd-engineer-housekeeping", finish = (state: object) => deploy(["finish", "--url", url()], { state: { ...EXISTING, service: {}, ...state } });
+  const verbs = (r: Awaited<ReturnType<typeof finish>>) => called(r, "scheduler jobs").map((c) => c[c.indexOf("jobs") + 1]);
+  for (const [state, wanted] of [[{}, ["describe", "create", "run"]], [{ jobs: [job] }, ["describe", "update", "run"]]] as const) {
+    const r = await finish(state);
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(verbs(r), wanted);
+    assert.deepEqual(called(r, `scheduler jobs run ${job}`, "--location", "us-central1").length, 1);
+  }
+  // A region without Cloud Scheduler: said, nothing is started, and the deploy goes on.
+  const none = await finish({ schedulerOff: true });
+  assert.equal(none.code, 0, none.err);
+  assert.deepEqual(verbs(none), ["describe", "create"]);
+  assert.match(none.err, /Cloud Scheduler is not available in us-central1\. Skipped/);
 });

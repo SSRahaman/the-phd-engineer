@@ -351,10 +351,12 @@ test("a file that stays although the store reports no error is found, and the ne
   const { FsObjectStore } = await import("../src/lib/store/fsObjects");
   const held = mock.method(FsObjectStore.prototype, "delete", async () => {}), quiet = mock.method(console, "error", () => {});
   await purge(await entryOf(id));
+  const night = await cleanBin(0);
   held.mock.restore();
   quiet.mock.restore();
+  assert.equal(night.error, "Files of something that was deleted for good are still in the file storage.", "a night that cannot either says so (#card1921)");
   assert.deepEqual([...(await heldBy([id])).keys()].sort(), ["prompt-templates/", "settings"], "a note says that this purge is not finished");
-  await cleanBin(0);
+  assert.equal((await cleanBin(0)).error, undefined);
   assert.deepEqual([...(await heldBy([id])).keys()], []);
 });
 
@@ -746,7 +748,7 @@ test("many versions that were replaced go in one night without a look through th
     if ([ids].flat().includes(left[2])) throw new Error("the database did not answer");
     return real.call(this, ids);
   }), quiet = mock.method(console, "error", () => {});
-  assert.deepEqual(await cleanBin(30), { purged: 4, objects: 4 });
+  assert.deepEqual(await cleanBin(30), { purged: 4, objects: 4, error: "An entry of the Bin could not be deleted for good: the database did not answer" });
   broken.mock.restore(); quiet.mock.restore();
   await store.deleteDriveNode(live.id);
 });

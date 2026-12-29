@@ -772,6 +772,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | the phone cannot open the `ts.net` address | the phone must be signed in to the same Tailscale network; HTTPS certificates must be on |
 | the address stopped answering after a power cut | with the Tailscale app, someone must log in to the Mac (see [Start at boot](#tailscale)) |
 | Settings → Cloud: "Visitor address" warns that every visitor shares one address | with the tunnel: is "Remove visitor IP headers" on at Cloudflare? Behind another proxy: set `PHD_CLIENT_IP_HEADER` to the header it overwrites |
+| Settings → Cloud: "Daily clean-up" has stopped, or has never run | `sudo /opt/phd/bin/phd-cron.sh housekeeping` starts it and says what is wrong. It starts by itself at 4:23 every night. When it works by hand, only that job is missing: run `bash deploy/macmini/setup.sh` again |
 | Settings → Cloud: "Nightly backup" is old, or none was ever finished | `sudo /opt/phd/bin/phdctl logs backup`, then `backup-now`. On the first day it says that the first one is made in the coming night, and nothing is wrong |
 | Settings → Cloud: "Nightly backup of the files" | the app uses [a database elsewhere](#a-database-elsewhere), and the nightly copy cannot hold it. Make backups of it where it runs |
 | `app.log` says "waiting for the disk" | connect the external disk; the app starts within a minute. If it is connected: is `PhDEngineer/.phd-engineer` still on it? |

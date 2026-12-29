@@ -407,6 +407,8 @@ Not run from the build machine. The commands are Amazon's; the values are this a
    A cron line on any machine that is always on will do. **Do not use an EventBridge API
    destination for it:** Amazon's page says those give up after 5 seconds and then retry, and a
    clean-up can take longer. A scheduled task inside AWS for this call is not built.
+   **Settings → Cloud** says under **Daily clean-up** when it last ran, and warns when two nights
+   passed without it.
 
 Amazon's page does not say whether an Express Mode service can scale to zero. Assume one task
 is always running, and always billed.
@@ -520,7 +522,10 @@ The same kit runs on a Compute Engine VM, an EC2 instance and a Utho cloud serve
    ```
 
    It clears old unused pasted files, expired bin entries and unfinished skill uploads, as the
-   Cloud Scheduler job does on Cloud Run.
+   Cloud Scheduler job does on Cloud Run. **Settings → Cloud** says under **Daily clean-up** when it
+   last ran, and warns when two nights passed without it. To start it by hand, open a shell of root
+   (`sudo -i`) and run the line from the first dot on: it is silent when it works, and says what is
+   wrong when it does not.
 
 10. **Updating:**
 
@@ -550,6 +555,7 @@ Three things to know:
 | The app is up and reaches its database | open `https://YOUR_ADDRESS/api/health` | `"ok": true` |
 | Database, bucket, folders, indexes, signing | **Settings → Cloud**, or `POST /api/cron/setup` with the cron secret | every line fine. With a Google bucket on a server outside Google Cloud, **Big files** may say that files pass through the app in parts. That is normal there |
 | The daily clean-up is allowed in | `POST /api/cron/housekeeping` with the cron secret | 200. A 401 means the secret differs from `PHD_CRON_SECRET` |
+| The daily clean-up is started every day | two days later: **Settings → Cloud**, **Daily clean-up** | it says when it last ran |
 
 Every setting the app reads is in [`docs/cloud-contract.md`](../docs/cloud-contract.md).
 

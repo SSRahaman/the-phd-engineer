@@ -640,40 +640,54 @@ export async function cleanAttachments(opts: { projectId?: string | null; olderT
 
 /* ── housekeeping ─────────────────────────────────────────────────────────────────────── */
 
-/** `attachments.error` — the clean-up was skipped (nothing deleted) because the workspace could not be read in full. */
+/**
+ * What one run did. An `error` in a part says why it did not get through; the next run tries again.
+ * `attachments.error` is also the answer when nothing was deleted because the workspace could not be read in full.
+ */
 export interface HousekeepingReport {
   attachments: { deleted: number; bytes: number; error?: string };
-  bin: { purged: number; objects: number };
+  bin: { purged: number; objects: number; error?: string };
   /** The skills library's half (lib/skills/gc.ts). Absent on a report saved before it existed. */
   skills?: SkillsSweepReport;
   at: string;
+  /** The last run in which every part worked. Until there is one: the first run. Absent on a report saved before #card1921. */
+  wholeAt?: string;
 }
+
+/** Why a run did not get through, or null when every part of it worked. */
+export const housekeepingFault = (r: HousekeepingReport): string | null => r.attachments?.error ?? r.bin?.error ?? r.skills?.error ?? null;
+
+/** What the last run wrote down. Null before the first one. */
+export const lastHousekeeping = async (): Promise<HousekeepingReport | null> => (await getDocStore()).get<HousekeepingReport>(SETTINGS, "housekeeping");
 
 /**
  * The daily tidy-up: unused attachments past their retention, and bin entries past theirs
  * (with the bytes they were holding). Each retention set to 0 switches its half off.
+ * >>> RULE: a part that fails says so in the report, and the others go on. Settings → Cloud reads the report (`cleanupCheck`):
+ * a run that threw and left none looked like a scheduler that does not call, which has another way out (#card1921).
  */
 export async function runHousekeeping(): Promise<HousekeepingReport> {
   const settings = await getFileSettings();
   await reconcileAttachments(true).catch(() => null);
-  let attachments: HousekeepingReport["attachments"] = { deleted: 0, bytes: 0 };
-  if (settings.attachmentRetentionDays > 0) {
-    try {
-      attachments = await cleanAttachments({ olderThanDays: settings.attachmentRetentionDays });
-    } catch (e) {
-      if (!(e instanceof UsageUnknown)) throw e;
-      console.error("[housekeeping]", e.message);
-      attachments = { deleted: 0, bytes: 0, error: e.message };
+  const part = async <T extends object>(nothing: T, run: () => Promise<T>): Promise<T & { error?: string }> => {
+    try { return await run(); }
+    catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      console.error("[housekeeping]", error);
+      return { ...nothing, error };
     }
-  }
-
-  const bin = await cleanBin(settings.binRetentionDays);
+  };
+  const none = { deleted: 0, bytes: 0 }, days = settings.attachmentRetentionDays;
+  const attachments = await part(none, async () => (days > 0 ? cleanAttachments({ olderThanDays: days }) : none));
+  const bin = await part({ purged: 0, objects: 0 }, () => cleanBin(settings.binRetentionDays));
   // Expired holds on Claude Code session ids (lib/claude/sync.ts) — they are checked on read; this only keeps the collection small.
   await sweepClaims().catch((e) => console.error("[housekeeping]", (e as Error).message));
   // The skills library: upload sessions nobody finished, and skills deleted longer ago than they can be restored.
   // `sweepSkills` never throws — a failure is in its `error`, and the halves above have already run.
   const skills = await sweepSkills();
-  const report: HousekeepingReport = { attachments, bin, skills, at: new Date().toISOString() };
+  const at = new Date().toISOString(), run = { attachments, bin, skills, at };
+  const last = housekeepingFault(run) ? await lastHousekeeping().catch(() => null) : null;
+  const report: HousekeepingReport = { ...run, wholeAt: last?.wholeAt ?? last?.at ?? at };
   await (await getDocStore()).set(SETTINGS, "housekeeping", { ...report }).catch(() => {});
   return report;
 }

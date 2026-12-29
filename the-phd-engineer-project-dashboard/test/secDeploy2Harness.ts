@@ -97,6 +97,14 @@ if (has("storage buckets update")) {
   }
   save(); out("");
 }
+// Cloud Scheduler: not in every region (schedulerOff), and a job is there or it is not.
+if (has("scheduler jobs")) {
+  const [, , verb, a, b] = rest, name = a === "http" ? b : a, jobs = state.jobs ?? [];
+  if (state.schedulerOff && verb !== "describe") fail("(gcloud.scheduler.jobs." + verb + ") INVALID_ARGUMENT: Location 'us-central1' is not a valid location. Use ListLocations to list valid locations.");
+  if (verb === "create") { state.jobs = [...jobs, name]; save(); out(""); }
+  if (!jobs.includes(name)) fail("(gcloud.scheduler.jobs." + verb + ") NOT_FOUND: Job not found.");
+  if (["describe", "update", "run"].includes(verb)) out(verb === "describe" ? "name: " + name + "\\n" : "");
+}
 const fine = ["firestore indexes", "firestore fields", "storage buckets add-iam-policy-binding", "iam service-accounts describe",
   "iam service-accounts create", "projects add-iam-policy-binding", "secrets add-iam-policy-binding", "run deploy", "run services update"];
 if (fine.some(has)) out("");
@@ -271,6 +279,9 @@ export type State = {
   selfGrantFails?: boolean;
   bucketUpdateFails?: boolean;
   bucketForgets?: boolean;
+  // The jobs of Cloud Scheduler, and a region that has none.
+  jobs?: string[];
+  schedulerOff?: boolean;
   // Written by the stub: what each secret this run created was created with (gcloud's standard input).
   secretData?: Record<string, string>;
 };

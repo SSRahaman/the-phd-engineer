@@ -94,6 +94,7 @@ A folder name goes through `assetFolder` in `src/lib/assetKey.ts`, wherever it c
 - The search runs when Files is opened, when the reader comes back to the open page (at most every 30 seconds), when a file has not been looked up yet, when the page learns that what it shows is out of date, and before a delete. The daily clean-up runs it when a pasted file is old enough to be removed. **No open page runs it on a timer.** Every time it reads all rows again.
 - It reads five tables and eight stored texts at a time (`READS_AT_ONCE`, `TEXTS_AT_ONCE`). What is read is in memory while it is searched, and the server has 512 MB. With pages of 20 KB it holds 17 MB at most, with pages of 100 KB 45 MB. One table after another it was 13 and 41 MB.
 - Without a pasted file in the list nothing is searched.
+- What the daily clean-up did stands in `settings/housekeeping`, with a reason for each part that failed. **Settings → Cloud** reads it ([Cloud check](Cloud%20check.md)).
 - An upload costs 2 or 3 database reads and 1 or 2 writes, one that replaces a file 4 or 5 reads and 3 or 4 writes. Before #card1581 it was 1 or 2 reads and 1 write. More come from the look for a file of that name, the entry in the Bin and the folder, which is written along. An edit costs 2 reads and 1 write, as before.
 - Deleting a folder of the Drive reads each file twice: once to find it, and once because its row must still be the one that was found.
 

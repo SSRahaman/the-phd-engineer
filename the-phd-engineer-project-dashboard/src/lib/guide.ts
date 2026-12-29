@@ -1888,7 +1888,7 @@ To update the dashboard later, run \`git pull\` in the same folder and then the 
 
 ### Is everything working?
 
-Open **Settings → Cloud**. It checks the database, the file storage, the secrets and the nightly clean-up.
+Open **Settings → Cloud**. It checks the database, the file storage and the secrets, and it says when the nightly clean-up last ran.
 
 ![Settings with the tab Cloud, where each part says Working or Needs attention](/guide/cloud-checks.webp)
 

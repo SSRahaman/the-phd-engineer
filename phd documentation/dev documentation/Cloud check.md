@@ -25,12 +25,19 @@ The owner asked about a warning that meant nothing (#card1917). Readers of that 
 | **Big files** | On Cloud Run, or with an S3 bucket, the app cannot sign an upload address | A Google bucket used from another server: the way through the app is the normal one there |
 | **Public address** | `PHD_PUBLIC_URL` is empty. It fails when it is no whole address, because then nobody who is signed out gets a page. `deploy.sh --url` refuses such an address | |
 | **Visitor address** | A request came through a proxy and still counts as this machine | `phdctl check` asks on the Mac itself |
+| **Daily clean-up** | Nothing ran for two nights, or a part of it failed for that long. The line says which, because each has another way out. It also warns when `PHD_CRON_SECRET` is empty | One night failed: the next one tries again. The workspace is new, or a backup was loaded here, and the first night is still to come |
 | **Nightly backup** | The newest finished copy is older than 36 hours, or none was finished 36 hours after the folder was made | The first night is still to come. The database is elsewhere: the line is then called **Nightly backup of the files** (below) |
 | **Database durability** | PostgreSQL on this Mac leaves the last commits in the drive's cache | The database is on another server, which has a disk of its own |
 | **Owner** | Nobody claimed the workspace, or it could not be asked | |
 | **Passwords (Firebase)** | Firebase does not answer with this key. A key that is limited to websites or addresses is a fault of the key, not of the network | |
 
 **How a request through a proxy is told apart.** `x-forwarded-host` alone says nothing: Next adds it, and `x-forwarded-for`, to every request that has none. So a request counts as proxied when it has `cf-ray` or `via`, when it asks for a name that is not this machine, or when the page that sent it (`Referer`) has another name open.
+
+**How the clean-up is known to run.** `runHousekeeping()` in `src/lib/files.ts` writes down in `settings/housekeeping` what each part did and why one failed, with the time (`at`) and the last run in which every part worked (`wholeAt`). `cleanupCheck()` reads that. Before #card1921 the line looked only whether the scheduler's secret is set, and said "removed once a day" also when nothing had run for weeks.
+
+- **A part that fails is a sentence in the report. It does not stop the others and does not throw.** Without a report, a run that fails looks like a scheduler that does not call.
+- **The line says whether things are cleaned up, not whether the scheduler works.** Whoever opens **Files** starts the clean-up too, at most once a day.
+- **A deploy starts the job once at its end** (`schedule_cleanup` in `deploy/deploy.sh`). Otherwise somebody who deployed again because it had stopped would read the old warning until the next night.
 
 **A database elsewhere.** A Mac's nightly copy can hold only the Mac's own PostgreSQL. When `PHD_DATABASE_URL` names another one, the copy holds the files and nothing else (#card1919). This is said in the name of the line and not as a warning. Whether the other server makes backups cannot be seen from here, so a warning would stand for ever, also for somebody who took care of it. The address may hold a password, so neither the page nor the script of the night reads it for this: `phd-start.sh` compares it at each start and passes on `PHD_DATABASE_ELSEWHERE=1`, to the app as a setting and to the script in `/opt/phd/etc/database.env`.
 
