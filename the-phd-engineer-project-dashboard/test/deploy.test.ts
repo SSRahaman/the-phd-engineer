@@ -170,7 +170,9 @@ test("the deploy's last call is closed without the scheduler secret, and answers
 // ── big skill files: can the app sign an upload address? ────────────────────────────────────
 // >>> WHY: when the app cannot sign, nothing fails — uploads quietly take the slow way through the
 // app. This line in Settings → Cloud is the only place an owner learns it.
-test("the status says whether big files can go straight to the bucket, and never hands out the signed address", async () => {
+test("the status says whether big files can go straight to the bucket, and never hands out the signed address", async (t) => {
+  process.env.K_SERVICE = "phd-engineer";
+  t.after(() => { delete process.env.K_SERVICE; });
   type Asked = { key: string; size: number; contentType: string; expiresSec: number };
   const asked: Asked[] = [];
   const SECRET_PART = ["X-Goog-", "Signature=", "0123abcd"].join("");
@@ -197,6 +199,16 @@ test("the status says whether big files can go straight to the bucket, and never
   const threw = await signingCheck(store("gcs", async () => { throw new Error("signBlob denied\nsecond line"); }), false);
   assert.equal(threw?.state, "warn");
   assert.match(threw!.detail, /cannot sign an upload address \(signBlob denied\), so/);
+
+  // The same bucket from a Mac or a rented server. No script made its CORS rule, so the direct way is not promised. And when
+  // the credentials cannot sign, the slow way is the normal one: no warning, and never the script for Cloud Run (#card1918).
+  delete process.env.K_SERVICE;
+  assert.match((await signingCheck(signs, false))!.detail, /^The app can sign an upload address\. A big skill file goes straight to the bucket when .* \(its CORS rule\), and through the app in parts when it does not\.$/);
+  for (const cannotThere of [async () => null, async () => { throw new Error("Cannot sign data without `client_email`."); }]) {
+    const slow = await signingCheck(store("gcs", cannotThere), false);
+    assert.deepEqual([slow?.state, slow?.fix], ["ok", undefined]);
+    assert.match(slow!.detail, /cannot sign an upload address.*pass through the app in parts\. Everything works/);
+  }
 
   // Where the question does not arise, there is no line at all: files on disk, and an emulator.
   asked.length = 0;

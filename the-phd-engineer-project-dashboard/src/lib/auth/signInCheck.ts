@@ -33,7 +33,7 @@ export async function signInCheck(): Promise<CloudCheck> {
 }
 
 const FIREBASE_FIX: Record<FirebaseError, string> = {
-  firebase_off: "Check the Web API key (Firebase console → Project settings → General) and that Email/Password is enabled (Authentication → Sign-in method), then run the deploy again: deploy/README.md, \"Sign-in with Firebase Authentication\".",
+  firebase_off: "Check the Web API key (Firebase console → Project settings → General), that it is not limited to certain websites or IP addresses (Google Cloud console → APIs & Services → Credentials → the key → Application restrictions: None), and that Email/Password is enabled (Authentication → Sign-in method). Then run the deploy again: deploy/README.md, \"Sign-in with Firebase Authentication\".",
   provider_unreachable: "Firebase could not be reached from the dashboard. If this persists, check the service's network settings.",
   firebase_throttled: "Firebase is slowing requests down. Open this page again in a few minutes.",
   bad_credentials: "", disabled: "", exists: "", weak_password: "",

@@ -125,15 +125,18 @@ test("what to do about a wrong setting names the Google script only on Google Cl
   });
 });
 
-test("the nightly backup: none yet, fresh, stale; only finished folders count, and a bad folder is a warning", async () => {
+test("the nightly backup: the first night to come, never one, fresh, stale; only finished folders count, and a bad folder is a warning", async () => {
   const { backupCheck, BACKUP_STALE_MS } = await import("../src/lib/cloudStatus");
-  const dir = tmp("backups");
-  const now = Date.UTC(2026, 11, 19, 12, 0, 0);
-  assert.equal((await backupCheck(dir, now)).state, "warn");
+  const dir = tmp("backups"), made = fs.statSync(dir).birthtimeMs;
+  // The setup makes the folder and no copy, so a new Mac is not warned (#card1918).
+  const first = await backupCheck(dir, made + 3600_000);
+  assert.deepEqual([first.state, first.detail, first.fix], ["ok", "The first backup is made in the coming night.", undefined]);
   fs.mkdirSync(path.join(dir, "20261219T031700Z.partial"));   // a night that failed half way
   fs.mkdirSync(path.join(dir, "not-a-backup"));
   fs.writeFileSync(path.join(dir, "20261219T031700Z"), "a file, not a folder");
-  assert.match((await backupCheck(dir, now)).detail, /No finished backup/);
+  const never = await backupCheck(dir, made + BACKUP_STALE_MS + 60_000);
+  assert.equal(never.state, "warn"); assert.match(never.detail, /^No backup has ever been finished/); assert.match(never.fix!, /phdctl logs backup.*phdctl backup-now/);
+  const now = Date.UTC(2026, 11, 19, 12, 0, 0);
   fs.mkdirSync(path.join(dir, "20261218T031700Z"));
   const fresh = await backupCheck(dir, now);
   assert.equal(fresh.state, "ok"); assert.match(fresh.detail, /33 hours old \(1 kept\)/);

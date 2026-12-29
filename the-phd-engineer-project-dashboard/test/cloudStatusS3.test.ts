@@ -152,7 +152,10 @@ test("when the bucket cannot be asked the line says so, and it is never shown as
 
 test("signing on S3: asked even where a Cloud Storage emulator is set, and its fix names the access key", async () => {
   const store = (answer: () => Promise<{ url: string; headers: Record<string, string> } | null>) => ({ backend: "s3", signedPutUrl: answer });
-  assert.equal((await signingCheck(store(async () => ({ url: "https://bucket.invalid/x", headers: {} })), true))?.state, "ok", "the emulator variable is about Cloud Storage only");
+  const can = await signingCheck(store(async () => ({ url: "https://bucket.invalid/x", headers: {} })), true);
+  assert.equal(can?.state, "ok", "the emulator variable is about Cloud Storage only");
+  // The rule that lets a browser send to the bucket is set by hand here (deploy/CLOUDS.md), and nobody looked at it.
+  assert.match(can!.detail, /straight to the bucket when the bucket lets this dashboard's address send to it \(its CORS rule\), and through the app in parts when it does not/);
   const cannot = await signingCheck(store(async () => null), false);
   assert.equal(cannot?.state, "warn");
   assert.match(cannot!.fix ?? "", /AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY/);

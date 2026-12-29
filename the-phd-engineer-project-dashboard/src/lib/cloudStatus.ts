@@ -18,6 +18,7 @@ import { listSessions as listSignInSessions } from "./auth/sessions";
 import { isClaimed } from "./auth/users";
 import { firebaseCheck, signInCheck } from "./auth/signInCheck";
 import { clientAddress, clientIpHeaderSetting, CLIENT_IP_HEADERS, isLoopback } from "./auth/clientAddress";
+import { hostnameOf } from "./auth/policy";
 import { plural } from "./fmt";
 
 /**
@@ -42,16 +43,23 @@ import { plural } from "./fmt";
  * >>> RESTRICTION: nothing here returns a secret, a key or a token — only whether one is set.
  */
 
-export type CheckState = "ok" | "warn" | "fail";
-export interface CloudCheck {
+interface CheckLine {
   id: string;
   label: string;
-  state: CheckState;
   /** what was found, in a sentence */
   detail: string;
-  /** what to do about it (only when it is not ok) */
-  fix?: string;
 }
+/**
+ * One line of the page.
+ *
+ * >>> RULE: a warning or a failure says what to do, and the compiler asks for it (`fix`). What leaves nobody anything to do is
+ * "ok", also when it is not the best there is. The owner asked twice about a warning that meant nothing (#card1917, #card1918).
+ * >>> And it says what to do where THIS dashboard runs: a script for Cloud Run never stands on a Mac or a rented server.
+ */
+export type CloudCheck = CheckLine & ({ state: "ok"; fix?: undefined } | { state: "warn" | "fail"; fix: string });
+
+/** What to do when the question itself failed: most faults of a connection are over in a few minutes. */
+export const ASK_AGAIN = "Open this page again in a few minutes.";
 
 export interface CloudStatus {
   ok: boolean;
@@ -94,25 +102,33 @@ const timed = async <T>(fn: () => Promise<T>): Promise<{ ms: number; value?: T; 
  * and reads it back.
  * An S3 bucket (Amazon, Utho, MinIO) signs with the very access key it reads and writes with,
  * so there the answer is "ok" whenever the bucket check before it passed; its CORS rule is set
- * by the owner (deploy/CLOUDS.md).
+ * by the owner (deploy/CLOUDS.md). So the line promises the direct way only where the deploy script made the rule.
+ * >>> A Google bucket used from a Mac or a rented server: only a service account's key file can sign there. Without one the
+ * slow way is the normal one and nobody has anything to do, so it is no warning. It named the deploy script, which would have
+ * made a second dashboard on Cloud Run (#card1918).
  */
 export async function signingCheck(
   objects: Pick<ObjectStore, "backend" | "signedPutUrl">,
   emulator = Boolean(process.env.STORAGE_EMULATOR_HOST),
 ): Promise<CloudCheck | null> {
-  const s3 = objects.backend === "s3";
+  const s3 = objects.backend === "s3", id = "signing", label = "Big files";
   if (objects.backend === "fs" || (!s3 && emulator)) return null;
+  const deployed = !s3 && Boolean(process.env.K_SERVICE);
   const signed = await timed(async () =>
     (await objects.signedPutUrl(`${SIGNED_PUT_PREFIX}selfcheck/probe`, { size: 1, contentType: "application/octet-stream", expiresSec: 60 })) !== null);
-  return signed.value
-    ? { id: "signing", label: "Big files", state: "ok", detail: "The app can sign an upload address, so a big skill file goes straight to the bucket instead of through the app." }
-    : {
-        id: "signing", label: "Big files", state: "warn",
-        detail: `The app cannot sign an upload address${signed.error ? ` (${signed.error})` : ""}, so big skill files pass through the app in parts. Everything works; large uploads are slower.`,
-        fix: s3
-          ? "Give the app the access key of the bucket (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY): it signs upload addresses with the same key it reads and writes with."
-          : "Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing. It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.",
-      };
+  if (signed.value) {
+    return { id, label, state: "ok", detail: deployed
+      ? "The app can sign an upload address, so a big skill file goes straight to the bucket instead of through the app."
+      : "The app can sign an upload address. A big skill file goes straight to the bucket when the bucket lets this dashboard's address send to it (its CORS rule), and through the app in parts when it does not." };
+  }
+  const detail = `The app cannot sign an upload address${signed.error ? ` (${signed.error})` : ""}, so big skill files pass through the app in parts. Everything works; large uploads are slower.`;
+  if (!s3 && !deployed) return { id, label, state: "ok", detail };
+  return {
+    id, label, state: "warn", detail,
+    fix: s3
+      ? "Give the app the access key of the bucket (AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY): it signs upload addresses with the same key it reads and writes with."
+      : `${redeployHint()} It turns on the IAM Credentials API and lets the service account sign as itself; the app tries again within ten minutes.`,
+  };
 }
 
 /**
@@ -159,7 +175,7 @@ export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" |
 export async function pgDurableCheck(read: () => Promise<{ walSyncMethod: string }> = postgresFacts): Promise<CloudCheck> {
   const label = "Database durability";
   const facts = await timed(read);
-  if (facts.error) return { id: "db-durable", label, state: "warn", detail: `Could not read the server's settings: ${facts.error}` };
+  if (facts.error) return { id: "db-durable", label, state: "warn", detail: `Could not read the server's settings: ${facts.error}`, fix: ASK_AGAIN };
   const method = facts.value?.walSyncMethod ?? "unknown";
   return method === "fsync_writethrough"
     ? { id: "db-durable", label, state: "ok", detail: "PostgreSQL flushes every commit to the disk itself (wal_sync_method = fsync_writethrough)." }
@@ -174,6 +190,7 @@ export async function pgDurableCheck(read: () => Promise<{ walSyncMethod: string
 const BACKUP_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
 /** After this long without a new copy the nightly backup has missed a night and a half. */
 export const BACKUP_STALE_MS = 36 * 3600_000;
+const BACKUP_FIX = "On a Mac mini, read the backup log (sudo /opt/phd/bin/phdctl logs backup) and make one now (sudo /opt/phd/bin/phdctl backup-now).";
 
 /**
  * "Is the nightly copy of the data being made?" — only where the owner keeps backups on this
@@ -181,6 +198,8 @@ export const BACKUP_STALE_MS = 36 * 3600_000;
  * keeping copies of it, so a backup job that stopped quietly is the one failure that loses data.
  * >>> It reads folder NAMES only, never what is in them, and counts only finished copies: the job
  * builds each one in `<stamp>.partial` and renames it when every check passed.
+ * >>> The setup makes the folder and no copy. Until its first night is over nobody has anything to do, so a new Mac is told so
+ * and gets no warning. The same sentence stood there after a month of failed nights (#card1918).
  */
 export async function backupCheck(dir: string, now = Date.now()): Promise<CloudCheck> {
   const label = "Nightly backup";
@@ -193,14 +212,33 @@ export async function backupCheck(dir: string, now = Date.now()): Promise<CloudC
   const times = names.map((n) => BACKUP_NAME.exec(n)).filter((m): m is RegExpExecArray => Boolean(m))
     .map((m) => Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])).filter((t) => Number.isFinite(t));
   if (!times.length) {
-    return { id: "backup", label, state: "warn", detail: "No finished backup is in the backup folder yet. The first one is made at night.", fix: "To make one now on a Mac mini: sudo /opt/phd/bin/phdctl backup-now" };
+    return now - (await fs.stat(dir)).birthtimeMs <= BACKUP_STALE_MS
+      ? { id: "backup", label, state: "ok", detail: "The first backup is made in the coming night." }
+      : { id: "backup", label, state: "warn", detail: "No backup has ever been finished, although the first night is over.", fix: BACKUP_FIX };
   }
   const newest = Math.max(...times);
   const hours = Math.max(0, Math.round((now - newest) / 3600_000));
   if (now - newest > BACKUP_STALE_MS) {
-    return { id: "backup", label, state: "warn", detail: `The newest backup is ${hours} hours old: the nightly copy has stopped being made.`, fix: "On a Mac mini, read the backup log (sudo /opt/phd/bin/phdctl logs backup) and make one now (sudo /opt/phd/bin/phdctl backup-now)." };
+    return { id: "backup", label, state: "warn", detail: `The newest backup is ${hours} hours old: the nightly copy has stopped being made.`, fix: BACKUP_FIX };
   }
   return { id: "backup", label, state: "ok", detail: `The newest backup is ${hours === 0 ? "less than an hour" : hours === 1 ? "1 hour" : `${hours} hours`} old (${times.length} kept).` };
+}
+
+/**
+ * Did the request come through a proxy? By its own marks, or because somebody asked for a name that is not this machine.
+ *
+ * >>> WHY not by `x-forwarded-host` alone: Next adds it, and `x-forwarded-for`, to every request that has none
+ * (next/dist/server/base-server.js). `phdctl check` asks on the Mac itself, and a healthy Mac was told each time that its
+ * visitors share one address (#card1918).
+ * >>> WHY the page that asked counts too: a proxy may pass its own name on (nginx sends `Host: 127.0.0.1` unless it is told
+ * otherwise). The browser still says in `Referer` which address it has open.
+ */
+function throughProxy(h: Headers): boolean {
+  const elsewhere = (host: string | null | undefined): boolean => {
+    const name = host ? hostnameOf(host.split(",")[0]) : null;
+    return name !== null && !/(^|\.)localhost$/.test(name) && !isLoopback(name);
+  };
+  return Boolean(h.get("cf-ray") || h.get("via")) || elsewhere(h.get("x-forwarded-host") ?? h.get("host")) || elsewhere(h.get("referer")?.split("/")[2]);
 }
 
 /**
@@ -228,8 +266,7 @@ export function clientIpCheck(req: Request): CloudCheck {
       fix: "Start the server with the body guard: node --require ./server/bodyGuard.cjs server.js (server/README.md).",
     };
   }
-  const proxied = Boolean(req.headers.get("cf-ray") || req.headers.get("via") || req.headers.get("x-forwarded-host"));
-  if (proxied && (!ip || isLoopback(ip))) {
+  if ((!ip || isLoopback(ip)) && throughProxy(req.headers)) {
     return {
       id: "client-ip", label, state: "warn",
       detail: "This request came through a proxy, but it counted as this machine's own address. Every visitor would share one address, so the sign-in limits would lock everyone out together.",
@@ -255,13 +292,20 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   const LOCAL_DISK_FIX = "Check that the data folder (PHD_DATA_DIR) exists, that the user the dashboard runs as may write to it, and that the disk is not full.";
   // >>> No Google deploy hint for PostgreSQL: the server is the owner's, wherever it runs.
   const PG_FIX = "Check that the PostgreSQL server is running and that PHD_DATABASE_URL points at it." + (macmini ? " On the Mac mini: sudo /opt/phd/bin/phdctl status, then sudo /opt/phd/bin/phdctl logs postgres." : "");
+  // Only the deploy script makes an index. Away from Cloud Run its step `provision` does, and starts no service (deploy/CLOUDS.md, 2).
+  const provision = [
+    ...(collectionPrefix() === "phd" ? [] : [`PHD_FIRESTORE_PREFIX=${collectionPrefix()}`]),
+    "./deploy/deploy.sh provision --project", cfg.db.projectId ?? "YOUR_PROJECT", "--region YOUR_REGION",
+    ...(cfg.db.databaseId && cfg.db.databaseId !== "(default)" ? [`--database ${cfg.db.databaseId}`] : []),
+  ].join(" ");
+  const INDEX_FIX = process.env.K_SERVICE ? REDEPLOY : `On a computer with the gcloud command, run ${provision}. It is safe to repeat and creates only what is missing.`;
   const checks: CloudCheck[] = [];
   const add = (c: CloudCheck) => { checks.push(c); };
 
   /* ── database ─────────────────────────────────────────────────────────────────────── */
   const ping = await timed(async () => (await getStore()).ping());
   add(ping.error
-    ? { id: "db", label: "Database", state: "fail", detail: `Could not reach ${firestore ? "Firestore" : sqlite ? `the SQLite file ${sqliteName}` : postgres ? "PostgreSQL" : "the database"}: ${ping.error}`, fix: firestore ? "Check that the Firestore database exists and the service account has the Cloud Datastore User role. " + REDEPLOY : sqlite ? LOCAL_DISK_FIX : postgres ? PG_FIX : undefined }
+    ? { id: "db", label: "Database", state: "fail", detail: `Could not reach ${firestore ? "Firestore" : sqlite ? `the SQLite file ${sqliteName}` : postgres ? "PostgreSQL" : "the database"}: ${ping.error}`, fix: firestore ? "Check that the Firestore database exists and the service account has the Cloud Datastore User role. " + REDEPLOY : sqlite ? LOCAL_DISK_FIX : postgres ? PG_FIX : ASK_AGAIN }
     : postgres
       ? { id: "db", label: "Database", state: "ok", detail: `PostgreSQL answered in ${ping.ms} ms (schema ${pgSchema}).` }
     : firestore
@@ -274,11 +318,14 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
         : { id: "db", label: "Database", state: hosted ? "fail" : "warn", detail: "Running on the in-memory database: nothing is saved when the process stops.", fix: "Set PHD_DB_BACKEND=firestore (Google Cloud), or PHD_DB_BACKEND=sqlite or postgres (a machine of your own)." });
 
   if (!ping.error) {
-    const stamp = new Date().toISOString();
+    // >>> WHY what was there before is read first: every check writes this one document. When two run at the same moment (the page
+    // in two windows, or while a deploy ends) one reads back what the other wrote, and that proves a write as well as its own
+    // does. Only the old mark means that nothing was written. It said "Failing" (#card1918).
+    const mark = async () => (await (await getDocStore()).get<{ by?: string }>(SETTINGS, "selfcheck"))?.by;
+    const before = await mark().catch(() => undefined);
     const rt = await timed(async () => {
-      const docs = await getDocStore();
-      await docs.set(SETTINGS, "selfcheck", { at: stamp });
-      return (await docs.get<{ at: string }>(SETTINGS, "selfcheck"))?.at === stamp;
+      await (await getDocStore()).set(SETTINGS, "selfcheck", { at: new Date().toISOString(), by: crypto.randomUUID() });
+      return (await mark()) !== before;
     });
     add(rt.error || !rt.value
       ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `A write was refused: ${rt.error}` : "A document was written but did not read back.", fix: sqlite ? LOCAL_DISK_FIX : postgres ? "The database user needs to own the schema, or at least to write to its tables. " + PG_FIX : "The service account needs the Cloud Datastore User role on this project." }
@@ -309,9 +356,9 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       ...missingFirestoreIndexes().map((m) => `${m.collectionGroup} (${m.fields.map(([f, d]) => `${f} ${d}`).join(", ")})`),
     ];
     add(probe.error
-      ? { id: "indexes", label: "Indexes", state: "warn", detail: `Could not check the indexes: ${probe.error}` }
+      ? { id: "indexes", label: "Indexes", state: "warn", detail: `Could not check the indexes: ${probe.error}`, fix: ASK_AGAIN }
       : missing.length
-        ? { id: "indexes", label: "Indexes", state: "warn", detail: `${missing.length} of ${declared.indexes.length} composite indexes are missing or still building. The app works without them, but those lists are slower and read more documents.`, fix: "A new index takes a few minutes to build. If this persists: " + REDEPLOY }
+        ? { id: "indexes", label: "Indexes", state: "warn", detail: `${missing.length} of ${declared.indexes.length} composite indexes are missing or still building. The app works without them, but those lists are slower and read more documents.`, fix: "A new index takes a few minutes to build. If this persists: " + INDEX_FIX }
         : { id: "indexes", label: "Indexes", state: "ok", detail: `All ${declared.indexes.length} composite indexes answer.` });
   }
 
@@ -375,10 +422,13 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       ? { id: "secret", label: "Encryption secret", state: "ok", detail: "PHD_SECRET is set." }
       : { id: "secret", label: "Encryption secret", state: "fail", detail: "Sign-ins and saved Git accounts cannot be protected, because the setting PHD_SECRET is empty.", fix: REDEPLOY });
     const fixed = (process.env.PHD_PUBLIC_URL || "").trim().replace(/\/+$/, "");
-    const seen = opts.req ? publicOrigin(opts.req) : fixed;
+    // Sign-in, invitations and the way to the sign-in page are built on it. Without `https://` nobody who is not signed in gets a page.
+    const usable = URL.canParse(fixed) && /^https?:$/.test(new URL(fixed).protocol);
     add(!fixed
       ? { id: "url", label: "Public address", state: "warn", detail: "Links for sign-in and invitations use the address at which somebody opened the page, which can be the wrong one. The setting PHD_PUBLIC_URL is empty.", fix: "Set PHD_PUBLIC_URL to the address people use. " + REDEPLOY }
-      : { id: "url", label: "Public address", state: "ok", detail: `${fixed}${seen && seen !== fixed ? " (this request arrived on another address, which is fine for a custom domain you have not switched to yet)" : ""}` });
+      : usable
+        ? { id: "url", label: "Public address", state: "ok", detail: fixed }
+        : { id: "url", label: "Public address", state: "fail", detail: `People who are not signed in get an error page. The setting PHD_PUBLIC_URL is "${fixed}", which is no full address.`, fix: "Set PHD_PUBLIC_URL to the address people use, with https:// in front. " + REDEPLOY });
     add(process.env.PHD_CRON_SECRET?.trim()
       ? { id: "cron", label: "Daily clean-up", state: "ok", detail: "The scheduler's secret is set. Old unused files and expired bin entries are removed once a day." }
       : { id: "cron", label: "Daily clean-up", state: "warn", detail: "Old files and expired Bin entries are cleaned up only on days when someone uses the app. The scheduler cannot call it, because the setting PHD_CRON_SECRET is empty.", fix: REDEPLOY });
@@ -387,15 +437,19 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   const backupDir = process.env.PHD_BACKUP_DIR?.trim();
   if (backupDir) add(await backupCheck(backupDir));
   if (authRequired()) {
-    const claimed = await isClaimed().catch(() => false);
+    // >>> "Could not ask" is never "nobody": while the database was away, the owner of a running workspace read that it has none (#card1918).
+    const claimed = await isClaimed().catch(() => null);
+    const code = process.env.K_SERVICE ? "the setup code the deploy script printed" : macmini ? "the setup code that this shows on the Mac: sudo /opt/phd/bin/phdctl setup-code" : "the setup code you set as PHD_SETUP_CODE";
     add(claimed
       ? { id: "owner", label: "Owner", state: "ok", detail: "The workspace has an owner." }
-      : { id: "owner", label: "Owner", state: "warn", detail: "Nobody has claimed this workspace yet.", fix: `Open ${publicOrigin(opts.req)}/setup and enter the setup code ${process.env.K_SERVICE ? "the deploy script printed" : "you set as PHD_SETUP_CODE"}.` });
-    add(await signInCheck().catch((e: unknown) => ({ id: "providers", label: "Sign-in", state: "warn" as const, detail: `The sign-in settings could not be read: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : String(e)}` })));
+      : claimed === null
+        ? { id: "owner", label: "Owner", state: "warn", detail: "Could not read whether the workspace has an owner.", fix: ASK_AGAIN }
+        : { id: "owner", label: "Owner", state: "warn", detail: "Nobody has claimed this workspace yet.", fix: `Open ${publicOrigin(opts.req)}/setup and enter ${code}.` });
+    add(await signInCheck().catch((e: unknown) => ({ id: "providers", label: "Sign-in", state: "warn" as const, detail: `The sign-in settings could not be read: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : String(e)}`, fix: ASK_AGAIN })));
     // Firebase keeps the passwords (PHD_IDENTITY=firebase): does it answer, and may this address receive Google sign-ins?
     let host: string | null = null;
     try { host = new URL(publicOrigin(opts.req)).hostname; } catch { host = null; }
-    const fb = await firebaseCheck(host).catch((e: unknown) => ({ id: "firebase", label: "Passwords (Firebase)", state: "fail" as const, detail: `The Firebase settings could not be read: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : String(e)}` }));
+    const fb = await firebaseCheck(host).catch((e: unknown) => ({ id: "firebase", label: "Passwords (Firebase)", state: "fail" as const, detail: `The Firebase settings could not be read: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : String(e)}`, fix: ASK_AGAIN }));
     if (fb) add(fb);
   }
 

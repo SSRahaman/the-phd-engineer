@@ -197,6 +197,9 @@ if ! [[ "$CONCURRENCY" =~ ^[1-9][0-9]{0,3}$ ]] || [ "$CONCURRENCY" -gt 1000 ]; t
 fi
 # >>> RULE: every value below is written into the service's settings, whose list is split on "@@",
 # and into commands. Each is checked for the one shape it may have, here, before anything runs.
+if [ -n "$PUBLIC_URL" ] && ! [[ "$PUBLIC_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^[:space:]@]*)?$ ]]; then
+  echo "--url takes the whole address people use, with https:// in front, such as https://phd.example.com, not '$PUBLIC_URL'." >&2; exit 2
+fi
 case "$OBJECTS" in ""|gcs|s3) ;; *) echo "--objects takes gcs or s3, not '$OBJECTS'." >&2; exit 2 ;; esac
 if [ -n "$S3_BUCKET" ] && ! [[ "$S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
   echo "--s3-bucket takes a bucket name: 3 to 63 lower-case letters, digits, dots and hyphens, not '$S3_BUCKET'." >&2; exit 2

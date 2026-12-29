@@ -122,7 +122,7 @@ Never publish Firebase security rules that open the dashboard's database to web 
                          Without it the deploy refuses to move a running service's files
 --database ID            Firestore database id (default "(default)")
 --service NAME           Cloud Run service name (default phd-engineer)
---url https://…          the address people use, when you map your own domain
+--url https://…          the whole address people use, when you map your own domain
 --allowed-emails a@x,b@y who may sign in with Google or GitHub without an invitation
                          (--allowed-emails "" removes the list from the service)
 --remove-sign-in P       turn off sign-in with P (google or github) on the service

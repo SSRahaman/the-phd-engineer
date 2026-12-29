@@ -23,7 +23,7 @@ pure data or pure functions and are shared with the browser on purpose — they 
 | `ui/rules.ts` (pure) | the UI spec's five mechanical rules as a check (inline style, native select, native dialog, hex colour, key glyph) and its two lists of exceptions; `test/uiRules.test.ts` runs it over every screen |
 | `sanitize.ts` | allowlist HTML sanitizer for rich text; SVG scrubber for uploads. `isHtml` says whether a text is HTML or Markdown. `cleanText` is a text as it is stored (Markdown as typed, and nothing for what is no text), `textWords` its words for Claude (HTML as the page shows it: `&lt;` is read) |
 | `longText.ts` (pure) | tags, `<name>…</name>` blocks and end slashes read in time with the length of a text. A pattern that reads a person's or a file's text gets a line in `test/longText.test.ts`, which holds its processor time |
-| `cloudStatus.ts` | "is this deployment wired up?" — answered by doing each thing; can repair. `signingCheck`: can the app sign an upload address for a big skill file — a warning, never a failure |
+| `cloudStatus.ts` | "is this deployment wired up?" — answered by doing each thing; can repair. A warning means that a person has something to do, and says what, for the kind of server this is ([Cloud check](../../../phd%20documentation/dev%20documentation/Cloud%20check.md)). `signingCheck`: can the app sign an upload address for a big skill file — a warning at most, never a failure |
 
 ## Claude and devices
 

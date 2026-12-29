@@ -224,7 +224,11 @@ export function firebaseError(message: unknown, reason?: unknown): FirebaseError
     case "UNAUTHORIZED_DOMAIN": case "INVALID_CONTINUE_URI":
       return "firebase_off";
   }
-  if (reason === "API_KEY_INVALID" || reason === "API_KEY_SERVICE_BLOCKED" || reason === "ACCESS_DENIED" || reason === "SERVICE_DISABLED") return "firebase_off";
+  // The reasons are Google's own list (google/api/error_reason.proto). `API_KEY_…_BLOCKED`: a limit on the key (to certain APIs,
+  // websites, addresses or phone apps) shuts this server out. Only the first of the five was known here, so the others read as a
+  // fault of the network, and the owner looked in the wrong place (#card1918).
+  if (typeof reason === "string" && /^(API_KEY_(INVALID|[A-Z_]+_BLOCKED)|ACCESS_DENIED|SERVICE_DISABLED)$/.test(reason)) return "firebase_off";
+  if (reason === "RATE_LIMIT_EXCEEDED") return "firebase_throttled";
   return "provider_unreachable";
 }
 

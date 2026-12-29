@@ -84,7 +84,9 @@ let lastSession = "";
 const realFetch = globalThis.fetch;
 after(() => { globalThis.fetch = realFetch; fb.setFirebaseKeysForTests(null); resetStores(); rmSync(DATA, { recursive: true, force: true }); });
 
-const refuse = (message: string, status = 400) => new Response(JSON.stringify({ error: { code: status, message, errors: [{ message, domain: "global", reason: "invalid" }] } }), { status, headers: { "content-type": "application/json" } });
+/** `reason`: how Google's own gate in front of Firebase refuses a key, as asked of the real one with a made-up key (29 Dec 2026). */
+const refuse = (message: string, status = 400, reason?: string) => new Response(JSON.stringify({ error: { code: status, message, errors: [{ message, domain: "global", reason: "invalid" }],
+  ...(reason && { details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason, domain: "googleapis.com", metadata: { service: "identitytoolkit.googleapis.com" } }] }) } }), { status, headers: { "content-type": "application/json" } });
 const ok = (o: unknown) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
 const tokenFor = (a: Account, provider: string) => idToken({
   sub: a.uid, email: a.email, email_verified: a.verified, name: a.name ?? "",
@@ -98,7 +100,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   calls.push({ url, body, key: headers.get("x-goog-api-key") });
   if (offline) throw new TypeError("fetch failed");
   if (!url.startsWith("https://identitytoolkit.googleapis.com/v1/")) return new Response("not here", { status: 404 });
-  if (headers.get("x-goog-api-key") !== "AIza-made-up-key-for-tests") return refuse("API key not valid. Please pass a valid API key.");
+  if (headers.get("x-goog-api-key") === "a key for one website only") return refuse("Requests from referer <empty> are blocked.", 403, "API_KEY_HTTP_REFERRER_BLOCKED");
+  if (headers.get("x-goog-api-key") !== "AIza-made-up-key-for-tests") return refuse("API key not valid. Please pass a valid API key.", 400, "API_KEY_INVALID");
   if (url.endsWith("/v1/projects")) return ok({ projectId: PROJECT, authorizedDomains: ["localhost", `${PROJECT}.firebaseapp.com`] });
   const method = url.slice(url.indexOf("accounts:") + "accounts:".length);
   const byEmail = (e: unknown) => accounts.find((a) => a.email === e);
@@ -217,6 +220,12 @@ test("firebaseError: Firebase's words become ours; a wrong password and an unkno
   assert.equal(fb.firebaseError("OPERATION_NOT_ALLOWED"), "firebase_off");
   assert.equal(fb.firebaseError("API key not valid. Please pass a valid API key.", "API_KEY_INVALID"), "firebase_off");
   assert.equal(fb.firebaseError("Permission denied on the service.", "ACCESS_DENIED"), "firebase_off");
+  // A limit on the key is a fault of the key, not of the network (#card1918). The names are Google's (google/api/error_reason.proto).
+  for (const limit of ["SERVICE", "HTTP_REFERRER", "IP_ADDRESS", "ANDROID_APP", "IOS_APP"]) {
+    assert.equal(fb.firebaseError("Requests from referer <empty> are blocked.", `API_KEY_${limit}_BLOCKED`), "firebase_off", limit);
+  }
+  assert.equal(fb.firebaseError("Quota exceeded for quota metric 'Queries'.", "RATE_LIMIT_EXCEEDED"), "firebase_throttled");
+  assert.equal(fb.firebaseError("Something else is off.", "SERVICE_NOT_VISIBLE"), "provider_unreachable");
   assert.equal(fb.firebaseError("SOMETHING_NEW"), "provider_unreachable");
   assert.equal(fb.firebaseError(undefined), "provider_unreachable");
 });
@@ -449,12 +458,16 @@ test("Settings → Cloud: the Firebase line says ok, warns about a missing autho
   assert.equal(warn?.state, "warn");
   assert.match(warn!.fix!, /Authorized domains/);
   const key = process.env.PHD_FIREBASE_API_KEY;
-  process.env.PHD_FIREBASE_API_KEY = "a key Google does not know";
   try {
-    const bad = await firebaseCheck("localhost");
-    assert.equal(bad?.state, "fail");
-    assert.match(bad!.detail, /Nobody can sign in with a password/);
-    assert.ok(!JSON.stringify(bad).includes("a key Google does not know"), "the key is never shown");
+    for (const wrong of ["a key Google does not know", "a key for one website only"]) {
+      process.env.PHD_FIREBASE_API_KEY = wrong;
+      const bad = await firebaseCheck("localhost");
+      assert.equal(bad?.state, "fail", wrong);
+      assert.match(bad!.detail, /Nobody can sign in with a password/);
+      // The way out is the key, never the network. Such a limit is easily made: GitHub sign-in asks for a key that has one (deploy/README.md).
+      assert.match(bad!.fix!, /^Check the Web API key .*not limited to certain websites or IP addresses .*Application restrictions: None/, wrong);
+      assert.ok(!JSON.stringify(bad).includes(wrong), "the key is never shown");
+    }
   } finally { process.env.PHD_FIREBASE_API_KEY = key; }
 });
 

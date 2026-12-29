@@ -547,7 +547,7 @@ Three things to know:
 | Check | How | Good answer |
 |---|---|---|
 | The app is up and reaches its database | open `https://YOUR_ADDRESS/api/health` | `"ok": true` |
-| Database, bucket, folders, indexes, signing | **Settings → Cloud**, or `POST /api/cron/setup` with the cron secret | every line fine. **Big files** may be a warning: files then go through the app in parts |
+| Database, bucket, folders, indexes, signing | **Settings → Cloud**, or `POST /api/cron/setup` with the cron secret | every line fine. With a Google bucket on a server outside Google Cloud, **Big files** may say that files pass through the app in parts. That is normal there |
 | The daily clean-up is allowed in | `POST /api/cron/housekeeping` with the cron secret | 200. A 401 means the secret differs from `PHD_CRON_SECRET` |
 
 Every setting the app reads is in [`docs/cloud-contract.md`](../docs/cloud-contract.md).

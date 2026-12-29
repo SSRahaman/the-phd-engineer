@@ -165,6 +165,20 @@ test("the address the bucket is told about is the one people use: a custom domai
   assert.deepEqual(bucketOf(plain).lifecycle, { rule: [staging()] });
 });
 
+test("an address that is only half of one is refused before anything runs", async () => {
+  // The service started with it, and everybody who was not signed in got an error page (#card1918).
+  const bad = ["phd.example.com", "https//phd.example.com", "ftp://phd.example.com", "https://", "https://phd.example.com@@PHD_MODE=local", "https://phd.example.com/a b"];
+  const [flag, fromEnv] = await Promise.all([
+    Promise.all(bad.map((url) => deploy(["uploads", "--url", url], { state: EXISTING }))),
+    deploy(["uploads"], { state: EXISTING, env: { PHD_PUBLIC_URL: "phd.example.com" } }),
+  ]);
+  for (const [i, r] of [...flag, fromEnv].entries()) {
+    assert.equal(r.code, 2, bad[i]);
+    assert.match(r.err, /^--url takes the whole address people use, with https:\/\/ in front, such as https:\/\/phd\.example\.com, not '/m);
+    assert.deepEqual(r.calls, [], "no gcloud call");
+  }
+});
+
 test("the clean-up rule follows the prefix the service keeps its files under, and is left out when the prefix cannot be read", async () => {
   const [set, fromEnv, secret] = await Promise.all([
     deploy(["uploads"], { state: { ...EXISTING, service: service([{ name: "PHD_MODE", value: "hosted" }, { name: "PHD_GCS_PREFIX", value: "/team-a/" }]) } }),

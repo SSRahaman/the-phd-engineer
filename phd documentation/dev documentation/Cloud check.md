@@ -1,0 +1,37 @@
+# Cloud check
+
+**Settings → Cloud** has one line for each part of the setup and says whether it works. `./deploy/deploy.sh status` prints the same lines in a terminal, and so does `sudo /opt/phd/bin/phdctl check` on a Mac. All of them ask `cloudStatus()` in `src/lib/cloudStatus.ts`.
+
+It answers by doing each thing. It writes a document and reads it back, and it puts a file in the storage and takes it out again.
+
+## The rule
+
+**A warning means that a person has something to do, and it says what.** A line of the type `CloudCheck` that is not `ok` needs a `fix`, so the compiler refuses a warning without a way out.
+
+- **What leaves nobody anything to do is "Working"**, also when it is not the best there is. A warning that is none teaches people to skip the real ones.
+- **The way out is for the server that this dashboard runs on.** `K_SERVICE` is Cloud Run, `PHD_PLATFORM=macmini` is a Mac set up by the kit, and everything else is a rented server. The deploy script would put a second dashboard on Cloud Run, so it never stands on the other two. The one exception is its step `provision`, which makes the database and its indexes and starts no service.
+- **"Could not ask" is never an answer.** It has its own sentence and says to open the page again in a few minutes (`ASK_AGAIN`).
+
+The owner asked about a warning that meant nothing (#card1917). Readers of that fix then found more of them, nearly all away from Cloud Run (#card1918).
+
+## When a line warns
+
+| Line | It warns or fails | It does not |
+| --- | --- | --- |
+| **Database write** | The mark in `settings/selfcheck` is the same after the write as before it | Another check wrote at the same moment. That proves a write too |
+| **Indexes** | Firestore refused a question for want of an index | |
+| **Bucket folders** | The storage cannot be asked ([Files](Files.md#the-folders-of-the-bucket)) | A folder is not there yet |
+| **Big files** | On Cloud Run, or with an S3 bucket, the app cannot sign an upload address | A Google bucket used from another server: the way through the app is the normal one there |
+| **Public address** | `PHD_PUBLIC_URL` is empty. It fails when it is no whole address, because then nobody who is signed out gets a page. `deploy.sh --url` refuses such an address | |
+| **Visitor address** | A request came through a proxy and still counts as this machine | `phdctl check` asks on the Mac itself |
+| **Nightly backup** | The newest finished copy is older than 36 hours, or none was finished 36 hours after the folder was made | The first night is still to come |
+| **Owner** | Nobody claimed the workspace, or it could not be asked | |
+| **Passwords (Firebase)** | Firebase does not answer with this key. A key that is limited to websites or addresses is a fault of the key, not of the network | |
+
+**How a request through a proxy is told apart.** `x-forwarded-host` alone says nothing: Next adds it, and `x-forwarded-for`, to every request that has none. So a request counts as proxied when it has `cf-ray` or `via`, when it asks for a name that is not this machine, or when the page that sent it (`Referer`) has another name open.
+
+## Adding a line
+
+1. Return a `CloudCheck`. Think first of the person who reads it: what should they do now? If there is nothing, the state is `ok`.
+2. Ask it on all three kinds of server. `test/cloudLines.test.ts` does: when all is well no line may warn, and when something is broken each line names a way out that fits the server.
+3. Never put a key, a token or a full path in a line. The page shows only whether a secret is set.

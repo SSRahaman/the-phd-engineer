@@ -1,4 +1,4 @@
-/** Settings as an owner and as a member: who can change how long files are kept, what the page of a member does not ask for, and the folders on the Cloud tab. */
+/** Settings as an owner and as a member: who can change how long files are kept, what the page of a member does not ask for, and the folders and indexes on the Cloud tab. */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -90,4 +90,21 @@ test("the Cloud tab calls a folder present, empty or unknown, and never missing"
   assert.deepEqual(look([folder("drive/", true), folder("skills/staging/", false, true)]), { rows: ["ok Present", "muted Empty"], note: false });
   assert.deepEqual(look([folder("drive/", false), folder("skills/staging/", false, true)]), { rows: ["muted Empty", "muted Empty"], note: true });
   assert.deepEqual(look([folder("drive/", null), folder("skills/staging/", null, true)]), { rows: ["muted Unknown", "muted Unknown"], note: false });
+});
+
+test("the Cloud tab says what to do about a missing index in the words of its own check", () => {
+  // It named the deploy script on every kind of server, and called an index missing that was still being built (#card1918).
+  shown.tab = "cloud";
+  const fix = "A new index takes a few minutes to build. If this persists: do what this server needs.";
+  shown.cloud = {
+    ok: true, at: "2026-12-29T03:00:00.000Z", mode: "hosted", indexes: { declared: ["cards (project, rank)"], missing: ["cards (project, rank)"] },
+    checks: [{ id: "indexes", label: "Indexes", state: "warn", detail: "1 of 1 composite indexes are missing or still building.", fix }],
+    database: { backend: "firestore", project: "demo", databaseId: "(default)", prefix: "phd", emulator: false, file: null, schema: null },
+    bucket: { backend: "gcs", name: "demo-files", prefix: null, folders: [] },
+  };
+  try {
+    const page = draw("owner");
+    assert.ok(page.includes(`Missing or still being built. ${fix}`), page.slice(-900));
+    assert.ok(!page.includes("deploy.sh"));
+  } finally { shown.cloud = undefined; }
 });

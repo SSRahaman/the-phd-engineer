@@ -238,7 +238,7 @@ function CloudPanel({ status, failed, onStatus }: { status: CloudStatus | null |
         <div className="stack">
           {status.indexes.missing.length > 0 && (
             <div className="note note-warn stack-sm">
-              <span>Missing. Run <code className="code">./deploy/deploy.sh</code> again; it creates only what is missing.</span>
+              <span>Missing or still being built. {status.checks.find((c) => c.id === "indexes")?.fix}</span>
               <ul className="mono-list">{status.indexes.missing.map((i) => <li key={i}>{i}</li>)}</ul>
             </div>
           )}

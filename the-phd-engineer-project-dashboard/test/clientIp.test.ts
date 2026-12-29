@@ -139,8 +139,15 @@ test("self-check: a refused name fails, a proxied request seen as this machine w
     assert.equal(viaTunnelAndCaddy.state, "warn"); assert.match(viaTunnelAndCaddy.detail, /lock everyone out together/);
     const tailscale = clientIpCheck(req({ "x-forwarded-host": "mini.tail1234.ts.net", "x-forwarded-for": "100.101.102.103" }));
     assert.equal(tailscale.state, "ok"); assert.match(tailscale.detail, /100\.101\.102\.103/);
-    const direct = clientIpCheck(req({ "x-forwarded-for": "127.0.0.1" }));
-    assert.equal(direct.state, "ok", "a check run on the machine itself, with no proxy, is fine");
+    // >>> WHY both headers: Next adds them to a request that has neither (next/dist/server/base-server.js), so this is how
+    // `phdctl check` arrives. Without them this test passed while every healthy Mac was warned (#card1918).
+    for (const here of ["127.0.0.1:4319", "localhost:3000", "[::1]:4319", "phd.localhost:3000"]) {
+      const direct = { host: here, "x-forwarded-host": here, "x-forwarded-for": "127.0.0.1" };
+      assert.equal(clientIpCheck(req(direct)).state, "ok", `a check run on the machine itself, with no proxy, is fine (${here})`);
+      assert.equal(clientIpCheck(req({ ...direct, referer: `http://${here}/settings?tab=cloud` })).state, "ok", `and so is its own page (${here})`);
+      // nginx passes its own name on unless it is told otherwise. The page that asked still names the address people use.
+      assert.equal(clientIpCheck(req({ ...direct, referer: "https://phd.example.com/settings?tab=cloud" })).state, "warn", here);
+    }
   });
   await withEnv({ PHD_CLIENT_IP_HEADER: "cf-connecting-ip" }, () => {
     // the guard is loaded in this file, but this call is outside any request: no peer is known

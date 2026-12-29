@@ -61,7 +61,7 @@ while the app runs live in the DocStore collection `settings`.
 | `PHD_DISK_DURABLE` | `1` \| `0` (default `0`). `1` says this machine's disk outlives the process (a Mac mini, a server with a real disk). Only then may a hosted dashboard keep its database in a SQLite file, and `fs` becomes the hosted default for files when no bucket is set. Any other spelling is refused at start. Never set it on Cloud Run, where the disk is memory |
 | `PHD_PLATFORM` | `macmini` when the Mac mini kit (`deploy/macmini/setup.sh`) wrote the settings. Only changes what a self-check tells the owner to do: run that script again, not the Google deploy script |
 | `PHD_LIVE_UPDATES` | `1` lets open pages hold a connection to the server and change by themselves. Anything else, or not set: off. Off by default because Cloud Run bills an instance for as long as a request is open (`liveUpdatesOn` in `src/lib/runtime.ts`) |
-| `PHD_BACKUP_DIR` | a folder of nightly copies on this machine (the Mac mini kit sets `/opt/phd/backups`). Settings → Cloud then shows the newest finished copy's age (folder names `YYYYMMDDTHHMMSSZ`; a `.partial` folder never counts) and warns after 36 hours. The app only reads folder names |
+| `PHD_BACKUP_DIR` | a folder of nightly copies on this machine (the Mac mini kit sets `/opt/phd/backups`). Settings → Cloud then shows the newest finished copy's age (folder names `YYYYMMDDTHHMMSSZ`; a `.partial` folder never counts). It warns when that copy is older than 36 hours, or when none was finished 36 hours after the folder was made. The app only reads folder names |
 | `PHD_OBJECTS_BACKEND` | `gcs` \| `s3` \| `fs` (default: `s3` when `PHD_S3_BUCKET` is set, else `gcs` when `PHD_GCS_BUCKET` is set or when hosted without `PHD_DISK_DURABLE=1`, else `fs`). Required when both bucket variables are set: the app refuses to guess |
 | `PHD_GCP_PROJECT` (fallback `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT`) | GCP project id |
 | `PHD_FIRESTORE_DATABASE` | Firestore database id, default `(default)` |
@@ -78,7 +78,7 @@ while the app runs live in the DocStore collection `settings`.
 | `PHD_SKILLS_QUOTA_MB` | skills library: most megabytes all skills together may hold (default 20480) |
 | `PHD_OBJECTS_DIR`, `PHD_DATA_DIR` | where the `fs` object store, the SQLite file and scratch files go (hosted default `/tmp/phd-data`). `PHD_DATA_DIR` is REQUIRED when a hosted dashboard keeps its database or its files on this machine: a Mac empties `/tmp` at every start |
 | `PHD_SECRET` | master secret: vault encryption key + HMAC key derivation. REQUIRED when hosted |
-| `PHD_PUBLIC_URL` | canonical origin, e.g. `https://phd-xyz.a.run.app` (falls back to the request's forwarded origin) |
+| `PHD_PUBLIC_URL` | canonical origin, e.g. `https://phd-xyz.a.run.app` (falls back to the request's forwarded origin). A whole address, with `https://` or `http://`: `deploy.sh --url` refuses half of one, and Settings → Cloud calls it a failure |
 | `PHD_SETUP_CODE` | one-time owner-claim code (printed by the deploy script) |
 | `PHD_ALLOWED_EMAILS` | optional comma list of emails allowed to sign in with OAuth |
 | `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | optional "Continue with Google" |
@@ -454,7 +454,7 @@ interface Attachment { id: string; key: string; projectId: string | null; noProj
   `id` here and in `POST /api/projects/{id}/docs`: `new-` and 24 hex digits, chosen by the caller, so that a save sent twice makes one. A taken one answers 200 with the note or page when the words are the same, 409 otherwise. Another shape is ignored.
 - `GET /api/projects/{id}/context?app=` — everything at once (project, sop, memory, recentLog, roadmap, boards, `openWork`, connected, git, frappeApps, rust). With `app`, `openWork` has that app's cards, and `cardsWithoutApp` is one line with the open cards that name no app. `&list=1`: the boards without the cards' descriptions, the project without its file tree, code graph and documentation index. `phd_project_context` gives a part of it, sized for one answer (`contextForModel.ts`)
 - `GET /api/resources?format=md` → the resource catalogue as one markdown digest (the server no longer writes into any skill folder).
-- `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` ·
+- `GET /api/cloud/status` (admin) → the deployment self-check `{ ok, mode, database, bucket, indexes, checks: [{ id, label, state: ok|warn|fail, detail, fix? }] }` (`fix`, what to do, on every line that is not `ok`) ·
   `POST /api/cloud/setup` (admin) → the same after repairing what it can (bucket folders) ·
   `POST /api/cron/setup` (bearer `PHD_CRON_SECRET`; the deploy script calls it) → 200, or 503 when a check fails.
 - `GET /api/host` (a signed-in person with admin; a token gets 403 `person_required`) → the machine the dashboard runs on:
