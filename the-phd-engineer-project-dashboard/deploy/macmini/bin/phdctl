@@ -195,8 +195,12 @@ case "$cmd" in
       if disk_ready "$d"; then printf '  %-14s %s connected\n' "$(printf '%s' "$k" | sed 's/PHD_DISK_//' | tr 'A-Z' 'a-z') disk" "$(basename "$d")"
       else printf '  %-14s %s NOT CONNECTED: the app waits for it\n' "$(printf '%s' "$k" | sed 's/PHD_DISK_//' | tr 'A-Z' 'a-z') disk" "$(basename "$d")"; fi
     done
-    newest="$(find "$bdir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' 2>/dev/null | sort | tail -n 1)"
-    printf '  last backup    %s\n' "${newest:+$(basename "$newest")}"
+    # >>> While the disk of the copies is away, `find` fails, and that ended everything here: nobody was told that the dashboard does
+    #     not answer (#card2012).
+    newest="$(find "$bdir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' 2>/dev/null | sort | tail -n 1)" || true
+    d="$(read_kv "$PHD_HOME/etc/phd.env" PHD_DISK_BACKUPS)"
+    if [ -n "$d" ] && ! disk_ready "$d"; then printf '  last backup    not known: the disk %s is not connected\n' "$(basename "$d")"
+    else printf '  last backup    %s\n' "${newest:+$(basename "$newest")}"; fi
     if [ "$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)" = 1 ]; then
       printf '                 %s\n' "without the database: the app uses another one than this Mac's own"
     elif [ -n "$newest" ] && [ ! -e "$newest/phd.dump" ] && [ ! -e "$newest/phd-store.sqlite" ]; then

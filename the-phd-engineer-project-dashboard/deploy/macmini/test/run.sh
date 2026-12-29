@@ -461,6 +461,13 @@ mv "$R/Volumes/T7" "$R/Volumes/T7-away"; before="$(nb)"
 if "$P/bin/phdctl" backup-now > "$WORK/out-nodisk.txt" 2>&1; then fail "a backup without the disk of the files exited 0"
 elif grep -qF "the files folder $T7/objects is not there (is its disk connected?)" "$WORK/out-nodisk.txt" && [ "$(nb)" = "$before" ]; then pass "without the disk of the files no copy is made, and it says why"
 else fail "the disk of the files is away: $(cat "$WORK/out-nodisk.txt")"; fi
+# The same disk as the one of the copies (#card2012): the answer to "what is wrong?" broke off at the line of the last copy.
+cp -p "$P/etc/phd.env" "$WORK/phd.env.kept"
+sed -i '' -e "s|^PHD_DISK_BACKUPS=.*|PHD_DISK_BACKUPS=$R/Volumes/T7|" -e "s|^PHD_BACKUP_DIR=.*|PHD_BACKUP_DIR=$T7/backups|" "$P/etc/phd.env"
+RC=0; "$P/bin/phdctl" status > "$WORK/out-nodiskstatus.txt" 2>&1 || RC=$?
+[ "$RC" = 0 ] && grep -q "^  backups disk   T7 NOT CONNECTED" "$WORK/out-nodiskstatus.txt" && grep -q "^  last backup    not known: the disk T7 is not connected$" "$WORK/out-nodiskstatus.txt" \
+  && grep -q "^  disk free      ." "$WORK/out-nodiskstatus.txt" && grep -q "^  health         ok$" "$WORK/out-nodiskstatus.txt" && pass "without the disk of the copies, phdctl status names it and goes on to its last line" || fail "phdctl status without the disk (exit $RC): $(cat "$WORK/out-nodiskstatus.txt")"
+cp -p "$WORK/phd.env.kept" "$P/etc/phd.env"
 mv "$R/Volumes/T7-away" "$R/Volumes/T7"
 printf 'postgresql://phd@db.example.test/phd\n' | "$P/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-sqliteset.txt" 2>&1
 grep -q "keeps its data in SQLite on this Mac" "$WORK/out-sqliteset.txt" && ! grep -q "phdctl restart" "$WORK/out-sqliteset.txt" \
