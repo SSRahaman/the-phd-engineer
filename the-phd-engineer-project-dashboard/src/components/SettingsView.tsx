@@ -241,10 +241,10 @@ function CloudPanel({ status, failed, onStatus }: { status: CloudStatus | null |
       <section className="panel" aria-labelledby="cloud-indexes">
         <header className="panel-header">
           <h2 id="cloud-indexes" className="section-title">Database indexes</h2>
-          <span className="meta">{status.indexes.declared.length} declared, {status.indexes.missing.length} missing</span>
+          <span className="meta">{status.indexes.declared.length} declared, {status.indexes.missing ? `${status.indexes.missing.length} missing` : "not checked"}</span>
         </header>
         <div className="stack">
-          {status.indexes.missing.length > 0 && (
+          {status.indexes.missing && status.indexes.missing.length > 0 && (
             <div className="note note-warn stack-sm">
               <span>Missing or still being built. {status.checks.find((c) => c.id === "indexes")?.fix}</span>
               <ul className="mono-list">{status.indexes.missing.map((i) => <li key={i}>{i}</li>)}</ul>

@@ -67,12 +67,14 @@ type Prim =
   | { kind: "update"; ref: DocumentReference; data: DocumentData; bytes: number; since?: Timestamp }
   | { kind: "delete"; ref: DocumentReference; bytes: number; since?: Timestamp };
 
-interface MissingIndex { table: string; fields: string[]; url: string | null }
+/** `at`: when a query last asked for it in vain (`performance.now()`). */
+interface MissingIndex { table: string; fields: string[]; url: string | null; at: number }
 const gi = globalThis as unknown as { __phdMissingRowIndexes?: Map<string, MissingIndex> };
-/** Composite indexes a query wanted and Firestore did not have (yet). Shown by the cloud self-check. */
-export function missingRowIndexes(): MissingIndex[] { return [...(gi.__phdMissingRowIndexes?.values() ?? [])]; }
-/** Forget what was missing — the self-check does this before probing, so an index that has since been built stops being reported. */
-export function clearMissingRowIndexes(): void { gi.__phdMissingRowIndexes?.clear(); }
+/**
+ * Composite indexes a query wanted and Firestore did not have (yet), all of them or since `since`. Shown by the cloud self-check.
+ * >>> RULE: no check clears them. `missingFirestoreIndexes` in docs.ts says why.
+ */
+export function missingRowIndexes(since = 0): MissingIndex[] { return [...(gi.__phdMissingRowIndexes?.values() ?? [])].filter((m) => m.at >= since); }
 
 const grpcCode = (e: unknown): number | undefined => (e as { code?: number })?.code;
 
@@ -313,11 +315,12 @@ export class FirestoreRows implements RowDriver {
       const fields = [...equalityCols, ...(opts.orderBy ? [`${opts.orderBy[0]} ${opts.orderBy[1]}`] : [])];
       const key = `${table}:${fields.join(",")}`;
       const seen = (gi.__phdMissingRowIndexes ??= new Map());
-      if (!seen.has(key) && seen.size < 100) {
-        const url = /https:\/\/console\.firebase\.google\.com\S+/.exec(e instanceof Error ? e.message : "")?.[0] ?? null;
-        seen.set(key, { table, fields, url });
-        console.warn(`[firestore] no composite index for ${tableCollection(table)} (${fields.join(", ")}) — ordering in memory until it exists.`);
-      }
+      const url = /https:\/\/console\.firebase\.google\.com\S+/.exec(e instanceof Error ? e.message : "")?.[0] ?? null;
+      // Put in anew each time: the one that nobody asked for in the longest time makes room, and the newest is always there.
+      const known = seen.delete(key);
+      seen.set(key, { table, fields, url, at: performance.now() });
+      if (seen.size > 100) seen.delete(seen.keys().next().value as string);
+      if (!known) console.warn(`[firestore] no composite index for ${tableCollection(table)} (${fields.join(", ")}) — ordering in memory until it exists.`);
       return plain();
     }
   }

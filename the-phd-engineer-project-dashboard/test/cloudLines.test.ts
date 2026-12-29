@@ -62,7 +62,24 @@ const { POST: cronSetup } = await import("../src/app/api/cron/setup/route");
 type Line = Awaited<ReturnType<typeof cloudStatus>>["checks"][number];
 
 test.after(async () => { await gcs.close(); await s3.close(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
-afterEach(() => { gcs.before = null; s3.before = null; });
+afterEach(() => { gcs.before = null; s3.before = null; indexed = () => null; });
+
+/*
+  Firestore refuses a query that filters on one field and sorts by another until its index is there. The stand-in knows no indexes, so a
+  test says here what comes of each such query. Null: it is answered.
+*/
+let indexed: (filters: string) => Error | null | Promise<Error | null> = () => null;
+const noIndex = () => Object.assign(new Error("9 FAILED_PRECONDITION: The query requires an index."), { code: 9 });
+const noAnswer = () => Object.assign(new Error("14 UNAVAILABLE: The service is currently unavailable."), { code: 14 });
+{
+  type Query = { q: { where?: unknown[][]; order?: unknown }; get(moment?: unknown): Promise<unknown> };
+  const proto = (standInForFirestore().collection("x") as unknown as { constructor: { prototype: Query } }).constructor.prototype, get = proto.get;
+  proto.get = async function (this: Query, moment) {
+    const { where = [], order } = this.q, no = where.length && order ? await indexed(String(where)) : null;
+    if (no) throw no;
+    return get.call(this, moment);
+  };
+}
 
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -362,28 +379,76 @@ test("a Mac whose PostgreSQL does not answer: its own server and log, or the oth
 });
 
 test("a missing database index: the deploy again on Cloud Run, only its step that makes indexes elsewhere", async () => {
-  // Firestore refuses a query that filters on one field and sorts by another until its index is there. The stand-in knows no indexes.
-  type Query = { q: { where?: unknown[][]; order?: unknown }; get(moment?: unknown): Promise<unknown> };
-  const proto = (standInForFirestore().collection("x") as unknown as { constructor: { prototype: Query } }).constructor.prototype, get = proto.get;
   const fixes: Record<string, string> = {};
-  let refuse: (q: Query["q"]) => Error | null = () => null;
-  proto.get = function (this: Query, moment) { const no = refuse(this.q); return no ? Promise.reject(no) : get.call(this, moment); };
-  try {
-    for (const name of ["Cloud Run", "a rented server"]) {
-      await begin(KINDS[name]);
-      refuse = ({ where = [], order }) => (where.length && order ? Object.assign(new Error("9 FAILED_PRECONDITION: The query requires an index."), { code: 9 }) : null);
-      const missing = await ask(KINDS[name]);
-      assert.ok(missing.indexes.missing.length > 0, name);
-      assert.deepEqual(loud(missing.checks).map((c) => c.id), ["indexes"], name);
-      fixes[name] = line(missing.checks, "indexes").fix!;
-      // And when Firestore does not answer the question at all.
-      refuse = ({ where = [], order }) => (where.length && order ? Object.assign(new Error("14 UNAVAILABLE: The service is currently unavailable."), { code: 14 }) : null);
-      const away = line((await ask(KINDS[name])).checks, "indexes");
-      assert.deepEqual([away.state, away.fix], ["warn", "Open this page again in a few minutes."], name);
-    }
-  } finally { proto.get = get; }
+  for (const name of ["Cloud Run", "a rented server"]) {
+    await begin(KINDS[name]);
+    indexed = noIndex;
+    const missing = await ask(KINDS[name]);
+    assert.ok(missing.indexes.missing!.length > 0, name);
+    assert.deepEqual(loud(missing.checks).map((c) => c.id), ["indexes"], name);
+    fixes[name] = line(missing.checks, "indexes").fix!;
+    // And when Firestore does not answer the question at all.
+    indexed = noAnswer;
+    const away = line((await ask(KINDS[name])).checks, "indexes");
+    assert.deepEqual([away.state, away.fix], ["warn", "Open this page again in a few minutes."], name);
+  }
   assert.deepEqual(fixes, {
     "Cloud Run": "A new index takes a few minutes to build. If this persists: Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing.",
     "a rented server": "A new index takes a few minutes to build. If this persists: On a computer with the gcloud command, run PHD_FIRESTORE_PREFIX=phd ./deploy/deploy.sh provision --project demo-phd --region YOUR_REGION --database \"(default)\". It is safe to repeat and creates only what is missing.",
   });
+});
+
+test("two checks at the same moment both find the missing indexes, and the line is good again once they are built (#card2011)", async () => {
+  const kind = KINDS["a rented server"];
+  await begin(kind);
+  // The page is open in two windows. The first check has asked all but its last question when the second one begins to ask.
+  const gate = () => { let open = () => {}; return { until: new Promise<void>((yes) => { open = yes; }), open: () => open() }; };
+  const second = gate(), firstDone = gate();
+  let asked = 0;
+  indexed = async (filters) => {
+    if (++asked > 5) { second.open(); await firstDone.until; }
+    else if (filters.startsWith("userId")) await second.until;
+    return /^(project_id|deviceId),/.test(filters) ? noIndex() : null;   // one of the log and one of the sessions: each store has a record of its own
+  };
+  try {
+    const first = ask(kind);
+    while (asked < 5) await new Promise((r) => setImmediate(r));
+    const next = ask(kind), one = await first;
+    firstDone.open();
+    for (const s of [one, await next]) {
+      assert.equal(line(s.checks, "indexes").state, "warn", line(s.checks, "indexes").detail);
+      assert.deepEqual(s.indexes.missing!.map((m) => /\(.+\)$/.exec(m)![0]), ["(project_id, created_at desc)", "(deviceId asc, lastActivityAt desc)"]);
+    }
+  } finally { second.open(); firstDone.open(); }
+  indexed = () => null;
+  const built = await ask(kind);
+  assert.deepEqual([line(built.checks, "indexes").detail, built.indexes.missing], ["All 5 composite indexes answer.", []]);
+});
+
+test("two checks at the same moment each have files of their own in the storage (#card2011)", async (t) => {
+  // Named by the time, both had the same ones. One check deleted what the other was about to read, and the page said that the storage is
+  // failing, or that an open bucket is private.
+  const kind = KINDS["a rented server"];
+  await begin(kind);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const from = s3.log.length;
+  for (const s of await Promise.all([ask(kind), ask(kind)])) assert.deepEqual(loud(s.checks), []);
+  const names = s3.log.slice(from).filter((r) => r.method === "PUT" && r.key.startsWith(".selfcheck-") && !r.key.endsWith(".anonymous")).map((r) => r.key);
+  assert.deepEqual([names.length, new Set(names).size], [4, 4], names.join(" "));
+});
+
+test("how many indexes are missing is known only when somebody could ask, and what was refused before the questions broke off is kept (#card2011)", async () => {
+  // The panel said "0 missing" beside a database that nobody could ask.
+  const kind = KINDS["a rented server"];
+  await begin(kind);
+  indexed = noAnswer;
+  assert.equal((await ask(kind)).indexes.missing, null);
+  indexed = (filters) => (filters.startsWith("project_id") ? noIndex() : new Promise((yes) => { setImmediate(() => yes(noAnswer())); }));
+  const half = await ask(kind);
+  assert.match(line(half.checks, "indexes").detail, /^Could not check the indexes: Firestore could not query \w+ \(UNAVAILABLE\): /);
+  assert.deepEqual(half.indexes.missing!.map((m) => /\(.+\)$/.exec(m)![0]), ["(project_id, created_at desc)"]);
+  indexed = () => null;
+  (await getStore()).ping = async () => { throw Object.assign(new Error("7 PERMISSION_DENIED: Missing or insufficient permissions."), { code: 7 }); };
+  const shut = await ask(kind);
+  assert.deepEqual([line(shut.checks, "db").state, line(shut.checks, "indexes"), shut.indexes.missing], ["fail", undefined, null]);
 });

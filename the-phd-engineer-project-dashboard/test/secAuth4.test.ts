@@ -280,7 +280,7 @@ test("the self-check reports the Sessions list's index when Firestore refuses it
   try {
     const status = await cloudStatus();
     assert.ok(status.indexes.declared.some((d) => d === `${PREFIX}_x_sessions (userId asc, expiresAt desc)`), status.indexes.declared.join("; "));
-    assert.ok(status.indexes.missing.some((m) => m.startsWith(`${PREFIX}_x_sessions (`) && m.includes("expiresAt")), `missing: ${status.indexes.missing.join("; ")}`);
+    assert.ok(status.indexes.missing?.some((m) => m.startsWith(`${PREFIX}_x_sessions (`) && m.includes("expiresAt")), `missing: ${status.indexes.missing?.join("; ")}`);
     assert.equal(status.checks.find((c) => c.id === "indexes")?.state, "warn");
   } finally {
     refuseSessionsIndex = false;

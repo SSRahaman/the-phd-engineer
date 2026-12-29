@@ -96,7 +96,8 @@ if (!EMULATOR) {
     const flat = mine.find((m) => m.collection === "events")!;
     assert.deepEqual(flat.fields, [["user", "asc"], ["at", "desc"]]);
     assert.equal(flat.url, "https://console.firebase.google.com/v1/r/project/demo-phd/firestore/indexes?create_composite=Abc123");
-    assert.ok(!Number.isNaN(Date.parse(flat.firstSeenAt)));
+    assert.deepEqual(missingFirestoreIndexes(flat.at).filter((m) => mine.includes(m)), mine, "a check that began before the last query counts both");
+    assert.ok(!missingFirestoreIndexes(performance.now()).some((m) => mine.includes(m)), "one that begins now counts neither");
     assert.equal(warnings.length - before, 2, "one console.warn per distinct index");
     assert.match(warnings[before], /missing composite index/);
   }, FALLBACK);

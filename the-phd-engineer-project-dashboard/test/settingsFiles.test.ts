@@ -106,5 +106,11 @@ test("the Cloud tab says what to do about a missing index in the words of its ow
     const page = draw("owner");
     assert.ok(page.includes(`Missing or still being built. ${fix}`), page.slice(-900));
     assert.ok(!page.includes("deploy.sh"));
+    assert.ok(page.includes("1 declared, 1 missing"));
+    // Nobody could ask the database. "0 missing" stood here, beside the line that says so (#card2011).
+    shown.cloud = { ...shown.cloud, checks: [], indexes: { ...shown.cloud.indexes, missing: null } };
+    const unasked = draw("owner");
+    assert.ok(unasked.includes("1 declared, not checked"), unasked.slice(-900));
+    assert.ok(!unasked.includes("Missing or still being built."));
   } finally { shown.cloud = undefined; }
 });

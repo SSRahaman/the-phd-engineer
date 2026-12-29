@@ -11,8 +11,8 @@ import { DEFAULT_SQLITE_FILE } from "./store/sqlite/db";
 import type { ObjectStore } from "./store/types";
 import { describeIndex, firestoreIndexes } from "./store/firestore/indexes";
 import { collectionPrefix } from "./store/firestore/client";
-import { clearMissingRowIndexes, missingRowIndexes } from "./store/firestore/rows";
-import { clearMissingFirestoreIndexes, missingFirestoreIndexes } from "./store/firestore/docs";
+import { missingRowIndexes } from "./store/firestore/rows";
+import { missingFirestoreIndexes } from "./store/firestore/docs";
 import { listSessions } from "./claude/sessions";
 import { listSessions as listSignInSessions } from "./auth/sessions";
 import { isClaimed, listUsers } from "./auth/users";
@@ -73,7 +73,8 @@ export interface CloudStatus {
   database: { backend: string; project: string | null; databaseId: string; prefix: string; emulator: boolean; file: string | null; schema: string | null };
   /** `present` is null when the bucket could not be asked: nobody knows then what is in it. */
   bucket: { backend: string; name: string | null; prefix: string | null; folders: (BucketFolder & { present: boolean | null })[] };
-  indexes: { declared: string[]; missing: string[] };
+  /** `missing` is null when the database could not be asked: nobody knows then whether one is. */
+  indexes: { declared: string[]; missing: string[] | null };
   checks: CloudCheck[];
 }
 
@@ -162,7 +163,7 @@ export async function signingCheck(
 export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" | "publicAccess">, bucket: string): Promise<CloudCheck | null> {
   const label = "File privacy";
   // At the root, like the other probe, and named apart from it: the two must not meet.
-  const key = `.selfcheck-open-${Date.now().toString(36)}`;
+  const key = `.selfcheck-open-${crypto.randomUUID().slice(0, 8)}`;
   const asked = await timed(async () => {
     await objects.put(key, "ok", "text/plain");
     try { return await objects.publicAccess(key); } finally { await objects.delete(key).catch(() => {}); }
@@ -445,11 +446,10 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   /* ── indexes ──────────────────────────────────────────────────────────────────────── */
   // Composite indexes are a Firestore matter: a SQL database declares none and misses none.
   const declared = sqlite || postgres ? { indexes: [] as ReturnType<typeof firestoreIndexes>["indexes"] } : firestoreIndexes(collectionPrefix());
-  let missing: string[] = [];
+  let missing: string[] | null = declared.indexes.length ? null : [];
   if (firestore && answers) {
-    // Run each query that needs a composite index once; the adapters record the ones Firestore refuses.
-    clearMissingRowIndexes();
-    clearMissingFirestoreIndexes();
+    // Run each query that needs a composite index once; the adapters record the ones Firestore refuses, and those since now count.
+    const began = performance.now();
     const probe = await fromDatabase(async () => {
       const store = await getStore();
       await store.listLog("selfcheck-no-such-project", 1);
@@ -459,14 +459,16 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
       // Access → Browser sessions: a person's live sign-in sessions, latest expiry first
       await listSignInSessions("selfcheck", 1);
     });
-    missing = [
-      ...missingRowIndexes().map((m) => `${collectionPrefix()}_${m.table} (${m.fields.join(", ")})`),
-      ...missingFirestoreIndexes().map((m) => `${m.collectionGroup} (${m.fields.map(([f, d]) => `${f} ${d}`).join(", ")})`),
+    const refused = [
+      ...missingRowIndexes(began).map((m) => `${collectionPrefix()}_${m.table} (${m.fields.join(", ")})`),
+      ...missingFirestoreIndexes(began).map((m) => `${m.collectionGroup} (${m.fields.map(([f, d]) => `${f} ${d}`).join(", ")})`),
     ];
+    // What was refused before the questions broke off is known. That nothing was refused is known only when all were answered.
+    if (refused.length || !probe.error) missing = refused;
     add(probe.error
       ? { id: "indexes", label: "Indexes", state: "warn", detail: `Could not check the indexes: ${probe.error}`, fix: ASK_AGAIN }
-      : missing.length
-        ? { id: "indexes", label: "Indexes", state: "warn", detail: `${missing.length} of ${declared.indexes.length} composite indexes are missing or still building. The app works without them, but those lists are slower and read more documents.`, fix: "A new index takes a few minutes to build. If this persists: " + INDEX_FIX }
+      : refused.length
+        ? { id: "indexes", label: "Indexes", state: "warn", detail: `${refused.length} of ${declared.indexes.length} composite indexes are missing or still building. The app works without them, but those lists are slower and read more documents.`, fix: "A new index takes a few minutes to build. If this persists: " + INDEX_FIX }
         : { id: "indexes", label: "Indexes", state: "ok", detail: `All ${declared.indexes.length} composite indexes answer.` });
   }
 
@@ -479,7 +481,10 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   const STORAGE_FIX = gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : bucketed ? S3_FIX : LOCAL_DISK_FIX;
   // At the root, outside every folder in BUCKET_LAYOUT: a probe left behind by a crash must not
   // show up as a stray file in a feature's folder (the Files view lists `rich/`, for one).
-  const probeKey = `.selfcheck-${Date.now().toString(36)}`;
+  // >>> WHY no two checks share a name, here and in `privacyCheck`: when the page opens in two windows, both ask at the same moment. Named
+  // by the time, one deleted the file that the other was about to read: "did not read back", or an open bucket that read as private.
+  // The name is short, because a storage that refuses repeats it in its sentence.
+  const probeKey = `.selfcheck-${crypto.randomUUID().slice(0, 8)}`;
   const obj = await timed(async () => {
     await objects.put(probeKey, "ok", "text/plain");
     const back = (await objects.get(probeKey))?.toString("utf8");

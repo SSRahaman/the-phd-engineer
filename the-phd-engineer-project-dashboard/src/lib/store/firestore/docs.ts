@@ -135,27 +135,28 @@ export interface MissingFirestoreIndex {
   fields: Array<[field: string, dir: "asc" | "desc"]>;
   /** The "create this index" console link Firestore put in its error, when it sent one. */
   url: string | null;
-  firstSeenAt: string;
+  /** When a query last asked for it in vain (`performance.now()`). */
+  at: number;
 }
 
 const MAX_MISSING_INDEXES = 200;
 const gMissing = globalThis as unknown as { __phdMissingFirestoreIndexes?: Map<string, MissingFirestoreIndex> };
 
 /**
- * Every composite index a query has asked for and not found, since this process started.
+ * Every composite index a query has asked for and not found, since this process started or since `since`.
  *
  * >>> WHY a registry and not just a log line: the app keeps WORKING without the index (the query
  * falls back to filtering in memory — see `query`), so nothing fails and nobody looks at the
  * logs. The cloud self-check reads this list and shows the operator exactly which indexes to
  * create, with Firestore's own link. On globalThis for the same reason as the client: one list
  * per process, however many module graphs there are. Capped, so it can never grow without bound.
+ * >>> RULE: no check clears it. A check counts what was asked for in vain since it began (`since`), and an index that was built
+ * meanwhile is not among that. Each check cleared the list first, and of two at the same moment the second one took away what the
+ * first had not read yet. The first then said that every index answers (#card2011).
  */
-export function missingFirestoreIndexes(): MissingFirestoreIndex[] {
-  return [...(gMissing.__phdMissingFirestoreIndexes?.values() ?? [])];
+export function missingFirestoreIndexes(since = 0): MissingFirestoreIndex[] {
+  return [...(gMissing.__phdMissingFirestoreIndexes?.values() ?? [])].filter((m) => m.at >= since);
 }
-
-/** Forget what was missing — the self-check does this before probing, so an index that has since been built stops being reported. */
-export function clearMissingFirestoreIndexes(): void { gMissing.__phdMissingFirestoreIndexes?.clear(); }
 
 function recordMissingIndex(c: Coll, q: DocQuery | undefined, err: unknown): void {
   const registry = (gMissing.__phdMissingFirestoreIndexes ??= new Map());
@@ -166,10 +167,13 @@ function recordMissingIndex(c: Coll, q: DocQuery | undefined, err: unknown): voi
   const fields: MissingFirestoreIndex["fields"] = [...equalities.map((f): [string, "asc"] => [f, "asc"]), ...(sorted ? [sorted] : [])];
   const collection = c.partition === null ? c.name : `${c.name}/*`;
   const key = `${c.ref.id}|${collection}|${fields.map(([f, d]) => `${f} ${d}`).join(",")}`;
-  if (registry.has(key) || registry.size >= MAX_MISSING_INDEXES) return;
   const message = err instanceof Error ? err.message : "";
   const url = /https:\/\/console\.[a-z.]*google\.com\/[^\s"')]+/.exec(message)?.[0] ?? null;
-  registry.set(key, { collection, collectionGroup: c.ref.id, fields, url, firstSeenAt: new Date().toISOString() });
+  // Put in anew each time: the one that nobody asked for in the longest time makes room, and the newest is always there.
+  const known = registry.delete(key);
+  registry.set(key, { collection, collectionGroup: c.ref.id, fields, url, at: performance.now() });
+  if (registry.size > MAX_MISSING_INDEXES) registry.delete(registry.keys().next().value as string);
+  if (known) return;
   console.warn(
     `[firestore] missing composite index on "${c.ref.id}" (${collection}): ${fields.map(([f, d]) => `${f} ${d}`).join(", ")} — ` +
     `the query is filtered in memory until it exists.${url ? ` Create it: ${url}` : ""}`,
