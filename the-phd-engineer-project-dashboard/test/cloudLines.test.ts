@@ -52,6 +52,7 @@ for (const name of [...OURS, "PHD_S3_PREFIX", "PHD_S3_REGION", "PHD_S3_ADDRESSIN
 
 const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
 const { SETTINGS } = await import("../src/lib/store/collections");
+const { openSqlite } = await import("../src/lib/store/sqlite/db");
 const { resetConfigCache } = await import("../src/lib/config");
 const { forgetSignInSettings, setUpHint } = await import("../src/lib/auth/signInSettings");
 const { cleanupCheck, cloudStatus, noteScheduled } = await import("../src/lib/cloudStatus");
@@ -300,22 +301,46 @@ test("Cloud Run: a deploy on every day does not hide that the clean-up never run
   await docs.delete(SETTINGS, "restored");
 });
 
-test("no line says in which folder the server keeps its files (#card1918)", async () => {
+test("no line says in which folder the server keeps its files (#card1918, #card2011)", async () => {
   const kind = KINDS["a Mac"];
   writeFileSync(path.join(dir, "a-file"), "");
   const docs = await begin(kind, { env: { PHD_OBJECTS_DIR: path.join(dir, "a-file", "objects") } });
   const error = `EACCES: permission denied, unlink '${path.join(dir, "objects", "rich", "x.png")}'`, part = { deleted: 0, bytes: 0 };
-  await docs.set(SETTINGS, "housekeeping", { at: hoursAgo(5), attachments: { ...part, error, since: hoursAgo(77) }, bin: { purged: 0, objects: 0 }, skills: null });
+  // Google's library puts no quotes around the place of its key file.
+  const google = "The file at /run/phd/google-credentials.json does not exist, or it is not a file. ENOENT: no such file or directory, lstat '/run'";
+  await docs.set(SETTINGS, "housekeeping", { at: hoursAgo(5), attachments: { ...part, error, since: hoursAgo(77) }, bin: { purged: 0, objects: 0, error: google, since: hoursAgo(5) }, skills: null });
   const checks = loud((await ask(kind)).checks);
   assert.deepEqual(checks.map((c) => c.id), ["bucket", "cron"]);
   assert.match(line(checks, "bucket").detail, /^Could not write to the files folder: E[A-Z]+: .* '[^/']+'$/);
   assert.match(line(checks, "cron").detail, /for 3 days: EACCES: permission denied, unlink 'x\.png'$/);
-  assert.ok(!JSON.stringify([checks, await lastHousekeeping()]).includes(dir), "Settings, Files reads the same report");
+  // GET /api/files/settings gives this report to every member.
+  const report = await lastHousekeeping();
+  assert.ok(!JSON.stringify([checks, report]).includes(dir));
+  assert.equal(report!.bin.error, "The file at google-credentials.json does not exist, or it is not a file. ENOENT: no such file or directory, lstat 'run'");
+
+  // The dashboard went back to an older release. This text is the app's own, and a folder's name can have a space in it.
+  const newer = path.join(dir, "Application Support", "newer.sqlite");
+  mkdirSync(path.dirname(newer));
+  const file = await openSqlite(newer);
+  file.run("UPDATE meta SET value = '99' WHERE key = 'schema'");
+  file.close();
+  process.env.PHD_SQLITE_FILE = newer;
+  resetConfigCache(); resetStores();
+  try { assert.match(line((await ask(kind)).checks, "db").detail, /^Could not reach the SQLite file newer\.sqlite: 'newer\.sqlite' was written by a newer version of the dashboard \(schema 99; /); }
+  finally { delete process.env.PHD_SQLITE_FILE; resetConfigCache(); resetStores(); }
+
+  const whole = ["No such object: gs://phd-test/drive/a/b.png", "The address https://storage.example.com/a/b and/or (gs://phd-test/a) did not answer.", 'PHD_DATABASE_URL looks like "postgresql:///phd?host=/opt/phd/run".'];
   for (const [said, shown] of [
     ["ENOTEMPTY: directory not empty, rename '/opt/phd/data/objects/a b' -> '/opt/phd/data/objects/c/'", "ENOTEMPTY: directory not empty, rename 'a b' -> 'c'"],
     ["EPERM: operation not permitted, open 'D:\\\\phd\\\\data\\\\x.png'", "EPERM: operation not permitted, open 'x.png'"],
     ["no answer from 'https://storage.example.com/a'\nat line 3", "no answer from 'https://storage.example.com/a'"],
     ["", "Error"],
+    // A long text is cut before it is stored (skills/gc.ts), here in the middle of a path.
+    ["EACCES: permission denied, unlink '/opt/phd/data/objects/skills/a b", "EACCES: permission denied, unlink 'a b"],
+    // The Mac's own PostgreSQL is asked through a file, and Node names it without quotes.
+    ["connect ENOENT /opt/phd/run/.s.PGSQL.5432", "connect ENOENT .s.PGSQL.5432"],
+    ["could not read (/opt/phd/secrets/key.json) or D:\\phd\\key.json", "could not read (key.json) or key.json"],
+    ...whole.map((text) => [text, text]),
   ]) assert.equal(faultLine(new Error(said)), shown);
   assert.equal(faultLine(undefined), "undefined");
 });

@@ -131,13 +131,13 @@ export function createRowTable(db: SqliteDb, table: string): void {
 function refuseForeignFile(db: SqliteDb, file: string): void {
   const hasMeta = db.hasTable("meta");
   if (!hasMeta && db.hasTable("projects")) {
-    throw new Error(`${file} is a workspace file from the dashboard's old local version (it has a "projects" table and no "meta" table). It was left untouched. Choose another file with PHD_SQLITE_FILE; the default name is ${DEFAULT_SQLITE_FILE}.`);
+    throw new Error(`'${file}' is a workspace file from the dashboard's old local version (it has a "projects" table and no "meta" table). It was left untouched. Choose another file with PHD_SQLITE_FILE; the default name is ${DEFAULT_SQLITE_FILE}.`);
   }
   if (hasMeta) {
     const row = db.get<{ value: string }>("SELECT value FROM meta WHERE key = 'schema'");
     const found = Number(row?.value ?? 0);
     if (found > SCHEMA_VERSION) {
-      throw new Error(`${file} was written by a newer version of the dashboard (schema ${found}; this build knows ${SCHEMA_VERSION}). It was left untouched. Update the dashboard to open it.`);
+      throw new Error(`'${file}' was written by a newer version of the dashboard (schema ${found}; this build knows ${SCHEMA_VERSION}). It was left untouched. Update the dashboard to open it.`);
     }
   }
 }

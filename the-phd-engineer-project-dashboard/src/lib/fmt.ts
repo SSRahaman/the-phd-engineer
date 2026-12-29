@@ -79,9 +79,14 @@ export const NO_PROJECT = "Not in Projects";
  * What went wrong, in one line for a page.
  * >>> WHY without folders: the system names the whole path of a file that it could not open, and where a server keeps its files is
  * not the browser's business. The file's own name stays. The server's log has the rest.
+ * >>> RULE: a text of our own that names a file puts the path in single quotes, as the system does. Without them a path is known by its
+ * slashes alone and ends at the first space, which a folder's name can have. Google writes the place of its key file that way (#card2011).
+ * An address stays whole (https://, gs://, the `?host=/…` of a PostgreSQL address), and so do words such as and/or.
  */
 export const faultLine = (e: unknown): string => ((e as Error | null)?.message || String(e)).split("\n")[0]
-  .replace(/'(?:[A-Za-z]:)?[\\/][^']*'/g, (whole) => `'${whole.slice(1, -1).split(/[\\/]/).filter(Boolean).pop() ?? ""}'`).slice(0, 300);
+  // The second quote is gone where a long text was cut before it was stored (skills/gc.ts).
+  .replace(/'((?:[A-Za-z]:)?[\\/][^']*)('|$)/g, (_, file: string, end: string) => `'${file.split(/[\\/]/).filter(Boolean).pop() ?? ""}${end}`)
+  .replace(/(^|[\s("])(?:[A-Za-z]:)?[\\/](?:[^\s\\/'"()]+[\\/]+)+(?=[^\s\\/])/g, "$1").slice(0, 300);
 
 /** What a conversation is called: the name that somebody gave it, else the first thing they asked in it. */
 export const sessionTitle = (s: { name?: string | null; title: string | null }): string => s.name || s.title || "Untitled session";
