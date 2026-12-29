@@ -60,6 +60,20 @@ test("every setting and secret the wrapper hands to the app is read by the app",
     assert.ok(new RegExp(`\\b${k}\\b`).test(SRC), `${k} is passed to the app, but nothing in src/ or server/ reads it`);
   }
   for (const k of SECRETS) assert.ok(new RegExp(`\\b${k}\\b`).test(SRC), `the secret ${k} is passed to the app, but nothing reads it`);
+  // What the wrapper finds out by itself, such as a database elsewhere.
+  const found = [...START.matchAll(/\bexport (PHD_[A-Z_]+)=/g)].map((m) => m[1]);
+  assert.deepEqual(found, ["PHD_DATABASE_ELSEWHERE"]);
+  for (const k of found) assert.ok(new RegExp(`\\b${k}\\b`).test(SRC), `${k} is passed to the app, but nothing reads it`);
+});
+
+/*
+  The nightly copy holds the database phd behind the Mac's own socket and no other one. Which address that is decides what
+  the page promises and what is copied, so each way to write it is held here, in the Mac's own bash.
+*/
+test("own_database knows the Mac's own PostgreSQL by its address, in each way to write it", () => {
+  const own = (url: string) => spawnSync("/bin/bash", ["-c", `PHD_HOME=/opt/phd; . "$1"; own_database "$2"`, "_", path.join(KIT, "lib/secrets.sh"), url], { encoding: "utf8" }).status === 0;
+  for (const url of ["postgresql://_phd@/phd?host=/opt/phd/run", "postgresql:///phd?user=_phd&host=/opt/phd/run", "postgresql://_phd@%2Fopt%2Fphd%2Frun/phd", "postgres://_phd@/phd?host=%2fopt%2fphd%2frun"]) assert.ok(own(url), url);
+  for (const url of ["postgresql://phd:pw@db.example.test:5432/phd?sslmode=require", "postgresql://phd:pw@127.0.0.1/phd", "postgresql:///phd?host=/tmp", "postgresql://_phd@/other?host=/opt/phd/run", ""]) assert.ok(!own(url), url || "(empty)");
 });
 
 test("the settings file holds only passed settings, no secret, loopback and hosted", () => {

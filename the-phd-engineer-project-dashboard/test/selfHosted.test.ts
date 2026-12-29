@@ -24,7 +24,7 @@ const NAMES = [
   "PHD_OBJECTS_BACKEND", "PHD_OBJECTS_DIR", "PHD_GCS_BUCKET", "PHD_S3_BUCKET", "PHD_S3_ENDPOINT", "PHD_S3_REGION",
   "AWS_REGION", "AWS_DEFAULT_REGION", "PHD_AUTH", "PHD_SECRET", "PHD_PUBLIC_URL", "PHD_CRON_SECRET", "PHD_SETUP_CODE",
   "FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST", "PHD_GCP_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "PHD_PLATFORM", "PHD_BACKUP_DIR",
-  "PHD_DATABASE_URL", "PHD_PG_SCHEMA",
+  "PHD_DATABASE_URL", "PHD_PG_SCHEMA", "PHD_DATABASE_ELSEWHERE",
 ];
 // This file is about the choice of database itself, so `npm run test:sqlite` must not rewrite
 // the choices it makes (test/backend-override.mjs).
@@ -143,6 +143,27 @@ test("the nightly backup: the first night to come, never one, fresh, stale; only
   const stale = await backupCheck(dir, now + BACKUP_STALE_MS);
   assert.equal(stale.state, "warn"); assert.match(stale.detail, /has stopped being made/);
   assert.equal((await backupCheck(path.join(dir, "missing"), now)).state, "warn");
+});
+
+/*
+  phd-store-backup.sh can copy only the Mac's own PostgreSQL. With a database elsewhere the line said Working, and every kept
+  copy held the unused one (#card1919). No warning: whether the other server makes backups cannot be seen from here.
+*/
+test("the nightly backup beside a database elsewhere promises the files only, in its name too", async () => {
+  const { backupCheck, BACKUP_STALE_MS } = await import("../src/lib/cloudStatus");
+  const dir = tmp("backups-elsewhere"), now = Date.UTC(2026, 11, 19, 12, 0, 0);
+  fs.mkdirSync(path.join(dir, "20261218T031700Z"));
+  await withEnv({ PHD_DATABASE_ELSEWHERE: "1" }, async () => {
+    const fresh = await backupCheck(dir, now);
+    assert.deepEqual([fresh.state, fresh.label], ["ok", "Nightly backup of the files"]);
+    assert.match(fresh.detail, /^The newest backup is 33 hours old \(1 kept\)\. The database is not in it, .*Only backups made where that database runs hold it\.$/);
+    const stale = await backupCheck(dir, now + BACKUP_STALE_MS);
+    assert.equal(stale.state, "warn", "the files are still to be copied every night"); assert.match(stale.fix!, /phdctl logs backup/);
+    const nothing = await backupCheck(path.join(dir, "missing"), now, false);
+    assert.equal(nothing.state, "ok", "with the files in a bucket this Mac keeps nothing, so nothing is missing");
+    assert.match(nothing.detail, /^There is nothing to copy on this Mac/);
+  });
+  assert.equal((await backupCheck(dir, now)).label, "Nightly backup");
 });
 
 // ── 2. the factory ───────────────────────────────────────────────────────────

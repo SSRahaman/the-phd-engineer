@@ -46,6 +46,7 @@ export const ENVIRONMENT: Record<string, { in: string } | { out: string }> = {
   PHD_SETUP_CODE: { out: "the code that claims a new dashboard once" },
   PHD_MODE: { out: HERE }, PHD_AUTH: { out: HERE }, PHD_PLATFORM: { out: HERE }, PHD_DISK_DURABLE: { out: HERE },
   PHD_PUBLIC_URL: { out: HERE }, PHD_ALLOWED_HOSTS: { out: HERE }, PHD_CLIENT_IP_HEADER: { out: HERE }, PHD_BACKUP_DIR: { out: HERE },
+  PHD_DATABASE_ELSEWHERE: { out: HERE },
   PHD_LIVE_UPDATES: { out: HERE }, PHD_APP_NAME: { out: HERE }, PORT: { out: HERE }, PHD_SKILLS_MAX_MB: { out: HERE }, PHD_SKILLS_QUOTA_MB: { out: HERE },
   PHD_DOCS_QUOTA_MB: { out: HERE },
   K_SERVICE: { out: HERE }, K_REVISION: { out: HERE },

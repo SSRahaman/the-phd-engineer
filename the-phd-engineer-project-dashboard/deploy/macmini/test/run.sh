@@ -76,6 +76,7 @@ case "$1" in --version) echo v26.15.1; exit 0;; esac
 # A program of the clone or of the release (a downloaded backup, section 15) is run by the real Node.
 case "$*" in *"--import ./test/resolve-ts.mjs "*) exec "@@REAL_NODE@@" "$@";; esac
 if [ "${PHD_OBJECTS_BACKEND:-}" = gcs ]; then
+  [ "${PHD_DATABASE_ELSEWHERE:-}" != 1 ] || echo "the service is told: a database elsewhere"
   [ "$PHD_GCS_BUCKET" = phd-google-files ] && [ -r "$GOOGLE_APPLICATION_CREDENTIALS" ] || exit 1
   echo "Google storage configuration reached the service"
   exit 0
@@ -801,6 +802,32 @@ PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" backup-now > "$WORK/out-pggarbage.txt" 2
   || { grep -q "unreadable (pg_restore -l failed)" "$WORK/out-pggarbage.txt" && pass "an archive pg_restore cannot list is not a backup" || fail "garbage: $(cat "$WORK/out-pggarbage.txt")"; }
 rm -f "$ST/pg-dump-garbage"
 [ "$(pgb)" = "$before" ] && pass "the two failures left no folder and rotated nothing out" || fail "backups changed: $(pgb | tr '\n' ' ')"
+
+echo "== 14b2. the app uses a database elsewhere: the page and the nightly copy are told, never with its address (#card1919)"
+FAR="postgresql://phd:$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')@db.example.test:5432/phd?sslmode=require"   # a password of this run only
+app_starts() { : > "$PP/logs/app.log"; PHD_MACMINI_ROOT="$RP" /bin/bash "$PP/bin/phd-start.sh" > "$WORK/far-start.log" 2>&1; }
+nightly() { sleep 1; : > "$ST/calls.log"; BK=""; PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" backup-now > "$WORK/out-far.txt" 2>&1 && BK="$(sed -n 's/^backup ok: //p' "$WORK/out-far.txt")"; }
+app_starts && grep -qx "PHD_DATABASE_ELSEWHERE=" "$PP/etc/database.env" && ! grep -q "a database elsewhere" "$PP/logs/app.log" \
+  && pass "with the Mac's own database, nobody is told anything" || fail "own database: $(cat "$PP/etc/database.env" 2>&1) $(cat "$PP/logs/app.log")"
+printf '%s\n' "$FAR" | PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-farset.txt" 2>&1
+grep -q "phdctl restart" "$WORK/out-farset.txt" && grep -q "the nightly copy holds the files only" "$WORK/out-farset.txt" \
+  && pass "secret-set says at once what the nightly copy will hold, and from when on" || fail "secret-set: $(cat "$WORK/out-farset.txt")"
+nightly && [ -f "$BK/phd.dump" ] && pass "stored and not in use yet: the running app's own database is still copied" || fail "copy before the restart: $(cat "$WORK/out-far.txt")"
+app_starts && grep -q "a database elsewhere" "$PP/logs/app.log" && [ "$(meta "$PP/etc/database.env")" = "root:$ROOT_GROUP:644" ] && [ "$(cat "$PP/etc/database.env")" = "PHD_DATABASE_ELSEWHERE=1" ] \
+  && pass "after a restart the app and the nightly copy know it (root-owned, one line, no address)" || fail "database.env: $(meta "$PP/etc/database.env") $(cat "$PP/etc/database.env" 2>&1)"
+before="$(pgb)"; nightly && [ "$(pgb)" = "$before" ] && grep -q "nothing to back up here" "$WORK/out-far.txt" \
+  && pass "with the files in a bucket nothing is on this Mac: it says so and makes no folder" || fail "nothing here: $(cat "$WORK/out-far.txt")"
+mkdir -p "$PP/data/objects"; echo "a file on this Mac" > "$PP/data/objects/hello.txt"
+nightly && [ -n "$BK" ] && [ ! -e "$BK/phd.dump" ] && tar -tzf "$BK/objects.tar.gz" | grep -q "objects/hello.txt" && (cd "$BK" && /usr/bin/shasum -a 256 -c --quiet SHA256SUMS) \
+  && grep -q "The database is NOT in this copy" "$WORK/out-far.txt" && ! grep -q "^pg_dump" "$ST/calls.log" \
+  && pass "the files are copied and checked, the unused database of this Mac is not, and the log says so" || fail "files only: $(ls "$BK" 2>&1) $(cat "$WORK/out-far.txt")"
+# Into a file first: `grep -q` leaves at the first match, and with `pipefail` the closed pipe then counts as a failure of phdctl.
+PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" status > "$WORK/out-farstatus.txt" 2>&1 || true
+grep -A1 "last backup" "$WORK/out-farstatus.txt" | grep "without the database" > /dev/null && pass "phdctl status says it under the last backup" || fail "phdctl status: $(cat "$WORK/out-farstatus.txt")"
+no_secret_in "$RP/Library" "$PP/etc" "$PP/logs" "$ST/calls.log" "$WORK/out-far.txt" "$WORK/out-farset.txt" "$WORK/far-start.log" && pass "the address of the other server is in the keychain only" || fail "the address leaked"
+printf '%s\n' "$URL_WANT" | PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-farset.txt" 2>&1
+app_starts && ! grep -q "files only" "$WORK/out-farset.txt" && nightly && [ -f "$BK/phd.dump" ] && pass "back on the Mac's own database, it is in the copy again" || fail "back again: $(cat "$WORK/out-farset.txt" "$WORK/out-far.txt")"
+rm -rf "$PP/data/objects"
 
 echo "== 14c. the server's wrapper: waits for the database's disk, and stops PostgreSQL the fast way"
 mv "$PG_T7/.phd-engineer" "$PG_T7/.away"; : > "$PP/logs/postgres.launchd.log"; rm -f "$ST/pg/running"

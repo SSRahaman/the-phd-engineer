@@ -309,8 +309,8 @@ Re-running setup keeps the database already in use. Moving existing data require
   `/opt/phd/run`, which only `_phd` may open; it knows the app by its system user (peer
   authentication). The app's address, `postgresql://_phd@/phd?host=/opt/phd/run`, holds no password;
   it is kept in the secret store all the same (`PHD_DATABASE_URL`), so that a database elsewhere, with
-  a password, can take its place (`sudo /opt/phd/bin/phdctl secret-set PHD_DATABASE_URL`) without a
-  file changing. The tables are in the schema `phd` of the database `phd`.
+  a password, can take its place without a file changing ([below](#a-database-elsewhere)). The tables
+  are in the schema `phd` of the database `phd`.
 - **A commit reaches the disk:** `wal_sync_method = fsync_writethrough` (a plain fsync on a Mac leaves
   the data in the drive's cache, where a power cut loses it). The settings are in
   `pgdata/phd-engineer.conf`, which a re-run of the setup writes back if it was changed, restarting the
@@ -323,6 +323,26 @@ Re-running setup keeps the database already in use. Moving existing data require
 runs `brew upgrade` itself. When you do, it moves the server within its major (19.0 → 19.1), which
 keeps the same cluster; restart it afterwards with
 `sudo launchctl kickstart -k system/com.phdengineer.postgres`.
+
+### A database elsewhere
+
+The dashboard can use a PostgreSQL on another server instead. Give its address, then restart the app. The
+address comes after the command, so that its password does not stay in the history of the Terminal:
+
+```sh
+sudo /opt/phd/bin/phdctl secret-set PHD_DATABASE_URL    # then paste postgresql://user:password@server:5432/phd?sslmode=require and press Return
+sudo /opt/phd/bin/phdctl restart
+```
+
+**From then on the nightly copy holds the files only. Make backups of that database where it runs.**
+The copy is made by a user that may not see the address, so it knows only the Mac's own database. It is told
+that this one is not in use (`etc/database.env`, written when the app starts), and leaves it out: old data
+under the name of a backup would be restored by mistake one day. Settings → Cloud then calls the line
+**Nightly backup of the files**, and the log of each night says it as well. With the files in a bucket too,
+nothing is on this Mac, and no copy is made.
+
+The data does not move by itself. To take it along, download a backup in Settings → Backup first and
+[load it](#load-a-downloaded-backup) after the restart.
 
 **A cluster keeps its major.** A cluster made by an older kit (PostgreSQL 17) keeps running on
 Homebrew's `postgresql@17`, which the setup installs again if it is missing. A server of another
@@ -530,7 +550,8 @@ environment of the program that needs them.
 ├── current, previous     links to the live and the last release
 ├── runtime/              Node (and cloudflared or Caddy), pinned
 ├── bin/ lib/             the wrappers and phdctl
-├── etc/                  phd.env (settings, no secrets), install.env (the flags of the last run)
+├── etc/                  phd.env (settings, no secrets), install.env (the flags of the last run),
+│                         database.env (does the app use a database elsewhere)
 ├── data/                 _phd 700: phd-store.sqlite and the files folder (unless on a disk)
 ├── pgdata/               _phd 700: the PostgreSQL cluster, with --db postgres (unless on a disk)
 ├── run/                  _phd 700: PostgreSQL's socket; the build's smoke test
@@ -620,7 +641,7 @@ Three layers:
 1. **Nightly copy** at 03:17: an online copy of the SQLite file (never a file copy: the newest
    writes are in the `-wal` file), checked with `PRAGMA integrity_check` — or, with PostgreSQL,
    `pg_dump -Fc` of the schema `phd` (one consistent snapshot while the app runs), read back with
-   `pg_restore -l`, which must list the projects table — plus the files folder and
+   `pg_restore -l`, which must list the projects table (not of [a database elsewhere](#a-database-elsewhere)) — plus the files folder and
    a `SHA256SUMS`. It is built as `<time>.partial` and renamed only when every check passed, so a
    failed night never pushes good copies out. 14 are kept in `/opt/phd/backups`.
 2. **Time Machine** to an external disk keeps `/opt/phd/backups` and `/opt/phd/etc`. The live
@@ -752,6 +773,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | the address stopped answering after a power cut | with the Tailscale app, someone must log in to the Mac (see [Start at boot](#tailscale)) |
 | Settings → Cloud: "Visitor address" warns that every visitor shares one address | with the tunnel: is "Remove visitor IP headers" on at Cloudflare? Behind another proxy: set `PHD_CLIENT_IP_HEADER` to the header it overwrites |
 | Settings → Cloud: "Nightly backup" is old, or none was ever finished | `sudo /opt/phd/bin/phdctl logs backup`, then `backup-now`. On the first day it says that the first one is made in the coming night, and nothing is wrong |
+| Settings → Cloud: "Nightly backup of the files" | the app uses [a database elsewhere](#a-database-elsewhere), and the nightly copy cannot hold it. Make backups of it where it runs |
 | `app.log` says "waiting for the disk" | connect the external disk; the app starts within a minute. If it is connected: is `PhDEngineer/.phd-engineer` still on it? |
 | "is formatted as exfat" | that disk cannot hold the data privately; reformat it as APFS in Disk Utility (this erases it) or choose another |
 | `5: Input/output error` from launchctl | wait a few seconds and repeat; the setup retries this by itself |
@@ -771,8 +793,8 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 
 ## Checked on a Mac
 
-On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **331 checks** with
-simulated service accounts (27 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
+On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **340 checks** with
+simulated service accounts (29 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
 checksums and Git, and substitutes commands that would change this Mac. Both modes require the
 macOS sandbox, Python 3 from the developer tools and a Node executable.
 
@@ -846,7 +868,7 @@ setup into PostgreSQL, with the real background jobs, remains for the target Mac
 | `bin/phd-start.sh` | started by launchd as root: reads the secrets, starts Node as `_phd` on 127.0.0.1 with the body guard. `phd-start.sh restore` loads a backup with the same settings, secrets and user |
 | `bin/phd-tunnel.sh` | the same for cloudflared |
 | `bin/phd-cron.sh` | the scheduled calls into the app, over 127.0.0.1, the secret on curl's stdin |
-| `bin/phd-store-backup.sh` | the nightly copy (SQLite's online copy, or `pg_dump`) |
+| `bin/phd-store-backup.sh` | the nightly copy (SQLite's online copy, or `pg_dump` of the Mac's own PostgreSQL) |
 | `bin/phd-postgres.sh` | started by launchd as `_phd` with `--db postgres`: waits for the database's disk, runs Homebrew's `postgres`, turns launchd's stop into the fast shutdown |
 | `bin/phdctl` | day-to-day commands |
 | `launchd/*.plist.in` | the background jobs |

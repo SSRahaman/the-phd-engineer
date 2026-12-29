@@ -17,7 +17,7 @@ const NAMES = [
   "PHD_MODE", "K_SERVICE", "PHD_DB_BACKEND", "PHD_SQLITE_FILE", "PHD_DATA_DIR", "PHD_DISK_DURABLE", "PHD_DATABASE_URL", "PHD_PG_SCHEMA",
   "PHD_OBJECTS_BACKEND", "PHD_OBJECTS_DIR", "PHD_GCS_BUCKET", "PHD_S3_BUCKET", "PHD_S3_ENDPOINT", "PHD_S3_REGION",
   "AWS_REGION", "AWS_DEFAULT_REGION", "PHD_AUTH", "PHD_SECRET", "PHD_PUBLIC_URL", "PHD_CRON_SECRET", "PHD_SETUP_CODE",
-  "FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST", "PHD_GCP_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "PHD_PLATFORM", "PHD_BACKUP_DIR",
+  "FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST", "PHD_GCP_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "PHD_PLATFORM", "PHD_BACKUP_DIR", "PHD_DATABASE_ELSEWHERE",
 ];
 // This file is about the choice of database itself (test/backend-override.mjs).
 delete process.env.PHD_TEST_DB_BACKEND;
@@ -168,6 +168,13 @@ test("the self-check on postgres: healthy, named by its schema, and the address 
       const checks = byId(await cloudStatus());
       assert.ok(checks["db-durable"], "on the Mac mini the server's flushing is checked");
       assert.match(checks["db-durable"].detail, /wal_sync_method/);
+    });
+    // A database elsewhere has a disk of its own, and the way out would change the Mac (#card1919).
+    const backups = tmp("status-mac-backups");
+    await withEnv({ PHD_MODE: "hosted", PHD_PLATFORM: "macmini", PHD_DB_BACKEND: "postgres", PHD_DATABASE_URL: PG_URL, PHD_PG_SCHEMA: schema, PHD_DISK_DURABLE: "1", PHD_DATA_DIR: tmp("status-elsewhere"), PHD_SECRET: secret, PHD_BACKUP_DIR: backups, PHD_DATABASE_ELSEWHERE: "1" }, async () => {
+      const checks = byId(await cloudStatus());
+      assert.equal(checks["db-durable"], undefined);
+      assert.deepEqual([checks.backup.state, checks.backup.label], ["ok", "Nightly backup of the files"]);
     });
   } finally { await dropSchema(schema); }
 });

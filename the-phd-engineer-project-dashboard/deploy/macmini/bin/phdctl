@@ -46,6 +46,7 @@ case "$cmd" in
     done
     newest="$(find "$bdir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' 2>/dev/null | sort | tail -n 1)"
     printf '  last backup    %s\n' "${newest:+$(basename "$newest")}"
+    [ "$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)" != 1 ] || printf '                 %s\n' "without the database: the app uses another one than this Mac's own"
     df -h "$PHD_HOME" | awk 'NR==2{print "  disk free      " $4 " of " $2}'
     port="$(read_kv "$PHD_HOME/etc/phd.env" PORT)"
     curl -fsS -m 5 "http://127.0.0.1:${port:-4319}/api/health" >/dev/null 2>&1 && echo "  health         ok" || echo "  health         NOT ANSWERING"
@@ -84,7 +85,14 @@ case "$cmd" in
       /bin/bash "$PHD_HOME/bin/phd-store-backup.sh"
     ;;
   secret-init) secrets_ensure_core ;;
-  secret-set) [ -n "${1:-}" ] || die "secret-set NAME  (value on stdin)"; secret_put "$1" --replace; ok "stored $1" ;;
+  secret-set)
+    [ -n "${1:-}" ] || die "secret-set NAME  (value on stdin)"; secret_put "$1" --replace; ok "stored $1"
+    # The one moment at which a person decides it, so it is said here and not only in the log of the night (#card1919).
+    if [ "$1" = PHD_DATABASE_URL ] && ! own_database "$(secret_get "$1")"; then
+      note "The app uses this database after: sudo $PHD_HOME/bin/phdctl restart"
+      warn "From then on the nightly copy holds the files only. Make backups of this database where it runs."
+    fi
+    ;;
   secret-has) [ -n "${1:-}" ] || die "secret-has NAME"; secret_exists "$1" ;;
   secret-delete) [ -n "${1:-}" ] || die "secret-delete NAME"; secret_delete "$1" ;;
   *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;

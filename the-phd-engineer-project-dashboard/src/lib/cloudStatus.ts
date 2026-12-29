@@ -201,8 +201,22 @@ const BACKUP_FIX = "On a Mac mini, read the backup log (sudo /opt/phd/bin/phdctl
  * >>> The setup makes the folder and no copy. Until its first night is over nobody has anything to do, so a new Mac is told so
  * and gets no warning. The same sentence stood there after a month of failed nights (#card1918).
  */
-export async function backupCheck(dir: string, now = Date.now()): Promise<CloudCheck> {
-  const label = "Nightly backup";
+export async function backupCheck(dir: string, now = Date.now(), filesHere = true): Promise<CloudCheck> {
+  // >>> WHY the label says it, and no warning does: whether the other server makes backups cannot be seen from here, so a
+  //     warning would stand for ever, also for somebody who took care of it. "Nightly backup" alone would promise the database (#card1919).
+  const elsewhere = databaseElsewhere();
+  if (elsewhere && !filesHere) {
+    return { id: "backup", label: "Nightly backup", state: "ok", detail: "There is nothing to copy on this Mac: the database and the files are kept elsewhere. Only backups made there hold them." };
+  }
+  const label = elsewhere ? "Nightly backup of the files" : "Nightly backup";
+  const check = await copiesCheck(dir, now, label);
+  return elsewhere ? { ...check, detail: `${check.detail} The database is not in it, because this dashboard uses another one than the Mac's own. Only backups made where that database runs hold it.` } : check;
+}
+
+/** Does the app use another PostgreSQL than the Mac's own? deploy/macmini/bin/phd-start.sh says so: it knows the address and compares it. */
+const databaseElsewhere = (): boolean => process.env.PHD_DATABASE_ELSEWHERE === "1";
+
+async function copiesCheck(dir: string, now: number, label: string): Promise<CloudCheck> {
   let names: string[];
   try {
     names = (await fs.readdir(dir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -330,8 +344,8 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     add(rt.error || !rt.value
       ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `A write was refused: ${rt.error}` : "A document was written but did not read back.", fix: sqlite ? LOCAL_DISK_FIX : postgres ? "The database user needs to own the schema, or at least to write to its tables. " + PG_FIX : "The service account needs the Cloud Datastore User role on this project." }
       : { id: "db-write", label: "Database write", state: "ok", detail: `Wrote and read back a document in ${rt.ms} ms.` });
-    // On the Mac mini the server runs on this Mac: a commit must reach the disk, not its cache.
-    if (postgres && macmini) add(await pgDurableCheck());
+    // On the Mac mini the server runs on this Mac: a commit must reach the disk, not its cache. A database elsewhere has a disk of its own.
+    if (postgres && macmini && !databaseElsewhere()) add(await pgDurableCheck());
   }
 
   /* ── indexes ──────────────────────────────────────────────────────────────────────── */
@@ -435,7 +449,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
     if (opts.req) add(clientIpCheck(opts.req));
   }
   const backupDir = process.env.PHD_BACKUP_DIR?.trim();
-  if (backupDir) add(await backupCheck(backupDir));
+  if (backupDir) add(await backupCheck(backupDir, Date.now(), cfg.objects.backend === "fs"));
   if (authRequired()) {
     // >>> "Could not ask" is never "nobody": while the database was away, the owner of a running workspace read that it has none (#card1918).
     const claimed = await isClaimed().catch(() => null);

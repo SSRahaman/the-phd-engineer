@@ -24,11 +24,14 @@ The owner asked about a warning that meant nothing (#card1917). Readers of that 
 | **Big files** | On Cloud Run, or with an S3 bucket, the app cannot sign an upload address | A Google bucket used from another server: the way through the app is the normal one there |
 | **Public address** | `PHD_PUBLIC_URL` is empty. It fails when it is no whole address, because then nobody who is signed out gets a page. `deploy.sh --url` refuses such an address | |
 | **Visitor address** | A request came through a proxy and still counts as this machine | `phdctl check` asks on the Mac itself |
-| **Nightly backup** | The newest finished copy is older than 36 hours, or none was finished 36 hours after the folder was made | The first night is still to come |
+| **Nightly backup** | The newest finished copy is older than 36 hours, or none was finished 36 hours after the folder was made | The first night is still to come. The database is elsewhere: the line is then called **Nightly backup of the files** (below) |
+| **Database durability** | PostgreSQL on this Mac leaves the last commits in the drive's cache | The database is on another server, which has a disk of its own |
 | **Owner** | Nobody claimed the workspace, or it could not be asked | |
 | **Passwords (Firebase)** | Firebase does not answer with this key. A key that is limited to websites or addresses is a fault of the key, not of the network | |
 
 **How a request through a proxy is told apart.** `x-forwarded-host` alone says nothing: Next adds it, and `x-forwarded-for`, to every request that has none. So a request counts as proxied when it has `cf-ray` or `via`, when it asks for a name that is not this machine, or when the page that sent it (`Referer`) has another name open.
+
+**A database elsewhere.** A Mac's nightly copy can hold only the Mac's own PostgreSQL. When `PHD_DATABASE_URL` names another one, the copy holds the files and nothing else (#card1919). This is said in the name of the line and not as a warning. Whether the other server makes backups cannot be seen from here, so a warning would stand for ever, also for somebody who took care of it. The address may hold a password, so neither the page nor the script of the night reads it for this: `phd-start.sh` compares it at each start and passes on `PHD_DATABASE_ELSEWHERE=1`, to the app as a setting and to the script in `/opt/phd/etc/database.env`.
 
 ## Adding a line
 

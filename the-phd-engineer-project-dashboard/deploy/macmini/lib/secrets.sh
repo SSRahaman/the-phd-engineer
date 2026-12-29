@@ -87,6 +87,13 @@ secret_delete() { # NAME
   esac
 }
 
+# Is the address in PHD_DATABASE_URL the Mac's own PostgreSQL, as setup.sh stores it: the database phd over the socket in
+# $PHD_HOME/run? The nightly copy can hold only that one. (A socket's folder may also be written %2Fopt%2Fphd%2Frun.)
+own_database() { # ADDRESS
+  local a="${1//%2[Ff]//}" db; db="${a%%\?*}"
+  case "$a" in *"$PHD_HOME/run"*) [ "${db##*/}" = phd ] ;; *) return 1 ;; esac
+}
+
 # Generators. Only /dev/urandom and base tools: no Python on a fresh Mac.
 new_key()  { head -c 48 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'; }                     # 64 chars
 # >>> WHY od and not `tr -dc … < /dev/urandom | head`: under `set -o pipefail` the SIGPIPE that stops

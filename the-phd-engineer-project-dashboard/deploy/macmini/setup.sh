@@ -1542,14 +1542,16 @@ summary() {
   say "Done: $CHANGES change(s), $WARNINGS warning(s). Log: $LOG"
   as_root sh -c 'cat "$1" > "$2" && chmod 640 "$2"' _ "$LOG" "$PHD_HOME/logs/setup-$STAMP.log" 2>/dev/null || true
   printf '  App        https://%s  (loopback 127.0.0.1:%s, release %s)\n' "$DOMAIN" "$PORT" "$(current_release)"
-  if [ "$DB" = postgres ]; then printf '  Database   PostgreSQL %s (%s), cluster %s, database phd, schema phd\n' "${PG_MAJOR:-$(ver POSTGRES_MAJOR)}" "${PG_FORMULA:-$(ver POSTGRES_FORMULA)}" "$(pg_dir)"
+  local elsewhere; elsewhere="$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)"   # bin/phd-start.sh writes it
+  if [ "$elsewhere" = 1 ]; then printf '  Database   another PostgreSQL than this Mac'"'"'s own (its address is in the %s store)\n' "$SECRETS"
+  elif [ "$DB" = postgres ]; then printf '  Database   PostgreSQL %s (%s), cluster %s, database phd, schema phd\n' "${PG_MAJOR:-$(ver POSTGRES_MAJOR)}" "${PG_FORMULA:-$(ver POSTGRES_FORMULA)}" "$(pg_dir)"
   else printf '  Database   %s\n' "$(db_dir)/phd-store.sqlite"; fi
   case "$OBJECTS" in
     fs) printf '  Files      %s\n' "$(files_dir)" ;;
     gcs) printf '  Files      Google Cloud Storage bucket %s\n' "$GCS_BUCKET" ;;
     s3) printf '  Files      S3 bucket %s %s\n' "$S3_BUCKET" "$S3_ENDPOINT" ;;
   esac
-  printf '  Backups    %s (nightly, 14 kept)\n' "$(backups_dir)"
+  printf '  Backups    %s (nightly, 14 kept%s)\n' "$(backups_dir)" "$([ "$elsewhere" != 1 ] || printf '; the files only')"
   if [ "$DB_DISK$FILES_DISK$BACKUPS_DISK" != macmacmac ]; then
     left "keep the external disk connected. If it is unplugged the dashboard waits for it instead of starting empty; plug it back in and it starts within a minute"
   fi
@@ -1711,7 +1713,7 @@ final_backup() {
   printf '%s\n' "$out" | sed 's/^/    /'
   # The folder it has just finished (bin/phd-store-backup.sh prints it last): the newest finished backup.
   bk="$(printf '%s\n' "$out" | sed -n 's/^backup ok: //p' | tail -n 1)"
-  [ -n "$bk" ] && as_root test -f "$bk/SHA256SUMS" || die "the store backup did not name a finished folder; nothing was deleted"
+  [ -n "$bk" ] && as_root test -f "$bk/SHA256SUMS" || die "the store backup did not name a finished folder; nothing was deleted (--no-backup purges without a final backup)"
   group="$(id -gn "$BACKUP_OWNER" 2>/dev/null)" || die "no group for $BACKUP_OWNER; nothing was deleted"
   # >>> Made as YOU, so every folder `mkdir -p` makes on the way is yours too (as root, the ones in the
   # middle would be root's). A place you cannot write stops here, before anything is deleted.
