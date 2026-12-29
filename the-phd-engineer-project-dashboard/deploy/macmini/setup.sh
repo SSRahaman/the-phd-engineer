@@ -773,8 +773,7 @@ DISKLIST
 # ── 5. the database ──────────────────────────────────────────────────────────────────────────────────
 PG_BIN=""; PG_CONFIG_CHANGED=""
 brew_bin() { printf '%s/opt/homebrew/bin/brew' "$ROOT"; }   # Homebrew's one place on Apple silicon
-# A command as the service user, from a folder it may read (sudo keeps the caller's, which may be a home).
-as_service() { as_root sudo -n -u "$SERVICE_USER" /bin/sh -c 'cd / && exec "$@"' _ "$@"; }
+as_service() { as_user "$SERVICE_USER" "$@"; }
 step_database() {
   case "$DB" in
     sqlite) say "5. Database: SQLite, files: $OBJECTS"
@@ -841,8 +840,12 @@ PG_MAJOR=""; PG_FORMULA=""
 pg_pick() { # sets PG_MAJOR and PG_FORMULA
   local pgd want d n; pgd="$(pg_dir)"; want="$(ver POSTGRES_MAJOR)"
   if as_root test -f "$pgd/PG_VERSION"; then
-    PG_MAJOR="$(as_root cat "$pgd/PG_VERSION")"
-    case "$PG_MAJOR" in ''|*[!0-9]*) die "$pgd/PG_VERSION does not hold a PostgreSQL major version (it says: $PG_MAJOR)";; esac
+    PG_MAJOR="$(as_service head -n 1 "$pgd/PG_VERSION" 2>/dev/null || true)"
+    if [ -z "$PG_MAJOR" ] && [ -n "$DRY_RUN" ]; then
+      note "[dry-run] $SERVICE_USER cannot read the cluster in $pgd yet, so its version is not known. The setup keeps it on the PostgreSQL it was made with"
+      PG_MAJOR="$want"; PG_FORMULA="postgresql@$want"; return 0
+    fi
+    case "$PG_MAJOR" in ''|*[!0-9]*) die "$pgd/PG_VERSION holds no PostgreSQL version that $SERVICE_USER can read";; esac
     PG_FORMULA="postgresql@$PG_MAJOR"
     if version_gt "$want" "$PG_MAJOR"; then
       note "the cluster in $pgd is PostgreSQL $PG_MAJOR: it keeps running on $PG_FORMULA (never downgraded or moved by a re-run). To move it to PostgreSQL $want, see README \"PostgreSQL\" (pg_upgrade)"
@@ -917,8 +920,8 @@ log_filename = 'postgres-%a.log'
 log_truncate_on_rotation = on
 log_rotation_age = 1d
 CONF
-  if ! as_root grep -qx "include = 'phd-engineer.conf'" "$pgd/postgresql.conf" 2>/dev/null; then
-    act "include phd-engineer.conf from $pgd/postgresql.conf" as_root sh -c 'printf "\n# deploy/macmini/setup.sh\ninclude = '"'"'phd-engineer.conf'"'"'\n" >> "$1"' _ "$pgd/postgresql.conf"
+  if ! as_service grep -qx "include = 'phd-engineer.conf'" "$pgd/postgresql.conf" 2>/dev/null; then
+    act "include phd-engineer.conf from $pgd/postgresql.conf" as_service sh -c 'printf "\n# deploy/macmini/setup.sh\ninclude = '"'"'phd-engineer.conf'"'"'\n" >> "$1"' _ "$pgd/postgresql.conf"
     PG_CONFIG_CHANGED=1
   fi
 }
@@ -936,6 +939,7 @@ pg_ready_and_db() {
 # An install script may leave something running as the build user (a "postinstall" that forks).
 # Nothing should run as _phdbuild between builds, so end whatever is left. (Critic fix.)
 stop_build_user() { as_root pkill -KILL -u "$BUILD_USER" >/dev/null 2>&1 || true; }
+as_build() { as_user "$BUILD_USER" "$@"; }
 current_release() { as_root readlink "$PHD_HOME/current" 2>/dev/null | sed 's#^releases/##' || true; }
 NEW_RELEASE=""
 step_build() {
@@ -956,30 +960,37 @@ step_build() {
   local B="$PHD_HOME/build/$name" NODEBIN="$PHD_HOME/runtime/node/bin"
   # >>> WHY a separate build user: `npm ci` runs third-party install scripts. As _phdbuild they cannot
   # read your home folder, your keychain, the secrets or the data, and cannot write the releases.
-  as_root sudo -n -u "$BUILD_USER" mkdir -p "$B/src" "$B/home"
+  as_build mkdir -p "$B/src" "$B/home"
   # shellcheck disable=SC2086  # an empty APP_REL means the whole tree
-  git -C "$REPO" archive --format=tar HEAD ${APP_REL:+"$APP_REL"} | as_root sudo -n -u "$BUILD_USER" tar -x -C "$B/src" -f - \
+  git -C "$REPO" archive --format=tar HEAD ${APP_REL:+"$APP_REL"} | as_build tar -x -C "$B/src" -f - \
     || die "could not export commit $short"
   note "npm ci + next build as $BUILD_USER with Node $("$NODEBIN/node" --version) (takes a few minutes)"
-  as_root sudo -n -u "$BUILD_USER" env -i PATH="$NODEBIN:/usr/bin:/bin" HOME="$B/home" npm_config_cache="$B/home/.npm" \
+  as_build env -i PATH="$NODEBIN:/usr/bin:/bin" HOME="$B/home" npm_config_cache="$B/home/.npm" \
     PHD_MODE=local NEXT_TELEMETRY_DISABLED=1 /bin/sh -c 'cd "$1" && npm ci --no-audit --no-fund && npm run build' _ "$B/src/$APP_REL" \
     || { stop_build_user; die "the build failed — see the log above; nothing was switched"; }
   stop_build_user
-  local S="$B/src/$APP_REL" R="$PHD_HOME/releases/$name"
+  local S="$B/src/$APP_REL" A="$B/release" R="$PHD_HOME/releases/$name"
   as_root test -f "$S/.next/standalone/server.js" || die "the build has no .next/standalone/server.js (next.config.ts must keep output: \"standalone\")"
-  as_root sh -c '
-    set -e; S="$1"; R="$2"
-    mkdir -p "$R.partial/.next" "$R.partial/server"
-    cp -R "$S/.next/standalone/." "$R.partial/"
-    cp -R "$S/.next/static" "$R.partial/.next/static"
-    [ ! -d "$S/public" ] || cp -R "$S/public" "$R.partial/public"
-    cp "$S/server/bodyGuard.cjs" "$R.partial/server/bodyGuard.cjs"
+  # >>> RULE: the build user puts the release together, with its own rights (see as_user), and root unpacks what comes through
+  #     the pipe. An install script may have left links: root would have copied a file that only root may read into a release
+  #     that is open to all, or written to where a link points. No owner, set-user-ID bit, access list or flag comes along.
+  printf 'commit=%s\nbuilt=%s\nnode=%s\n' "$sha" "$STAMP" "$("$NODEBIN/node" --version)" | as_build /bin/sh -c '
+    set -e; S="$1"; A="$2"
+    mkdir -p "$A/.next" "$A/server"
+    cp -R "$S/.next/standalone/." "$A/"
+    cp -R "$S/.next/static" "$A/.next/static"
+    [ ! -d "$S/public" ] || cp -R "$S/public" "$A/public"
+    cp "$S/server/bodyGuard.cjs" "$A/server/bodyGuard.cjs"
     # What loads a downloaded backup (bin/phd-start.sh restore). It runs from the sources, with the packages of this release.
-    mkdir -p "$R.partial/restore/src" "$R.partial/restore/scripts" "$R.partial/restore/test"
-    cp -R "$S/src/lib" "$R.partial/restore/src/lib"
-    cp "$S/scripts/backup-check.mjs" "$S/scripts/backup-restore.mjs" "$R.partial/restore/scripts/"
-    cp "$S/test/resolve-ts.mjs" "$R.partial/restore/test/"' _ "$S" "$R" || die "could not assemble the release"
-  printf 'commit=%s\nbuilt=%s\nnode=%s\n' "$sha" "$STAMP" "$("$NODEBIN/node" --version)" | as_root sh -c 'cat > "$1/RELEASE"' _ "$R.partial"
+    mkdir -p "$A/restore/src" "$A/restore/scripts" "$A/restore/test"
+    cp -R "$S/src/lib" "$A/restore/src/lib"
+    cp "$S/scripts/backup-check.mjs" "$S/scripts/backup-restore.mjs" "$A/restore/scripts/"
+    cp "$S/test/resolve-ts.mjs" "$A/restore/test/"
+    rm -f "$A/RELEASE"; cat > "$A/RELEASE"' _ "$S" "$A" || die "could not assemble the release"
+  as_root mkdir "$R.partial"
+  as_build tar -c -f - -C "$A" . \
+    | as_root tar -x -f - -C "$R.partial" --no-same-owner --no-same-permissions --no-acls --no-xattrs --no-fflags --no-mac-metadata \
+    || { as_root rm -rf "$R.partial"; die "could not copy the release (is there enough free space?)"; }
   as_root chown -R "root:$ROOT_GROUP" "$R.partial"; as_root chmod -R go-w,a+rX "$R.partial"
   as_root mv "$R.partial" "$R"
   as_root rm -rf "$B"
@@ -1013,7 +1024,7 @@ smoke_test() { # release
     [ "$code" = 200 ] && break; sleep 1
   done
   kill "$SMOKE_PID" 2>/dev/null || true; wait "$SMOKE_PID" 2>/dev/null || true; SMOKE_PID=""
-  as_root rm -rf "$dir"
+  as_service rm -rf "$dir" || warn "could not delete $dir, the folder of the test"
   [ "$code" = 200 ] || { as_root rm -rf "$R"; die "the new release did not answer /api/health on a test port (see $LOG_DIR/smoke-$STAMP.log); it was removed"; }
   ok "smoke test: the new release answered /api/health on 127.0.0.1:$port"
 }
@@ -1743,9 +1754,10 @@ final_backup() {
     if [ "$(id -u)" != 0 ]; then act "create $BACKUP_PARENT (yours, 700)" sh -c 'umask 077; mkdir -p "$1"' _ "$BACKUP_PARENT"
     else act "create $BACKUP_PARENT ($BACKUP_OWNER, 700)" sh -c 'mkdir -p "$1" && chown "$2" "$1" && chmod 700 "$1"' _ "$BACKUP_PARENT" "$BACKUP_OWNER:$group"; fi
   fi
-  # Root reads the copy (the source is the service user's, 700), then hands it to you.
+  # The service user reads the copy (it lies in that user's own folder, 700), root writes it and hands it to you (see as_user).
   as_root mkdir -m 700 "$part" || backup_abort "$part" "could not create $part"
-  as_root cp -R "$bk/." "$part/" || backup_abort "$part" "could not copy $bk"
+  as_service tar -c -f - -C "$bk" . | as_root tar -x -f - -C "$part" --no-same-owner --no-same-permissions --no-acls --no-xattrs --no-fflags --no-mac-metadata \
+    || backup_abort "$part" "could not copy $bk"
   as_root mkdir "$part/etc" || backup_abort "$part" "could not create $part/etc"
   # The two settings files join SHA256SUMS with the sums of the ORIGINALS, so the check below proves the
   # copies too. Never a secret: install.env holds the flags, power-before.txt the pmset values.

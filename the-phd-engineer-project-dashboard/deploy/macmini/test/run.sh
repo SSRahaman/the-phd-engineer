@@ -54,6 +54,8 @@ if [ "$mode" = user ]; then
     chmod 755 "$WORK/user-tools/$tool"
     cp "$WORK/user-tools/$tool" "$WORK/stubs/$tool"
   done
+  # Only for the kit, not for this file: what root opens with them is watched (section 17).
+  for tool in cat cp cmp grep head tail tar sh sed awk mv ln tee touch mkdir chmod; do cp "$WORK/user-tools/id" "$WORK/stubs/$tool"; done
 else
   # Never exempt sudo from the sandbox. Only allow the three non-root fixture accounts.
   cp "$SRC/test/as-user.py" "$WORK/user-tools/sudo"
@@ -93,7 +95,10 @@ case "$1" in
   run) [ "$2" = build ] || exit 1
        mkdir -p .next/standalone .next/static/chunks
        echo "// standalone server" > .next/standalone/server.js; echo "/* css */" > .next/static/chunks/a.css
-       [ ! -f BROKEN ] || cp BROKEN .next/standalone/BROKEN ;;
+       [ ! -f BROKEN ] || cp BROKEN .next/standalone/BROKEN
+       # What a bad install script could leave for root: a link where root writes, and a program that runs as its owner.
+       cp /usr/bin/true .next/standalone/as-owner && chmod 4777 .next/standalone/as-owner
+       ln -s "${HOME%/root*/opt/phd/*}/home/by-root" .next/standalone/RELEASE ;;
 esac
 EOF
 mk "$FX/c" cloudflared <<'EOF'
@@ -277,6 +282,9 @@ grep -q "waiting for the disk" "$SRC/bin/phd-start.sh" && grep -q "exit 75" "$SR
 REL1="$(readlink "$P/current")"
 [ -n "$REL1" ] && [ "$(meta "$P/$REL1")" = "root:$ROOT_GROUP:755" ] && pass "current → $REL1 (root 755)" || fail "current is '$REL1'"
 check "the release has server.js and the body guard" test -f "$P/current/server.js" -a -f "$P/current/server/bodyGuard.cjs"
+[ ! -e "$WORK/home/by-root" ] && [ ! -L "$P/current/RELEASE" ] && grep -q '^commit=' "$P/current/RELEASE" && [ "$(/usr/bin/stat -f %Mp%Lp "$P/current/as-owner")" = 0755 ] \
+  && pass "what an install script left for root does nothing: a link in the place of RELEASE, a set-user-ID program (#card2006)" \
+  || fail "left by the build: $(ls -l "$WORK/home/by-root" "$P/current/RELEASE" "$P/current/as-owner" 2>&1)"
 if [ "$mode" = root ]; then
   check "the service user really runs as nobody" sh -c '[ "$(sudo -n -u nobody id -un)" = nobody ]'
   check "the service user can read its code" sudo -n -u nobody test -r "$P/current/server.js"
@@ -404,6 +412,7 @@ git -C "$REPO" reset -q --hard HEAD~1; git -C "$REPO" push -q -f origin HEAD 2>/
 grep -q "pre-update backup.*$P/backups/20" "$WORK/out-bad.txt" && grep -qE "load the pre-update backup: sudo $P/bin/phdctl restore 20[0-9]{6}T[0-9]{6}Z$" "$WORK/out-bad.txt" && pass "the rollback names the pre-update backup, and the command that loads it" || fail "the rollback does not name the pre-update backup"
 
 echo "== 8b. a failed store backup leaves nothing that looks like a backup (critic addition)"
+# As the service user, as launchd starts it.
 cat > "$WORK/sqlite3-bad" <<'BAD'
 #!/bin/bash
 case "$2" in .backup*) d="${2#.backup \'}"; d="${d%\'}"; cp "$1" "$d" ;; *integrity_check*) echo "*** in database main: page 2 is never used" ;; esac
@@ -412,19 +421,19 @@ chmod 755 "$WORK/sqlite3-bad"
 nb() { find "$P/backups" -mindepth 1 -maxdepth 1 -name '20*' | sort; }
 before="$(nb)"
 if PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/sqlite3-bad" PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$P/backups" PHD_BACKUP_KEEP=1 \
-     PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > "$WORK/out-badbackup.txt" 2>&1; then
+     PATH="$WORK/stubs:$PATH" sudo -n -E -u nobody /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > "$WORK/out-badbackup.txt" 2>&1; then
   fail "a backup that failed integrity_check exited 0"
 else pass "a backup that failed integrity_check exits non-zero"; fi
 [ "$(nb)" = "$before" ] && pass "it left no folder (no dated one, no .partial) and rotated nothing out" || { fail "backups changed: $(nb | tr '\n' ' ')"; }
 echo "a file on the disk" > "$T7/objects/hello.txt"
 PHD_MACMINI_TEST=1 PHD_SQLITE3=/usr/bin/sqlite3 PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$P/backups" PHD_OBJECTS_DIR="$T7/objects" \
-  PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > "$WORK/out-goodbackup.txt" 2>&1 && [ -z "$(find "$P/backups" -name '*.partial')" ] \
+  PATH="$WORK/stubs:$PATH" sudo -n -E -u nobody /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > "$WORK/out-goodbackup.txt" 2>&1 && [ -z "$(find "$P/backups" -name '*.partial')" ] \
   && (cd "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")" && /usr/bin/shasum -a 256 -c --quiet SHA256SUMS) \
   && pass "a good backup is renamed into place with a valid SHA256SUMS" || fail "good backup: $(cat "$WORK/out-goodbackup.txt")"
 tar -tzf "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")/objects.tar.gz" | grep -q "objects/hello.txt" \
   && pass "the nightly copy holds the files from the external disk" || fail "objects.tar.gz lacks the disk's files"
 PHD_MACMINI_TEST=1 PHD_SQLITE3=/usr/bin/sqlite3 PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$R/Volumes/GONE/PhDEngineer/backups" \
-  PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > /dev/null 2>&1 \
+  PATH="$WORK/stubs:$PATH" sudo -n -E -u nobody /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > /dev/null 2>&1 \
   && fail "a backup onto a missing disk exited 0" || { [ ! -e "$R/Volumes/GONE" ] && pass "a backup onto a missing disk stops and creates nothing" || fail "a backup made a folder where the disk should be"; }
 
 # The disk with the files is not connected (#card1919): no copy without them, and none that is called finished.
@@ -817,10 +826,22 @@ PHD_MACMINI_ROOT="$RP" run_setup pg2 --yes --no-pull
 [ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-pg2.txt" && pass "re-run on PostgreSQL: 0 changes" || { fail "postgres re-run (exit $RC)"; grep -E "✓|would|Done" "$WORK/out-pg2.txt" | head; }
 grep -Eq '^(initdb|createdb|brew install)' "$ST/calls.log" && fail "the re-run initialised or installed again" || pass "the re-run neither installs nor initialises again"
 
+# The app's account may write in this folder. A link where the setup has its draft would give it any folder of the Mac.
+mkdir "$WORK/home/system"; ln -s "$WORK/home/system" "$CONF.phd-new"
 sed -i '' 's/^wal_sync_method = .*/wal_sync_method = fsync/' "$CONF"; : > "$ST/kickstarts"
 PHD_MACMINI_ROOT="$RP" run_setup pg3 --yes --no-pull
+[ -z "$(ls "$WORK/home/system")" ] && ! /usr/bin/xattr -p phd.test.owner "$WORK/home/system" > /dev/null 2>&1 && [ "$(stat -f %Su "$WORK/home/system")" != nobody ] \
+  && pass "a link in the cluster's folder leads root nowhere (#card2006)" || fail "root followed a link out of pgdata: $(ls -la "$WORK/home/system")"
+rm -f "$CONF.phd-new"
 [ "$RC" = 0 ] && grep -qx "wal_sync_method = fsync_writethrough" "$CONF" && grep -q "kick com.phdengineer.postgres" "$ST/kickstarts" \
   && pass "a changed server setting is put back and the server restarted" || fail "drift (exit $RC): $(grep wal_sync "$CONF")"
+
+read_log() { # name → what `phdctl logs NAME` shows in its first moment (it goes on until it is stopped)
+  PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" logs "$1" > "$WORK/out-log.txt" 2>&1 & local pid=$!; sleep 1; kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true; cat "$WORK/out-log.txt"
+}
+echo "a line of the server" > "$PP/logs/postgres/postgres-Tue.log"; echo "a line of the tunnel" > "$PP/logs/tunnel/cloudflared.log"
+[ "$(read_log postgres)" = "a line of the server" ] && [ "$(read_log tunnel)" = "a line of the tunnel" ] && rm -f "$PP/logs/tunnel/cloudflared.log" && read_log tunnel | grep -q "there is no such log here yet" \
+  && pass "phdctl logs shows the logs of PostgreSQL and of the tunnel, and says when there is none" || fail "phdctl logs: $(cat "$WORK/out-log.txt")"
 
 PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" stop all > "$WORK/out-pgstop.txt" 2>&1; RC=$?; : > "$ST/calls.log"
 [ "$RC" = 0 ] && [ ! -f "$ST/launchd/com.phdengineer.postgres" ] && [ ! -f "$ST/launchd/com.phdengineer.app" ] && PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" start > "$WORK/out-pgstart.txt" 2>&1 \
@@ -1272,6 +1293,11 @@ unset PHD_TEST_PRIVATE
 [ "$RC" = 0 ] && [ "$(holds)" = "1|later" ] && [ "$(rows)" = "2 1 2" ] && clean && pass "the final backup of a removal is loaded into a new install, from a folder that only you may open" || { fail "final backup (exit $RC)"; cat "$WORK/out-rcfinal.txt"; }
 [ "$(/usr/bin/stat -f %Lp "$DBF")" = 600 ] && [ -z "$(find "$PR/data" \( -user root -o -type f -perm +077 \) 2>/dev/null)" ] && pass "and it is the service user's alone" || fail "owner of the restored data: $(ls -lR "$PR/data" | head -20)"
 no_secret_in "$WORK"/out-rc*.txt "$ST/calls.log" && pass "no secret in anything it said" || fail "a secret got out in phdctl restore"
+
+echo "== 17. in all of the above, root opened, made and changed nothing in a folder of another account (#card2006)"
+if [ "$mode" = user ]; then
+  [ ! -s "$ST/root-in-folders.log" ] && pass "each account opened what is its own" || { fail "root in the folder of another account (as_user in lib/common.sh)"; sort "$ST/root-in-folders.log" | uniq -c | head -20; }
+else echo "  skip: noted in the run with --user"; fi
 
 echo
 echo "macmini harness: $PASS passed, $FAIL failed  ($mode mode)"

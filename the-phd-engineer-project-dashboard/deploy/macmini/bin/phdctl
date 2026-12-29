@@ -225,16 +225,18 @@ case "$cmd" in
     ok "the dashboard is stopped. To start it: sudo $PHD_HOME/bin/phdctl start" ;;
   start) no_restore_runs; start_jobs; ok "the dashboard is started" ;;
   logs)
+    as=""; f=""   # a log in a folder of another account is read by that account (as_user in lib/common.sh)
     case "${1:-app}" in
       app) f="$PHD_HOME/logs/app.log" ;; cron) f="$PHD_HOME/logs/cron.log" ;; backup) f="$PHD_HOME/logs/store-backup.log" ;;
-      tunnel) f="$(find "$PHD_HOME/logs/tunnel" -name '*.log' -maxdepth 1 | sort | tail -n 1)" ;;
+      tunnel) as="$PROXY_USER"; f="$(find "$PHD_HOME/logs/tunnel" -maxdepth 1 -name '*.log' 2>/dev/null | sort | tail -n 1 || true)" ;;
       # The server's own log (its logging collector writes one file a weekday); before that, its job's.
       postgres) f="$(ls -t "$PHD_HOME/logs/postgres"/postgres-*.log 2>/dev/null | head -n 1 || true)"
-                [ -n "$f" ] || f="$PHD_HOME/logs/postgres.launchd.log" ;;
+                if [ -n "$f" ]; then as="$SERVICE_USER"; else f="$PHD_HOME/logs/postgres.launchd.log"; fi ;;
       setup) f="$(find "$PHD_HOME/logs" -name 'setup-*.log' -maxdepth 1 | sort | tail -n 1)" ;;
       *) die "logs app|tunnel|cron|backup|postgres|setup" ;;
     esac
-    exec tail -n 200 -F "$f"
+    [ -n "$f" ] || die "there is no such log here yet"
+    exec ${as:+sudo -n -u "$as" --} tail -n 200 -F "$f"
     ;;
   backup-now) store_script backup ;;
   restore) restore "$@" ;;

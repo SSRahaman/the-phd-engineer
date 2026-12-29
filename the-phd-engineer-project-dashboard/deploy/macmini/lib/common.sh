@@ -53,21 +53,38 @@ act() { # description, command…
 # helpers in bin/ already run as root. In the test harness `sudo` is a stub.
 as_root() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo -n "$@"; fi; }
 
+# A command as one of the kit's accounts, from a folder that it may enter (sudo keeps the caller's, which may be a home).
+# >>> RULE: what lies in a folder of such an account is opened, copied and written by that account, never by root. The account
+#     can put a link in the place of any file there. Root would follow it to a file that only root may read or write, and a
+#     chown through it gives the folder at its end away (#card2006). Root may ask about such a file (test, stat, ls) and delete it (rm).
+as_user() { # account, command…
+  local u="$1"; shift
+  # shellcheck disable=SC2016  # $@ belongs to the inner shell
+  as_root sudo -n -u "$u" /bin/sh -c 'cd / && exec "$@"' _ "$@"
+}
+
 # ── files ────────────────────────────────────────────────────────────────────────────────────────────
 # Write stdin to $1 only if the content differs; owner, group, mode applied. Atomic (temp + mv).
 # Returns 0 when written, 1 when already identical (so callers know whether to reload a service).
+# A file of another account lies in a folder of that account, which writes it itself (see as_user).
 install_content() { # path owner group mode  < content
-  local dest="$1" owner="$2" group="$3" mode="$4" tmp
+  local dest="$1" owner="$2" group="$3" mode="$4" tmp as=as_root
+  [ "$owner" = root ] || as="as_user $owner"
   tmp="$(mktemp "${TMPDIR:-/tmp}/phd-content.XXXXXX")"
   cat > "$tmp"
-  if as_root test -f "$dest" && as_root cmp -s "$tmp" "$dest"; then rm -f "$tmp"; return 1; fi
+  if as_root test -f "$dest" && $as cmp -s - "$dest" < "$tmp"; then rm -f "$tmp"; return 1; fi
   if [ -n "$DRY_RUN" ]; then
     printf '  %s[dry-run]%s would write %s (%s:%s %s)\n' "$YLW" "$Z" "$dest" "$owner" "$group" "$mode"
     rm -f "$tmp"; return 0
   fi
-  as_root mkdir -p "$(dirname "$dest")"
-  as_root install -m "$mode" "$tmp" "$dest.phd-new" && as_root chown "$owner:$group" "$dest.phd-new" && as_root mv -f "$dest.phd-new" "$dest" \
-    || { rm -f "$tmp"; die "could not write $dest"; }
+  if [ "$owner" = root ]; then
+    as_root mkdir -p "$(dirname "$dest")"
+    as_root install -m "$mode" "$tmp" "$dest.phd-new" && as_root chown "$owner:$group" "$dest.phd-new" && as_root mv -f "$dest.phd-new" "$dest"
+  else
+    # The draft has a name that nobody can know before, and mktemp follows no link.
+    # shellcheck disable=SC2016  # the variables belong to the inner shell
+    $as /bin/sh -c 'umask 077; d="$(mktemp "$1.XXXXXX")" && cat > "$d" && chmod "$2" "$d" && chown "$3" "$d" && mv -f "$d" "$1"' _ "$dest" "$mode" "$owner:$group" < "$tmp"
+  fi || { rm -f "$tmp"; die "could not write $dest"; }
   rm -f "$tmp"
   CHANGES=$((CHANGES + 1)); ok "wrote $dest"
   return 0

@@ -63,6 +63,6 @@ case "$code" in
   200) printf '%s %s ok\n' "$stamp" "$job" ;;
   404) [ "$job" = backup ] && { printf '%s backup: this release has no /api/cron/backup yet — nothing to do\n' "$stamp"; exit 0; }
        printf '%s %s: 404\n' "$stamp" "$job"; exit 1 ;;
-  *)   printf '%s %s failed: HTTP %s\n' "$stamp" "$job" "${code:-none}"; head -c 2000 "$out"; echo; exit 1 ;;
+  *)   printf '%s %s failed: HTTP %s\n' "$stamp" "$job" "${code:-none}"; as_user "$SERVICE_USER" head -c 2000 "$out"; echo; exit 1 ;;
 esac
 exit 0

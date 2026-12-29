@@ -3,6 +3,15 @@
 # Only the disposable copy has these commands on PATH. Never grant or request privileges here.
 set -eu
 [ "$EUID" != 0 ] || exit 2
+# The kit finds these (in stubs/) before the tools with which it opens files. Each time that root opens, makes or changes something that
+# lies in a folder of another account is noted, and run.sh wants no note at its end: the account could have put a link there
+# (as_user in lib/common.sh). Asking (test, stat, ls) and deleting (rm) are allowed.
+OWN='/(opt/phd|PhDEngineer)/(data|backups|objects|pgdata|run|build|proxy|logs/(postgres|tunnel|caddy))/.'
+if [ "${PHD_AS:-root}" = root ]; then
+  case "$0" in */stubs/id|*/stubs/sudo|*/stubs/stat) ;; */stubs/*)
+    for a in "$@"; do [[ ! $a =~ $OWN ]] || { line="${0##*/} $*"; printf '%s\n' "${line//$'\n'/ }" >> "${0%/*}/../state/root-in-folders.log"; }; done ;;
+  esac
+fi
 case "${0##*/}" in
   id)
     case "$*" in
@@ -38,4 +47,5 @@ case "${0##*/}" in
       exec /usr/bin/install "$1" "$2" "$7" "$8"
     fi
     exec /usr/bin/install "$@" ;;
+  *) for d in /bin /usr/bin; do [ ! -x "$d/${0##*/}" ] || exec "$d/${0##*/}" "$@"; done; exit 127 ;;
 esac
