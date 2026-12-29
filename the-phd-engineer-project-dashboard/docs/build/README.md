@@ -3,7 +3,35 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
-## 29 Dec 2026 — after the sixth release: **Settings → Cloud** warned about folders when nothing was wrong (live since 10:31)
+## 29 Dec 2026 — after the sixth release: each line of **Settings → Cloud** is right on every server, and the deploy script can be run again (live since 22:29)
+
+**Live:** commit `df7d8d44`, revision `phd-engineer-00070-zof`, agent 0.3.9 as before. To go back: `phd-engineer-00068-waz`, and reload open tabs. No data changed its form: the report of the clean-up (`settings/housekeeping`) says more about each part, and `settings/housekeeping-scheduled` is new. The release before ignores both.
+
+The owner's question about the folders (#card1917, below) led to the other lines of the page, and those to the script that the page sends people to. **The deploy script of the release before must not be used:** it put back what somebody had set on the running service.
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card1918 | A line warns only when a person has something to do, and names a way out that fits the server: Cloud Run, a Mac, a rented server. The type of a line refuses a warning without a way out. `phdctl check` on a Mac shows the line that fails. A mistyped `PHD_IDENTITY`, which stops every sign-in, is one failing line. No line names a folder of the server | `Cloud check.md`, `test/cloudLines.test.ts` |
+| #card1919 | A Mac whose dashboard uses a PostgreSQL elsewhere is told that its nightly copy holds the files only. An update, a removal, the summary and `phdctl` say so too, and the unused database of the Mac is not copied any more. The first update from an older kit knows it as well | `deploy/macmini/README.md` ("A database elsewhere"), `Cloud check.md` |
+| #card1920 | **File privacy** says that it could not check when an S3 storage was busy, broke off or was silent. It had said Working. A storage or a database that takes a question and never answers is named after 15 seconds. Before, the page had no line at all | `Cloud check.md`, `timed` and `fromDatabase` in `src/lib/cloudStatus.ts`, `publicAccess` in `src/lib/store/s3Objects.ts` |
+| #card1921 | **Daily clean-up** says when it last ran, and warns after two nights without it, or when one part of it has not worked for that long. **Settings → Files** names the part that did not finish. A deploy sets the clean-up up and never starts it. It gives the job two nights once, so a release on every day does not hide a job that never gets through | `Cloud check.md`, `cleanupCheck`, `test/secDataHousekeeping.test.ts` |
+| #card1998 | `./deploy/deploy.sh` run again keeps the region, the database, the prefix, the address, the processors, the memory and the number of requests of the running service. It moves to another database only with `--data-copied`, because the files do not move along. Before, a run without options moved a dashboard to the empty `(default)` database, and the clean-up of the next night found every picture unused | `deploy/README.md` ("Moving to another database"), `guard_data` in `deploy/deploy.sh`, `test/secDeployAgain.test.ts` |
+| #card1999 | A second dashboard in one Google project gets a database, a bucket and an encryption secret of its own. They had shared the bucket, and each deleted the pictures and skill files of the other in the night. Another region of the same project counts too | `deploy/README.md`, `guard_others` in `deploy/deploy.sh`, `test/secDeploySecond.test.ts` |
+| #card2000 | A question in **Activity** keeps the id of its conversation (the page does not show it, Claude reads it), and the right setup code is never refused. Two files had used one name in memory for two different things | `test/memoryNames.test.ts` |
+
+**Rules that hold from now on**
+
+- A database and its files belong together: two dashboards share both or neither.
+- What is left out of a call of `deploy.sh` is taken from the running service. A service that cannot be read stops the run and is never taken for a new one. `status` writes nothing.
+- A deploy never starts the clean-up, because it can point at the wrong database, and what the clean-up finds unused there is gone for good. The clean-up deletes no picture in a workspace without a project.
+- A name on `globalThis` belongs to one file.
+- "Could not ask" is never an answer: not "private", not "nobody", not "nothing there".
+
+**Checked before the release:** The whole suite at that commit: 2,904 pass, 0 fail in memory; the same on SQLite, and 3,029 on PostgreSQL 19, at the last commit that changed the program (one test took the order of two calls for granted and is mended). Types clean, lint 0 errors, production build right. The kit's own test: 355 checks, none failed. The page in Chrome as a Mac and as a rented server, and against a real S3-compatible server on this computer that was closed, opened, switched off and frozen. The script in reading mode against the real project: it keeps every setting and refuses both half-shared pairs. The candidate beside the live version on the real data, then the live site: every line of **Settings → Cloud** says Working, 13 pages answer, open pages notice the release, the download of `phd` is byte for byte the packed one, and the log has no error.
+
+**Known and not fixed.** A rule of an S3 storage that opens only one folder of the bucket is not seen by **File privacy**, and the line says so. Whether a database on another server is backed up cannot be seen from a Mac. Five older faults of the Mac kit (#card2003 to #card2007): three of them can cost data when somebody follows the guide's steps for a restore, for a new PostgreSQL or for an external disk. Four are repaired on the branch `mac-kit-guide` and come with the next release. An independent review of this very release found 45 more faults, each run by a second reader (#card2010 to #card2013). They need rare states: a setting that is there and empty, a version that never started, a mistyped name after `--data-copied`, a storage that is silent. One of them did touch the live service: after a release the traffic was fixed to one revision by name, so a later run of the script would have ended with "Done" while people stayed on the old version. The traffic goes to the newest revision again (`gcloud run services update-traffic phd-engineer --to-latest`), and each release ends with that from now on. The others are being repaired for the next release. Not tried: S3 at Amazon or Utho (a real S3-compatible server on this computer was), really making a second dashboard in a Google project and the steps for another database there (both would cost money), a Mac with a PostgreSQL on another computer.
+
+## 29 Dec 2026 — after the sixth release: **Settings → Cloud** warned about folders when nothing was wrong (live from 10:31 to 22:29)
 
 **Live:** commit `8cc8ab78`, revision `phd-engineer-00068-waz`, agent 0.3.9 as before. To go back: `phd-engineer-00066-lep`, and reload open tabs. No data changed its form.
 
@@ -21,7 +49,7 @@ The owner saw **Needs attention: 2 of 13 folders have not been created yet** and
 
 **Checked before the release:** the new test shows the owner's exact sentence with the code of before. The whole suite: 2,826 in memory, 2,826 on SQLite, 2,952 on PostgreSQL 19 (one old test read a list a moment before it was written, and waits now). The finished page in Chrome on stand-ins for both kinds of storage, wide and as narrow as a phone: 14 of 14 each. The candidate and the live site on the real bucket: "All 12 folders are in place.", every other line fine, and no marker was written. All pictures stay as they are.
 
-**Found on the way, not yet mended:** other lines of the page warn without a reason or name the wrong way out on a Mac and on a rented server (#card1918 to #card1921).
+**Found on the way:** other lines of the page warned without a reason or named the wrong way out on a Mac and on a rented server (#card1918 to #card1921, mended above).
 
 ## 29 Dec 2026 — the open cards, sixth release: what is sent is stored whole or refused, agent 0.3.9 (live from 05:18 to 10:31)
 
