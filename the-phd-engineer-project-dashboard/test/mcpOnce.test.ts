@@ -143,10 +143,12 @@ for (const backend of BACKENDS) {
   test(`${backend}: a repeat waits for the first call, and says so when that takes too long`, async (t) => {
     const { project, store, cards, claude } = await dashboard(backend), args = { projectId: project.id, title: "Slow" };
     const time = clock(t), createCard = store.createCard.bind(store);
-    let go = () => {};
-    const gate = new Promise<void>((r) => { go = r; });
-    store.createCard = async (input) => { await gate; return createCard(input); };
+    let go = () => {}, begin = () => {};
+    const gate = new Promise<void>((r) => { go = r; }), begun = new Promise<void>((r) => { begin = r; });
+    store.createCard = async (input) => { begin(); await gate; return createCard(input); };
     const first = claude("phd_add_card", args);
+    // On a busy computer the second call can overtake the first. Then it is the one that is carried out, and it would be waited for here.
+    await time.until(begun);
     const early = await time.until(claude("phd_add_card", args));
     assert.equal(early.value.failed, true);
     assert.ok(early.ms >= WAIT_MS && early.ms < WAIT_MS + 4000, `it waited ${early.ms} ms`);
