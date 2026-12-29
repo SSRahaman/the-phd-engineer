@@ -89,7 +89,7 @@ test("a private S3 bucket says so; one its panel opened to the public FAILS the 
 
   const priv = await ask();
   assert.equal(priv.privacy.state, "ok", priv.privacy.detail);
-  assert.match(priv.privacy.detail, new RegExp(`^Without the access key nobody can read, list or store files in the bucket ${BUCKET} `));
+  assert.equal(priv.privacy.detail, `Without the access key nobody can list the bucket ${BUCKET}, or read or store a file at its top level (asked with no key, as a stranger would). A rule of the storage that opens only one folder is not seen here.`);
   assert.equal(priv.s.ok, true);
   assert.deepEqual(probes(), []);
 
@@ -140,7 +140,7 @@ test("a stranger's write that cannot be cleaned up is still reported: a failed d
 
 /*
   >>> WHY (#card1920): only a dropped connection counted as "could not tell". A public bucket that answered 503 or 429 at that
-  moment read as "nobody can read, list or store files", and a deploy with it went on.
+  moment read as "nobody can read, list or store files", and a deploy with it went on. So did one whose answer broke off.
 */
 test("a busy or broken storage is never called private; one short outage settles itself; and what was found open is said all the same", async () => {
   const closed = { read: false, list: false, write: false };
@@ -159,6 +159,14 @@ test("a busy or broken storage is never called private; one short outage settles
         assert.match(line.detail, new RegExp(`^Could not check whether the bucket ${BUCKET} is private: .*HTTP ${status}, ${code}`));
         assert.match(line.fix ?? "", /in the storage provider's panel/);
       }
+      fake.beforeStranger = () => "cut";
+      const half = await ask();
+      assert.equal(half.state, "warn", half.detail); assert.match(half.detail, / is private: S3 storage \([^)]*\) could not ask without a key what the bucket allows: [^.]+\.$/);
+    }
+    // One full stop at the end, whether the service gave a reason, a reason with its own, or none.
+    for (const message of ["Please reduce your request rate.", "Please reduce your request rate", undefined]) {
+      fake.beforeStranger = () => ({ status: 429, code: "SlowDown", message });
+      assert.match((await ask()).detail, message ? /\(HTTP 429, SlowDown\): Please reduce your request rate\.$/ : /[^.]\.$/);
     }
     // The listing fails, and reading was possible: the finding stands.
     Object.assign(fake.open, closed, { read: true });
@@ -181,6 +189,36 @@ test("a busy or broken storage is never called private; one short outage settles
     assert.equal((await cloudStatus()).checks.find((c) => c.id === "privacy")!.state, "ok");
     assert.ok(left < 0, "it was asked again");
   } finally { fake.beforeStranger = null; Object.assign(fake.open, closed); }
+});
+
+/*
+  >>> WHY: the page waits 30 seconds for all of its lines. Three questions with three tries of ten seconds each took 92, and it
+  showed none. The limit here is short; that one limit covers all three is what counts.
+*/
+test("a storage that never answers a stranger holds the page up once, not once for each question and each try", async () => {
+  const { S3ObjectStore } = await import("../src/lib/store/s3Objects");
+  const bucket = new S3ObjectStore({ bucket: BUCKET, region: fake.region, endpoint: fake.endpoint, credentials: async () => key, strangerMs: 400 });
+  try {
+    for (const how of ["silent", "stuck"] as const) {
+      fake.beforeStranger = () => how;
+      const from = performance.now(), line = (await privacyCheck(bucket, BUCKET))!;
+      assert.ok(performance.now() - from < 1500, `${how}: ${Math.round(performance.now() - from)} ms`);
+      assert.equal(line.state, "warn", how); assert.match(line.detail, /what the bucket allows: no answer in time\.$/);
+    }
+  } finally { fake.beforeStranger = null; }
+  // The limit that production uses leaves the page time for its other lines.
+  assert.equal((new S3ObjectStore({ bucket: BUCKET, region: fake.region, endpoint: fake.endpoint }) as unknown as { strangerMs: number }).strangerMs, 15_000);
+});
+
+test("a stranger's file that the key may not look at is found in the listing, said, and taken away", async () => {
+  const probes = () => [...fake.objects(BUCKET).keys()].filter((k) => k.startsWith(".selfcheck"));
+  fake.open.write = true;
+  fake.before = (req) => (req.method === "HEAD" && req.key.endsWith(".anonymous") ? { status: 403, code: "AccessDenied" } : undefined);
+  try {
+    const privacy = (await cloudStatus()).checks.find((c) => c.id === "privacy")!;
+    assert.equal(privacy.state, "fail", privacy.detail); assert.match(privacy.detail, /anyone can store files\. /);
+    assert.deepEqual(probes(), []);
+  } finally { fake.before = null; fake.open.write = false; for (const k of probes()) fake.objects(BUCKET).delete(k); }
 });
 
 test("when the bucket cannot be asked the line says so, and it is never shown as private; where nobody asks, there is no line", async () => {

@@ -75,8 +75,11 @@ export interface FakeS3 {
    * done — a gateway that shows its own page (a login, a notice) to anyone. Not access to a file.
    */
   anonymousPage: string | null;
-  /** Asked for every request with no signature, before it is judged. What it returns is the answer: a service that is busy or broken. */
-  beforeStranger: ((req: { method: string; key: string }) => { status: number; code: string } | void) | null;
+  /**
+   * Asked for every request with no signature, before it is judged. What it returns is the answer: a service that is busy or
+   * broken. "silent": none ever comes. "cut": a 200 that breaks off. "stuck": a 200 whose body never comes.
+   */
+  beforeStranger: ((req: { method: string; key: string }) => { status: number; code: string; message?: string } | "silent" | "cut" | "stuck" | void) | null;
   close(): Promise<void>;
 }
 
@@ -161,7 +164,13 @@ export async function startFakeS3(o: FakeS3Options): Promise<FakeS3> {
       if (!m) {
         // No signature: a stranger. Answered only for what the bucket was opened to (state.open).
         const busy = state.beforeStranger?.({ method, key });
-        if (busy) return error(busy.status, busy.code);
+        if (busy === "silent") return;
+        if (busy === "cut" || busy === "stuck") {
+          res.writeHead(200, { "content-length": 100 }); res.write("half of ");
+          if (busy === "cut") setImmediate(() => req.socket.destroy());
+          return;
+        }
+        if (busy) return error(busy.status, busy.code, busy.message);
         if (state.anonymousPage !== null) return answer(200, { "content-type": "text/html" }, state.anonymousPage);
         const wants = method === "GET" && key ? "read" : method === "GET" && query.has("list-type") ? "list" : method === "PUT" && key ? "write" : null;
         if (!wants || !state.open[wants]) return error(403, "AccessDenied", "Anonymous access is forbidden");

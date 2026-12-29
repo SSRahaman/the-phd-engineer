@@ -185,6 +185,8 @@ export interface S3ObjectStoreOptions extends S3Place {
   pollMs?: number;
   /** Requests tried again after an outage answer or a dropped connection (0 = never). */
   retries?: number;
+  /** How long the questions of `publicAccess` may take, all of them together. */
+  strangerMs?: number;
 }
 
 interface Head { size: number; modified: number; contentType: string | null }
@@ -218,6 +220,7 @@ export class S3ObjectStore implements ObjectStore {
   private readonly markerStaleMs: number;
   private readonly pollMs: number;
   private readonly retries: number;
+  private readonly strangerMs: number;
   private bucketSeenAt = 0;
   private readonly turns = new Turns();
   /** The service refuses a write with a condition. Not every one knows them. */
@@ -236,6 +239,7 @@ export class S3ObjectStore implements ObjectStore {
     this.markerStaleMs = opts.markerStaleMs ?? 120_000;
     this.pollMs = opts.pollMs ?? 250;
     this.retries = opts.retries ?? 2;
+    this.strangerMs = opts.strangerMs ?? 15_000;
     if (this.partBytes < this.minPartBytes) throw new Error("an upload part cannot be smaller than the smallest part the service accepts");
   }
 
@@ -283,7 +287,7 @@ export class S3ObjectStore implements ObjectStore {
       return new Error(`${where} could not ${action}: bucket ${b} was not found there (check PHD_S3_BUCKET, PHD_S3_REGION and PHD_S3_ENDPOINT).`);
     }
     const detail = (message ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
-    return new Error(`${where} could not ${action} (HTTP ${status}${code ? `, ${code}` : ""})${detail ? `: ${detail}` : ""}`);
+    return new Error(`${where} could not ${action} (HTTP ${status}${code ? `, ${code}` : ""})${detail ? `: ${detail.replace(/\.$/, "")}` : ""}.`);
   }
 
   /** The error for an answer that is not what the caller hoped for. Reads the body, so call it at most once per answer. */
@@ -1027,24 +1031,32 @@ export class S3ObjectStore implements ObjectStore {
     gateways answer 200 with a page of their own to anything. So a read counts only when the
     bytes that came back are the object's own; a listing only when it is one; a write only when
     the object is then really there. A refusal, a redirect or an error page is not access.
-    >>> RULE: "could not tell" must never read as "private". A dropped connection, an outage (5xx) and
-    "too many requests" (429) say nothing about who may read, so when nothing was found open and one of
-    the three questions got no real answer, this throws. A public bucket that was busy at that moment read
-    as private, and a deploy went on (#card1920). What WAS found open is reported all the same.
+    >>> RULE: "could not tell" must never read as "private". A dropped connection, an outage (5xx),
+    "too many requests" (429) and a 200 that breaks off say nothing about who may read, so when nothing
+    was found open and one of the three questions got no real answer, this throws. A public bucket that
+    was busy at that moment read as private, and a deploy went on (#card1920). What WAS found open is
+    reported all the same.
+    >>> WHY one time limit for the three together: each of them is tried three times. A storage that
+    drops what comes without a key held this up for 92 seconds, and Settings → Cloud waits 30 for all
+    of its lines, so it showed none.
     >>> RESTRICTION: the write is one byte under the caller's own probe name, and it is deleted
     with the key the moment it got through — a stranger's write that worked must not stay. A
-    delete that fails does not hide the finding: one stray byte is the lesser harm.
+    delete that fails does not hide the finding: one stray byte is the lesser harm. A look at it
+    that is refused does not hide it either: what a stranger stores may belong to nobody the key
+    knows (an Amazon bucket with access lists), and then the listing still names it.
   */
   async publicAccess(key: string): Promise<PublicAccess> {
     const action = "ask without a key what the bucket allows";
     const unanswered: unknown[] = [];
     const answered = async <T>(ask: Promise<T>): Promise<T | null> => ask.catch((e: unknown) => { unanswered.push(e); return null; });
-    const stranger = (ask: Ask) => answered((async () => {
-      const res = await this.send(action, { ...ask, anonymous: true, timeoutMs: 10_000 });
-      if (res.status === 429 || res.status >= 500) throw await this.fail(action, res);
-      return { status: res.status, text: (await res.text().catch(() => "")).slice(0, 2048) };
-    })());
     const mine = (await this.get(key))?.toString("utf8") ?? null;
+    const signal = AbortSignal.timeout(this.strangerMs);
+    const stranger = (ask: Ask) => answered((async () => {
+      const res = await this.send(action, { ...ask, anonymous: true, signal });
+      if (res.status === 429 || res.status >= 500) throw await this.fail(action, res);
+      const text = await res.text().catch((e: unknown) => { if (res.status === 200) throw this.unreachable(action, e); return ""; });
+      return { status: res.status, text: text.slice(0, 2048) };
+    })());
     const got = await stranger({ method: "GET", name: this.name(key) });
     const read = got?.status === 200 && mine !== null && got.text === mine.slice(0, 2048);
     const listing = await stranger({ method: "GET", query: [["list-type", "2"], ["max-keys", "1"]] });
@@ -1052,7 +1064,8 @@ export class S3ObjectStore implements ObjectStore {
     const probe = `${key}.anonymous`;
     const put = await stranger({ method: "PUT", name: this.name(probe), headers: { "content-type": "text/plain" }, body: Buffer.from("x") });
     // Looked for after an outage answer as well: the byte may have been stored all the same.
-    const write = (!put || [200, 201, 204].includes(put.status)) && Boolean(await answered(this.stat(probe)));
+    const stored = async () => this.stat(probe).catch(async () => (await this.list(probe, 1)).length > 0);
+    const write = (!put || [200, 201, 204].includes(put.status)) && Boolean(await answered(stored()));
     if (write) await this.delete(probe).catch(() => {});
     if (unanswered.length && !read && !list && !write) throw unanswered[0];
     return { read, list, write };

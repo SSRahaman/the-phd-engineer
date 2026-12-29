@@ -143,7 +143,8 @@ export async function signingCheck(
  * (deploy/deploy.sh's last step) and shows red in Settings → Cloud.
  * >>> Not asked of Cloud Storage (the deploy uses a bucket only when it PREVENTS public access) or
  * of a folder on this machine: `publicAccess` answers null there and no line is shown.
- * >>> "Could not tell" is a warning that says so. It is never shown as "private".
+ * >>> "Could not tell" is a warning that says so. It is never shown as "private". The sentence promises only what was asked:
+ * the file lies at the top of the bucket, so a rule that opens one folder is not seen.
  */
 export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" | "publicAccess">, bucket: string): Promise<CloudCheck | null> {
   const label = "File privacy";
@@ -160,7 +161,7 @@ export async function privacyCheck(objects: Pick<ObjectStore, "put" | "delete" |
   if (!open) return null;
   const can = [open.read && "read a file", open.list && "list the files", open.write && "store files"].filter((x): x is string => Boolean(x));
   return can.length === 0
-    ? { id: "privacy", label, state: "ok", detail: `Without the access key nobody can read, list or store files in the bucket ${bucket} (asked with no key, as a stranger would).` }
+    ? { id: "privacy", label, state: "ok", detail: `Without the access key nobody can list the bucket ${bucket}, or read or store a file at its top level (asked with no key, as a stranger would). A rule of the storage that opens only one folder is not seen here.` }
     : {
         id: "privacy", label, state: "fail",
         detail: `The bucket ${bucket} is open to everyone on the internet: without any key, anyone can ${can.join(", ")}. The app only shows files to people who signed in; the bucket must refuse everyone else.`,
