@@ -87,18 +87,25 @@ secret_delete() { # NAME
   esac
 }
 
+# A part of an address, with the letters that stand in it as % and two digits (%2F is /).
+# >>> RULE: first cut out, then decoded. In the whole address a decoded & or @ would stand where the cuts are made.
+_decoded() { printf '%b' "${1//%/\\x}" 2>/dev/null; }
+
 # Is the address in PHD_DATABASE_URL the Mac's own PostgreSQL, as setup.sh stores it: the database phd over the socket in
-# $PHD_HOME/run? The nightly copy can hold only that one. The host stands in ?host=, after socket: or between @ and the path, as
-# the app's own driver reads it, and a socket's folder may also be written %2Fopt%2Fphd%2Frun.
+# $PHD_HOME/run? The nightly copy can hold only that one. The host stands in ?host=, after socket: or between @ and the path.
+# >>> RULE: it reads an address as the app's own driver does (test/macmini.test.ts asks both). Where the two did not agree, the app
+#     used the Mac's own database and no nightly copy held it (#card2012).
 # >>> WHY the host and not the whole address: a certificate that lies in $PHD_HOME made another server count as this Mac (#card1919).
 own_database() { # ADDRESS
-  local a="${1//%2[Ff]//}" host db; db="${a%%\?*}"
-  case "$a" in
-    *[?\&]host=*) host="${a##*[?\&]host=}"; host="${host%%\&*}" ;;
-    socket:*) host="${db#socket:}"; db="${a##*[?\&]db=}"; db="${db%%\&*}" ;;
-    *) host="${db#*//}"; host="${host##*@}"; host="${host%/*}" ;;
+  local host db="${1%%\?*}"
+  case "$1" in
+    # Here the driver looks at no ?host=, and what stands between // and the next /, such as a user, is no part of the folder.
+    socket:*) host="${db#socket:}"; case "$host" in //*) host="/${host#//*/}" ;; esac; db="${1##*[?\&]db=}"; db="${db%%\&*}" ;;
+    *[?\&]host=*) host="${1##*[?\&]host=}"; host="${host%%\&*}" ;;
+    *) host="${db#*//}"; host="${host##*@}"; host="${host%%/*}"; host="${host%:[0-9]*}" ;;
   esac
-  [ "${host%/}" = "$PHD_HOME/run" ] && [ "${db##*/}" = phd ]
+  host="$(_decoded "$host")"
+  [ "${host%/}" = "$PHD_HOME/run" ] && [ "$(_decoded "${db##*/}")" = phd ]
 }
 
 # Generators. Only /dev/urandom and base tools: no Python on a fresh Mac.

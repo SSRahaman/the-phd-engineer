@@ -69,16 +69,30 @@ test("every setting and secret the wrapper hands to the app is read by the app",
 
 /*
   The nightly copy holds the database phd behind the Mac's own socket and no other one. Which address that is decides what
-  the page promises and what is copied, so each way to write it is held here, in the Mac's own bash.
+  the page promises and what is copied, so each way to write it is held here, in the Mac's own bash. The app's driver is asked
+  as well: where the two did not agree, the app used the Mac's own database and no copy held it (#card2012).
 */
-test("own_database knows the Mac's own PostgreSQL by its address, in each way to write it", () => {
-  const own = (url: string) => spawnSync("/bin/bash", ["-c", `PHD_HOME=/opt/phd; . "$1"; own_database "$2"`, "_", path.join(KIT, "lib/secrets.sh"), url], { encoding: "utf8" }).status === 0;
-  for (const url of ["postgresql://_phd@/phd?host=/opt/phd/run", "postgresql:///phd?user=_phd&host=/opt/phd/run", "postgresql://_phd@%2Fopt%2Fphd%2Frun/phd", "postgres://_phd@/phd?host=%2fopt%2fphd%2frun",
-    "postgresql:///phd?host=/opt/phd/run/&port=5432", "socket:/opt/phd/run?db=phd"]) assert.ok(own(url), url);
-  for (const url of ["postgresql://phd:pw@db.example.test:5432/phd?sslmode=require", "postgresql://phd:pw@127.0.0.1/phd", "postgresql:///phd?host=/tmp", "postgresql://_phd@/other?host=/opt/phd/run", "",
+test("own_database knows the Mac's own PostgreSQL by its address, in each way to write it, as the app's driver does", async () => {
+  const { default: pg } = await import("pg"), RUN = "/opt/phd/run";
+  const kit = (url: string) => {
+    const r = spawnSync("/bin/bash", ["-c", `PHD_HOME=/opt/phd; . "$1"; own_database "$2"`, "_", path.join(KIT, "lib/secrets.sh"), url], { encoding: "utf8" });
+    assert.equal(r.stdout + r.stderr, "", "nothing is printed: an address can hold a password");
+    return r.status === 0;
+  };
+  // An address that the driver refuses leads to no database. A client that does not connect asks nobody.
+  const driver = (url: string) => { try { const c = new pg.Client({ connectionString: url }); return c.host.replace(/\/$/, "") === RUN && c.database === "phd"; } catch { return false; } };
+  for (const url of [`postgresql://_phd@/phd?host=${RUN}`, `postgresql:///phd?user=_phd&host=${RUN}`, "postgresql://_phd@%2Fopt%2Fphd%2Frun/phd", "postgres://_phd@/phd?host=%2fopt%2fphd%2frun",
+    `postgresql:///phd?host=${RUN}/&port=5432`, `socket:${RUN}?db=phd`,
+    // With a port, with a user before a socket, and with a letter written as % and its number (#card2012).
+    "postgresql://_phd@%2Fopt%2Fphd%2Frun:5432/phd", "postgresql://%2fopt%2fphd%2frun:5432/phd?user=_phd", `socket://_phd@${RUN}?db=phd`, `socket://_phd:x@${RUN}?db=phd`, `socket://${RUN}?db=phd`, `socket://localhost${RUN}?encoding=utf8&db=phd`,
+    `postgresql://_phd@/%70hd?host=${RUN}`, "postgresql://_phd@/phd?host=/opt/%70hd/run", "socket:/opt/%70hd/run?db=%70hd"]) assert.deepEqual({ kit: kit(url), driver: driver(url) }, { kit: true, driver: true }, url);
+  for (const url of ["postgresql://phd:pw@db.example.test:5432/phd?sslmode=require", "postgresql://phd:pw@127.0.0.1/phd", "postgresql:///phd?host=/tmp", `postgresql://_phd@/other?host=${RUN}`, "",
     // Another server, with a file of this Mac in its address (#card1919).
-    "postgresql://phd:pw@db.example.test/phd?sslrootcert=/opt/phd/run/ca.pem", "postgresql:///phd?host=db.example.test&sslrootcert=/opt/phd/run/ca.pem",
-    "postgresql:///phd?host=/opt/phd/runtime", "socket:/opt/phd/run?db=other"]) assert.ok(!own(url), url || "(empty)");
+    `postgresql://phd:pw@db.example.test/phd?sslrootcert=${RUN}/ca.pem`, `postgresql:///phd?host=db.example.test&sslrootcert=${RUN}/ca.pem`,
+    "postgresql:///phd?host=/opt/phd/runtime", `socket:${RUN}?db=other`,
+    // Another server, with the folder of the socket where it means nothing: in the password, in an option, with a socket elsewhere.
+    "postgresql://phd:p%3Fhost%3D%2Fopt%2Fphd%2Frun@db.example.test/phd", "postgresql://phd:pw@db.example.test/phd?options=%26host%3D%2Fopt%2Fphd%2Frun", `postgresql:///phd?host=${RUN}&host=db.example.test`,
+    `socket:/tmp?host=${RUN}&db=phd`, "socket://_phd@/tmp?db=phd", `postgresql://phd:pw@db.example.test:5432${RUN}/phd`, "postgresql://phd:pw@[::1]:5432/phd", "postgresql://phd:50%off@db.example.test/phd"]) assert.deepEqual({ kit: kit(url), driver: driver(url) }, { kit: false, driver: false }, url || "(empty)");
 });
 
 test("the settings file holds only passed settings, no secret, loopback and hosted", () => {
