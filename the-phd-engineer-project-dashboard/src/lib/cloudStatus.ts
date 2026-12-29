@@ -16,11 +16,11 @@ import { clearMissingFirestoreIndexes, missingFirestoreIndexes } from "./store/f
 import { listSessions } from "./claude/sessions";
 import { listSessions as listSignInSessions } from "./auth/sessions";
 import { isClaimed, listUsers } from "./auth/users";
-import { firebaseCheck, signInCheck } from "./auth/signInCheck";
+import { firebaseCheck, identityCheck, signInCheck } from "./auth/signInCheck";
 import { clientAddress, clientIpHeaderSetting, CLIENT_IP_HEADERS, isLoopback } from "./auth/clientAddress";
 import { hostnameOf } from "./auth/policy";
 import { housekeepingFault, lastHousekeeping } from "./files";
-import { fmtRelative, plural } from "./fmt";
+import { faultLine, fmtRelative, plural } from "./fmt";
 
 /**
  * "Is this deployment wired up?" — answered by DOING each thing, not by reading configuration.
@@ -86,14 +86,15 @@ export interface CloudStatus {
  */
 const LINE_MS = 15_000;
 
-const timed = async <T>(fn: () => Promise<T>, limit = LINE_MS): Promise<{ ms: number; value?: T; error?: string }> => {
+interface Timed<T> { ms: number; value?: T; error?: string; /** There was no answer in time. */ late?: true }
+const timed = async <T>(fn: () => Promise<T>, limit = LINE_MS): Promise<Timed<T>> => {
   const t0 = Date.now();
-  let late: ReturnType<typeof setTimeout> | undefined;
-  const silence = new Promise<never>((_, no) => { late = setTimeout(() => no(new Error(`no answer within ${limit / 1000} seconds.`)), limit); });
+  let clock: ReturnType<typeof setTimeout> | undefined, late: true | undefined;
+  const silence = new Promise<never>((_, no) => { clock = setTimeout(() => { late = true; no(new Error(`no answer within ${limit / 1000} seconds.`)); }, limit); });
   // The value is awaited FIRST: inside one object literal `ms` would be computed before the call ran.
   try { const value = await Promise.race([fn(), silence]); return { ms: Date.now() - t0, value }; }
-  catch (e) { return { ms: Date.now() - t0, error: e instanceof Error ? e.message.split("\n")[0].slice(0, 300) : String(e) }; }
-  finally { clearTimeout(late); }
+  catch (e) { return { ms: Date.now() - t0, error: faultLine(e), late }; }
+  finally { clearTimeout(clock); }
 };
 
 /**
@@ -291,32 +292,29 @@ export async function noteScheduled(now = Date.now()): Promise<void> {
  * for weeks, for example because the scheduler's job was never made, and what somebody deleted stayed longer than the owner chose (#card1921).
  * >>> Three different things, each with its own way out: nobody starts it, it starts and a part of it fails, and one bad night,
  * which is no warning because the next night mends it.
+ * It throws when the database does not answer.
  */
 export async function cleanupCheck(now = Date.now()): Promise<CloudCheck> {
   const id = "cron", label = "Daily clean-up";
   if (!process.env.PHD_CRON_SECRET?.trim()) {
     return { id, label, state: "warn", detail: "Old files and expired Bin entries are cleaned up only on days when someone opens Files. The scheduler cannot call it, because the setting PHD_CRON_SECRET is empty.", fix: redeployHint() };
   }
-  const asked = await timed(async () => {
-    const docs = await getDocStore(), at = async (name: string) => (await docs.get<{ at?: string }>(SETTINGS, name))?.at ?? "";
-    const [last, restored, scheduled] = await Promise.all([lastHousekeeping(), at(RESTORED), at(SCHEDULED)]);
-    // A backup brings the last run of the old server along. Here the counting starts with the restore.
-    const run = last && last.at > restored ? last : null;
-    // Since when should it have run? Without a restore or a deploy: since the workspace is there. The oldest ones have an owner and no claim.
-    const since = later(restored, scheduled) || (run ? run.at : (await at("claim")) || (await listUsers())[0]?.createdAt);
-    // Set up, and nothing came of it. To set it up once more is no way out then.
-    const inVain = scheduled > later(restored, run?.at ?? "") ? scheduled : "";
-    return { run, restored, since, inVain };
-  });
-  if (!asked.value) return { id, label, state: "warn", detail: `Could not read when it last ran: ${asked.error}`, fix: ASK_AGAIN };
-  const { run, restored, since, inVain } = asked.value, recent = (at: string) => now - Date.parse(at) <= CLEANUP_STALE_MS;
+  const docs = await getDocStore(), at = async (name: string) => (await docs.get<{ at?: string }>(SETTINGS, name))?.at ?? "";
+  const [last, restored, scheduled] = await Promise.all([lastHousekeeping(), at(RESTORED), at(SCHEDULED)]);
+  // A backup brings the last run of the old server along. Here the counting starts with the restore.
+  const run = last && last.at > restored ? last : null;
+  // Since when should it have run? Without a restore or a deploy: since the workspace is there. The oldest ones have an owner and no claim.
+  const since = later(restored, scheduled) || (run ? run.at : (await at("claim")) || (await listUsers())[0]?.createdAt);
+  // Set up, and nothing came of it. To set it up once more is no way out then.
+  const inVain = scheduled > later(restored, run?.at ?? "") ? scheduled : "";
+  const recent = (at: string) => now - Date.parse(at) <= CLEANUP_STALE_MS;
   const what = "Old unused files and expired Bin entries are removed once a day.", ran = run && `Last run: ${fmtRelative(run.at, now)}.`;
   const service = process.env.K_SERVICE, macmini = process.env.PHD_PLATFORM?.trim() === "macmini";
   if (run && recent(run.at)) {
     const fault = housekeepingFault(run), from = fault && later(fault.since, restored);
     if (!from || recent(from)) return { id, label, state: "ok", detail: `${what} ${ran}${fault ? " A part of it failed and is tried again in the next one." : ""}` };
     return {
-      id, label, state: "warn", detail: `It runs, but a part of it has not worked for ${plural(Math.floor((now - Date.parse(from)) / 86_400_000), "day")}: ${fault!.error.split("\n")[0].slice(0, 300)}`,
+      id, label, state: "warn", detail: `It runs, but a part of it has not worked for ${plural(Math.floor((now - Date.parse(from)) / 86_400_000), "day")}: ${fault!.error}`,
       fix: `Start with any other line here that is not Working. If there is none, the log has the whole error${service ? `: Cloud Run in the Google Cloud console, service ${service}, Logs` : macmini ? ": sudo /opt/phd/bin/phdctl logs app" : " (the dashboard's own log on the server)"}.`,
     };
   }
@@ -384,7 +382,8 @@ export function clientIpCheck(req: Request): CloudCheck {
   return { id: "client-ip", label, state: "ok", detail: ip ? `This request counted as ${ip} (${from}).` : `This request carried no address (${from}).` };
 }
 
-export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}): Promise<CloudStatus> {
+/** `scheduled`: a deploy has just set up the daily call of the clean-up (`noteScheduled`). */
+export async function cloudStatus(opts: { repair?: boolean; req?: Request; scheduled?: boolean } = {}): Promise<CloudStatus> {
   const cfg = loadConfig();
   const hosted = isHosted();
   const firestore = cfg.db.backend === "firestore";
@@ -409,6 +408,10 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
 
   /* ── database ─────────────────────────────────────────────────────────────────────── */
   const ping = await timed(async () => (await getStore()).ping());
+  // >>> RULE: a line that reads the database is asked only while the database answers. Each would wait as long again, and the page would
+  // get none of them (#card1920). The first line says what to do.
+  let answers = !ping.error;
+  const fromDatabase = async <T>(fn: () => Promise<T>): Promise<Timed<T>> => { const r = await timed(fn); if (r.late) answers = false; return r; };
   add(ping.error
     ? { id: "db", label: "Database", state: "fail", detail: `Could not reach ${firestore ? "Firestore" : sqlite ? `the SQLite file ${sqliteName}` : postgres ? "PostgreSQL" : "the database"}: ${ping.error}`, fix: firestore ? "Check that the Firestore database exists and the service account has the Cloud Datastore User role. " + REDEPLOY : sqlite ? LOCAL_DISK_FIX : postgres ? PG_FIX : ASK_AGAIN }
     : postgres
@@ -422,32 +425,32 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
           : { id: "db", label: "Database", state: "ok", detail: `SQLite answered in ${ping.ms} ms (the file ${sqliteName}, on this machine's disk).` }
         : { id: "db", label: "Database", state: hosted ? "fail" : "warn", detail: "Running on the in-memory database: nothing is saved when the process stops.", fix: "Set PHD_DB_BACKEND=firestore (Google Cloud), or PHD_DB_BACKEND=sqlite or postgres (a machine of your own)." });
 
-  if (!ping.error) {
+  if (answers) {
     // >>> WHY what was there before is read first: every check writes this one document. When two run at the same moment (the page
     // in two windows, or while a deploy ends) one reads back what the other wrote, and that proves a write as well as its own
     // does. Only the old mark means that nothing was written. It said "Failing" (#card1918).
     const mark = async () => (await (await getDocStore()).get<{ by?: string }>(SETTINGS, "selfcheck"))?.by;
-    const before = await mark().catch(() => undefined);
-    const rt = await timed(async () => {
+    const rt = await fromDatabase(async () => {
+      const before = await mark().catch(() => undefined);
       await (await getDocStore()).set(SETTINGS, "selfcheck", { at: new Date().toISOString(), by: crypto.randomUUID() });
       return (await mark()) !== before;
     });
     add(rt.error || !rt.value
-      ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `A write was refused: ${rt.error}` : "A document was written but did not read back.", fix: sqlite ? LOCAL_DISK_FIX : postgres ? "The database user needs to own the schema, or at least to write to its tables. " + PG_FIX : "The service account needs the Cloud Datastore User role on this project." }
+      ? { id: "db-write", label: "Database write", state: "fail", detail: rt.error ? `Could not write a document: ${rt.error}` : "A document was written but did not read back.", fix: sqlite ? LOCAL_DISK_FIX : postgres ? "The database user needs to own the schema, or at least to write to its tables. " + PG_FIX : "The service account needs the Cloud Datastore User role on this project." }
       : { id: "db-write", label: "Database write", state: "ok", detail: `Wrote and read back a document in ${rt.ms} ms.` });
     // On the Mac mini the server runs on this Mac: a commit must reach the disk, not its cache. A database elsewhere has a disk of its own.
-    if (postgres && macmini && !databaseElsewhere()) add(await pgDurableCheck());
+    if (answers && postgres && macmini && !databaseElsewhere()) add(await pgDurableCheck());
   }
 
   /* ── indexes ──────────────────────────────────────────────────────────────────────── */
   // Composite indexes are a Firestore matter: a SQL database declares none and misses none.
   const declared = sqlite || postgres ? { indexes: [] as ReturnType<typeof firestoreIndexes>["indexes"] } : firestoreIndexes(collectionPrefix());
   let missing: string[] = [];
-  if (firestore && !ping.error) {
+  if (firestore && answers) {
     // Run each query that needs a composite index once; the adapters record the ones Firestore refuses.
     clearMissingRowIndexes();
     clearMissingFirestoreIndexes();
-    const probe = await timed(async () => {
+    const probe = await fromDatabase(async () => {
       const store = await getStore();
       await store.listLog("selfcheck-no-such-project", 1);
       await listSessions({ projectId: "selfcheck", limit: 1 });
@@ -538,25 +541,36 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       : usable
         ? { id: "url", label: "Public address", state: "ok", detail: fixed }
         : { id: "url", label: "Public address", state: "fail", detail: `People who are not signed in get an error page. The setting PHD_PUBLIC_URL is "${fixed}", which is not the address alone.`, fix: setAddress });
-    add(await cleanupCheck());
+    if (answers) {
+      // The deploy's note belongs to this line: when the database does not take it, the line is there all the same.
+      const c = await fromDatabase(async () => { if (opts.scheduled) await noteScheduled().catch(() => {}); return cleanupCheck(); });
+      add(c.value ?? { id: "cron", label: "Daily clean-up", state: "warn", detail: `Could not read when it last ran: ${c.error}`, fix: ASK_AGAIN });
+    }
     if (opts.req) add(clientIpCheck(opts.req));
   }
   const backupDir = process.env.PHD_BACKUP_DIR?.trim();
   if (backupDir) add(await backupCheck(backupDir, Date.now(), cfg.objects.backend === "fs"));
-  if (authRequired()) {
+  const signIn = authRequired(), noWayIn = signIn && identityCheck();
+  if (signIn && answers) {
     // >>> "Could not ask" is never "nobody": while the database was away, the owner of a running workspace read that it has none (#card1918).
-    const claimed = await isClaimed().catch(() => null);
+    const claimed = (await fromDatabase(isClaimed)).value;
     const code = process.env.K_SERVICE ? "the setup code the deploy script printed" : macmini ? "the setup code that this shows on the Mac: sudo /opt/phd/bin/phdctl setup-code" : "the setup code you set as PHD_SETUP_CODE";
     add(claimed
       ? { id: "owner", label: "Owner", state: "ok", detail: "The workspace has an owner." }
-      : claimed === null
+      : claimed === undefined
         ? { id: "owner", label: "Owner", state: "warn", detail: "Could not read whether the workspace has an owner.", fix: ASK_AGAIN }
         : { id: "owner", label: "Owner", state: "warn", detail: "Nobody has claimed this workspace yet.", fix: `Open ${publicOrigin(opts.req)}/setup and enter ${code}.` });
-    add(await signInCheck().catch((e: unknown) => ({ id: "providers", label: "Sign-in", state: "warn" as const, detail: `The sign-in settings could not be read: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : String(e)}`, fix: ASK_AGAIN })));
+  }
+  if (noWayIn) add(noWayIn);
+  else if (signIn && answers) {
+    const ways = await fromDatabase(signInCheck);
+    add(ways.value ?? { id: "providers", label: "Sign-in", state: "warn", detail: `The sign-in settings could not be read: ${ways.error}`, fix: ASK_AGAIN });
+  }
+  if (signIn && !noWayIn) {
     // Firebase keeps the passwords (PHD_IDENTITY=firebase): does it answer, and may this address receive Google sign-ins?
     let host: string | null = null;
     try { host = new URL(publicOrigin(opts.req)).hostname; } catch { host = null; }
-    const fb = await firebaseCheck(host).catch((e: unknown) => ({ id: "firebase", label: "Passwords (Firebase)", state: "fail" as const, detail: `The Firebase settings could not be read: ${e instanceof Error ? e.message.split("\n")[0].slice(0, 200) : String(e)}`, fix: ASK_AGAIN }));
+    const fb = await firebaseCheck(host).catch((e: unknown) => ({ id: "firebase", label: "Passwords (Firebase)", state: "fail" as const, detail: `The Firebase settings could not be read: ${faultLine(e)}`, fix: ASK_AGAIN }));
     if (fb) add(fb);
   }
 

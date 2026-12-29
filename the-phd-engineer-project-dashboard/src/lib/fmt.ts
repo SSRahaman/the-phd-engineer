@@ -75,5 +75,13 @@ export const listed = (words: string[]): string => new Intl.ListFormat("en-GB").
  */
 export const NO_PROJECT = "Not in Projects";
 
+/**
+ * What went wrong, in one line for a page.
+ * >>> WHY without folders: the system names the whole path of a file that it could not open, and where a server keeps its files is
+ * not the browser's business. The file's own name stays. The server's log has the rest.
+ */
+export const faultLine = (e: unknown): string => ((e as Error | null)?.message || String(e)).split("\n")[0]
+  .replace(/'(?:[A-Za-z]:)?[\\/][^']*'/g, (whole) => `'${whole.slice(1, -1).split(/[\\/]/).filter(Boolean).pop() ?? ""}'`).slice(0, 300);
+
 /** What a conversation is called: the name that somebody gave it, else the first thing they asked in it. */
 export const sessionTitle = (s: { name?: string | null; title: string | null }): string => s.name || s.title || "Untitled session";

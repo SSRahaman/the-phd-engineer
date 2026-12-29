@@ -1,7 +1,7 @@
 import "server-only";
 import type { CloudCheck } from "../cloudStatus";
 import { deployCommand, redeployHint } from "../runtime";
-import { firebaseKeepsPasswords, firebaseProbe, firebaseSettings, type FirebaseError } from "./firebase";
+import { firebaseKeepsPasswords, firebaseProbe, firebaseSettings, identityProvider, type FirebaseError } from "./firebase";
 import { METHOD_LABEL, SIGN_IN_METHODS, activeMethods, configuredNow, getSignInSettings, sessionLimit, type Configured, type SignInSettings } from "./signInSettings";
 
 /**
@@ -26,6 +26,23 @@ export function describeSignIn(s: SignInSettings, configured: Configured = confi
     id: "providers", label: "Sign-in", state: "warn",
     detail: `None of the ways in that are switched on is set up, so email and password is on to keep the workspace reachable. ${parts.join(" ")}`,
     fix: "Set the provider up again, or choose other ways in under Access → Sign-in.",
+  };
+}
+
+/**
+ * A PHD_IDENTITY that the app does not know stops every way in. Null when the setting is fine.
+ * >>> WHY a check of its own, before the others: both lines about the sign-in read this setting, so both said the same, and to open
+ * the page again in a few minutes. Waiting mends no typing mistake (#card1918).
+ */
+export function identityCheck(): CloudCheck | null {
+  try { identityProvider(); return null; } catch { /* what was typed is said here */ }
+  return {
+    id: "providers", label: "Sign-in", state: "fail",
+    detail: `Nobody can sign in. The setting PHD_IDENTITY is "${(process.env.PHD_IDENTITY ?? "").trim().slice(0, 40)}", and the dashboard knows only app and firebase.`,
+    fix: process.env.K_SERVICE ? `Run ${deployCommand()} --identity app if this dashboard keeps the passwords, or with --identity firebase if Firebase does.`
+      // The Mac's setup writes the settings file anew, and this setting is not in it.
+      : process.env.PHD_PLATFORM?.trim() === "macmini" ? redeployHint()
+      : `Set PHD_IDENTITY to app if this dashboard keeps the passwords, or to firebase if Firebase does. ${redeployHint()}`,
   };
 }
 

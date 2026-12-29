@@ -1,7 +1,7 @@
 import { fail, json } from "@/lib/api";
 import { safeEqual } from "@/lib/auth/crypto";
 import { bearerOf } from "@/lib/auth/authenticate";
-import { cloudStatus, noteScheduled } from "@/lib/cloudStatus";
+import { cloudStatus } from "@/lib/cloudStatus";
 
 /**
  * The deploy script's last step: create the bucket's folders and prove the service can reach
@@ -17,8 +17,6 @@ export async function POST(req: Request) {
   const secret = (process.env.PHD_CRON_SECRET || "").trim();
   const given = bearerOf(req.headers.get("authorization"));
   if (!secret || !given || !safeEqual(given, secret)) return fail("unauthorized", 401);
-  // The database may be what is wrong. The check says so, and this note is not worth more than its answer.
-  if (new URL(req.url).searchParams.get("scheduled") === "1") await noteScheduled().catch(() => {});
-  const status = await cloudStatus({ repair: true, req });
+  const status = await cloudStatus({ repair: true, req, scheduled: new URL(req.url).searchParams.get("scheduled") === "1" });
   return json(status, status.ok ? 200 : 503);
 }

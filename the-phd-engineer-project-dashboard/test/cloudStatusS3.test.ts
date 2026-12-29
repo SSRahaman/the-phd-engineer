@@ -194,16 +194,16 @@ test("a busy or broken storage is never called private; one short outage settles
 
 /*
   >>> WHY: the page waits 30 seconds for all of its lines. Three questions with three tries of ten seconds each took 92, and it
-  showed none. The limit here is short; that one limit covers all three is what counts.
+  showed none. The limit here is short; that one limit covers all three is what counts, so three of them do not fit under the bound.
 */
 test("a storage that never answers a stranger holds the page up once, not once for each question and each try", async () => {
   const { S3ObjectStore } = await import("../src/lib/store/s3Objects");
-  const bucket = new S3ObjectStore({ bucket: BUCKET, region: fake.region, endpoint: fake.endpoint, credentials: async () => key, strangerMs: 400 });
+  const bucket = new S3ObjectStore({ bucket: BUCKET, region: fake.region, endpoint: fake.endpoint, credentials: async () => key, strangerMs: 700 });
   try {
     for (const how of ["silent", "stuck"] as const) {
       fake.beforeStranger = () => how;
       const from = performance.now(), line = (await privacyCheck(bucket, BUCKET))!;
-      assert.ok(performance.now() - from < 1500, `${how}: ${Math.round(performance.now() - from)} ms`);
+      assert.ok(performance.now() - from < 1400, `${how}: ${Math.round(performance.now() - from)} ms`);
       assert.equal(line.state, "warn", how); assert.match(line.detail, /what the bucket allows: no answer in time\.$/);
     }
   } finally { fake.beforeStranger = null; }

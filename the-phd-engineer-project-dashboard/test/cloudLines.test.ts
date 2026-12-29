@@ -1,7 +1,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startFakeGcs } from "./fakeGcs";
@@ -47,14 +47,17 @@ const KINDS: Record<string, Kind> = {
     start: /^Start it by hand on the server, with the line that deploy\/CLOUDS\.md gives .*\(sudo crontab -e\)\.$/, log: /the log has the whole error \(the dashboard's own log on the server\)\.$/,
   },
 };
-const OURS = [...new Set([...Object.keys(COMMON), ...Object.values(KINDS).flatMap((k) => Object.keys(k.env)), "PHD_IDENTITY", "PHD_FIREBASE_PROJECT", "PHD_FIREBASE_API_KEY", "PHD_DATABASE_URL", "PHD_DATABASE_ELSEWHERE"])];
+const OURS = [...new Set([...Object.keys(COMMON), ...Object.values(KINDS).flatMap((k) => Object.keys(k.env)), "PHD_IDENTITY", "PHD_FIREBASE_PROJECT", "PHD_FIREBASE_API_KEY", "PHD_DATABASE_URL", "PHD_DATABASE_ELSEWHERE", "PHD_OBJECTS_DIR"])];
 for (const name of [...OURS, "PHD_S3_PREFIX", "PHD_S3_REGION", "PHD_S3_ADDRESSING", "PHD_GCS_PREFIX", "PHD_FIRESTORE_PREFIX", "AWS_SESSION_TOKEN", "AWS_REGION", "AWS_DEFAULT_REGION", "PHD_AUTH", "PHD_CLIENT_IP_HEADER", "PHD_SQLITE_FILE", "PHD_SETUP_CODE"]) delete process.env[name];
 
-const { getDocStore, resetStores } = await import("../src/lib/store");
+const { getDocStore, getStore, resetStores } = await import("../src/lib/store");
 const { SETTINGS } = await import("../src/lib/store/collections");
 const { resetConfigCache } = await import("../src/lib/config");
 const { forgetSignInSettings, setUpHint } = await import("../src/lib/auth/signInSettings");
 const { cleanupCheck, cloudStatus, noteScheduled } = await import("../src/lib/cloudStatus");
+const { lastHousekeeping } = await import("../src/lib/files");
+const { faultLine } = await import("../src/lib/fmt");
+const { POST: cronSetup } = await import("../src/app/api/cron/setup/route");
 type Line = Awaited<ReturnType<typeof cloudStatus>>["checks"][number];
 
 test.after(async () => { await gcs.close(); await s3.close(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
@@ -145,6 +148,47 @@ for (const [name, kind] of Object.entries(KINDS)) {
     assert.equal(line(found, "cron").detail, "Could not read when it last ran: The database was away for a moment.");
   });
 
+  /*
+    >>> WHY: a firewall that drops what is sent to the database gives no error. Each line that reads it waited for ever, so
+    `phdctl check` printed nothing. Here the wait of 15 seconds ends once and at once, so whatever waits a second time never ends.
+    (Not the clock of node:test: it breaks on the timers that `fetch` sets for itself.)
+  */
+  test(`${name}: a database that stops answering is waited for once, and the lines that do not need it are there (#card1920)`, async () => {
+    const silent = async (hang: (store: Awaited<ReturnType<typeof getStore>>, docs: Awaited<ReturnType<typeof getDocStore>>, never: () => Promise<never>) => void) => {
+      const docs = await begin(kind), store = await getStore();
+      const real = globalThis.setTimeout;
+      let over = () => {}, asked = 0;
+      globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => { if (ms === 15_000) over = fn; return real(fn, ms, ...rest); }) as typeof setTimeout;
+      hang(store, docs, () => { if (!asked++) setImmediate(() => over()); return new Promise<never>(() => {}); });
+      try {
+        const { checks } = await cloudStatus({ scheduled: true, req: new Request("http://127.0.0.1/api/cron/setup", { headers: kind.asks }) });
+        for (const id of ["bucket", "secret", "url", "client-ip"]) assert.equal(line(checks, id)?.state, "ok", id);
+        for (const id of ["owner", "providers"]) assert.equal(line(checks, id), undefined, `${id} would have waited as well`);
+        return checks;
+      } finally { globalThis.setTimeout = real; }
+    };
+    const first = await silent((store, _docs, never) => { store.ping = never; });
+    assert.equal(line(first, "db").state, "fail"); assert.match(line(first, "db").detail, /^Could not reach .*: no answer within 15 seconds\.$/);
+    for (const id of ["db-write", "indexes", "cron"]) assert.equal(line(first, id), undefined, id);
+
+    const write = await silent((_store, docs, never) => { docs.set = never; });
+    assert.equal(line(write, "db").state, "ok");
+    assert.deepEqual([line(write, "db-write").state, line(write, "db-write").detail], ["fail", "Could not write a document: no answer within 15 seconds."]);
+    for (const id of ["indexes", "cron"]) assert.equal(line(write, id), undefined, id);
+
+    const later = await silent((_store, docs, never) => { const get = docs.get.bind(docs); docs.get = ((coll: string, id: string) => (id === "housekeeping" ? never() : get(coll, id))) as typeof docs.get; });
+    assert.equal(line(later, "db-write").state, "ok");
+    assert.deepEqual([line(later, "cron").state, line(later, "cron").detail], ["warn", "Could not read when it last ran: no answer within 15 seconds."]);
+  });
+
+  test(`${name}: a PHD_IDENTITY that nobody knows stops every sign-in, and to wait is no way out (#card1918)`, async () => {
+    await begin(kind, { env: { PHD_IDENTITY: "firbase" } });
+    const found = loud((await ask(kind)).checks);
+    assert.deepEqual(found.map((c) => [c.id, c.state, c.detail]), [["providers", "fail", 'Nobody can sign in. The setting PHD_IDENTITY is "firbase", and the dashboard knows only app and firebase.']]);
+    assert.match(found[0].fix!, kind.env.K_SERVICE ? /^Run \.\/deploy\/deploy\.sh --identity app if .*, or with --identity firebase if Firebase does\.$/
+      : kind.env.PHD_PLATFORM ? /^On the Mac, run bash deploy\/macmini\/setup\.sh again / : /^Set PHD_IDENTITY to app if .*, or to firebase if Firebase does\. .* restart it\.$/);
+  });
+
   test(`${name}: passwords in Firebase: a setting that is missing and a key that Google refuses each have their own way out`, async () => {
     const real = globalThis.fetch, FIREBASE = { PHD_IDENTITY: "firebase", PHD_FIREBASE_PROJECT: "demo-phd" };
     // What Google answers when the key's API restrictions leave Identity Toolkit out. The guides tell people to set such a list.
@@ -220,6 +264,23 @@ for (const [name, kind] of Object.entries(KINDS)) {
   });
 }
 
+test("Cloud Run: only the script's own call notes that the daily clean-up was set up, and a note that cannot be written spoils nothing (#card1921)", async () => {
+  const docs = await begin(KINDS["Cloud Run"]), noted = () => docs.get<{ at: string }>(SETTINGS, "housekeeping-scheduled");
+  const call = async (query: string, secret = COMMON.PHD_CRON_SECRET) => (await cronSetup(new Request(`${ADDRESS}/api/cron/setup${query}`, { method: "POST", headers: { ...PROXIED, authorization: `Bearer ${secret}` } }))).status;
+  assert.equal(await call(""), 200);
+  assert.equal(await call("?scheduled=0"), 200);
+  assert.equal(await call("?scheduled=1", "wrong"), 401);
+  assert.equal(await noted(), null);
+  const set = docs.set.bind(docs);
+  docs.set = (async (coll: string, id: string, data: Record<string, unknown>) => { if (id === "housekeeping-scheduled") throw new Error("the database did not answer"); return set(coll, id, data); }) as typeof docs.set;
+  assert.equal(await call("?scheduled=1"), 200, "the check says what is wrong with the database, not this");
+  assert.equal(await noted(), null);
+  docs.set = set as typeof docs.set;
+  const before = new Date().toISOString();
+  assert.equal(await call("?scheduled=1"), 200);
+  assert.ok((await noted())!.at >= before);
+});
+
 test("Cloud Run: a deploy on every day does not hide that the clean-up never runs (#card1921)", async () => {
   const docs = await begin(KINDS["Cloud Run"]), day = 24 * 3600_000, start = Date.now();
   for (const id of ["housekeeping", "restored", "housekeeping-scheduled"]) await docs.delete(SETTINGS, id);
@@ -237,6 +298,26 @@ test("Cloud Run: a deploy on every day does not hide that the clean-up never run
   assert.equal(await deployed(start + 12 * day), "ok");
   assert.equal((await docs.get<{ at: string }>(SETTINGS, "housekeeping-scheduled"))!.at, new Date(start + 12 * day).toISOString());
   await docs.delete(SETTINGS, "restored");
+});
+
+test("no line says in which folder the server keeps its files (#card1918)", async () => {
+  const kind = KINDS["a Mac"];
+  writeFileSync(path.join(dir, "a-file"), "");
+  const docs = await begin(kind, { env: { PHD_OBJECTS_DIR: path.join(dir, "a-file", "objects") } });
+  const error = `EACCES: permission denied, unlink '${path.join(dir, "objects", "rich", "x.png")}'`, part = { deleted: 0, bytes: 0 };
+  await docs.set(SETTINGS, "housekeeping", { at: hoursAgo(5), attachments: { ...part, error, since: hoursAgo(77) }, bin: { purged: 0, objects: 0 }, skills: null });
+  const checks = loud((await ask(kind)).checks);
+  assert.deepEqual(checks.map((c) => c.id), ["bucket", "cron"]);
+  assert.match(line(checks, "bucket").detail, /^Could not write to the files folder: E[A-Z]+: .* '[^/']+'$/);
+  assert.match(line(checks, "cron").detail, /for 3 days: EACCES: permission denied, unlink 'x\.png'$/);
+  assert.ok(!JSON.stringify([checks, await lastHousekeeping()]).includes(dir), "Settings, Files reads the same report");
+  for (const [said, shown] of [
+    ["ENOTEMPTY: directory not empty, rename '/opt/phd/data/objects/a b' -> '/opt/phd/data/objects/c/'", "ENOTEMPTY: directory not empty, rename 'a b' -> 'c'"],
+    ["EPERM: operation not permitted, open 'D:\\\\phd\\\\data\\\\x.png'", "EPERM: operation not permitted, open 'x.png'"],
+    ["no answer from 'https://storage.example.com/a'\nat line 3", "no answer from 'https://storage.example.com/a'"],
+    ["", "Error"],
+  ]) assert.equal(faultLine(new Error(said)), shown);
+  assert.equal(faultLine(undefined), "undefined");
 });
 
 test("a Mac whose PostgreSQL does not answer: its own server and log, or the other server, whichever the dashboard uses", async () => {

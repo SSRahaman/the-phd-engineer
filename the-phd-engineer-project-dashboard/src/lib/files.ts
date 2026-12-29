@@ -10,6 +10,7 @@ import {
 } from "./attachments";
 import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } from "./claude/sync";
 import { cleanBin } from "./bin";
+import { faultLine } from "./fmt";
 import { eachLimit } from "./skills/pool";
 import { textWords } from "./sanitize";
 import { words } from "./search/words";
@@ -666,8 +667,12 @@ export function housekeepingFault(r: HousekeepingReport): { error: string; since
   return faults.sort((a, b) => compareStrings(a.since, b.since))[0] ?? null;
 }
 
-/** What the last run wrote down. Null before the first one. */
-export const lastHousekeeping = async (): Promise<HousekeepingReport | null> => (await getDocStore()).get<HousekeepingReport>(SETTINGS, "housekeeping");
+/** What the last run wrote down. Null before the first one. Pages show it, so an error in it names no folder of the server (`faultLine`). */
+export async function lastHousekeeping(): Promise<HousekeepingReport | null> {
+  const last = await (await getDocStore()).get<HousekeepingReport>(SETTINGS, "housekeeping");
+  for (const p of [last?.attachments, last?.bin, last?.skills]) if (p?.error) p.error = faultLine(p.error);
+  return last;
+}
 
 /**
  * The daily tidy-up: unused attachments past their retention, and bin entries past theirs
