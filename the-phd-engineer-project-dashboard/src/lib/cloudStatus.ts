@@ -201,7 +201,7 @@ const backupFix = () => process.env.PHD_PLATFORM?.trim() === "macmini"
  * "Is the nightly copy of the data being made?" — only where the owner keeps backups on this
  * machine (`PHD_BACKUP_DIR`, set by the Mac mini kit). A database in a file has no cloud provider
  * keeping copies of it, so a backup job that stopped quietly is the one failure that loses data.
- * >>> It reads folder NAMES only, never what is in them, and counts only finished copies: the job
+ * >>> It reads NAMES only, of the folders and of what lies in the newest one, and counts only finished copies: the job
  * builds each one in `<stamp>.partial` and renames it when every check passed.
  * >>> The setup makes the folder and no copy. Until its first night is over nobody has anything to do, so a new Mac is told so
  * and gets no warning. The same sentence stood there after a month of failed nights (#card1918).
@@ -228,8 +228,8 @@ async function copiesCheck(dir: string, now: number, label: string): Promise<Clo
   } catch (e) {
     return { id: "backup", label, state: "warn", detail: `Could not read the backup folder: ${(e as NodeJS.ErrnoException).code ?? "error"}.`, fix: "Check that PHD_BACKUP_DIR names a folder the dashboard's user can read." };
   }
-  const times = names.map((n) => BACKUP_NAME.exec(n)).filter((m): m is RegExpExecArray => Boolean(m))
-    .map((m) => Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])).filter((t) => Number.isFinite(t));
+  const copies = names.map((n) => BACKUP_NAME.exec(n)).filter((m): m is RegExpExecArray => Boolean(m));
+  const times = copies.map((m) => Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])).filter((t) => Number.isFinite(t));
   if (!times.length) {
     return now - (await fs.stat(dir)).birthtimeMs <= BACKUP_STALE_MS
       ? { id: "backup", label, state: "ok", detail: "The first backup is made in the coming night." }
@@ -240,7 +240,13 @@ async function copiesCheck(dir: string, now: number, label: string): Promise<Clo
   if (now - newest > BACKUP_STALE_MS) {
     return { id: "backup", label, state: "warn", detail: `The newest backup is ${hours} hours old: the nightly copy has stopped being made.`, fix: backupFix() };
   }
-  return { id: "backup", label, state: "ok", detail: `The newest backup is ${hours === 0 ? "less than an hour" : hours === 1 ? "1 hour" : `${hours} hours`} old (${times.length} kept).` };
+  const age = `The newest backup is ${hours === 0 ? "less than an hour" : hours === 1 ? "1 hour" : `${hours} hours`} old`;
+  // A copy from the time of a database elsewhere, on a Mac that uses its own again. The night mends it, so it is said and no warning.
+  const holds = await fs.readdir(path.join(dir, copies.map((m) => m[0]).sort().at(-1)!)).catch(() => [] as string[]);
+  if (!databaseElsewhere() && holds.includes("SHA256SUMS") && !holds.includes("phd.dump") && !holds.includes("phd-store.sqlite")) {
+    return { id: "backup", label, state: "ok", detail: `${age} and holds the files only, because the dashboard used a database elsewhere then. The first one with the database is made in the coming night.` };
+  }
+  return { id: "backup", label, state: "ok", detail: `${age} (${times.length} kept).` };
 }
 
 /** Two nights and two hours: one night may fail, and the next one tries again. */

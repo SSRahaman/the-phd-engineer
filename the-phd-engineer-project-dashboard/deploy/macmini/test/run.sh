@@ -75,6 +75,8 @@ mk "$FX/n/node-v26.15.1-darwin-arm64/bin" node <<'EOF'
 case "$1" in --version) echo v26.15.1; exit 0;; esac
 # A program of the clone or of the release (a downloaded backup, section 15) is run by the real Node.
 case "$*" in *"--import ./test/resolve-ts.mjs "*) exec "@@REAL_NODE@@" "$@";; esac
+# The kit's own few lines that read the answer of the self-check (bin/phd-cron.sh).
+case "$1" in -e) exec "@@REAL_NODE@@" "$@";; esac
 if [ "${PHD_OBJECTS_BACKEND:-}" = gcs ]; then
   [ "${PHD_DATABASE_ELSEWHERE:-}" != 1 ] || echo "the service is told: a database elsewhere"
   [ "$PHD_GCS_BUCKET" = phd-google-files ] && [ -r "$GOOGLE_APPLICATION_CREDENTIALS" ] || exit 1
@@ -318,6 +320,28 @@ check "automatic security updates" grep -q "CriticalUpdateInstall 1" "$ST/defaul
 check "newsyslog config installed" test -f "$R/etc/newsyslog.d/phd.conf"
 check "the scheduler secret went to curl on stdin" grep -q "header-via-stdin http://127.0.0.1:4319/api/cron/setup" "$ST/curl-stdin.log"
 grep -q "Done: 0 change" "$WORK/out-install.txt" && fail "install reported 0 changes" || pass "install reported its changes"
+# What a person reads who types the command (#card1918), from a folder that the service user may not enter.
+mkdir -p "$WORK/home/private"; chmod 700 "$WORK/home/private"
+self_check() { ( cd "$WORK/home/private" && "$P/bin/phdctl" check ) > "$WORK/out-check.txt" 2>&1; }
+self_check && [ "$(cat "$WORK/out-check.txt")" = "  ✓ Database: Reached the database in 1 ms." ] && pass "phdctl check prints the lines of Settings → Cloud" || fail "phdctl check: $(cat "$WORK/out-check.txt")"
+python3 -I - > "$ST/selfcheck.json" <<'EOF'
+import json
+folders = [{"prefix": f"folder-{i}/", "label": f"Folder {i}", "note": "What is kept in it, in one sentence.", "present": True} for i in range(30)]
+print(json.dumps({"ok": False, "bucket": {"folders": folders}, "checks": [
+  {"id": "db", "label": "Database", "state": "ok", "detail": "Reached the database in 1 ms."},
+  {"id": "url", "label": "Public address", "state": "fail", "detail": "It is half of an address.", "fix": "Set PHD_PUBLIC_URL to the address people use."}]}))
+EOF
+if self_check; then fail "phdctl check exited 0 with a line that fails"
+elif grep -qxF "  ✗ Public address: It is half of an address." "$WORK/out-check.txt" && grep -qxF "      → Set PHD_PUBLIC_URL to the address people use." "$WORK/out-check.txt" && ! grep -q '"checks"' "$WORK/out-check.txt"; then
+  pass "phdctl check shows the line that fails and what to do about it, behind more than 2,000 bytes of other things"
+else fail "phdctl check with a line that fails: $(cat "$WORK/out-check.txt")"; fi
+echo "<html>an error page of a proxy</html>" > "$ST/selfcheck.json"
+if self_check; then fail "phdctl check exited 0 without an answer of the app"
+elif grep -q "setup failed: HTTP 503" "$WORK/out-check.txt" && grep -q "an error page of a proxy" "$WORK/out-check.txt"; then pass "an answer that is no list of checks is shown as it came"
+else fail "phdctl check without a list: $(cat "$WORK/out-check.txt")"; fi
+rm -f "$ST/selfcheck.json"
+# Settings → Cloud counts the missed nights from the age of this folder. A month passes:
+/usr/bin/touch -t 202612010317 "$P/backups"; born="$(/usr/bin/stat -f %B "$P/backups")"
 
 run_setup movefiles --files-disk mac --yes --no-pull
 [ "$RC" != 0 ] && grep -q "moving it to this Mac is README" "$WORK/out-movefiles.txt" && pass "moving the files off the disk by a flag is refused" || fail "move files (exit $RC)"
@@ -327,6 +351,11 @@ echo "== 6. the same command again changes nothing"
 run_setup again --yes
 [ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-again.txt" && pass "re-run: 0 changes" || { fail "re-run (exit $RC)"; grep -E "✓|would|Done" "$WORK/out-again.txt" | head -20; }
 grep -Eq 'launchctl (bootstrap|bootout|kickstart)' "$ST/calls.log" && fail "re-run restarted a service" || pass "re-run restarted nothing"
+[ "$(/usr/bin/stat -f %B "$P/backups")" = "$born" ] && pass "the folder of the nightly copies keeps its age while its job is loaded, so failed nights still count" || fail "the backups folder was made anew under a loaded job"
+rm -f "$ST/launchd/com.phdengineer.store-backup"   # the first run stopped before its last steps, long ago
+run_setup late --yes --no-pull
+[ "$RC" = 0 ] && [ "$(/usr/bin/stat -f %B "$P/backups")" -gt "$born" ] && [ "$(meta "$P/backups")" = "nobody:nobody:700" ] && [ -f "$ST/launchd/com.phdengineer.store-backup" ] \
+  && pass "a setup that is finished later: the folder is as old as its job, and no night counts as missed (#card1918)" || fail "late setup (exit $RC): $(meta "$P/backups")"
 check "the ledger of programs is there (root 644), with nothing from Homebrew on SQLite" sh -c "[ \"\$(stat -f '%Su:%Sg:%Lp' '$P/etc/programs.env')\" = 'root:$ROOT_GROUP:644' ] && ! grep -q '^[A-Z]' '$P/etc/programs.env'"
 
 echo "== 6b. never downgrade a runtime: a newer one already linked is kept; an older one is replaced"
@@ -397,6 +426,17 @@ tar -tzf "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")/objects.tar.g
 PHD_MACMINI_TEST=1 PHD_SQLITE3=/usr/bin/sqlite3 PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$R/Volumes/GONE/PhDEngineer/backups" \
   PATH="$WORK/stubs:$PATH" /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > /dev/null 2>&1 \
   && fail "a backup onto a missing disk exited 0" || { [ ! -e "$R/Volumes/GONE" ] && pass "a backup onto a missing disk stops and creates nothing" || fail "a backup made a folder where the disk should be"; }
+
+# The disk with the files is not connected (#card1919): no copy without them, and none that is called finished.
+mv "$R/Volumes/T7" "$R/Volumes/T7-away"; before="$(nb)"
+if "$P/bin/phdctl" backup-now > "$WORK/out-nodisk.txt" 2>&1; then fail "a backup without the disk of the files exited 0"
+elif grep -qF "the files folder $T7/objects is not there (is its disk connected?)" "$WORK/out-nodisk.txt" && [ "$(nb)" = "$before" ]; then pass "without the disk of the files no copy is made, and it says why"
+else fail "the disk of the files is away: $(cat "$WORK/out-nodisk.txt")"; fi
+mv "$R/Volumes/T7-away" "$R/Volumes/T7"
+printf 'postgresql://phd@db.example.test/phd\n' | "$P/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-sqliteset.txt" 2>&1
+grep -q "keeps its data in SQLite on this Mac" "$WORK/out-sqliteset.txt" && ! grep -q "phdctl restart" "$WORK/out-sqliteset.txt" \
+  && pass "with SQLite, secret-set says that the app does not use the address of a PostgreSQL" || fail "secret-set with SQLite: $(cat "$WORK/out-sqliteset.txt")"
+"$P/bin/phdctl" secret-delete PHD_DATABASE_URL > /dev/null 2>&1
 
 echo "== 9. rollback command"
 run_setup rollback rollback --yes
@@ -810,13 +850,29 @@ nightly() { sleep 1; : > "$ST/calls.log"; BK=""; PHD_MACMINI_ROOT="$RP" "$PP/bin
 app_starts && grep -qx "PHD_DATABASE_ELSEWHERE=" "$PP/etc/database.env" && ! grep -q "a database elsewhere" "$PP/logs/app.log" \
   && pass "with the Mac's own database, nobody is told anything" || fail "own database: $(cat "$PP/etc/database.env" 2>&1) $(cat "$PP/logs/app.log")"
 printf '%s\n' "$FAR" | PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-farset.txt" 2>&1
-grep -q "phdctl restart" "$WORK/out-farset.txt" && grep -q "the nightly copy holds the files only" "$WORK/out-farset.txt" \
-  && pass "secret-set says at once what the nightly copy will hold, and from when on" || fail "secret-set: $(cat "$WORK/out-farset.txt")"
+grep -q "phdctl restart" "$WORK/out-farset.txt" && grep -q "no nightly copy is made, because nothing is on this Mac" "$WORK/out-farset.txt" \
+  && pass "secret-set says at once that no nightly copy will be made (the files are in a bucket), and from when on" || fail "secret-set: $(cat "$WORK/out-farset.txt")"
 nightly && [ -f "$BK/phd.dump" ] && pass "stored and not in use yet: the running app's own database is still copied" || fail "copy before the restart: $(cat "$WORK/out-far.txt")"
 app_starts && grep -q "a database elsewhere" "$PP/logs/app.log" && [ "$(meta "$PP/etc/database.env")" = "root:$ROOT_GROUP:644" ] && [ "$(cat "$PP/etc/database.env")" = "PHD_DATABASE_ELSEWHERE=1" ] \
   && pass "after a restart the app and the nightly copy know it (root-owned, one line, no address)" || fail "database.env: $(meta "$PP/etc/database.env") $(cat "$PP/etc/database.env" 2>&1)"
 before="$(pgb)"; nightly && [ "$(pgb)" = "$before" ] && grep -q "nothing to back up here" "$WORK/out-far.txt" \
   && pass "with the files in a bucket nothing is on this Mac: it says so and makes no folder" || fail "nothing here: $(cat "$WORK/out-far.txt")"
+# An update to a release that does not start, while the database is elsewhere: what was copied, and what to go back to.
+echo broken > "$APPD/BROKEN"; commit "broken, with the database elsewhere"
+PHD_MACMINI_ROOT="$RP" run_setup farbad update --yes --no-pull
+[ "$RC" != 0 ] && grep -q "this update makes no copy of it" "$WORK/out-farbad.txt" && grep -q "no copy of the database was made, because it is not on this Mac$" "$WORK/out-farbad.txt" \
+  && grep -q "changed the store, restore the database from a backup that was made where it runs" "$WORK/out-farbad.txt" && ! grep -q "pre-update backup" "$WORK/out-farbad.txt" \
+  && pass "an update promises no copy of a database elsewhere: not before the build, not at the switch, not after the roll-back" || { fail "update with a database elsewhere (exit $RC)"; tail -15 "$WORK/out-farbad.txt"; }
+rm -f "$APPD/BROKEN"; commit "whole again"
+PHD_MACMINI_ROOT="$RP" run_setup farsum --yes --no-pull
+grep -q "Backups    none on this Mac: the database and the files are elsewhere" "$WORK/out-farsum.txt" && pass "the summary promises no nightly copy either" || { fail "summary (exit $RC)"; tail -15 "$WORK/out-farsum.txt"; }
+PHD_MACMINI_ROOT="$RP" run_setup farpurge uninstall --purge-data --dry-run --yes
+[ "$RC" != 0 ] && grep -q "nothing here for a final backup.*--no-backup" "$WORK/out-farpurge.txt" && pass "a purge with nothing to back up stops before it asks, and names --no-backup" || fail "purge, all elsewhere (exit $RC): $(tail -3 "$WORK/out-farpurge.txt")"
+sed -i '' 's/^OBJECTS=gcs$/OBJECTS=fs/' "$PP/etc/install.env"
+PHD_MACMINI_ROOT="$RP" run_setup farpurge2 uninstall --purge-data --dry-run --yes
+[ "$RC" = 0 ] && grep -q "a final backup of the files to " "$WORK/out-farpurge2.txt" && grep -q "NO database is in it.*The unused database of this Mac is deleted" "$WORK/out-farpurge2.txt" && ! grep -q "of the database and the files" "$WORK/out-farpurge2.txt" \
+  && pass "with the files on this Mac, a purge says before it asks that no database is in the final backup" || fail "purge, database elsewhere (exit $RC): $(grep -n 'final backup' "$WORK/out-farpurge2.txt")"
+sed -i '' 's/^OBJECTS=fs$/OBJECTS=gcs/' "$PP/etc/install.env"
 mkdir -p "$PP/data/objects"; echo "a file on this Mac" > "$PP/data/objects/hello.txt"
 nightly && [ -n "$BK" ] && [ ! -e "$BK/phd.dump" ] && tar -tzf "$BK/objects.tar.gz" | grep -q "objects/hello.txt" && (cd "$BK" && /usr/bin/shasum -a 256 -c --quiet SHA256SUMS) \
   && grep -q "The database is NOT in this copy" "$WORK/out-far.txt" && ! grep -q "^pg_dump" "$ST/calls.log" \
@@ -825,7 +881,13 @@ nightly && [ -n "$BK" ] && [ ! -e "$BK/phd.dump" ] && tar -tzf "$BK/objects.tar.
 PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" status > "$WORK/out-farstatus.txt" 2>&1 || true
 grep -A1 "last backup" "$WORK/out-farstatus.txt" | grep "without the database" > /dev/null && pass "phdctl status says it under the last backup" || fail "phdctl status: $(cat "$WORK/out-farstatus.txt")"
 no_secret_in "$RP/Library" "$PP/etc" "$PP/logs" "$ST/calls.log" "$WORK/out-far.txt" "$WORK/out-farset.txt" "$WORK/far-start.log" && pass "the address of the other server is in the keychain only" || fail "the address leaked"
+sed -i '' 's/^PHD_OBJECTS_BACKEND=gcs$/PHD_OBJECTS_BACKEND=fs/' "$PP/etc/phd.env"
+printf '%s\n' "$FAR" | PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-farset.txt" 2>&1
+grep -q "the nightly copy holds the files only" "$WORK/out-farset.txt" && pass "with the files on this Mac, secret-set says that the copy holds only them" || fail "secret-set, files here: $(cat "$WORK/out-farset.txt")"
+sed -i '' 's/^PHD_OBJECTS_BACKEND=fs$/PHD_OBJECTS_BACKEND=gcs/' "$PP/etc/phd.env"
 printf '%s\n' "$URL_WANT" | PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" secret-set PHD_DATABASE_URL > "$WORK/out-farset.txt" 2>&1
+app_starts; PHD_MACMINI_ROOT="$RP" "$PP/bin/phdctl" status > "$WORK/out-farstatus.txt" 2>&1 || true
+grep -A1 "last backup" "$WORK/out-farstatus.txt" | grep "it was made while the app used another one" > /dev/null && pass "back on the Mac's own database, phdctl status says that the newest copy is still one without it" || fail "phdctl status, back: $(cat "$WORK/out-farstatus.txt")"
 app_starts && ! grep -q "files only" "$WORK/out-farset.txt" && nightly && [ -f "$BK/phd.dump" ] && pass "back on the Mac's own database, it is in the copy again" || fail "back again: $(cat "$WORK/out-farset.txt" "$WORK/out-far.txt")"
 rm -rf "$PP/data/objects"
 

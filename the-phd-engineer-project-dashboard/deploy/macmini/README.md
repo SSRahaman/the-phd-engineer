@@ -326,13 +326,29 @@ keeps the same cluster; restart it afterwards with
 
 ### A database elsewhere
 
-The dashboard can use a PostgreSQL on another server instead. Give its address, then restart the app. The
-address comes after the command, so that its password does not stay in the history of the Terminal:
+The dashboard can use a PostgreSQL on another server instead. The Mac must have been set up with PostgreSQL
+(`--db postgres`): with SQLite the app does not use the address.
 
-```sh
-sudo /opt/phd/bin/phdctl secret-set PHD_DATABASE_URL    # then paste postgresql://user:password@server:5432/phd?sslmode=require and press Return
-sudo /opt/phd/bin/phdctl restart
-```
+1. **Download a backup** under **Settings → Backup**. The data does not move by itself.
+2. **Store the address.** Run this command alone:
+
+   ```sh
+   sudo /opt/phd/bin/phdctl secret-set PHD_DATABASE_URL
+   ```
+
+   It asks for the value. Paste the address, for example
+   `postgresql://user:password@server:5432/phd?sslmode=require`, and press Return. It stays hidden, and it does
+   not get into the history of the Terminal.
+3. **Restart the app:**
+
+   ```sh
+   sudo /opt/phd/bin/phdctl restart
+   ```
+
+4. **[Load the backup](#load-a-downloaded-backup)**, when the new database is empty.
+
+To go back to the Mac's own database, store `postgresql://_phd@/phd?host=/opt/phd/run` the same way and restart. It
+holds what it held on the day you left it.
 
 **From then on the nightly copy holds the files only. Make backups of that database where it runs.**
 The copy is made by a user that may not see the address, so it knows only the Mac's own database. It is told
@@ -340,9 +356,6 @@ that this one is not in use (`etc/database.env`, written when the app starts), a
 under the name of a backup would be restored by mistake one day. Settings → Cloud then calls the line
 **Nightly backup of the files**, and the log of each night says it as well. With the files in a bucket too,
 nothing is on this Mac, and no copy is made.
-
-The data does not move by itself. To take it along, download a backup in Settings → Backup first and
-[load it](#load-a-downloaded-backup) after the restart.
 
 **A cluster keeps its major.** A cluster made by an older kit (PostgreSQL 17) keeps running on
 Homebrew's `postgresql@17`, which the setup installs again if it is missing. A server of another
@@ -602,6 +615,8 @@ bash deploy/macmini/setup.sh uninstall --purge-data --save-backup-to /Volumes/Ar
 
 A roll-back changes the code, not the data. If the release you leave changed how the data is
 stored, restore the backup the update took just before it switched; the update prints its folder.
+With [a database elsewhere](#a-database-elsewhere) that backup holds the files only. Make one of the database, where
+it runs, before you update.
 An update goes through the same steps as an install, so it never downgrades either.
 
 **What uninstall removes and keeps.**
@@ -610,7 +625,7 @@ An update goes through the same steps as an install, so it never downgrades eith
 |---|---|---|
 | launchd jobs, releases, the kit's Node / cloudflared / Caddy in `/opt/phd/runtime` | removed | removed |
 | data, nightly copies, secrets, service users, the tunnel | kept | removed, **after the final backup** |
-| the PostgreSQL cluster | kept | removed, after the final backup |
+| the PostgreSQL cluster | kept | removed, after the final backup. With [a database elsewhere](#a-database-elsewhere) this unused cluster is removed **without** one, and the other server is not touched |
 | the PostgreSQL formula (`postgresql@19`) | kept: the cluster needs the server it was made with | removed only if `programs.env` says the kit installed it **and** `brew uses --installed` names nothing else. Otherwise kept, and it says why |
 | Homebrew | kept | kept. If the kit installed it, it names Homebrew's own instructions to remove it ("Uninstall Homebrew" in github.com/Homebrew/install) |
 | a Node you installed (Homebrew, nvm, nodejs.org) | never touched | never touched |
@@ -631,6 +646,8 @@ output is `Final backup: <folder>`. If any of this fails, nothing is deleted.
 - With PostgreSQL the server must be running for `pg_dump`. After a plain `uninstall` it is not, so
   run `bash deploy/macmini/setup.sh --no-pull` first, then the purge.
 - `--no-backup` skips the final backup. It only happens when you say so, and the output says so.
+- With [a database elsewhere](#a-database-elsewhere) the final backup holds the files only. The output says so before it
+  asks. With the files in a bucket too, there is nothing here to back up, and the purge asks for `--no-backup`.
 - Restoring from it on a new install is [Backups and restore](#backups-and-restore), with
   `B=~/PhDEngineer-backups/<time>-macmini`.
 
@@ -677,7 +694,9 @@ sudo /opt/phd/bin/phdctl check
 ```
 
 Restore with PostgreSQL. The live schema is renamed aside, never dropped, and the copy is restored
-in one transaction, so a failure leaves the database as it was:
+in one transaction, so a failure leaves the database as it was. A folder without `phd.dump` was made while the dashboard
+used [a database elsewhere](#a-database-elsewhere) and holds the files only. For such a one, leave out the three lines
+from `OLD=` to `pg_restore`:
 
 ```sh
 B=/opt/phd/backups/<time>                     # a finished folder, never *.partial
@@ -685,7 +704,7 @@ sudo -u _phd sh -c 'cd "$1" && shasum -a 256 -c SHA256SUMS' _ "$B"        # ever
 PG=/opt/homebrew/opt/postgresql@$(sudo cat /opt/phd/pgdata/PG_VERSION)/bin   # your cluster's major (19 for a new one)
 sudo launchctl bootout system/com.phdengineer.app                         # the server keeps running
 OLD=phd_replaced_$(date -u +%Y%m%dt%H%M%Sz)
-sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -c "ALTER SCHEMA phd RENAME TO $OLD"
+sudo -u _phd test -f "$B/phd.dump" && sudo -u _phd "$PG/psql" -h /opt/phd/run -d phd -c "ALTER SCHEMA phd RENAME TO $OLD"
 sudo -u _phd "$PG/pg_restore" -h /opt/phd/run -d phd --single-transaction --exit-on-error "$B/phd.dump"
 OLDF=/opt/phd/data/replaced-$(date -u +%Y%m%dT%H%M%SZ); sudo -u _phd mkdir "$OLDF"
 sudo -u _phd sh -c 'mv "$1/objects" "$2/" && tar -C "$1" -xzf "$3/objects.tar.gz"' _ /opt/phd/data "$OLDF" "$B"   # the files, if needed
@@ -780,6 +799,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | Settings → Cloud: "Daily clean-up" has stopped, or has never run | `sudo /opt/phd/bin/phd-cron.sh housekeeping` starts it and says what is wrong. It starts by itself at 4:23 every night. When it works by hand, only that job is missing: run `bash deploy/macmini/setup.sh` again |
 | Settings → Cloud: "Nightly backup" is old, or none was ever finished | `sudo /opt/phd/bin/phdctl logs backup`, then `backup-now`. On the first day it says that the first one is made in the coming night, and nothing is wrong |
 | Settings → Cloud: "Nightly backup of the files" | the app uses [a database elsewhere](#a-database-elsewhere), and the nightly copy cannot hold it. Make backups of it where it runs |
+| a backup says "the files folder … is not there" | connect the external disk with the files, then `sudo /opt/phd/bin/phdctl backup-now` |
 | `app.log` says "waiting for the disk" | connect the external disk; the app starts within a minute. If it is connected: is `PhDEngineer/.phd-engineer` still on it? |
 | "is formatted as exfat" | that disk cannot hold the data privately; reformat it as APFS in Disk Utility (this erases it) or choose another |
 | `5: Input/output error` from launchctl | wait a few seconds and repeat; the setup retries this by itself |

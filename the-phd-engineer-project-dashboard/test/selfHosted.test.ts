@@ -173,7 +173,17 @@ test("the nightly backup beside a database elsewhere promises the files only, in
     assert.equal(nothing.state, "ok", "with the files in a bucket this Mac keeps nothing, so nothing is missing");
     assert.match(nothing.detail, /^There is nothing to copy on this Mac/);
   });
-  assert.equal((await backupCheck(dir, now)).label, "Nightly backup");
+  // Back on the Mac's own database, the newest copy is still one of the nights without it.
+  const files = path.join(dir, "20261218T031700Z");
+  for (const f of ["SHA256SUMS", "objects.tar.gz"]) fs.writeFileSync(path.join(files, f), "");
+  const back = await backupCheck(dir, now);
+  assert.deepEqual([back.label, back.state, back.detail], ["Nightly backup", "ok",
+    "The newest backup is 33 hours old and holds the files only, because the dashboard used a database elsewhere then. The first one with the database is made in the coming night."]);
+  for (const f of ["phd.dump", "phd-store.sqlite"]) {
+    fs.writeFileSync(path.join(files, f), "");
+    assert.equal((await backupCheck(dir, now)).detail, "The newest backup is 33 hours old (1 kept).", f);
+    fs.rmSync(path.join(files, f));
+  }
 });
 
 // ── 2. the factory ───────────────────────────────────────────────────────────

@@ -88,10 +88,17 @@ secret_delete() { # NAME
 }
 
 # Is the address in PHD_DATABASE_URL the Mac's own PostgreSQL, as setup.sh stores it: the database phd over the socket in
-# $PHD_HOME/run? The nightly copy can hold only that one. (A socket's folder may also be written %2Fopt%2Fphd%2Frun.)
+# $PHD_HOME/run? The nightly copy can hold only that one. The host stands in ?host=, after socket: or between @ and the path, as
+# the app's own driver reads it, and a socket's folder may also be written %2Fopt%2Fphd%2Frun.
+# >>> WHY the host and not the whole address: a certificate that lies in $PHD_HOME made another server count as this Mac (#card1919).
 own_database() { # ADDRESS
-  local a="${1//%2[Ff]//}" db; db="${a%%\?*}"
-  case "$a" in *"$PHD_HOME/run"*) [ "${db##*/}" = phd ] ;; *) return 1 ;; esac
+  local a="${1//%2[Ff]//}" host db; db="${a%%\?*}"
+  case "$a" in
+    *[?\&]host=*) host="${a##*[?\&]host=}"; host="${host%%\&*}" ;;
+    socket:*) host="${db#socket:}"; db="${a##*[?\&]db=}"; db="${db%%\&*}" ;;
+    *) host="${db#*//}"; host="${host##*@}"; host="${host%/*}" ;;
+  esac
+  [ "${host%/}" = "$PHD_HOME/run" ] && [ "${db##*/}" = phd ]
 }
 
 # Generators. Only /dev/urandom and base tools: no Python on a fresh Mac.

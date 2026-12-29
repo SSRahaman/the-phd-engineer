@@ -17,7 +17,9 @@ case "$url" in
     port="${url#http://127.0.0.1:}"; port="${port%%/*}"
     live="$(sed -n 's/^PORT=//p' "$PHD_MACMINI_ROOT/opt/phd/etc/phd.env" 2>/dev/null)"
     if [ "$port" = "${live:-4319}" ] && [ -f "$PHD_MACMINI_ROOT/opt/phd/current/BROKEN" ]; then code=000; fi ;;
-  */api/cron/setup) body='{"ok":true,"mode":"hosted","checks":[]}' ;;
+  # The self-check: all well, or what a test wrote into the state folder, with the code of a failure.
+  */api/cron/setup) body='{"ok":true,"mode":"hosted","checks":[{"id":"db","label":"Database","state":"ok","detail":"Reached the database in 1 ms."}]}'
+    [ ! -f "$S/selfcheck.json" ] || { body="$(cat "$S/selfcheck.json")"; code=503; } ;;
   https://*/api/health) : ;;
 esac
 [ "$code" = 000 ] && { [ -n "$fmt" ] && printf '000'; exit 7; }

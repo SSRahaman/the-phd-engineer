@@ -412,7 +412,7 @@ secret_from_tty() { # NAME prompt
     printf 'secret wanted: %s (from the setup wizard)\n' "$name"
     IFS= read -r -t 600 v || v=""
   else
-    tty_ok || { warn "$name not set: no terminal. Later: sudo /opt/phd/bin/phdctl secret-set $name  (paste, Enter, Ctrl-D)"; return 0; }
+    tty_ok || { warn "$name not set: no terminal. Later: sudo /opt/phd/bin/phdctl secret-set $name  (it asks for the value)"; return 0; }
     printf '  %s (input hidden): ' "$2" > /dev/tty
     IFS= read -r -s v < /dev/tty || v=""; printf '\n' > /dev/tty
   fi
@@ -463,6 +463,9 @@ files_dir()   { if [ "${FILES_DISK:-mac}" = mac ]; then printf '%s/data/objects'
 backups_dir() { if [ "${BACKUPS_DISK:-mac}" = mac ]; then printf '%s/backups' "$PHD_HOME"; else printf '%s/backups' "$(disk_root "$BACKUPS_DISK")"; fi; }
 # The PostgreSQL cluster (--db postgres) lives where the database was chosen to live.
 pg_dir()      { if [ "${DB_DISK:-mac}" = mac ]; then printf '%s/pgdata' "$PHD_HOME"; else printf '%s/pgdata' "$(disk_root "$DB_DISK")"; fi; }
+# Does the app use a PostgreSQL that is not on this Mac? bin/phd-start.sh writes it down at each start. No copy made here holds
+# such a database, so no sentence may promise it (#card1919).
+database_elsewhere() { [ "$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)" = 1 ]; }
 # The live database, for the summary and Time Machine: the SQLite file, or the cluster folder.
 db_place()    { if [ "$DB" = postgres ]; then pg_dir; else printf '%s/phd-store.sqlite' "$(db_dir)"; fi; }
 ask_disk() { # ROLE — sets it from the person's answer; Enter (or --yes, or no terminal) keeps this Mac
@@ -940,6 +943,8 @@ step_build() {
     if [ "${cur##*-}" = "$short" ]; then note "release $cur is already commit $short — nothing to update"; return 0; fi
   fi
   [ -z "$(git -C "$APP" status --porcelain -- .)" ] || warn "uncommitted changes in $APP are NOT built (the release is the committed HEAD)"
+  # Said before the minutes of the build, while there is time to stop. step_switch says what its copy holds.
+  if [ -n "$cur" ] && database_elsewhere; then warn "the database is not on this Mac, so this update makes no copy of it. Have a backup from where it runs before you go on (Ctrl-C stops here)"; fi
   name="$STAMP-$short"
   if [ -n "$DRY_RUN" ]; then note "[dry-run] would build commit $short into $PHD_HOME/releases/$name"; NEW_RELEASE="$name"; return 0; fi
   local B="$PHD_HOME/build/$name" NODEBIN="$PHD_HOME/runtime/node/bin"
@@ -1308,10 +1313,15 @@ step_switch() {
   if [ -z "$cur" ]; then set_link current "$NEW_RELEASE"; CHANGES=$((CHANGES + 1)); ok "current → $NEW_RELEASE"; return 0; fi
   # >>> RULE: a store backup right before the switch — a release that migrates the schema can only be
   # rolled back together with its data (README "Roll back").
-  local bk
-  as_root "$PHD_HOME/bin/phdctl" backup-now || die "the pre-update backup failed; nothing was switched"
-  bk="$(as_root find "$(backups_dir)" -mindepth 1 -maxdepth 1 -type d -name '20*Z' | sort | tail -n 1)"
-  note "pre-update backup: $bk"
+  local out bk undo
+  out="$(as_root "$PHD_HOME/bin/phdctl" backup-now 2>&1)" || { printf '%s\n' "$out"; die "the pre-update backup failed; nothing was switched"; }
+  printf '%s\n' "$out"
+  # The folder that it has just finished, by its own last line. The newest one can be a copy of long ago.
+  bk="$(printf '%s\n' "$out" | sed -n 's/^backup ok: //p' | tail -n 1)"
+  if database_elsewhere; then
+    warn "no copy of the database was made, because it is not on this Mac${bk:+. The files are in $bk}"
+    undo="restore the database from a backup that was made where it runs"
+  else note "pre-update backup: $bk"; undo="restore the pre-update backup $bk"; fi
   local oldprev; oldprev="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
   set_link previous "$cur"; set_link current "$NEW_RELEASE"
   as_root launchctl kickstart -k "system/$LABEL_PREFIX.app" >/dev/null 2>&1 || true
@@ -1323,8 +1333,8 @@ step_switch() {
   as_root launchctl kickstart -k "system/$LABEL_PREFIX.app" >/dev/null 2>&1 || true
   # (Critic fix: say WHICH backup holds the data from before the update, in case the failed release
   # already changed the store's schema — README "Roll back" / "Restore".)
-  health_ok "$HEALTH_WAIT" && die "rolled back to $cur (healthy). The failed release $NEW_RELEASE is kept for inspection; logs: sudo /opt/phd/bin/phdctl logs app. If it changed the store, restore the pre-update backup $bk"
-  die "rolled back to $cur but it is not healthy either — see sudo /opt/phd/bin/phdctl logs app; the pre-update backup is $bk"
+  health_ok "$HEALTH_WAIT" && die "rolled back to $cur (healthy). The failed release $NEW_RELEASE is kept for inspection; logs: sudo /opt/phd/bin/phdctl logs app. If it changed the store, $undo"
+  die "rolled back to $cur but it is not healthy either — see sudo /opt/phd/bin/phdctl logs app. If $NEW_RELEASE changed the store, $undo"
 }
 prune_releases() { # keep current, previous and the newest other one
   local keep1 keep2 n=0 r; keep1="$(current_release)"; keep2="$(as_root readlink "$PHD_HOME/previous" 2>/dev/null | sed 's#^releases/##' || true)"
@@ -1547,8 +1557,7 @@ summary() {
   say "Done: $CHANGES change(s), $WARNINGS warning(s). Log: $LOG"
   as_root sh -c 'cat "$1" > "$2" && chmod 640 "$2"' _ "$LOG" "$PHD_HOME/logs/setup-$STAMP.log" 2>/dev/null || true
   printf '  App        https://%s  (loopback 127.0.0.1:%s, release %s)\n' "$DOMAIN" "$PORT" "$(current_release)"
-  local elsewhere; elsewhere="$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)"   # bin/phd-start.sh writes it
-  if [ "$elsewhere" = 1 ]; then printf '  Database   another PostgreSQL than this Mac'"'"'s own (its address is in the %s store)\n' "$SECRETS"
+  if database_elsewhere; then printf '  Database   another PostgreSQL than this Mac'"'"'s own (its address is in the %s store)\n' "$SECRETS"
   elif [ "$DB" = postgres ]; then printf '  Database   PostgreSQL %s (%s), cluster %s, database phd, schema phd\n' "${PG_MAJOR:-$(ver POSTGRES_MAJOR)}" "${PG_FORMULA:-$(ver POSTGRES_FORMULA)}" "$(pg_dir)"
   else printf '  Database   %s\n' "$(db_dir)/phd-store.sqlite"; fi
   case "$OBJECTS" in
@@ -1556,7 +1565,8 @@ summary() {
     gcs) printf '  Files      Google Cloud Storage bucket %s\n' "$GCS_BUCKET" ;;
     s3) printf '  Files      S3 bucket %s %s\n' "$S3_BUCKET" "$S3_ENDPOINT" ;;
   esac
-  printf '  Backups    %s (nightly, 14 kept%s)\n' "$(backups_dir)" "$([ "$elsewhere" != 1 ] || printf '; the files only')"
+  if database_elsewhere && [ "$OBJECTS" != fs ]; then printf '  Backups    none on this Mac: the database and the files are elsewhere\n'
+  else printf '  Backups    %s (nightly, 14 kept%s)\n' "$(backups_dir)" "$(! database_elsewhere || printf '; the files only')"; fi
   if [ "$DB_DISK$FILES_DISK$BACKUPS_DISK" != macmacmac ]; then
     left "keep the external disk connected. If it is unplugged the dashboard waits for it instead of starting empty; plug it back in and it starts within a minute"
   fi
@@ -1799,6 +1809,10 @@ cmd_uninstall() {
   if [ -n "$PURGE" ]; then
     note "--purge-data: ALSO deletes the data, the backups, the secrets, the service users and the tunnel"
     if [ -n "$NO_BACKUP" ]; then warn "--no-backup: NO final backup is made. The data is gone for good after this"
+    elif database_elsewhere; then
+      [ "$(read_kv "$INSTALL_ENV" OBJECTS)" = fs ] || die "the database and the files are elsewhere, so there is nothing here for a final backup. To delete what is left on this Mac, its unused database and all older copies too, run it again with --no-backup. Nothing was changed"
+      note "first, a final backup of the files to $BACKUP_PARENT/$STAMP-macmini (yours, 700)"
+      warn "NO database is in it, because the dashboard uses one elsewhere. The unused database of this Mac is deleted, and so are its older copies"
     else note "first, a final backup of the database and the files to $BACKUP_PARENT/$STAMP-macmini (yours, 700)"; fi
   else note "keeps $PHD_HOME/data, $PHD_HOME/backups, the secrets and the service users (add --purge-data to delete them)"; fi
   confirm "continue?" || die "nothing changed"

@@ -8,7 +8,7 @@
 #   sudo /opt/phd/bin/phdctl logs [app|tunnel|cron|backup|postgres|setup]
 #   sudo /opt/phd/bin/phdctl backup-now        run the local store backup now
 #   sudo /opt/phd/bin/phdctl secret-init       create the core secrets that are missing (never rotates)
-#   sudo /opt/phd/bin/phdctl secret-set NAME   store a secret read from stdin (setup.sh uses this)
+#   sudo /opt/phd/bin/phdctl secret-set NAME   store a secret: it asks for the value, or reads it from a pipe (setup.sh)
 #   sudo /opt/phd/bin/phdctl secret-has NAME   exit 0 when the secret exists (prints nothing)
 #
 # >>> RULE: this is the only door to the secret store for the admin user. setup.sh calls it through
@@ -46,7 +46,11 @@ case "$cmd" in
     done
     newest="$(find "$bdir" -mindepth 1 -maxdepth 1 -type d -name '20*Z' 2>/dev/null | sort | tail -n 1)"
     printf '  last backup    %s\n' "${newest:+$(basename "$newest")}"
-    [ "$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)" != 1 ] || printf '                 %s\n' "without the database: the app uses another one than this Mac's own"
+    if [ "$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)" = 1 ]; then
+      printf '                 %s\n' "without the database: the app uses another one than this Mac's own"
+    elif [ -n "$newest" ] && [ ! -e "$newest/phd.dump" ] && [ ! -e "$newest/phd-store.sqlite" ]; then
+      printf '                 %s\n' "without the database: it was made while the app used another one than this Mac's own"
+    fi
     df -h "$PHD_HOME" | awk 'NR==2{print "  disk free      " $4 " of " $2}'
     port="$(read_kv "$PHD_HOME/etc/phd.env" PORT)"
     curl -fsS -m 5 "http://127.0.0.1:${port:-4319}/api/health" >/dev/null 2>&1 && echo "  health         ok" || echo "  health         NOT ANSWERING"
@@ -86,11 +90,21 @@ case "$cmd" in
     ;;
   secret-init) secrets_ensure_core ;;
   secret-set)
-    [ -n "${1:-}" ] || die "secret-set NAME  (value on stdin)"; secret_put "$1" --replace; ok "stored $1"
+    [ -n "${1:-}" ] || die "secret-set NAME  (value on stdin)"
+    if [ -t 0 ]; then   # a person: say what is awaited, and keep the value off the screen
+      printf '  Paste the value for %s and press Return (input hidden): ' "$1" > /dev/tty
+      IFS= read -r -s v < /dev/tty || v=""; printf '\n' > /dev/tty
+      printf '%s\n' "$v" | secret_put "$1" --replace; v=""
+    else secret_put "$1" --replace; fi
+    ok "stored $1"
     # The one moment at which a person decides it, so it is said here and not only in the log of the night (#card1919).
-    if [ "$1" = PHD_DATABASE_URL ] && ! own_database "$(secret_get "$1")"; then
+    if [ "$1" = PHD_DATABASE_URL ] && [ "$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" = sqlite ]; then
+      warn "The app does not use it: this dashboard keeps its data in SQLite on this Mac."
+    elif [ "$1" = PHD_DATABASE_URL ] && ! own_database "$(secret_get "$1")"; then
       note "The app uses this database after: sudo $PHD_HOME/bin/phdctl restart"
-      warn "From then on the nightly copy holds the files only. Make backups of this database where it runs."
+      if [ "$(read_kv "$PHD_HOME/etc/phd.env" PHD_OBJECTS_BACKEND)" = fs ]; then
+        warn "From then on the nightly copy holds the files only. Make backups of this database where it runs."
+      else warn "From then on no nightly copy is made, because nothing is on this Mac. Make backups of this database where it runs."; fi
     fi
     ;;
   secret-has) [ -n "${1:-}" ] || die "secret-has NAME"; secret_exists "$1" ;;

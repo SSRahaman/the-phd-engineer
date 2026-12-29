@@ -28,6 +28,11 @@ out="$final.partial"
 # >>> On an external disk the folder must already be there: mkdir -p would make it on the Mac's own
 # disk while the external one is unplugged. setup.sh made it; only a missing disk lacks it.
 [ -d "$DEST" ] || { echo "the backup folder $DEST is not there (is its disk connected?)" >&2; exit 1; }
+# The same for the files on an external disk. A copy without them was called a backup, or "nothing to back up", and each such
+# night pushed one out that has them (#card1919). On the Mac's own disk the app makes the folder with the first file.
+if grep -qs '^PHD_DISK_FILES=.' "$(dirname "$0")/../etc/phd.env" && [ ! -d "$OBJ_PARENT/$OBJ" ]; then
+  echo "the files folder $OBJ_PARENT/$OBJ is not there (is its disk connected?)" >&2; exit 1
+fi
 # left over by a run that was killed (older than 12 h, so a run going on right now is left alone)
 find "$DEST" -mindepth 1 -maxdepth 1 -type d -name '20*Z.partial' -mmin +720 -exec rm -rf -- {} +
 case "${PHD_DB_BACKEND:-sqlite}" in
@@ -42,7 +47,7 @@ case "${PHD_DB_BACKEND:-sqlite}" in
       # >>> WHY the Mac's own PostgreSQL is not copied either: the app does not use it. Old data would lie in every kept
       #     folder under the name of a backup, and one day somebody would restore it (#card1919).
       echo "The database is NOT in this copy: the dashboard uses another one than this Mac's own. Make backups of it where it runs."
-      [ -d "$OBJ_PARENT/$OBJ" ] || { echo "The files are not on this Mac either, so there is nothing to back up here."; exit 0; }
+      [ -d "$OBJ_PARENT/$OBJ" ] || { echo "There are no files on this Mac either, so there is nothing to back up here."; exit 0; }
       mkdir "$out"; trap 'rm -rf -- "$out"' EXIT
     else
       [ -n "$PG_BIN" ] || { echo "PHD_PG_BIN is not set" >&2; exit 1; }

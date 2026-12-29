@@ -72,8 +72,12 @@ test("every setting and secret the wrapper hands to the app is read by the app",
 */
 test("own_database knows the Mac's own PostgreSQL by its address, in each way to write it", () => {
   const own = (url: string) => spawnSync("/bin/bash", ["-c", `PHD_HOME=/opt/phd; . "$1"; own_database "$2"`, "_", path.join(KIT, "lib/secrets.sh"), url], { encoding: "utf8" }).status === 0;
-  for (const url of ["postgresql://_phd@/phd?host=/opt/phd/run", "postgresql:///phd?user=_phd&host=/opt/phd/run", "postgresql://_phd@%2Fopt%2Fphd%2Frun/phd", "postgres://_phd@/phd?host=%2fopt%2fphd%2frun"]) assert.ok(own(url), url);
-  for (const url of ["postgresql://phd:pw@db.example.test:5432/phd?sslmode=require", "postgresql://phd:pw@127.0.0.1/phd", "postgresql:///phd?host=/tmp", "postgresql://_phd@/other?host=/opt/phd/run", ""]) assert.ok(!own(url), url || "(empty)");
+  for (const url of ["postgresql://_phd@/phd?host=/opt/phd/run", "postgresql:///phd?user=_phd&host=/opt/phd/run", "postgresql://_phd@%2Fopt%2Fphd%2Frun/phd", "postgres://_phd@/phd?host=%2fopt%2fphd%2frun",
+    "postgresql:///phd?host=/opt/phd/run/&port=5432", "socket:/opt/phd/run?db=phd"]) assert.ok(own(url), url);
+  for (const url of ["postgresql://phd:pw@db.example.test:5432/phd?sslmode=require", "postgresql://phd:pw@127.0.0.1/phd", "postgresql:///phd?host=/tmp", "postgresql://_phd@/other?host=/opt/phd/run", "",
+    // Another server, with a file of this Mac in its address (#card1919).
+    "postgresql://phd:pw@db.example.test/phd?sslrootcert=/opt/phd/run/ca.pem", "postgresql:///phd?host=db.example.test&sslrootcert=/opt/phd/run/ca.pem",
+    "postgresql:///phd?host=/opt/phd/runtime", "socket:/opt/phd/run?db=other"]) assert.ok(!own(url), url || "(empty)");
 });
 
 test("the settings file holds only passed settings, no secret, loopback and hosted", () => {
