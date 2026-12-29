@@ -13,7 +13,7 @@ It asks which project and region, shows what it will create, and then:
 | 1 | APIs | Cloud Run, Firestore, Cloud Storage, Secret Manager, Cloud Build, Artifact Registry, Cloud Scheduler, IAM, and the Firebase Rules API (only read, to check the database's security rules) |
 | 2 | Firestore | a Native-mode database, the composite indexes and the TTL policies listed in [`firestore.indexes.json`](firestore.indexes.json). A database, existing or about to be created, is used only if no Firebase security rules open it ([below](#an-existing-firebase-project)) |
 | 3 | Cloud Storage | one private bucket (`<project>-phd-files`, or `<project>-<service>-files` for [a second dashboard](#a-second-dashboard-in-the-same-project)) with uniform access and public access prevented. An existing bucket of that name is used only if it belongs to this project and has both settings |
-| 4 | Service account | `phd-engineer@<project>` — read/write in that one Firestore database (an IAM condition on its name), object access to that one bucket, and read access to its own secrets. The script grants it nothing else |
+| 4 | Service account | `phd-engineer@<project>` — read/write in that one Firestore database (an IAM condition on its name), object access to that one bucket, and read access to its own secrets. The script grants it nothing else. After [a move](#moving-to-another-database) it can still use the old database, until you take that away |
 | 5 | Secrets | the encryption secret, a one-time setup code, the scheduler's secret — in Secret Manager |
 | 6 | Cloud Run | builds this folder with the `Dockerfile` and deploys it, wired to 2–5 |
 | 7 | Cloud Scheduler | a call to the clean-up every day at 03:17 UTC (old unused pasted files, expired bin entries). **Settings → Cloud** says when it last ran. The script itself never starts it, and neither does somebody who opens **Files** on that day: what it removes is gone for good, so you can look first whether everything is there |
@@ -76,13 +76,16 @@ the new one. The script goes on only if no rules are published, or if every rule
 offers ways forward:
 
 - **A separate database for a new dashboard**: run again with `--database phd-engineer`. The script
-  checks that database's rules in the same way. Only the `(default)` database is covered by
-  Firestore's free daily quota, so a named one is billed from its first read.
-- **Closed rules for a dashboard that runs already**: its data is in this database, so another one is
-  no way out. Publish rules that let nobody in (`allow read, write: if false;`) in the Firebase console,
-  under **Firestore Database**, **Rules**, and run again.
-- **Keep the database**: once you have checked that none of your rules match collections that
-  start with `phd_` (a rule on `/{document=**}` does), run again with `--accept-existing-rules`.
+  checks that database's rules in the same way. Only one database of a project has Firestore's free
+  daily quota, the first one that was made. A later one is billed from its first read.
+- **Closed rules**, when no web or mobile app uses this database: publish rules that let nobody in
+  (`allow read, write: if false;`) in the Firebase console, under **Firestore Database**, **Rules**, and
+  run again. They would lock out an app that uses it.
+- **Keep the database**, also when an app of yours uses it: once you have checked that none of your rules
+  match collections that start with `phd_` (a rule on `/{document=**}` does), run again with
+  `--accept-existing-rules`.
+- **A dashboard that runs already** has its data in this database, so `--database` alone would leave it
+  behind. [Moving to another database](#moving-to-another-database) takes the data along.
 - **Rules left from a deleted database** (the stop message says so, and prints this command with
   your project filled in): if no web or mobile app uses them, delete them and run again. The
   Firebase console shows rules under a database, so it may not offer rules whose database is
@@ -138,6 +141,9 @@ Never publish Firebase security rules that open the dashboard's database to web 
 --allowed-emails a@x,b@y who may sign in with Google or GitHub without an invitation
                          (--allowed-emails "" removes the list from the service)
 --remove-sign-in P       turn off sign-in with P (google or github) on the service
+--identity firebase|app  who keeps the passwords ("Sign-in with Firebase Authentication"). Default:
+                         what the running service has, app for a new one
+--firebase-project ID    with --identity firebase: the Firebase project, when it is not --project
 --accept-existing-rules  use the database although Firebase rules are published for it,
                          once you have checked that none match collections starting with phd_
 --min-instances N        keep N instances warm (default 0)
@@ -149,11 +155,11 @@ Never publish Firebase security rules that open the dashboard's database to web 
 
 **Left out, a running service keeps what it has.** The defaults are for a new one.
 
-Each can also be given as an environment variable (see the top of `deploy.sh`). For
+Most can also be given as an environment variable (see the top of `deploy.sh`). For
 `--accept-existing-rules` that is `PHD_ACCEPT_EXISTING_RULES=1`: only the value `1` turns the
-rules check off. Three things have no environment variable on purpose: `--files-copied`,
-`--data-copied`, and an S3 bucket's access key, which the deploy asks for on the terminal and keeps in
-Secret Manager.
+rules check off. These have none on purpose, because a value left in a shell must not move data or change who
+can sign in: `--files-copied`, `--data-copied`, `--identity`, `--firebase-project` and `--remove-sign-in`. An S3
+bucket's access key is no option at all: the deploy asks for it on the terminal and keeps it in Secret Manager.
 
 ### Memory and requests at a time
 
@@ -207,7 +213,12 @@ For example when another app of the project needs the `(default)` one. The files
 daily clean-up deletes files that the database in use does not know, for good. So the data goes first. A run that
 would leave it behind stops and changes nothing.
 
-Do all steps at a quiet time: what people and `phd` save after step 2 began is not copied.
+Do all steps at a quiet time: what people and `phd` save after step 3 began is not copied.
+
+**Is this dashboard at [two addresses](#a-second-dashboard-in-the-same-project)?** Then delete the second service
+first, because a step that would leave the two on different databases stops. This deletes no data:
+`gcloud run services delete ITS_NAME --project YOUR_PROJECT --region ITS_REGION`. Make it again after the move, with
+the new database, and name its sign-in options again.
 
 1. Make the new database, with its indexes. The dashboard keeps using the old one:
 
@@ -215,28 +226,44 @@ Do all steps at a quiet time: what people and `phd` save after step 2 began is n
    ./deploy/deploy.sh provision --project YOUR_PROJECT --region YOUR_REGION --database NEW_NAME
    ```
 
-2. Copy the data, through a bucket that is only for this. For each document Google bills one read and one write:
+2. Make a bucket that is only for the copy:
 
    ```bash
    gcloud storage buckets create gs://YOUR_PROJECT-move --project YOUR_PROJECT --location=YOUR_REGION \
      --uniform-bucket-level-access --public-access-prevention
-   gcloud firestore export gs://YOUR_PROJECT-move/data --project YOUR_PROJECT --database='(default)'
-   gcloud firestore import gs://YOUR_PROJECT-move/data --project YOUR_PROJECT --database=NEW_NAME
    ```
 
-3. Point the dashboard at it:
+3. Copy the data through it. For each document Google bills one read and one write. If you have to do it again, write
+   another word in place of `data`:
+
+   ```bash
+   gcloud firestore export gs://YOUR_PROJECT-move/data --project YOUR_PROJECT --database='(default)' &&
+     gcloud firestore import gs://YOUR_PROJECT-move/data --project YOUR_PROJECT --database=NEW_NAME
+   ```
+
+4. Point the dashboard at the new database, right after that:
 
    ```bash
    ./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --database NEW_NAME --data-copied
    ```
 
-4. Open the dashboard and look at your projects, a board and a picture.
-5. Delete the bucket of step 2, because the whole database is in it:
+5. Open the dashboard and look at your projects, a board and a picture.
+6. Delete the bucket of step 2, because the whole database is in it:
    `gcloud storage rm --recursive gs://YOUR_PROJECT-move`. If the old database had a daily copy
    ([Backups](#backups)), set one up for the new one too.
+7. When you are sure that you stay, take the dashboard's access to the old database away. Until then its service
+   account can read and change everything there, also what another app keeps in it:
+
+   ```bash
+   gcloud projects remove-iam-policy-binding YOUR_PROJECT \
+     --member=serviceAccount:phd-engineer@YOUR_PROJECT.iam.gserviceaccount.com --role=roles/datastore.user \
+     --condition='expression=resource.name=="projects/YOUR_PROJECT/databases/(default)",title=phd: database (default) only'
+   ```
 
 The old database stays as it was. **To go back later, copy the data back in the same way.** The old one does not
-know the files that came in after the move, so the clean-up would delete them.
+know the files that came in after the move, so the clean-up would delete them. What you deleted since the move is
+still in the old one and comes back, also people whose access you took away. Remove them once more under
+**Access → People**, at once: a browser of theirs may still be signed in.
 
 These steps come from Google's
 [page on export and import](https://docs.cloud.google.com/firestore/docs/manage-data/export-import) (read
@@ -251,8 +278,8 @@ Give it a name of its own, with 6 to 30 small letters, digits and hyphens:
 ```
 
 It is a dashboard of its own, with its own address, people, setup code, database (`second`) and bucket
-(`YOUR_PROJECT-second-files`). What is in the one is not in the other. Only the `(default)` database has
-Firestore's free daily quota, so the second one is billed from its first read.
+(`YOUR_PROJECT-second-files`). What is in the one is not in the other. Only the first database of
+a project has Firestore's free daily quota, so the second one is billed from its first read.
 
 Add `--service second` to every later command for it, also to an update. Without it the command is about the
 dashboard called `phd-engineer`.
@@ -294,6 +321,23 @@ The clean-up deletes from these three folders only. **Do not restore the whole b
 deleted version over the file that is there now, so work prompts, feature notes and product notes would go back
 to older words.
 
+**Did you switch versions on** for the bucket ([Backups](#backups))? Then the three commands find nothing, and yet
+the files are there, as older versions. This lists them: when each one was deleted, and its address with a number
+at the end. A warning that names `noncurrent_time` means that there are none:
+
+```bash
+gcloud storage objects list "gs://YOUR_PROJECT-phd-files/rich/**" \
+  "gs://YOUR_PROJECT-phd-files/skills/blobs/**" "gs://YOUR_PROJECT-phd-files/skills/manifests/**" \
+  --filter="noncurrent_time:*" --format="value(noncurrent_time,storage_url)"
+```
+
+Copy each one back to the same address without `#` and the number. `--no-clobber` leaves a file alone that is there
+now:
+
+```bash
+gcloud storage cp --no-clobber "gs://YOUR_PROJECT-phd-files/rich/NAME#NUMBER" "gs://YOUR_PROJECT-phd-files/rich/NAME"
+```
+
 1. Make the bucket:
 
    ```bash
@@ -314,11 +358,13 @@ to older words.
      --bucket YOUR_PROJECT-second-files --files-copied
    ```
 
-4. Copy once more. Until step 3 was done the second dashboard still wrote to the old bucket. `--no-clobber` leaves
-   everything alone that is in the new one already:
+4. Copy once more, right after step 3. Until that was done the second dashboard still wrote to the old bucket. This
+   brings what is new or newer there, and leaves alone what is newer in the new one. Do not do it later: the first
+   dashboard goes on writing to the old bucket, and its newer notes would come along:
 
    ```bash
-   gcloud storage rsync --recursive --no-clobber gs://YOUR_PROJECT-phd-files gs://YOUR_PROJECT-second-files
+   gcloud storage rsync --recursive --skip-if-dest-has-newer-mtime \
+     gs://YOUR_PROJECT-phd-files gs://YOUR_PROJECT-second-files
    ```
 
 5. Open a project in each of the two and look at its pictures.
@@ -574,8 +620,8 @@ gcloud secrets versions access latest --secret=phd-engineer-setup-code --project
 **A copy of your own.** **Settings → Backup** in the dashboard downloads everything, the database and
 the files, as one checked file, and the credentials as a second one behind a passphrase. An owner makes
 it by hand, it lies outside Google Cloud, and it is the same from every database this app runs on. Each
-download reads every row and every file once, which Google bills. Loading one into a new dashboard is
-not built yet (`docs/build/README.md`). Steps:
+download reads every row and every file once, which Google bills. It can be loaded into a dashboard on
+[a Mac mini](macmini/README.md#load-a-downloaded-backup), not into one on Google Cloud. Steps:
 [the user guide](../../phd%20documentation/user%20documentation/12-backup.md).
 
 **Google Cloud's own copies** are made without you and stay in the same project, so they do not help

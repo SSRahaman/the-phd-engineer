@@ -260,8 +260,9 @@ To move from Cloud Storage to Utho:
 
    `--files-copied` is only a flag. No environment variable sets it, so a value left in a shell
    cannot move a service off its files.
-3. Copy once more, only what the new bucket does not have. Until step 2 was done the dashboard still wrote to the
-   old one: pictures, and a piece of the conversation after each answer of Claude Code.
+3. Right after that, copy once more: what the new bucket does not have, and what is newer in the old one. Until
+   step 2 was done the dashboard still wrote there: pictures, notes, and a piece of the conversation after each
+   answer of Claude Code. A file that is newer in the new bucket must stay as it is.
 4. Open Settings → Cloud, then open a project and one of its attachments.
 5. Keep the old bucket until you have seen your files from the new one.
 
@@ -269,12 +270,10 @@ The same guard works in the other direction, from Utho back to Cloud Storage.
 
 ## Moving to a Mac mini later
 
-**The download is built, the way back is not.** **Settings → Backup** downloads everything the
-workspace holds, the database and the files in Utho, as one checked file, and the credentials as a
-second one behind a passphrase. The command that loads them on the Mac is still open
-([docs/build/README.md](../docs/build/README.md), item 1). Until it exists, a downloaded backup is a
-copy that you can check and read, beside Firestore's own backups ([README.md](README.md#backups) has
-the steps for both) and whatever copies of the bucket you make in Utho.
+**Settings → Backup** downloads everything the workspace holds, the database and the files in Utho, as one
+checked file, and the credentials as a second one behind a passphrase. The setup on the Mac mini loads both:
+[Load a downloaded backup](macmini/README.md#load-a-downloaded-backup). A backup cannot be loaded into a dashboard
+on Google Cloud, so for the way back use Firestore's own copies ([README.md](README.md#backups)).
 
 ## What was not run
 

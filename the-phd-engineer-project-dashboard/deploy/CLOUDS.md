@@ -38,7 +38,7 @@ All three servers use the same kit: [`server/`](server/).
 | ECS Express Mode | **Steps only**: commands from Amazon's pages, for you to run. No script |
 | Bucket settings on S3 (CORS, clean-up rules) | **Steps only**: the JSON is below, you apply it |
 | AWS credentials without an access key (an ECS task role, an EC2 instance role) | **Not built**: the S3 driver reads an access key from the environment |
-| A database other than Firestore | **Not built** |
+| A database other than Firestore | **Built in the app**: SQLite and PostgreSQL (`PHD_DB_BACKEND`), and [the Mac mini kit](macmini/README.md) uses them. The script for Cloud Run and the server kit use Firestore |
 
 ---
 
@@ -302,8 +302,8 @@ gcloud iam service-accounts keys create google-credentials.json \
 ```
 
 Everything is created, wired and checked by that one command. See [README.md](README.md).
-It wires a Cloud Storage bucket. A Cloud Run service that keeps its files in S3 is possible (add
-the S3 settings to the service yourself) but is not scripted.
+It makes a Cloud Storage bucket. With `--objects s3` the files go to Utho object storage or Amazon S3
+instead: [GOOGLE-UTHO.md](GOOGLE-UTHO.md).
 
 ### Amazon ECS Express Mode
 
