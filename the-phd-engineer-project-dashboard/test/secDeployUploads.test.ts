@@ -147,10 +147,10 @@ test("CORS entries the owner made stay as they are, in front of the new one", as
   }
 });
 
-test("the address the bucket is told about is the one people use: a custom domain, without path or default port, and only https", async () => {
+test("the address the bucket is told about is the one people use: a custom domain, without the default port, and only https", async () => {
   const [domain, port, plain] = await Promise.all([
     deploy(["uploads", "--url", "https://PhD.Example.com/"], { state: EXISTING }),
-    deploy(["uploads", "--url", "https://phd.example.com:443/app"], { state: EXISTING }),
+    deploy(["uploads", "--url", "https://phd.example.com:443"], { state: EXISTING }),
     deploy(["uploads", "--url", "http://phd.example.com"], { state: EXISTING }),
   ]);
   for (const r of [domain, port]) {
@@ -167,14 +167,16 @@ test("the address the bucket is told about is the one people use: a custom domai
 
 test("an address that is only half of one is refused before anything runs", async () => {
   // The service started with it, and everybody who was not signed in got an error page (#card1918).
-  const bad = ["phd.example.com", "https//phd.example.com", "ftp://phd.example.com", "https://", "https://phd.example.com@@PHD_MODE=local", "https://phd.example.com/a b"];
+  const bad = ["phd.example.com", "https//phd.example.com", "ftp://phd.example.com", "https://", "https://phd.example.com@@PHD_MODE=local", "https://phd.example.com/a b",
+    // Every link puts its own path behind it: /app/login is no page of this app.
+    "https://phd.example.com/app", "https://phd.example.com//"];
   const [flag, fromEnv] = await Promise.all([
     Promise.all(bad.map((url) => deploy(["uploads", "--url", url], { state: EXISTING }))),
     deploy(["uploads"], { state: EXISTING, env: { PHD_PUBLIC_URL: "phd.example.com" } }),
   ]);
   for (const [i, r] of [...flag, fromEnv].entries()) {
     assert.equal(r.code, 2, bad[i]);
-    assert.match(r.err, /^--url takes the whole address people use, with https:\/\/ in front, such as https:\/\/phd\.example\.com, not '/m);
+    assert.match(r.err, /^--url takes the address people use, with https:\/\/ in front and nothing after the name, such as https:\/\/phd\.example\.com, not '/m);
     assert.deepEqual(r.calls, [], "no gcloud call");
   }
 });

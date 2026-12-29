@@ -109,12 +109,16 @@ for (const [name, kind] of Object.entries(KINDS)) {
     assert.equal(s.ok, false);
   });
 
-  test(`${name}: an address that is only half of one is a failure, because nobody who is signed out gets a page`, async () => {
-    for (const [typed, state] of [["phd.example.com", "fail"], ["phd.example.com:4319", "fail"], ["https//phd.example.com", "fail"], ["http://192.0.2.10:4319", "ok"], [`${ADDRESS}/`, "ok"]] as const) {
+  test(`${name}: an address that is only half of one, or more than one, is a failure, because nobody who is signed out gets a page`, async () => {
+    for (const [typed, state] of [
+      ["phd.example.com", "fail"], ["phd.example.com:4319", "fail"], ["https//phd.example.com", "fail"], ["ftp://phd.example.com", "fail"],
+      [`${ADDRESS}/app`, "fail"], [`${ADDRESS}/login?next=/`, "fail"], [`${ADDRESS}#a`, "fail"], ["https://you@phd.example.com", "fail"],
+      ["http://192.0.2.10:4319", "ok"], [`${ADDRESS}/`, "ok"], ["https://PHD.Example.com:443", "ok"],
+    ] as const) {
       await begin(kind, { env: { PHD_PUBLIC_URL: typed } });
       const c = line((await ask(kind)).checks, "url");
       assert.equal(c.state, state, typed);
-      if (state === "fail") assert.match(c.fix!, /^Set PHD_PUBLIC_URL to the address people use, with https:\/\/ in front\. /);
+      if (state === "fail") assert.match(c.fix!, kind.env.K_SERVICE ? /^Run \.\/deploy\/deploy\.sh --url https:\/\/your\.domain with the address that people use\. / : /^Set PHD_PUBLIC_URL to the address people use, with https:\/\/ in front and nothing after the name\. /);
     }
   });
 
@@ -213,6 +217,6 @@ test("a missing database index: the deploy again on Cloud Run, only its step tha
   } finally { proto.get = get; }
   assert.deepEqual(fixes, {
     "Cloud Run": "A new index takes a few minutes to build. If this persists: Run ./deploy/deploy.sh again — it is safe to repeat and creates only what is missing.",
-    "a rented server": "A new index takes a few minutes to build. If this persists: On a computer with the gcloud command, run ./deploy/deploy.sh provision --project demo-phd --region YOUR_REGION. It is safe to repeat and creates only what is missing.",
+    "a rented server": "A new index takes a few minutes to build. If this persists: On a computer with the gcloud command, run PHD_FIRESTORE_PREFIX=phd ./deploy/deploy.sh provision --project demo-phd --region YOUR_REGION --database \"(default)\". It is safe to repeat and creates only what is missing.",
   });
 });

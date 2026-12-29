@@ -42,6 +42,8 @@ export interface AttachmentDoc {
   sessionId: string | null;
   uploadedBy: string;
   createdAt: string;
+  /** when the file was found without a record (`reconcileAttachments`). The clean-up counts its days from then. */
+  foundAt?: string;
 }
 export type Attachment = DocRow<AttachmentDoc>;
 
@@ -194,6 +196,8 @@ export async function deleteAttachment(id: string): Promise<boolean> {
  * >>> Without this the Files page would be honest about new uploads and silent about the old
  * ones — which are exactly the ones the owner wants to clean up.
  * `unfiled`: the files under no project, which it has read anyway.
+ * >>> WHY `foundAt`: to the wrong database (a deploy that named another one, a backup older than the picture) every old file
+ * looks new and unused. It has the full time of the retention again, in which somebody can notice (#card1998).
  */
 const g = globalThis as unknown as { __phdAttachReconciled?: number };
 
@@ -210,7 +214,7 @@ export async function reconcileAttachments(force = false): Promise<{ added: numb
     const id = o.key.slice("rich/".length);
     if (known.has(id) || !ATTACHMENT_ID.test(id)) continue;
     const ext = id.split(".").pop()!.toLowerCase();
-    const doc: AttachmentDoc = { key: o.key, projectId: null, name: id, contentType: imageTypeFor(ext) ?? OCTET, size: o.size, source: "paste", sessionId: null, uploadedBy: "unknown", createdAt: o.updatedAt };
+    const doc: AttachmentDoc = { key: o.key, projectId: null, name: id, contentType: imageTypeFor(ext) ?? OCTET, size: o.size, source: "paste", sessionId: null, uploadedBy: "unknown", createdAt: o.updatedAt, foundAt: new Date(now).toISOString() };
     if (await docs.create(ATTACHMENTS, id, { ...doc })) added++;
   }
   return { added, unfiled: records.filter((d) => !d.projectId).map((d) => d.id) };

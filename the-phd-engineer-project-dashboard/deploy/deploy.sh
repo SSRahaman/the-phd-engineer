@@ -52,6 +52,8 @@ APP_DIR="$(cd "$HERE/.." && pwd)"
 INDEX_FILE="$HERE/firestore.indexes.json"
 
 # ── settings (flags win over the environment, which wins over the defaults) ──────────────────
+# What is left empty here and in the flags is taken from the running service (resolve_place, resolve_files, resolve_identity), and
+# only a new service gets the default: running the deploy again keeps what the dashboard has.
 PROJECT="${PHD_GCP_PROJECT:-${GOOGLE_CLOUD_PROJECT:-}}"
 REGION="${PHD_REGION:-${GOOGLE_CLOUD_REGION:-}}"
 SERVICE="${PHD_SERVICE:-${K_SERVICE:-phd-engineer}}"
@@ -67,10 +69,12 @@ S3_ADDRESSING="${PHD_S3_ADDRESSING:-}"
 # >>> RESTRICTION: only the flag says the files were copied (guard_files_store). There is no
 # environment variable for it: a value left in a shell must never move a service off its files.
 FILES_COPIED=""
-DATABASE="${PHD_FIRESTORE_DATABASE:-(default)}"
+DATABASE="${PHD_FIRESTORE_DATABASE:-}"
 FIRESTORE_LOCATION="${PHD_FIRESTORE_LOCATION:-}"
-PREFIX="${PHD_FIRESTORE_PREFIX:-phd}"
+PREFIX="${PHD_FIRESTORE_PREFIX:-}"
 PUBLIC_URL="${PHD_PUBLIC_URL:-}"
+# The address alone: sign-in, invitations and every redirect put their own path behind it.
+URL_RE='^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'
 ALLOWED_EMAILS="${PHD_ALLOWED_EMAILS:-}"
 # >>> WHY a separate "given" flag: the service's settings are merged, so leaving --allowed-emails
 # out keeps the list already on the service, and only an explicit empty value removes it.
@@ -94,10 +98,11 @@ GOOGLE_VIA_FIREBASE="With --identity firebase, Google sign-in goes through Fireb
 # >>> RESTRICTION: only the value 1 turns the rules check off. A safety check must not be skipped
 # by PHD_ACCEPT_EXISTING_RULES=0 or =false, which read as "do not accept".
 ACCEPT_EXISTING_RULES="${PHD_ACCEPT_EXISTING_RULES:-}"
-MEMORY="${PHD_MEMORY:-1Gi}"
-CONCURRENCY="${PHD_CONCURRENCY:-40}"
-MAX_INSTANCES="${PHD_MAX_INSTANCES:-3}"
-MIN_INSTANCES="${PHD_MIN_INSTANCES:-0}"
+MEMORY="${PHD_MEMORY:-}"
+CONCURRENCY="${PHD_CONCURRENCY:-}"
+CONCURRENCY_GIVEN="${CONCURRENCY:+1}"
+MAX_INSTANCES="${PHD_MAX_INSTANCES:-}"
+MIN_INSTANCES="${PHD_MIN_INSTANCES:-}"
 ASSUME_YES="${PHD_YES:-}"
 STEP="all"
 # Seconds added to each wait for an API this run has just turned on (4: about a minute in all), and between two questions to the new service.
@@ -108,8 +113,10 @@ WAIT="${PHD_TEST_WAIT_SECONDS:-4}"; [[ "$WAIT" =~ ^[0-9]$ ]] || WAIT=4
 usage() { sed -n '2,44p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; cat <<'EOF'
 
 Options:
+  (Left out, a running service keeps what it has. The defaults are for a new one.)
   --project ID             Google Cloud project (default: the gcloud configuration's)
   --region REGION          Cloud Run region, e.g. asia-south1, us-central1, europe-west1
+                           (default: the gcloud configuration's, or asked for)
   --service NAME           Cloud Run service name (default: phd-engineer)
   --bucket NAME            Cloud Storage bucket name (default: the service's, or <project>-phd-files)
   --objects gcs|s3         where the files live (default: where the running service keeps them;
@@ -125,9 +132,11 @@ Options:
   --files-copied           the files are now in the store this run names: point the running
                            service at it. Without this flag the deploy refuses to move a service
                            to another bucket, where its files are not.
-  --database ID            Firestore database id (default: (default))
+  --database ID            Firestore database id (default: (default)). Nothing is copied when a
+                           running service gets another one
   --firestore-location L   where the database lives, if not the region (e.g. nam5, eur3)
   --url https://…          the address people will use, if you map a custom domain
+                           (default: the address that Cloud Run gives the service)
   --allowed-emails a@x,b@y who may sign in with Google / GitHub without an invitation;
                            --allowed-emails "" removes the list (left out: the service keeps its list)
   --remove-sign-in P       turn off sign-in with P (google or github) on the service
@@ -164,7 +173,7 @@ while [ $# -gt 0 ]; do
     --files-copied) FILES_COPIED=1; shift ;;
     --database) DATABASE="$2"; shift 2 ;;
     --firestore-location) FIRESTORE_LOCATION="$2"; shift 2 ;;
-    --url) PUBLIC_URL="${2%/}"; shift 2 ;;
+    --url) PUBLIC_URL="$2"; shift 2 ;;
     --allowed-emails) ALLOWED_EMAILS="$2"; ALLOWED_EMAILS_GIVEN=1; shift 2 ;;
     --remove-sign-in)
       case "$2" in
@@ -179,7 +188,7 @@ while [ $# -gt 0 ]; do
     --min-instances) MIN_INSTANCES="$2"; shift 2 ;;
     --max-instances) MAX_INSTANCES="$2"; shift 2 ;;
     --memory) MEMORY="$2"; shift 2 ;;
-    --concurrency) CONCURRENCY="$2"; shift 2 ;;
+    --concurrency) CONCURRENCY="$2"; CONCURRENCY_GIVEN=1; shift 2 ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     -h|--help) usage; exit 0 ;;
     provision|release|configure|finish|status|uploads|all) STEP="$1"; shift ;;
@@ -192,13 +201,17 @@ fi
 if [ -n "$REMOVE_GITHUB" ] && [ -n "$GITHUB_CLIENT_ID" ]; then
   echo "You asked to turn off GitHub sign-in, and GITHUB_OAUTH_CLIENT_ID is also set. Unset it (unset GITHUB_OAUTH_CLIENT_ID) or leave out --remove-sign-in github." >&2; exit 2
 fi
-if ! [[ "$CONCURRENCY" =~ ^[1-9][0-9]{0,3}$ ]] || [ "$CONCURRENCY" -gt 1000 ]; then
+if [ -n "$CONCURRENCY_GIVEN" ] && { ! [[ "$CONCURRENCY" =~ ^[1-9][0-9]{0,3}$ ]] || [ "$CONCURRENCY" -gt 1000 ]; }; then
   echo "--concurrency takes a whole number from 1 to 1000, not '$CONCURRENCY'." >&2; exit 2
 fi
 # >>> RULE: every value below is written into the service's settings, whose list is split on "@@",
 # and into commands. Each is checked for the one shape it may have, here, before anything runs.
-if [ -n "$PUBLIC_URL" ] && ! [[ "$PUBLIC_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[^[:space:]@]*)?$ ]]; then
-  echo "--url takes the whole address people use, with https:// in front, such as https://phd.example.com, not '$PUBLIC_URL'." >&2; exit 2
+PUBLIC_URL="${PUBLIC_URL%/}"
+if [ -n "$PUBLIC_URL" ] && ! [[ "$PUBLIC_URL" =~ $URL_RE ]]; then
+  echo "--url takes the address people use, with https:// in front and nothing after the name, such as https://phd.example.com, not '$PUBLIC_URL'." >&2; exit 2
+fi
+if [ -n "$PREFIX" ] && ! [[ "$PREFIX" =~ ^[A-Za-z][A-Za-z0-9]{0,30}$ ]]; then
+  echo "PHD_FIRESTORE_PREFIX takes up to 31 letters and digits, a letter first, not '$PREFIX'." >&2; exit 2
 fi
 case "$OBJECTS" in ""|gcs|s3) ;; *) echo "--objects takes gcs or s3, not '$OBJECTS'." >&2; exit 2 ;; esac
 if [ -n "$S3_BUCKET" ] && ! [[ "$S3_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]]; then
@@ -303,6 +316,11 @@ resolve_settings() {
 
   [ -n "$REGION" ] || REGION="$(gcloud config get-value run/region 2>/dev/null || true)"
   [ "$REGION" = "(unset)" ] && REGION=""
+  # Left out: where the dashboard runs. A default here made a second one beside it (#card1998).
+  if [ -z "$REGION" ]; then
+    REGION="$(gcloud --project "$PROJECT" --quiet run services list --filter="metadata.name=$SERVICE" --format='value(metadata.labels."cloud.googleapis.com/location")' 2>/dev/null || true)"
+    case "$REGION" in *$'\n'*) die "$SERVICE runs in more than one region: ${REGION//$'\n'/, }. Say which one this run is for: --region." ;; esac
+  fi
   if [ -z "$REGION" ]; then
     if [ -t 0 ] && [ -z "$ASSUME_YES" ]; then
       printf 'Region [us-central1] (pick the one nearest you, e.g. asia-south1, europe-west1): '; read -r REGION
@@ -327,8 +345,10 @@ resolve_settings() {
   PROJECT_NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
   # Cloud Run gives every service this stable address; knowing it before the first deploy lets
   # sign-in links be right from the first request.
-  [ -n "$PUBLIC_URL" ] || PUBLIC_URL="https://${SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
+  STABLE_URL="https://${SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
   G=(gcloud --project "$PROJECT" --quiet)
+  read_service
+  resolve_place
   resolve_files
   resolve_identity
 
@@ -345,10 +365,101 @@ resolve_settings() {
   fi
 }
 
+# Sets SERVICE_JSON to the running service as gcloud describes it, or to "" when there is none yet (also when step 1 has not turned
+# the Cloud Run API on). Read once: every "what does it have now" below looks at the same answer.
+# >>> RULE: fails closed, like db_kind. A permission or network error must never read as "a new service": the run would put the
+# defaults in place of the database, the files and the address that the dashboard has (#card1998).
+read_service() {
+  local err why; err="$(mktemp)"
+  if ! SERVICE_JSON="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format=json 2>"$err")"; then
+    SERVICE_JSON=""
+    # `status` changes nothing and answers without knowing.
+    if [ "$STEP" != status ] && ! grep -qF 'Cannot find service' "$err" && ! api_off "$err" run.googleapis.com; then
+      why="$(tr -s '[:space:]' ' ' <"$err" | sed 's/^ //; s/ $//' | cut -c1-300)"; rm -f "$err"
+      die "Could not read the service $SERVICE in $REGION (${why:-gcloud gave no reason}). The deploy does not go on without knowing whether there is one, because it keeps the database, the files and the address that a running dashboard has. Nothing was changed. Check that you can see it: gcloud run services describe $SERVICE --region $REGION --project $PROJECT"
+    fi
+  fi
+  rm -f "$err"
+}
+
+# Where the running service keeps its data, at which address people open it and how big it is, one per line: database, prefix of the
+# collections, address, memory, requests at a time, smallest and largest number of instances. Empty: not set, or no service yet.
+# "?": read from a secret, which this script cannot see.
+# >>> WHY PHD_MODE: each run of this script writes it. A service that the Cloud Run button has just made has none, and gets this
+# script's defaults in `finish`.
+service_place() {
+  SERVICE_JSON="$SERVICE_JSON" python3 - <<'PY'
+import json, os
+env, size = {}, [""] * 4
+try:
+    t = json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]
+    for c in t["spec"].get("containers", []):
+        for e in c.get("env", []) or []:
+            env[e.get("name")] = " ".join(str(e["value"]).split()) if "value" in e else "?"
+    if "PHD_MODE" in env:
+        env.setdefault("PHD_FIRESTORE_DATABASE", "(default)")
+        env.setdefault("PHD_FIRESTORE_PREFIX", "phd")
+        notes = (t.get("metadata") or {}).get("annotations") or {}
+        limits = (t["spec"]["containers"][0].get("resources") or {}).get("limits") or {}
+        size = [limits.get("memory", ""), t["spec"].get("containerConcurrency", ""),
+                notes.get("autoscaling.knative.dev/minScale", 0), notes.get("autoscaling.knative.dev/maxScale", "")]
+except Exception:
+    pass
+for name in ("PHD_FIRESTORE_DATABASE", "PHD_FIRESTORE_PREFIX", "PHD_PUBLIC_URL"):
+    print(env.get(name, ""))
+for value in size:
+    print(value)
+PY
+}
+
+# Settles the database, the prefix of its collections, the address and the size of the instances. Left out: the running service's,
+# one by one (the merge rule above); for a new service, the defaults.
+# >>> WHY: "run it again, it is safe to repeat" is what Settings → Cloud says. Without this, a run without --database moved the
+# dashboard to the empty (default) database, and the next clean-up found every picture in the bucket unused (#card1998).
+resolve_place() {
+  local memory="" requests="" min="" max="" n v
+  CUR_DATABASE="" CUR_PREFIX="" CUR_URL=""
+  { read -r CUR_DATABASE; read -r CUR_PREFIX; read -r CUR_URL; read -r memory; read -r requests; read -r min; read -r max; } \
+    < <(service_place || true) || true
+  CUR_URL="${CUR_URL%/}"
+  case "$STEP" in
+    # Asks the address, and says what stands there: it must answer for a service whose settings make no sense, too.
+    status) [[ "$CUR_URL" =~ $URL_RE ]] || CUR_URL="" ;;
+    # Touches only the bucket, which is told the address.
+    uploads) [ "$CUR_URL" != "?" ] || [ -n "$PUBLIC_URL" ] || die "The running service reads its address (PHD_PUBLIC_URL) from a secret, which this script cannot see. Pass it: --url https://…" ;;
+    # >>> RESTRICTION: these three are written as plain settings, and gcloud refuses to put one in place of a setting that is read
+    # from a secret. "(default)" is the exception: then the setting is only taken off (service_settings).
+    *)
+      for n in PHD_FIRESTORE_DATABASE PHD_FIRESTORE_PREFIX PHD_PUBLIC_URL; do
+        case "$n" in PHD_FIRESTORE_DATABASE) v="$CUR_DATABASE" ;; PHD_FIRESTORE_PREFIX) v="$CUR_PREFIX" ;; *) v="$CUR_URL" ;; esac
+        if [ "$v" != "?" ] || { [ "$n" = PHD_FIRESTORE_DATABASE ] && [ "$DATABASE" = "(default)" ]; }; then continue; fi
+        die "The running service reads $n from a secret, which this script cannot see, and this run writes it as a plain setting. Nothing was changed. Open the service in the Cloud Run console, make $n a plain variable with the same value, then run this again."
+      done ;;
+  esac
+  DATABASE="${DATABASE:-${CUR_DATABASE:-(default)}}"; PREFIX="${PREFIX:-${CUR_PREFIX:-phd}}"
+  MEMORY="${MEMORY:-${memory:-1Gi}}"; CONCURRENCY="${CONCURRENCY:-${requests:-40}}"
+  MIN_INSTANCES="${MIN_INSTANCES:-${min:-0}}"; MAX_INSTANCES="${MAX_INSTANCES:-${max:-3}}"
+  URL_GIVEN="$PUBLIC_URL"
+  PUBLIC_URL="${PUBLIC_URL:-${CUR_URL:-$STABLE_URL}}"
+  [[ "$PUBLIC_URL" =~ $URL_RE ]] \
+    || die "The running service names \"$PUBLIC_URL\" as the address people use (PHD_PUBLIC_URL), and that is not an address with https:// in front and nothing after the name. Nothing was changed. Say the right one: --url https://phd.example.com, or --url $STABLE_URL for the one that Cloud Run gave it."
+  [[ "$CUR_URL" =~ $URL_RE ]] || CUR_URL=""      # no way back to half an address (wait_until_up)
+}
+
+# >>> WHY only a warning: whoever names another database or prefix means it, and what the old one holds stays there.
+MOVES_SAID=""
+say_moves() {
+  [ -z "$MOVES_SAID" ] || return 0
+  MOVES_SAID=1
+  local was="database \"$CUR_DATABASE\"" gone="Nothing is copied: people then see what is in the new place, and what the dashboard has now stays in the old one."
+  [ "$CUR_DATABASE" != "?" ] || was="a database whose name is read from a secret"
+  [ -z "$CUR_DATABASE" ] || [ "$CUR_DATABASE" = "$DATABASE" ] || warn "The service moves from $was to \"$DATABASE\". $gone"
+  [ -z "$CUR_PREFIX" ] || [ "$CUR_PREFIX" = "$PREFIX" ] || warn "The service moves from the collections that start with \"${CUR_PREFIX}_\" to those that start with \"${PREFIX}_\". $gone"
+}
+
 # The running service's allow-list and client ids, one per line (empty: not set, or no service yet).
 service_sign_in() {
-  local json; json="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format=json 2>/dev/null || true)"
-  SERVICE_JSON="$json" python3 - <<'PY'
+  SERVICE_JSON="$SERVICE_JSON" python3 - <<'PY'
 import json, os
 env = {}
 try:
@@ -368,8 +479,7 @@ PY
 # >>> WHY the store is worked out as the app does (lib/config.ts): a service an older version of this
 # script deployed names no store, only a bucket.
 service_files() {
-  local json; json="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format=json 2>/dev/null || true)"
-  SERVICE_JSON="$json" python3 - <<'PY'
+  SERVICE_JSON="$SERVICE_JSON" python3 - <<'PY'
 import json, os
 env = {}
 try:
@@ -432,8 +542,7 @@ resolve_files() {
 # lower case), PHD_FIREBASE_PROJECT, PHD_FIREBASE_GOOGLE. Empty: not set, or no service yet. "?": read
 # from a secret, which this script cannot see.
 service_identity() {
-  local json; json="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format=json 2>/dev/null || true)"
-  SERVICE_JSON="$json" python3 - <<'PY'
+  SERVICE_JSON="$SERVICE_JSON" python3 - <<'PY'
 import json, os
 env = {}
 try:
@@ -591,6 +700,7 @@ EOF
   $bills). The project needs billing enabled.
 EOF
   [ "$DATABASE" = "(default)" ] || note "Only the (default) database is covered by Firestore's free daily quota: \"$DATABASE\" is billed from its first read."
+  say_moves
   [ -n "$ASSUME_YES" ] && return 0
   [ -t 0 ] || die "Not a terminal. Pass --yes to confirm."
   printf '\nCreate what is missing and deploy? [y/N] '; read -r answer
@@ -1297,9 +1407,10 @@ service_settings() {
     remove_secrets="AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY"
   fi
   # >>> RULE: the database is never left to the merge. A PHD_FIRESTORE_DATABASE kept from an earlier
-  # run would point the app at a database whose rules and access this run did not check. It is
-  # removed both as a plain setting and as one read from Secret Manager (gcloud skips a name the
-  # service does not have). For a named database, a same-named secret makes gcloud refuse the update.
+  # run would point the app at a database whose rules and access this run did not check. So the one the
+  # service has is read first (resolve_place), checked, and written again. For (default) the setting is
+  # removed both as a plain one and as one read from Secret Manager (gcloud skips a name the service
+  # does not have). For a named database, a same-named secret makes gcloud refuse the update.
   if [ "$DATABASE" = "(default)" ]; then
     remove_env="PHD_FIRESTORE_DATABASE${remove_env:+,$remove_env}"; remove_secrets="PHD_FIRESTORE_DATABASE${remove_secrets:+,$remove_secrets}"
   else
@@ -1357,6 +1468,7 @@ service_settings() {
 # Everything a step that points the service somewhere checks first, whichever step it is.
 guard_targets() {
   guard_files_store
+  say_moves
   guard_database
   if [ "$OBJECTS" = s3 ]; then guard_s3_keys; else guard_bucket; fi
   guard_firebase_key
@@ -1546,20 +1658,35 @@ bucket_upload_settings() {
   esac
 }
 
+# ANSWER_URL: where this run reaches the service, for the self-check and for the job of the clean-up. It is the address people use,
+# unless that one is silent and another one answers.
+ANSWER_URL=""
+answers() { curl -fsS -m 10 "$1/api/health" >/dev/null 2>&1; }
 wait_until_up() {
-  local i
+  local i at reported later=""
   for i in $(seq 1 30); do
-    if curl -fsS -m 10 "$PUBLIC_URL/api/health" >/dev/null 2>&1; then return 0; fi
+    if answers "$PUBLIC_URL"; then ANSWER_URL="$PUBLIC_URL"; return 0; fi
     sleep "$WAIT"
   done
-  # A project created before 2024 may not have the stable address; fall back to the one Cloud Run reports.
-  local reported; reported="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format='value(status.url)' 2>/dev/null || true)"
-  if [ -n "$reported" ] && [ "$reported" != "$PUBLIC_URL" ] && curl -fsS -m 10 "$reported/api/health" >/dev/null 2>&1; then
-    warn "$PUBLIC_URL does not answer; using $reported"
-    PUBLIC_URL="$reported"
-    "${G[@]}" run services update "$SERVICE" --region "$REGION" --update-env-vars "PHD_PUBLIC_URL=$PUBLIC_URL" >/dev/null
+  # Next: the address the service had before this run, then the one Cloud Run reports (a project created before 2024 may not have the stable one).
+  reported="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format='value(status.url)' 2>/dev/null || true)"
+  for at in "$CUR_URL" "$reported"; do
+    if [ -z "$at" ] || [ "$at" = "$PUBLIC_URL" ] || ! answers "$at"; then continue; fi
+    ANSWER_URL="$at"
+    # >>> RESTRICTION: the address that the service already had is not replaced here, and `status` replaces none. A domain that was
+    # away for some minutes would be gone from every sign-in and invitation, and the next run would keep the new one (#card1998).
+    if [ "$PUBLIC_URL" = "$CUR_URL" ]; then
+      warn "$PUBLIC_URL does not answer, and people sign in there. The dashboard itself runs: $at answers. Look at the domain first. To use another address, run this again with --url https://…"
+    elif [ "$STEP" = status ]; then
+      warn "$PUBLIC_URL does not answer. The dashboard itself runs: $at answers."
+    else
+      [ -z "$URL_GIVEN" ] || later=" Once it answers, run this again with --url $PUBLIC_URL"
+      warn "$PUBLIC_URL does not answer; using $at.$later"
+      PUBLIC_URL="$at"
+      "${G[@]}" run services update "$SERVICE" --region "$REGION" --update-env-vars "PHD_PUBLIC_URL=$PUBLIC_URL" >/dev/null
+    fi
     return 0
-  fi
+  done
   return 1
 }
 
@@ -1579,7 +1706,7 @@ schedule_cleanup() {
   say "7/7  Daily clean-up"
   local cron where there="" state; cron="$(read_secret "$SECRET_CRON")"; where="$(scheduler_region)"
   [ "$where" = "$REGION" ] || there=" ($REGION has no Cloud Scheduler, so the job is in $where)"
-  local common=(--location "$where" --schedule "17 3 * * *" --time-zone "Etc/UTC" --uri "$PUBLIC_URL/api/cron/housekeeping" --http-method POST --attempt-deadline 300s)
+  local common=(--location "$where" --schedule "17 3 * * *" --time-zone "Etc/UTC" --uri "$ANSWER_URL/api/cron/housekeeping" --http-method POST --attempt-deadline 300s)
   state="$("${G[@]}" scheduler jobs describe "$JOB" --location "$where" --format='value(state)' 2>/dev/null || true)"
   if [ -n "$state" ]; then
     "${G[@]}" scheduler jobs update http "$JOB" "${common[@]}" --update-headers "Authorization=Bearer $cron" >/dev/null 2>&1 \
@@ -1598,6 +1725,7 @@ schedule_cleanup() {
 
 # >>> WHY its own step before schedule_cleanup: the job keeps the address that it gets, and wait_until_up may settle on another one.
 settle_address() {
+  [ -z "$ANSWER_URL" ] || return 0
   wait_until_up || die "$PUBLIC_URL does not answer. See the logs: gcloud run services logs read $SERVICE --region $REGION --project $PROJECT"
 }
 
@@ -1607,7 +1735,7 @@ self_check() {
   local cron body code heard=0
   cron="$(read_secret "$SECRET_CRON")"
   body="$(mktemp)"
-  code="$(curl -sS -m 120 -o "$body" -w '%{http_code}' -X POST -H "Authorization: Bearer $cron" "$PUBLIC_URL/api/cron/setup${SCHEDULED:+?scheduled=1}" || true)"
+  code="$(curl -sS -m 120 -o "$body" -w '%{http_code}' -X POST -H "Authorization: Bearer $cron" "$ANSWER_URL/api/cron/setup${SCHEDULED:+?scheduled=1}" || true)"
   python3 - "$body" "$code" <<'PY' || heard=$?
 import json, sys
 raw = open(sys.argv[1], encoding="utf-8", errors="replace").read()

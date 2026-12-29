@@ -11,6 +11,7 @@ It answers by doing each thing. It writes a document and reads it back, and it p
 - **What leaves nobody anything to do is "Working"**, also when it is not the best there is. A warning that is none teaches people to skip the real ones.
 - **The way out is for the server that this dashboard runs on.** `K_SERVICE` is Cloud Run, `PHD_PLATFORM=macmini` is a Mac set up by the kit, and everything else is a rented server. The deploy script would put a second dashboard on Cloud Run, so it never stands on the other two. The one exception is its step `provision`, which makes the database and its indexes and starts no service.
 - **"Could not ask" is never an answer.** It has its own sentence and says to open the page again in a few minutes (`ASK_AGAIN`).
+- **A way out that says "run `./deploy/deploy.sh` again" must be safe for every dashboard.** The script keeps the database, the prefix, the files, the address and the size that the running service has (`resolve_place` and its neighbours). It stops when it cannot read the service. Until #card1998 a run without `--database` moved the dashboard to an empty database. An option with a default of its own is a trap here: take the default only when there is no service yet.
 
 The owner asked about a warning that meant nothing (#card1917). Readers of that fix then found more of them, nearly all away from Cloud Run (#card1918).
 
@@ -23,7 +24,7 @@ The owner asked about a warning that meant nothing (#card1917). Readers of that 
 | **Bucket folders** | The storage cannot be asked ([Files](Files.md#the-folders-of-the-bucket)) | A folder is not there yet |
 | **File privacy** | It fails when somebody without the key can read a file, list the files or store one. It warns when that could not be found out: a dropped connection, an outage (5xx) or "too many requests" (429) is no refusal (#card1920) | A Google bucket or files on a disk: the setting or the machine decides there, and no line is shown |
 | **Big files** | On Cloud Run, or with an S3 bucket, the app cannot sign an upload address | A Google bucket used from another server: the way through the app is the normal one there |
-| **Public address** | `PHD_PUBLIC_URL` is empty. It fails when it is no whole address, because then nobody who is signed out gets a page. `deploy.sh --url` refuses such an address | |
+| **Public address** | `PHD_PUBLIC_URL` is empty. It fails when it is not the address alone, such as `phd.example.com` or `https://phd.example.com/app`: every link puts its own path behind it, so nobody who is signed out gets a page. `deploy.sh --url` refuses such an address | |
 | **Visitor address** | A request came through a proxy and still counts as this machine | `phdctl check` asks on the Mac itself |
 | **Daily clean-up** | Nothing ran for two nights, or one part of it has not worked for that long. The line says which, because each has another way out. It also warns when `PHD_CRON_SECRET` is empty | One night failed: the next one tries again. The next night is still to come: the workspace is new, a backup was loaded here, or a deploy has just set up the job |
 | **Nightly backup** | The newest finished copy is older than 36 hours, or none was finished 36 hours after the folder was made | The first night is still to come. The database is elsewhere: the line is then called **Nightly backup of the files** (below) |

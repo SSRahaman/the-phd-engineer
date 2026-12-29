@@ -109,6 +109,7 @@ Never publish Firebase security rules that open the dashboard's database to web 
 ```text
 --project ID             the project (default: the one gcloud is set to)
 --region REGION          Cloud Run region: asia-south1, us-central1, europe-west1 …
+                         (default: the one gcloud is set to, or it asks)
 --firestore-location L   where the database lives, when it is not the region (nam5, eur3 …)
 --bucket NAME            Cloud Storage bucket name (default: the service's own, or
                          <project>-phd-files for a new service; names are global)
@@ -120,9 +121,11 @@ Never publish Firebase security rules that open the dashboard's database to web 
 --s3-addressing path|virtual   only if the storage refuses the default
 --files-copied           the files are in the store this run names: point the service at it.
                          Without it the deploy refuses to move a running service's files
---database ID            Firestore database id (default "(default)")
+--database ID            Firestore database id (default "(default)"). Nothing is copied when a
+                         running service gets another one
 --service NAME           Cloud Run service name (default phd-engineer)
---url https://…          the whole address people use, when you map your own domain
+--url https://…          the address people use, when you map your own domain (default: the one
+                         that Cloud Run gives the service)
 --allowed-emails a@x,b@y who may sign in with Google or GitHub without an invitation
                          (--allowed-emails "" removes the list from the service)
 --remove-sign-in P       turn off sign-in with P (google or github) on the service
@@ -134,6 +137,8 @@ Never publish Firebase security rules that open the dashboard's database to web 
 --concurrency N          requests one instance serves at a time (default 40)
 --yes                    do not ask for confirmation
 ```
+
+**Left out, a running service keeps what it has.** The defaults are for a new one.
 
 Each can also be given as an environment variable (see the top of `deploy.sh`). For
 `--accept-existing-rules` that is `PHD_ACCEPT_EXISTING_RULES=1`: only the value `1` turns the
@@ -163,15 +168,19 @@ git pull
 Nothing is recreated. Secrets are never rotated by the script: the encryption secret protects
 sign-in sessions and stored git credentials, and replacing it would invalidate both.
 
-Settings are added to the service, never taken away by leaving a flag out: an allow-list or a
-sign-in provider set by an earlier run stays on. The database is the exception: each run points
-the service at the database it checked (`PHD_FIRESTORE_DATABASE` is set for a named database and
-removed for `(default)`, also when it was set from Secret Manager). The confirmation screen shows the allow-list and
-the providers that will be on. To remove them:
+**An update keeps what the dashboard has.** Settings are added to the service, never taken away by
+leaving a flag out: the region, the database and the prefix of its collections, the place of the
+files, the address people use, the memory and the number of instances, the allow-list and the
+sign-in providers. Each run checks the database that the service uses. The confirmation screen shows all of
+this before anything changes. When the service is there but cannot be read, for example because your
+account may not see it, the run stops: it is never taken for a new one.
+
+To change one of them, name it. To go back to the start:
 
 ```bash
 ./deploy/deploy.sh --allowed-emails ""            # only invited people can join
 ./deploy/deploy.sh --remove-sign-in google        # or github
+./deploy/deploy.sh --database "(default)"         # the first database again
 ```
 
 A deploy made with an earlier version of the script gave the service account Firestore access on
@@ -321,9 +330,15 @@ back, because the app never sees them. Plan the switch before you make it:
 
 ## Your own domain
 
-Map the domain to the service in the Cloud Run console, then run the deploy once more with
-`--url https://your.domain` so sign-in links and the scheduler use it. The same run tells the
-bucket that pages on the new address may send it files (see the next section).
+Map the domain to the service in the Cloud Run console. When `https://your.domain/api/health`
+answers in your browser, run the deploy once more with `--url https://your.domain`, so that sign-in
+links and the scheduler use it. The same run tells the bucket that pages on the new address may send
+it files (see the next section). Later runs keep the address without being told.
+
+- **The new address does not answer yet:** the script says so and leaves the dashboard at the address
+  it had. Run it again later.
+- **An address that the dashboard already uses does not answer:** the script says so and changes
+  nothing about it. Look at the domain, because people sign in there.
 
 ## Big skill files
 

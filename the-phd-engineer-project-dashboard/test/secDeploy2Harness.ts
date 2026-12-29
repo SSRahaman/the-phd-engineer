@@ -72,8 +72,10 @@ if (has("projects remove-iam-policy-binding")) { if (state.projectWideGrant) { s
 if (has("secrets describe")) { state.secrets.includes(rest[2]) ? out("name: " + rest[2] + "\\n") : fail("NOT_FOUND: secret"); }
 if (has("secrets versions access")) out("stub-secret-value");
 if (has("secrets create")) { state.secretData = { ...state.secretData, [rest[2]]: fs.readFileSync(0, "utf8") }; state.secrets.push(rest[2]); save(); out(""); }
+if (has("run services list")) out((state.regions ?? []).map((r) => r + "\\n").join(""));
 if (has("run services describe")) {
-  if (!state.service) fail("Cannot find service");
+  if (state.serviceError) fail("(gcloud.run.services.describe) " + state.serviceError);
+  if (!state.service) fail("(gcloud.run.services.describe) Cannot find service [" + rest[3] + "]");
   out(flag("format") === "value(status.url)" ? (state.reportedUrl ?? "") + "\\n" : JSON.stringify(state.service));
 }
 if (has("iam service-accounts add-iam-policy-binding")) {
@@ -289,6 +291,10 @@ export type State = {
   jobState?: "ENABLED" | "PAUSED";
   schedulerRegions?: readonly string[];
   schedulerOff?: boolean;
+  // The regions in which the project has a service of this name.
+  regions?: readonly string[];
+  // gcloud cannot describe the service: the text after "(gcloud.run.services.describe) ".
+  serviceError?: string;
   // The address that Cloud Run says the service has.
   reportedUrl?: string;
   // Written by the stub: what each secret this run created was created with (gcloud's standard input).

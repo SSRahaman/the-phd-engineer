@@ -367,11 +367,8 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
   // >>> No Google deploy hint for PostgreSQL: the server is the owner's, wherever it runs.
   const PG_FIX = "Check that the PostgreSQL server is running and that PHD_DATABASE_URL points at it." + (macmini ? " On the Mac mini: sudo /opt/phd/bin/phdctl status, then sudo /opt/phd/bin/phdctl logs postgres." : "");
   // Only the deploy script makes an index. Away from Cloud Run its step `provision` does, and starts no service (deploy/CLOUDS.md, 2).
-  const provision = [
-    ...(collectionPrefix() === "phd" ? [] : [`PHD_FIRESTORE_PREFIX=${collectionPrefix()}`]),
-    "./deploy/deploy.sh provision --project", cfg.db.projectId ?? "YOUR_PROJECT", "--region YOUR_REGION",
-    ...(cfg.db.databaseId && cfg.db.databaseId !== "(default)" ? [`--database ${cfg.db.databaseId}`] : []),
-  ].join(" ");
+  // Database and prefix always stand in it: what is left out is taken from the Cloud Run service of this project, when there is one too.
+  const provision = `PHD_FIRESTORE_PREFIX=${collectionPrefix()} ./deploy/deploy.sh provision --project ${cfg.db.projectId ?? "YOUR_PROJECT"} --region YOUR_REGION --database "${cfg.db.databaseId || "(default)"}"`;
   const INDEX_FIX = process.env.K_SERVICE ? REDEPLOY : `On a computer with the gcloud command, run ${provision}. It is safe to repeat and creates only what is missing.`;
   const checks: CloudCheck[] = [];
   const add = (c: CloudCheck) => { checks.push(c); };
@@ -496,13 +493,16 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request } = {}
       ? { id: "secret", label: "Encryption secret", state: "ok", detail: "PHD_SECRET is set." }
       : { id: "secret", label: "Encryption secret", state: "fail", detail: "Sign-ins and saved Git accounts cannot be protected, because the setting PHD_SECRET is empty.", fix: REDEPLOY });
     const fixed = (process.env.PHD_PUBLIC_URL || "").trim().replace(/\/+$/, "");
-    // Sign-in, invitations and the way to the sign-in page are built on it. Without `https://` nobody who is not signed in gets a page.
-    const usable = URL.canParse(fixed) && /^https?:$/.test(new URL(fixed).protocol);
+    // Sign-in, invitations and the way to the sign-in page put their own path behind it. Without `https://`, or with more than the
+    // name, nobody who is not signed in gets a page. `deploy.sh --url` takes the same (URL_RE there).
+    const usable = URL.canParse(fixed) && /^https?:$/.test(new URL(fixed).protocol) && new URL(fixed).href === `${new URL(fixed).origin}/`;
+    const setAddress = process.env.K_SERVICE ? "Run ./deploy/deploy.sh --url https://your.domain with the address that people use. It has https:// in front and nothing after the name."
+      : `Set PHD_PUBLIC_URL to the address people use, with https:// in front and nothing after the name. ${REDEPLOY}`;
     add(!fixed
-      ? { id: "url", label: "Public address", state: "warn", detail: "Links for sign-in and invitations use the address at which somebody opened the page, which can be the wrong one. The setting PHD_PUBLIC_URL is empty.", fix: "Set PHD_PUBLIC_URL to the address people use. " + REDEPLOY }
+      ? { id: "url", label: "Public address", state: "warn", detail: "Links for sign-in and invitations use the address at which somebody opened the page, which can be the wrong one. The setting PHD_PUBLIC_URL is empty.", fix: setAddress }
       : usable
         ? { id: "url", label: "Public address", state: "ok", detail: fixed }
-        : { id: "url", label: "Public address", state: "fail", detail: `People who are not signed in get an error page. The setting PHD_PUBLIC_URL is "${fixed}", which is no full address.`, fix: "Set PHD_PUBLIC_URL to the address people use, with https:// in front. " + REDEPLOY });
+        : { id: "url", label: "Public address", state: "fail", detail: `People who are not signed in get an error page. The setting PHD_PUBLIC_URL is "${fixed}", which is not the address alone.`, fix: setAddress });
     add(await cleanupCheck());
     if (opts.req) add(clientIpCheck(opts.req));
   }

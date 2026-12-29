@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -28,7 +28,7 @@ delete process.env.PHD_GCS_BUCKET;
 (globalThis as unknown as { __phdHousekeptDay?: string }).__phdHousekeptDay = new Date().toISOString().slice(0, 10);
 
 const { getStore, getDocStore, getObjectStore, resetStores } = await import("../src/lib/store");
-const { CLAUDE_SESSIONS, PROMPT_DRAFTS, claudeParts } = await import("../src/lib/store/collections");
+const { ATTACHMENTS, CLAUDE_SESSIONS, PROMPT_DRAFTS, claudeParts } = await import("../src/lib/store/collections");
 const { signPrincipal, PRINCIPAL_HEADER, localPrincipal } = await import("../src/lib/auth/principal");
 const { saveAttachment, attachmentUrl, getAttachment } = await import("../src/lib/attachments");
 const { registerDevice } = await import("../src/lib/devices");
@@ -225,4 +225,30 @@ test("if any part of the workspace cannot be read, nothing is deleted", async ()
   }
   assert.equal((await cleanAttachments({ olderThanDays: 0 })).deleted, 1, "with everything readable again, only the unused one goes");
   assert.equal(await getObjectStore().get(`rich/${victim}`), null);
+});
+
+test("the same files with another database: the daily clean-up deletes none, and in a workspace that starts there none for the full time again (#card1998)", async () => {
+  const ids = [(await image("first")).id, (await image("second")).id];
+  for (const file of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+    if (ids.includes(path.basename(file))) utimesSync(path.join(dir, file), new Date(OLD), new Date(OLD));
+  }
+  const left = async () => (await getObjectStore().list("rich/", 100)).filter((o) => ids.includes(o.key.slice("rich/".length)) && o.updatedAt === OLD).length;
+  assert.equal(await left(), 2);
+  resetStores();      // what a deploy that names another database does: the bucket stays, and nothing in it is known
+  assert.equal((await (await getStore()).listProjects()).length, 0);
+  assert.equal((await runHousekeeping()).attachments.deleted, 0, "no project: that is what the wrong database looks like");
+  assert.equal(await left(), 2);
+  // Somebody believes that everything is gone, and starts again.
+  await (await getStore()).createProject({ name: "Shop", slug: "shop" });
+  assert.equal((await runHousekeeping()).attachments.deleted, 0, "found today, so there are thirty days to notice");
+  assert.equal(await left(), 2);
+  const docs = await getDocStore(), found = await docs.get<{ createdAt: string; foundAt: string }>(ATTACHMENTS, ids[0]);
+  assert.equal(found?.createdAt, OLD, "the page still says when the picture came");
+  assert.ok(Date.now() - Date.parse(found.foundAt) < 60_000);
+  await docs.patch(ATTACHMENTS, ids[0], { foundAt: new Date(Date.now() - 31 * 86_400_000).toISOString() });
+  assert.equal((await runHousekeeping()).attachments.deleted, 1);
+  assert.equal(await left(), 1);
+  // A person who presses the button means every file that the page has counted.
+  await cleanAttachments({ olderThanDays: 0 });
+  assert.equal(await left(), 0);
 });

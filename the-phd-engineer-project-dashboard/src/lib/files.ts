@@ -6,6 +6,7 @@ import type { Row } from "./store/rows";
 import { subscribe } from "./live";
 import {
   ATTACHMENT_ID, attachmentUrl, deleteAttachment, getAttachment, getFileSettings, listAttachments, reconcileAttachments, setAttachmentProject,
+  type Attachment,
 } from "./attachments";
 import { MAX_INDEXED_ATTACHMENTS, SESSION_ID, sweepClaims, type SessionDoc } from "./claude/sync";
 import { cleanBin } from "./bin";
@@ -615,13 +616,17 @@ async function sessionKept(docs: DocStore, sessionId: string): Promise<boolean> 
  * Remove attachments that nothing shows and that are older than the cut-off.
  * `olderThanDays` 0 = every unused one, whatever its age (a person pressing "Delete unused").
  * >>> Throws `UsageUnknown`, having deleted nothing, when the workspace could not be read in full.
+ * >>> RESTRICTION: the daily clean-up deletes nothing in a workspace without a project. That is what the wrong database looks
+ * like, and there every picture in the bucket is unused. The skill files have the same guard (`sweepSkillBytes`, #card1998).
  */
 export async function cleanAttachments(opts: { projectId?: string | null; olderThanDays: number }): Promise<{ deleted: number; bytes: number }> {
   const cutoff = new Date(Date.now() - Math.max(0, opts.olderThanDays) * 86_400_000).toISOString();
   // A file without a time is not known to be old: only the button takes it, whose dialog counted it.
-  const candidates = (await listAttachments()).filter((a) => (opts.projectId === undefined || a.projectId === opts.projectId) && (opts.olderThanDays <= 0 || a.createdAt <= cutoff));
+  const old = (a: Attachment) => a.createdAt <= cutoff && !((a.foundAt ?? "") > cutoff);
+  const candidates = (await listAttachments()).filter((a) => (opts.projectId === undefined || a.projectId === opts.projectId) && (opts.olderThanDays <= 0 || old(a)));
   // Nothing old enough to remove — no need to read the whole workspace to find that out.
   if (!candidates.length) return { deleted: 0, bytes: 0 };
+  if (opts.olderThanDays > 0 && !(await (await getStore()).listProjects()).length) return { deleted: 0, bytes: 0 };
   const { places } = await usageIndex();
   const docs = await getDocStore();
   let deleted = 0, bytes = 0;
