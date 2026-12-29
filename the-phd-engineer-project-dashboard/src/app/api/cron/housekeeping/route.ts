@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   const secret = (process.env.PHD_CRON_SECRET || "").trim();
   const given = bearerOf(req.headers.get("authorization"));
   if (!secret || !given || !safeEqual(given, secret)) return fail("unauthorized", 401);
-  const report = await runHousekeeping();
+  const report = await runHousekeeping("scheduler");
   const failed = housekeepingFault(report) !== null;
   return json({ ok: !failed, ...report }, failed ? 500 : 200);
 }

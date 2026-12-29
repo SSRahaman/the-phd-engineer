@@ -659,6 +659,8 @@ export interface HousekeepingReport {
   /** The skills library's half (lib/skills/gc.ts). Absent on a report saved before it existed. */
   skills?: SkillsSweepReport & PartFault;
   at: string;
+  /** The scheduler started this run, so it comes again a day later. Absent: a visit to Files did (`housekeepingIfDue`). */
+  by?: "scheduler";
 }
 
 /** The part that has not worked for longest, or null when every part of the run worked. */
@@ -680,7 +682,7 @@ export async function lastHousekeeping(): Promise<HousekeepingReport | null> {
  * >>> RULE: a part that fails says so in the report, and the others go on. Settings → Cloud reads the report (`cleanupCheck`):
  * a run that threw and left none looked like a scheduler that does not call, which has another way out (#card1921).
  */
-export async function runHousekeeping(): Promise<HousekeepingReport> {
+export async function runHousekeeping(by?: HousekeepingReport["by"]): Promise<HousekeepingReport> {
   const settings = await getFileSettings();
   await reconcileAttachments(true).catch(() => null);
   const part = async <T extends object>(nothing: T, run: () => Promise<T>): Promise<T & { error?: string }> => {
@@ -700,7 +702,7 @@ export async function runHousekeeping(): Promise<HousekeepingReport> {
   // The skills library: upload sessions nobody finished, and skills deleted longer ago than they can be restored.
   // `sweepSkills` never throws — a failure is in its `error`, and the halves above have already run.
   const skills = await sweepSkills();
-  const report: HousekeepingReport = { attachments, bin, skills, at: new Date().toISOString() };
+  const report: HousekeepingReport = { attachments, bin, skills, at: new Date().toISOString(), ...(by && { by }) };
   if (housekeepingFault(report)) {
     // Each part on its own: two parts that fail for one night each are no part that has not worked for two nights.
     const last = await lastHousekeeping().catch(() => null);
@@ -718,7 +720,7 @@ const HOUR = 3600_000;
  * Run housekeeping at most once a day WITHOUT a scheduler — called from a request, never awaited.
  * >>> WHY both this and the cron route: Cloud Scheduler is the reliable path the deploy sets up;
  * this covers a local install, an emulator, or a deployment whose scheduler was never created.
- * Where a scheduler ran in the night, a visit starts nothing: one run reads the whole workspace.
+ * Where the scheduler comes each night, a visit starts nothing: one run reads the whole workspace.
  * >>> RULE: never within a day after a backup was loaded (`restored`, lib/backup/target.ts) or a deploy was made
  * (`housekeeping-scheduled`, `noteScheduled` in lib/cloudStatus.ts). People open Files exactly then, to see whether everything
  * came along, and what is past its days in the Bin or unknown to a wrong database is deleted for good (#card2088).
@@ -732,10 +734,11 @@ export function housekeepingIfDue(): void {
   void (async () => {
     try {
       const docs = await getDocStore();
-      const [last, ...holds] = await Promise.all(["housekeeping", "restored", "housekeeping-scheduled"].map((name) => docs.get<{ at?: string }>(SETTINGS, name)));
+      const [last, ...holds] = await Promise.all(["housekeeping", "restored", "housekeeping-scheduled"].map((name) => docs.get<{ at?: string; by?: string }>(SETTINGS, name)));
       const within = (doc: { at?: string } | null, hours: number) => now - Date.parse(doc?.at ?? "") < hours * HOUR;   // never: NaN, and that is false
-      // Less than a day after the last one: somebody who comes at nine each day comes a few minutes early on every other day.
-      if (within(last, 20) || holds.some((doc) => within(doc, 24))) { delete mem.__phdHousekeptDay; return; }   // a later visit today may be the one
+      // The scheduler's next run is due a day after its last one. A visit in the hours before would be a second run on that day.
+      // Without a scheduler it is less than a day: somebody who comes at nine each day comes a few minutes early on every other day.
+      if (within(last, last?.by === "scheduler" ? 26 : 20) || holds.some((doc) => within(doc, 24))) { delete mem.__phdHousekeptDay; return; }   // a later visit today may be the one
       const won = await docs.create(RATE_LIMITS, `housekeeping-${day}`, { at: new Date().toISOString(), expireAt: new Date(Date.now() + 3 * 86_400_000).toISOString() });
       if (won) await runHousekeeping();
     } catch (e) {

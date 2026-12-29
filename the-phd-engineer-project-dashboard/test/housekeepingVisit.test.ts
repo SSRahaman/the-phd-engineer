@@ -28,6 +28,7 @@ const { signPrincipal, PRINCIPAL_HEADER } = await import("../src/lib/auth/princi
 const { noteScheduled } = await import("../src/lib/cloudStatus");
 const filesRoute = await import("../src/app/api/files/route");
 const placesRoute = await import("../src/app/api/files/places/route");
+const { POST: nightly } = await import("../src/app/api/cron/housekeeping/route");
 
 after(() => { resetStores(); rmSync(dir, { recursive: true, force: true }); });
 
@@ -35,15 +36,16 @@ const READER = signPrincipal({ kind: "token", userId: "u_reader", name: "reader"
 const ask = (url: string) => new Request("http://x" + url, { headers: { [PRINCIPAL_HEADER]: READER } });
 const store = (await getStore()) as Whole, docs = await getDocStore();
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
-const report = () => docs.get<{ at: string }>(SETTINGS, "housekeeping");
+const report = () => docs.get<{ at: string; by?: string }>(SETTINGS, "housekeeping");
 
-/** A workspace with one deleted note, 40 days in the Bin where 30 are kept. The times are hours ago. */
-async function begin(times: { ran?: number; restored?: number; scheduled?: number }) {
+/** A workspace with one deleted note, 40 days in the Bin where 30 are kept. The times are hours ago. `night`: the scheduler ran it. */
+async function begin(times: { ran?: number; night?: number; restored?: number; scheduled?: number }) {
   delete (globalThis as { __phdHousekeptDay?: string }).__phdHousekeptDay;   // a server that has just started
   await docs.delete(RATE_LIMITS, `housekeeping-${new Date().toISOString().slice(0, 10)}`);
   for (const [name, hours] of [["housekeeping", times.ran], ["restored", times.restored], ["housekeeping-scheduled", times.scheduled]] as const) {
     if (hours === undefined) await docs.delete(SETTINGS, name); else await docs.set(SETTINGS, name, { at: hoursAgo(hours) });
   }
+  if (times.night !== undefined) await docs.set(SETTINGS, "housekeeping", { at: hoursAgo(times.night), by: "scheduler" });
   await store.rawWrite("trash", [{ id: "bin-old", kind: "note", entity_id: "note-old", project_id: null, label: "Old note", origin: null, snapshot: "{}", deleted_by: "you", deleted_at: hoursAgo(40 * 24) }]);
 }
 /** The two requests of the page Files, then what Claude asks for. */
@@ -62,7 +64,8 @@ const HELD: Array<[string, Parameters<typeof begin>[0]]> = [
   ["a backup from weeks ago was loaded an hour ago", { restored: 1, ran: 24 * 21 }],
   ["a backup was loaded, and nothing ever ran", { restored: 23 }],
   ["a deploy was made an hour ago", { scheduled: 1, ran: 24 * 3 }],
-  ["the scheduler ran in the night", { scheduled: 24 * 9, ran: 6 }],
+  ["the scheduler ran in the night", { scheduled: 24 * 9, night: 6 }],
+  ["the scheduler ran almost a day ago and comes again in an hour", { scheduled: 24 * 9, night: 23 }],
 ];
 for (const [when, times] of HELD) {
   test(`nobody's visit starts the clean-up when ${when}`, async () => {
@@ -76,7 +79,8 @@ for (const [when, times] of HELD) {
 
 const DUE: Array<[string, Parameters<typeof begin>[0]]> = [
   ["nothing ever ran", {}],
-  ["the last run is a day old", { ran: 23 }],
+  ["nobody but visitors runs it, and the last one is almost a day old", { ran: 23 }],
+  ["the scheduler has missed its night", { scheduled: 24 * 9, night: 27 }],
   ["a restore and a deploy are longer ago, and nothing ran since", { restored: 25, scheduled: 30, ran: 24 * 21 }],
 ];
 for (const [when, times] of DUE) {
@@ -91,6 +95,17 @@ for (const [when, times] of DUE) {
     assert.equal((await report())!.at, first, "a second visit starts nothing");
   });
 }
+
+test("the scheduler's own run is known as one, and a visitor's is not", async () => {
+  await begin({});
+  assert.equal((await nightly(new Request("http://x/api/cron/housekeeping", { method: "POST", headers: { authorization: "Bearer test-cron-secret" } }))).status, 200);
+  assert.equal((await report())!.by, "scheduler");
+  await begin({ night: 27 });
+  const before = (await report())!.at;
+  await visit();
+  assert.ok(await cleaned(before));
+  assert.equal((await report())!.by, undefined);
+});
 
 test("a server that was too early looks again on the same day", async () => {
   // Without that, a visit in the morning would put the clean-up off to the next day, and Settings, Cloud would say that it has stopped.
