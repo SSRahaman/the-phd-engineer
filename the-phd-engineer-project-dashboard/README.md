@@ -14,7 +14,7 @@ project's SOP in front of Claude.
 ## Deploy
 
 ```sh
-./deploy/deploy.sh --project <google-cloud-project> --region <region>
+./deploy/deploy.sh --project YOUR-PROJECT --region YOUR-REGION
 ```
 
 One command, safe to re-run (that is also how you update). It creates the database, its indexes
@@ -30,16 +30,16 @@ and backups: **[deploy/README.md](deploy/README.md)**. Plain-language walkthroug
 
 Open **Connect** in the dashboard on each computer where you use Claude Code, and run its commands in
 Terminal, one after the other. The first one installs `phd` from the dashboard, and the same command
-updates it later. From a clone of this repository it works too:
+updates it later. From a clone of this repository it works too, one command after the other:
 
-```sh
-npm install -g ./the-phd-engineer            # from the repository root: the agent's folder
-phd login --url https://<your dashboard>     # approve the code in a browser
-phd setup                                    # skill + hooks + MCP server into Claude Code
-cd ~/code/my-project && phd link             # once per project folder
-```
+| Command | What it does |
+|---|---|
+| `npm install -g ./the-phd-engineer` | Installs `phd` from its folder. Run it in the root of the repository |
+| `phd login --url https://YOUR-DASHBOARD` | Signs this computer in. You approve the code in a browser |
+| `phd setup` | Puts the skill, the hooks and the MCP server into Claude Code |
+| `phd link` | Links a project. Run it in the folder of the project, once for each |
 
-Tools only, nothing installed: `claude mcp add --transport http phd https://<your dashboard>/api/mcp`.
+Tools only, nothing installed: `claude mcp add --transport http phd https://YOUR-DASHBOARD/api/mcp`.
 
 ## File uploads
 
@@ -117,12 +117,12 @@ tracks, your `~/.claude/skills`, or anything in a cloud.
 
 ## Checks
 
-```sh
-npm test            # unit + route tests on the in-memory store. A test that names no database is refused, never sent to the real one
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npm test                      # the same suites on the Firestore emulator
-npx tsc --noEmit -p . && npm run lint
-npm run indexes     # regenerate deploy/firestore.indexes.json after changing a query
-```
+| Command | What it does |
+|---|---|
+| `npm test` | The unit and route tests, with the data in memory. A test that names no database is refused, never sent to the real one |
+| `FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 npm test` | The same tests on the Firestore emulator |
+| `npx tsc --noEmit -p . && npm run lint` | The types and the lint rules |
+| `npm run indexes` | Writes `deploy/firestore.indexes.json` again after a query changed |
 
 ## Where to read
 

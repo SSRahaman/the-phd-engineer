@@ -784,26 +784,43 @@ committing it and ignoring it.
 (10: the skills list, Update requests and three request pages with the real skills, desktop and
 phone, light). `npm run screens` makes them again.
 
-**How the real-skills trial was run**, to repeat it (nothing leaves the Mac):
+**How the real-skills trial was run**, to repeat it (nothing leaves the Mac). `NAME` is the skill:
 
-```sh
-# 1. a throwaway dashboard (from the-phd-engineer-project-dashboard/)
-PHD_BUILD_DIR=.next-verify PHD_DB_BACKEND=memory PHD_DATA_DIR="${TMPDIR}phd-skilltrial-data" \
-  node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 4388
-# 2. a team token: the local run is open to a same-origin request; keep the secret in a 0600 file
-curl -s -X POST http://127.0.0.1:4388/api/access/tokens -H "sec-fetch-site: same-origin" \
-  -H "content-type: application/json" -d '{"name":"trial","scope":"write"}'      # → .secret
-# 3. the agent against it, with a throwaway home so ~/.claude is never touched
-export PHD_URL=http://127.0.0.1:4388 PHD_TOKEN=<secret> HOME="${TMPDIR}phd-skilltrial-home" \
-  XDG_CONFIG_HOME="${TMPDIR}phd-skilltrial-home/.config" NO_COLOR=1
-node ../the-phd-engineer/bin/cli.mjs skills push ../skills/<name>
-# 4. publish as the owner (what the Publish button sends); a token gets 403 person_required
-curl -s -X POST http://127.0.0.1:4388/api/skills/<name>/publish -H "sec-fetch-site: same-origin" \
-  -H "content-type: application/json" -d '{"seq":1}'
-node ../the-phd-engineer/bin/cli.mjs skills install <name>
-# 5. afterwards: stop the server, then
-rm -rf .next-verify AGENTS.md "${TMPDIR}"phd-skilltrial-data "${TMPDIR}"phd-skilltrial-home
-```
+1. A throwaway dashboard, from `the-phd-engineer-project-dashboard/`. It stays open in this Terminal:
+
+   ```sh
+   PHD_BUILD_DIR=.next-verify PHD_DB_BACKEND=memory PHD_DATA_DIR="${TMPDIR}phd-skilltrial-data" \
+     node node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 4388
+   ```
+
+2. A team token. The local run is open to a request of the same origin. `.secret` in the answer is the token: keep it in a file
+   that only you can read (mode 0600):
+
+   ```sh
+   curl -s -X POST http://127.0.0.1:4388/api/access/tokens -H "sec-fetch-site: same-origin" \
+     -H "content-type: application/json" -d '{"name":"trial","scope":"write"}'
+   ```
+
+3. The agent against it, in a second Terminal, with a throwaway home, so that `~/.claude` is never touched:
+
+   ```sh
+   export PHD_URL=http://127.0.0.1:4388 PHD_TOKEN=THE-SECRET HOME="${TMPDIR}phd-skilltrial-home" \
+     XDG_CONFIG_HOME="${TMPDIR}phd-skilltrial-home/.config" NO_COLOR=1 &&
+   node ../the-phd-engineer/bin/cli.mjs skills push ../skills/NAME
+   ```
+
+4. Publish it as the owner, with what the button **Publish** sends. A token gets 403 `person_required`:
+
+   ```sh
+   curl -s -X POST http://127.0.0.1:4388/api/skills/NAME/publish -H "sec-fetch-site: same-origin" \
+     -H "content-type: application/json" -d '{"seq":1}' && node ../the-phd-engineer/bin/cli.mjs skills install NAME
+   ```
+
+5. Afterwards stop the server, then:
+
+   ```sh
+   rm -rf .next-verify AGENTS.md "${TMPDIR}"phd-skilltrial-data "${TMPDIR}"phd-skilltrial-home
+   ```
 
 To fit a long description the way the package does, on a COPY (never the original):
 `fitSkillMd(text, DESCRIPTION_EDITS[name] ?? [])` from `the-phd-engineer/lib/skillDescription.mjs`

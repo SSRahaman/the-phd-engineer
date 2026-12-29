@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -292,6 +292,40 @@ test("the data folder is backed up before it is deleted: the database (with its 
   // never the phd sign-in, which holds a token
   assert.equal(spawnSync("grep", ["-r", "-l", "phd_dev_example", w.backups], { encoding: "utf8" }).stdout, "", "the token is in no backup");
   assert.match(r.out, new RegExp(`backed up the data folder: ${esc(b)}`));
+});
+
+test("the guide's way back puts that backup where the app reads it, and never over other data", { skip: noSqlite }, () => {
+  const guide = fs.readFileSync(path.resolve(import.meta.dirname, "../../GUIDE.md"), "utf8");
+  const block = guide.match(/^```sh\n(B=~\/PhDEngineer-backups\/DATE-dashboard-data[^]*?)^```$/m)?.[1];
+  assert.ok(block, "the guide gives the command");
+  const w = world(), data = path.join(w.dash, "data"), file = path.join(data, "phd-store.sqlite"), rows = ".mode list\nSELECT id, data FROM r_projects ORDER BY id;";
+  const before = sql(file, rows);
+  assert.equal(run(w, "--yes").code, 0);
+  const [name] = backupsIn(w.backups, "-dashboard-data");
+  // The Mac's own Terminal runs zsh. The bash of macOS is an old one.
+  for (const shell of ["/bin/zsh", "/bin/bash"].filter(exists)) {
+    const back = (): SpawnSyncReturns<string> => spawnSync(shell, [...(shell.endsWith("zsh") ? ["-f"] : []), "-c", block.replace("DATE-dashboard-data", name)], { cwd: w.repo, env: w.env, encoding: "utf8" });
+    // A damaged backup is found before anything is made.
+    const kept = fs.readFileSync(path.join(w.backups, name, "files.tar.gz"));
+    fs.appendFileSync(path.join(w.backups, name, "files.tar.gz"), "x");
+    assert.notEqual(back().status, 0, shell);
+    assert.ok(!exists(data), `${shell}: nothing is put back from a damaged backup`);
+    fs.writeFileSync(path.join(w.backups, name, "files.tar.gz"), kept);
+
+    const r = back();
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(sql(file, rows), before, `${shell}: the database, with its last write`);
+    assert.equal(fs.readFileSync(path.join(data, "objects/p1/report.md"), "utf8"), "# the owner's uploaded file\n");
+    assert.equal(fs.statSync(data).mode & 0o777, 0o700, "only the owner of the computer opens it, as when the app makes it");
+
+    // The app was started again meanwhile: its data stays, and the person reads why.
+    sql(file, "INSERT INTO r_projects VALUES ('p3', '{\"name\":\"made after the clean-up\"}');");
+    const again = back();
+    assert.notEqual(again.status, 0, shell);
+    assert.match(again.stderr, /File exists/);
+    assert.match(sql(file, rows), /made after the clean-up/, `${shell}: the newer data is untouched`);
+    fs.rmSync(data, { recursive: true });
+  }
 });
 
 // What a stopped run must leave: everything, and no program asked to change anything.

@@ -3,12 +3,13 @@
 Every section of the **Guide** and every page of `phd documentation/user documentation` shows the screens it speaks of (rule of the
 owner, 27 Dec 2026). One command takes the pictures again, with made-up names, from the production build of this folder.
 
-```bash
-PHD_MODE=local npx next build          # the pictures show this build
-npm run pictures                       # all of them
-npm run pictures -- add-card home      # only these
-npm run pictures -- --look /tmp/look   # into another folder, to look at first
-```
+Make the build that the pictures show first: `PHD_MODE=local npx next build`. Then:
+
+| Command | What it takes |
+|---|---|
+| `npm run pictures` | All of them |
+| `npm run pictures -- add-card home` | Only these two |
+| `npm run pictures -- --look /tmp/look` | All of them, into another folder, to look at first |
 
 It needs Chrome, Chromium, Edge or Brave on the computer (`PHD_BROWSER` names another one). Nothing is asked over the internet.
 

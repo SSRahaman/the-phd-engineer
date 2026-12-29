@@ -189,10 +189,10 @@ account may not see it, the run stops: it is never taken for a new one.
 
 To change one of them, name it. To go back to the start:
 
-```bash
-./deploy/deploy.sh --allowed-emails ""            # only invited people can join
-./deploy/deploy.sh --remove-sign-in google        # or github
-```
+| Command | What it does |
+|---|---|
+| `./deploy/deploy.sh --allowed-emails ""` | Empties the allow-list: only invited people can join |
+| `./deploy/deploy.sh --remove-sign-in google` | Takes the sign-in with Google away. `github` works the same way |
 
 The database and the place of the files are the two that do not change that easily, because what is in them
 would stay behind: [Moving to another database](#moving-to-another-database), and for the files
@@ -519,11 +519,16 @@ an address for one file, of one exact size, good for half an hour, and the brows
   table. It cannot see the bucket's CORS entry: only a browser's own upload shows that one, and
   when a browser is refused the dashboard sends the file through the app instead.
 
-To set only these two bucket settings — after mapping a domain, or after a warning — and to see
-what the bucket holds:
+To set only these two bucket settings, after mapping a domain or after a warning. For an address of your own
+add `--url https://YOUR_DOMAIN`:
 
 ```bash
-./deploy/deploy.sh uploads --project YOUR_PROJECT --region YOUR_REGION [--url https://your.domain]
+./deploy/deploy.sh uploads --project YOUR_PROJECT --region YOUR_REGION
+```
+
+To see what the bucket holds:
+
+```bash
 gcloud storage buckets describe gs://YOUR_BUCKET --raw --format="json(cors,lifecycle)"
 ```
 
@@ -575,18 +580,26 @@ not built yet (`docs/build/README.md`). Steps:
 **Google Cloud's own copies** are made without you and stay in the same project, so they do not help
 when the project itself is lost. The deploy does not turn them on — each one stores extra data and is
 billed by Google Cloud, so the retention is yours to choose. All three can be run at any time (replace
-the names with the ones the deploy printed; the database is `(default)` unless it told you otherwise):
+the names with the ones the deploy printed; the database is `(default)` unless it told you otherwise).
+
+A daily copy of the database, kept for a week:
 
 ```sh
-# A daily copy of the database, kept for a week
-gcloud firestore backups schedules create --project PROJECT --database='(default)' \
+gcloud firestore backups schedules create --project YOUR_PROJECT --database='(default)' \
   --recurrence=daily --retention=7d
+```
 
-# Or: restore to any minute of the last 7 days
-gcloud firestore databases update --project PROJECT --database='(default)' --enable-pitr
+Every change of the last 7 days, so that the database can go back to any minute of them. This only switches
+that on. It restores nothing:
 
-# Keep earlier versions of files in the bucket
-gcloud storage buckets update gs://PROJECT-phd-files --versioning
+```sh
+gcloud firestore databases update --project YOUR_PROJECT --database='(default)' --enable-pitr
+```
+
+Earlier versions of the files in the bucket:
+
+```sh
+gcloud storage buckets update gs://YOUR_PROJECT-phd-files --versioning
 ```
 
 Inside the app, almost everything a person deletes goes to the **Bin** first and can be restored

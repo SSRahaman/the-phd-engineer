@@ -18,16 +18,15 @@ one installs `phd` from your own dashboard, and the same command updates it late
 
 This package is **private — it is not published to npm** (an `npm install -g <name>` or `npx <name>`
 would fetch nothing, or somebody else's package of that name). Without that page, install it from a
-clone of your own copy of the repository:
+clone of your own copy of the repository, one command after the other:
 
-```sh
-git clone <your copy of this repository>
-npm install -g ./the-phd-engineer/the-phd-engineer     # the folder that holds this package.json
-
-phd login --url https://<your dashboard>   # prints a code + link; approve in any browser
-phd setup                                  # skill + hooks + MCP server into Claude Code (once per machine)
-cd ~/code/my-project && phd link           # this folder ↔ a dashboard project (writes .phd.json — commit it)
-```
+| command | does |
+|---|---|
+| `git clone ADDRESS-OF-YOUR-COPY the-phd-engineer` | downloads the repository into a folder of that name |
+| `npm install -g ./the-phd-engineer/the-phd-engineer` | installs `phd` from the folder that holds this `package.json` |
+| `phd login --url https://YOUR-DASHBOARD` | prints a code and a link. You approve it in any browser |
+| `phd setup` | puts the skill, the hooks and the MCP server into Claude Code, once for each computer |
+| `phd link` | in the folder of a project: links it to its project on the dashboard. It writes `.phd.json`: commit that file |
 
 `phd` not on PATH? Run the file directly: `node <path>/bin/cli.mjs …` (for example
 `node ./the-phd-engineer/the-phd-engineer/bin/cli.mjs doctor`).
@@ -59,12 +58,8 @@ not inherit its token: set `PHD_TOKEN` with it, or run `phd login --url …`.
 ## Several services in one folder — `phd link --all`
 
 A product often is one folder with a backend, a website and a mobile app in it, each with its own Git repository and
-sometimes its own GitHub account. Run this in the folder that holds them:
-
-```sh
-phd link --all --check      # shows the plan and changes nothing
-phd link --all              # shows the plan, asks, and does it
-```
+sometimes its own GitHub account. In the folder that holds them, `phd link --all` shows the plan, asks, and does it.
+`phd link --all --check` only shows the plan and changes nothing.
 
 - Each folder with a Git repository of its own gets a project. A project that exists already for its Git address is
   taken, whatever it is called. All of them are connected, so Claude knows that they belong together.
@@ -84,10 +79,8 @@ than three folders below this one.
 
 ### Take out what was linked by mistake — `phd unlink`
 
-```sh
-phd unlink --check          # shows what is linked and what would happen, and changes nothing
-phd unlink                  # asks which folders, asks what happens with their projects, shows the plan, and does it
-```
+`phd unlink` asks which folders, asks what happens with their projects, shows the plan, and does it. `phd unlink --check` only
+shows what is linked and what would happen, and changes nothing.
 
 - In the folder of a product you choose from the list. In any other linked folder it is about that one. You can also name
   them: `phd unlink "old website" playground`.
@@ -123,11 +116,11 @@ to do.
 
 You worked on machine A; now you sit at machine B, in the same project's folder (signed in, linked):
 
-```sh
-phd pull --list          # the project's synced sessions: name, owner, device, when, size, id (--all: every one)
-phd pull                 # your most recently active one (it says which)     — or: phd pull <session id>
-claude --resume <id>     # the exact line `phd pull` prints; run it in this folder
-```
+| command | does |
+|---|---|
+| `phd pull --list` | shows the project's synced sessions: name, owner, device, when, size, id. With `--all` every one |
+| `phd pull` | brings your most recently active one and says which. `phd pull SESSION-ID` brings that one |
+| `claude --resume SESSION-ID` | goes on with it. `phd pull` prints the exact line: run it in this folder |
 
 With no id, `phd pull` takes only a session that is **yours** (the signed-in person's), never
 simply the newest one: anyone who may write to the project could otherwise put theirs first. When
@@ -311,11 +304,11 @@ its interpreter (`python scripts/x.py`, `bash scripts/x.sh`).
 
 Somebody with two GitHub accounts chooses one for each folder:
 
-```bash
-phd git account                                       # which one Git uses here, and which one the project uses
-phd git account demo-work --name "Sam Office" --email sam.office@example.com
-phd git account --all                                 # each service of a master folder, or each app of a bench
-```
+| command | does |
+|---|---|
+| `phd git account` | says which one Git uses here, and which one the project uses |
+| `phd git account demo-work --name "Sam Office" --email sam.office@example.com` | uses that one in this folder |
+| `phd git account --all` | says it for each service of a master folder, or for each app of a bench |
 
 - **Only this folder is changed**, never the general settings of Git. The login name goes into the address of the
   repository when one stands there already, else into `credential.https://<host>.username` of the repository. The name

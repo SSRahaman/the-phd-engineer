@@ -92,11 +92,12 @@ packages:
    The first command validates the registry, every skill folder, and `skills.manifest.json`
    against the folders.
 
-   Then write the family's router, `references/stack-skills.md`, and check the package:
+   Then write the family's router, `references/stack-skills.md`, and check the package. The first half writes
+   only the routers and copies nothing from this machine. The second half writes nothing, and exit code 1 names
+   what is out of step:
 
    ```sh
-   node scripts/sync-skills.mjs --from-package   # routers only: copies nothing from this machine
-   npm run check-skills                          # writes nothing; exit 1 names what is out of step
+   node scripts/sync-skills.mjs --from-package && npm run check-skills
    ```
 
    The router is generated from the folders here and from `registry.json`. Never edit it by

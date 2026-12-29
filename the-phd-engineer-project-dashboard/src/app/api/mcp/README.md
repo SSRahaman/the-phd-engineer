@@ -5,7 +5,7 @@ stateless "Streamable HTTP" form). Any MCP client can use the dashboard through 
 Claude Desktop, claude.ai — from any device, with nothing installed.
 
 ```bash
-claude mcp add --transport http phd https://<your-dashboard>/api/mcp
+claude mcp add --transport http phd https://YOUR-DASHBOARD/api/mcp
 ```
 
 Claude Code then opens the browser to sign in (the dashboard is its own OAuth server; the client

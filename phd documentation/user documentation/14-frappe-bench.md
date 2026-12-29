@@ -223,10 +223,10 @@ Until 27 December 2026 this took three commands, and they forgot the folder `arc
 
 1. Type `phd link --all` in the folder of the bench.
 2. If it asks **Go on?**, type `y` and press Return. This puts the list of what stays out of Git right.
-3. Does Terminal say **Passwords of this bench are in its Git repository already**? Then type these two lines. The files stay on your computer.
+3. Does Terminal say **Passwords of this bench are in its Git repository already**? Then run this. It is one command, so copy both lines. The files stay on your computer.
 
    ```sh
-   git rm -r --cached archived
+   git rm -r --cached archived &&
    git commit -am "Keep removed sites out of Git"
    ```
 

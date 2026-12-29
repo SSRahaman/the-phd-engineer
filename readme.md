@@ -11,19 +11,21 @@ New here? Read the **[plain-language guide](GUIDE.md)** first. It covers everyth
 
 ## In short
 
-```sh
-# 1. Put the dashboard online (Cloud Shell or any machine with gcloud signed in)
-cd the-phd-engineer-project-dashboard
-./deploy/deploy.sh --project <google-cloud-project> --region <region>
+1. **Put the dashboard online.** In Cloud Shell, or on a computer where `gcloud` is signed in, run this in the root of this
+   repository:
 
-# 2. On each computer where you use Claude Code: open Connect in your dashboard and run the install command
-#    there. From a clone of this repository it is, in its root: npm install -g ./the-phd-engineer
-phd login --url https://<your dashboard>
-phd setup
+   ```sh
+   cd the-phd-engineer-project-dashboard && ./deploy/deploy.sh --project YOUR-PROJECT --region YOUR-REGION
+   ```
 
-# 3. In each project folder
-phd link
-```
+2. **Connect each computer where you use Claude Code.** Open **Connect** in your dashboard there, and run its commands one after
+   the other. A clone of this repository works too. In its root:
+
+   ```sh
+   npm install -g ./the-phd-engineer && phd login --url https://YOUR-DASHBOARD && phd setup
+   ```
+
+3. **Link each project.** Run `phd link` in its folder.
 
 Done trying it on a Mac? `bash clean-mac.sh` shows everything this project added there (packages,
 builds, test leftovers, test data, the `phd` command) and asks before removing it. It backs up

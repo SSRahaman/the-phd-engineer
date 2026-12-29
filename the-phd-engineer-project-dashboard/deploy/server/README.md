@@ -3,10 +3,8 @@
 For a Compute Engine VM, an Amazon EC2 instance or a Utho cloud server. The full walkthrough,
 with what each cloud needs, is [`../CLOUDS.md`](../CLOUDS.md), section 4.
 
-```bash
-cp phd.env.example phd.env      # then fill it in
-sudo docker compose --env-file phd.env up -d --build
-```
+1. Copy the settings with `cp phd.env.example phd.env`, and fill in the copy.
+2. Start both containers with `sudo docker compose --env-file phd.env up -d --build`.
 
 | File | What it is |
 |---|---|

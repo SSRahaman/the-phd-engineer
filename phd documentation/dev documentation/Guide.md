@@ -9,6 +9,7 @@ The Guide is written for a person with no technical background. The owner asked 
 - For each command, name the folder. After the steps, say what the reader should see.
 - Put what only Claude needs in the last section.
 - Start each numbered list at 1 and keep it in one piece. A command that belongs to a step stands three spaces in, with an empty line before and after it. At the left edge it ends the list, and the next step gets the number 1.
+- A command block can be pasted into a Terminal as it stands. The Mac’s own shell knows no remark after `#` there, so what a command does stands in the text above it, or beside it in a table. What a person fills in is written in capitals, such as `YOUR-PROJECT`. Join two steps with `&&` when the second must not run after the first has failed. `test/commandBlocks.test.ts` holds this for every page.
 
 `GuideSection.group` sets the heading on the left. Keep the sections of one group together. Previous and Next follow the order of the list. Keep the `id` of a section, because links use it.
 

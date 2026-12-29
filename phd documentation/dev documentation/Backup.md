@@ -49,8 +49,10 @@ The file can be tried without an end, so `passphraseProblem` asks for more than 
 ## What happens on a restore
 
 ```sh
-npm run backup:restore -- FILE [--credentials FILE] [--replace]
+npm run backup:restore -- FILE
 ```
+
+`--credentials FILE` adds the file with the passwords and keys. `--replace` answers the question of step 3 for a script.
 
 It writes where the environment says that the dashboard keeps its data: SQLite or PostgreSQL, and a folder or a bucket. Set the same variables that the dashboard starts with, and stop the dashboard. One that still runs is noticed and stops the restore. On PostgreSQL that is one connection which stays open; a version from before 27 December 2026 let it go after 10 seconds without use, so stop such a one yourself. A second restore that is started meanwhile stops at once: the first one holds a lock (`phd-store.sqlite.restore-lock`, or one of the PostgreSQL server), which goes with its process. On a Mac mini `setup.sh --restore-from FILE` and the setup wizard see to both. Firestore is refused.
 

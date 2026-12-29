@@ -11,13 +11,13 @@ Maintenance scripts for the package itself. None of them is part of the `phd` co
 
 ## The skills sync, and what it may touch
 
-```sh
-npm run sync-skills                              # refresh every mirrored family from ~/.claude/skills
-node scripts/sync-skills.mjs --family devops     # only one family
-node scripts/sync-skills.mjs --from-package      # copy nothing: regenerate the routers from the bundled folders
-node scripts/sync-skills.mjs --family stacks     # only the router of one family written here (needs no ~/.claude/skills)
-npm run check-skills                             # write nothing: is every router and marker in step?
-```
+| Command | What it does |
+|---|---|
+| `npm run sync-skills` | Refreshes every mirrored family from `~/.claude/skills` |
+| `node scripts/sync-skills.mjs --family devops` | Refreshes only one family |
+| `node scripts/sync-skills.mjs --from-package` | Copies nothing. It writes the routers again from the bundled folders |
+| `node scripts/sync-skills.mjs --family stacks` | Writes only the router of one family written here. It needs no `~/.claude/skills` |
+| `npm run check-skills` | Writes nothing. It says whether every router and marker is in step |
 
 Exit code: `0` done, `1` this machine has no `~/.claude/skills` (or `--check` found a problem),
 `2` refused and nothing changed.

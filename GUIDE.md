@@ -316,18 +316,25 @@ choose. The steps, and how to check a file, are in
 
 **Copies that make themselves.** To protect against losing the database or the storage, you can also turn
 on Google Cloud's own backups. They cost a little extra, so the deploy does not switch them on for you.
-Run these in Cloud Shell (put in the ID of your project, not its name):
+Run the ones you want in Cloud Shell (put in the ID of your project, not its name).
+
+A daily copy of the database, kept for a week:
 
 ```sh
-# A daily copy of the database, kept for a week
 gcloud firestore backups schedules create --project YOUR-PROJECT --database='(default)' \
   --recurrence=daily --retention=7d
+```
 
-# Keep every change of the last 7 days as well, so that the database can go back to any minute of them
-# (this line only switches that on, it restores nothing)
+Every change of the last 7 days as well, so that the database can go back to any minute of them. This only
+switches that on. It restores nothing:
+
+```sh
 gcloud firestore databases update --project YOUR-PROJECT --database='(default)' --enable-pitr
+```
 
-# Keep earlier versions of uploaded files
+Earlier versions of uploaded files:
+
+```sh
 gcloud storage buckets update gs://YOUR-PROJECT-phd-files --versioning
 ```
 
@@ -351,16 +358,17 @@ gcloud storage buckets update gs://YOUR-PROJECT-phd-files --versioning
 ### Cleaning up after trying it on a Mac
 
 Trying the app on your own Mac leaves about 1 GB behind: the downloaded packages, the build,
-the test folders, and any test data. One command removes what this project added, and only that:
+the test folders, and any test data. One command removes what this project added, and only that. Run it
+from the folder of this repository:
 
-```sh
-bash clean-mac.sh --dry-run     # see what it would remove, and where it would put the backup
-bash clean-mac.sh               # back up, then remove it (it asks first)
-bash clean-mac.sh --keep-data   # free the space, but keep your test data and your sign-in
-```
+| Command | What it does |
+|---|---|
+| `bash clean-mac.sh --dry-run` | Shows what it would remove, and where it would put the backup. It changes nothing |
+| `bash clean-mac.sh` | Makes the backup, then removes it all. It asks first |
+| `bash clean-mac.sh --keep-data` | Frees the space, and keeps your test data and your sign-in |
 
-Run it from the folder of this repository. It shows every item with its size before it deletes
-anything, and asks you to type `delete` before removing data that cannot be made again.
+It shows every item with its size before it deletes anything, and asks you to type `delete` before
+removing data that cannot be made again.
 
 **Your data is backed up first.** Before anything is deleted, the script copies your databases
 into a folder in your home folder, `PhDEngineer-backups`, one folder per run (named with the date
@@ -392,16 +400,18 @@ It **never** removes, changes or downgrades:
 - your Claude Code skills (`~/.claude/skills`).
 - anything in your clouds (Cloud Run, Firestore, buckets). It only looks at this Mac.
 
-To bring the data back later, with the app stopped, from the folder of this repository (put the
-name of your backup folder in place of `<date>-dashboard-data`):
+To bring the data back later, stop the app first. Then run this from the folder of this repository, with
+the name of your backup folder in place of `DATE-dashboard-data`. It is one command: copy all of it.
 
 ```sh
-B=~/PhDEngineer-backups/<date>-dashboard-data
-(cd "$B" && shasum -a 256 -c SHA256SUMS)          # every line must say OK
-mkdir -p the-phd-engineer-project-dashboard/data
-cp "$B/phd-store.sqlite" the-phd-engineer-project-dashboard/data/
-tar -xzf "$B/files.tar.gz" -C the-phd-engineer-project-dashboard/data
+B=~/PhDEngineer-backups/DATE-dashboard-data D=the-phd-engineer-project-dashboard/data &&
+(cd "$B" && shasum -a 256 -c SHA256SUMS) && mkdir -m 700 "$D" &&
+cp "$B/phd-store.sqlite" "$D/" && tar -xzf "$B/files.tar.gz" -C "$D"
 ```
+
+It checks the backup first, and each line of that check ends with **OK**. Does it end with **File exists**?
+Then there is data in the app already, and nothing was changed. To use the backup in its place, give the
+folder `the-phd-engineer-project-dashboard/data` another name and run it again.
 
 ---
 

@@ -251,10 +251,10 @@ You need this in two cases. A service stands under **Left out**. Or the list say
 
 ### If the service shared the repository of the master folder before
 
-Then take it out there, after step 10. Run these lines in the master folder. Put a name with a space in quotes, such as `"mobile app"`.
+Then take it out there, after step 10. Run this in the master folder. It is one command, so copy both lines. Put a name with a space in quotes, such as `"mobile app"`.
 
 ```sh
-git rm -r --cached backend
+git rm -r --cached backend &&
 git commit -am "The backend has its own repository now"
 ```
 
