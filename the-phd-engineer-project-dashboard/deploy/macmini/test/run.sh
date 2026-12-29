@@ -55,7 +55,7 @@ if [ "$mode" = user ]; then
     cp "$WORK/user-tools/$tool" "$WORK/stubs/$tool"
   done
   # Only for the kit, not for this file: what root opens with them is watched (section 17).
-  for tool in cat cp cmp grep head tail tar sh sed awk mv ln tee touch mkdir chmod; do cp "$WORK/user-tools/id" "$WORK/stubs/$tool"; done
+  for tool in cat cp cmp grep head tail tar sh sed awk mv ln tee touch mkdir chmod find; do cp "$WORK/user-tools/id" "$WORK/stubs/$tool"; done
 else
   # Never exempt sudo from the sandbox. Only allow the three non-root fixture accounts.
   cp "$SRC/test/as-user.py" "$WORK/user-tools/sudo"
@@ -165,6 +165,23 @@ run_setup() { # label args… → output in $WORK/out-<label>.txt, exit code in 
   RC=0; /bin/bash "$SETUP" "$@" > "$WORK/out-$label.txt" 2>&1 < /dev/null || RC=$?
   sleep 0.3   # let tee finish
 }
+# A block of the guide, pasted as a person does it: into zsh, in the folder of the dashboard in the clone. The names of the pretend
+# Mac take the place of those in the guide, and --yes that of the person at the Terminal.
+mkdir "$WORK/terminal"; printf '#!/bin/bash\n[ "$1" = -u ] && exec "%s/user-tools/sudo" -n "$@"\nPHD_AS=root exec "$@"\n' "$WORK" > "$WORK/terminal/sudo"; chmod 755 "$WORK/terminal/sudo"
+in_terminal() { # root of the Mac, command → its exit code
+  ( cd "$APPD" && PHD_MACMINI_ROOT="$1" PATH="$WORK/terminal:$WORK/stubs:$PATH" /bin/zsh -f -c "$2" ) < /dev/null
+}
+guide_block() { # label, root of the Mac, the words above the block → as run_setup
+  local label="$1" root="$2" text; RC=0
+  text="$(python3 -I -c '
+import re, sys
+guide, root, words = sys.argv[1:]
+block = re.search(re.escape(words) + r"\n\n```sh\n(.*?)```", open(guide).read(), re.S).group(1)
+print(block.replace("/opt/phd", root + "/opt/phd").replace("/Volumes/T7", root + "/Volumes/T7").replace("_phd", "nobody").replace("setup.sh ", "setup.sh --yes "))
+' "$APPD/deploy/macmini/README.md" "$root" "$3")"
+  in_terminal "$root" "$text" > "$WORK/out-$label.txt" 2>&1 || RC=$?
+  sleep 0.3
+}
 secrets_now() { cat "$ST/keychain/"* 2>/dev/null; echo; cat "$ST/tunnels/"*.token 2>/dev/null; }
 no_secret_in() { # files… — none contains any stored secret value
   local v f
@@ -183,6 +200,9 @@ bad="$(grep -nE 'declare -[AnlU]|local -[AnlU]|mapfile|readarray|coproc|wait -n|
   "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh "$CMDFILE" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)"
 [ -z "$bad" ] && pass "no bash-4+ constructs" || { fail "bash-4+ constructs:"; echo "$bad"; }
 for f in "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh "$CMDFILE"; do bash -n "$f" || fail "bash -n $f"; done; pass "bash -n on every script"
+# The second one takes the place of the first without a word, also for what was written before it.
+bad="$(for f in "$SRC/setup.sh" "$SRC/update.sh" "$SRC"/bin/* "$SRC"/lib/*.sh "$SRC"/test/*.sh; do grep -o '^[a-z_0-9]*()' "$f" | sort | uniq -d | sed "s|^|$(basename "$f"): |"; done)"
+[ -z "$bad" ] && pass "no script gives two functions one name" || { fail "two functions of one name:"; echo "$bad"; }
 [ -x "$CMDFILE" ] && pass "Setup PhD Engineer.command is executable (Finder runs it on a double-click only then)" || fail "the .command file is not executable"
 check "the wizard's JavaScript parses (node --check)" sh -c 'for f in "$1"/wizard/*.mjs "$1"/wizard/page.js; do "$2" --check "$f" || exit 1; done' _ "$SRC" "$PHD_WIZARD_NODE"
 if command -v shellcheck >/dev/null 2>&1; then
@@ -425,7 +445,7 @@ if PHD_MACMINI_TEST=1 PHD_SQLITE3="$WORK/sqlite3-bad" PHD_DATA_DIR="$P/data" PHD
   fail "a backup that failed integrity_check exited 0"
 else pass "a backup that failed integrity_check exits non-zero"; fi
 [ "$(nb)" = "$before" ] && pass "it left no folder (no dated one, no .partial) and rotated nothing out" || { fail "backups changed: $(nb | tr '\n' ' ')"; }
-echo "a file on the disk" > "$T7/objects/hello.txt"
+echo "a file on the disk" > "$T7/objects/hello.txt"; chown nobody:nobody "$T7/objects/hello.txt"
 PHD_MACMINI_TEST=1 PHD_SQLITE3=/usr/bin/sqlite3 PHD_DATA_DIR="$P/data" PHD_BACKUP_DIR="$P/backups" PHD_OBJECTS_DIR="$T7/objects" \
   PATH="$WORK/stubs:$PATH" sudo -n -E -u nobody /bin/bash "$APPD/deploy/macmini/bin/phd-store-backup.sh" > "$WORK/out-goodbackup.txt" 2>&1 && [ -z "$(find "$P/backups" -name '*.partial')" ] \
   && (cd "$(sed -n 's/^backup ok: //p' "$WORK/out-goodbackup.txt")" && /usr/bin/shasum -a 256 -c --quiet SHA256SUMS) \
@@ -1026,6 +1046,11 @@ grep -qx "POSTGRES_FORMULA_STATE=installed" "$RP/opt/phd/etc/programs.env" || fa
 PHD_MACMINI_ROOT="$RP" run_setup pgun2 uninstall --yes
 check "without --purge-data, even an installed formula stays" test -x "$RP/opt/homebrew/opt/postgresql@19/bin/postgres"
 PHD_MACMINI_ROOT="$RP" run_setup pgagain2 --yes --no-pull
+# The guide's block for a PostgreSQL database that moves to an external disk (#card2005).
+echo kept > "$RP/opt/phd/pgdata/base/kept"; chown nobody:nobody "$RP/opt/phd/pgdata/base/kept"; : > "$ST/calls.log"
+guide_block pgmove "$RP" "**The database, with PostgreSQL:**"
+[ "$RC" = 0 ] && [ -f "$PG_T7/pgdata/base/kept" ] && [ "$(meta "$PG_T7/pgdata")" = "nobody:nobody:700" ] && grep -qx "PHD_PG_DATA=$PG_T7/pgdata" "$RP/opt/phd/etc/phd.env" && ! grep -q "^initdb" "$ST/calls.log" \
+  && pass "the guide's block moves the cluster to the external disk, and the server runs with it" || { fail "move of the cluster (exit $RC)"; tail -20 "$WORK/out-pgmove.txt"; }
 : > "$ST/calls.log"
 PHD_MACMINI_ROOT="$RP" run_setup pgpurge2 uninstall --purge-data --save-backup-to "$WORK/home/pg-backups" --yes
 [ "$RC" = 0 ] && grep -q "^brew uninstall postgresql@19$" "$ST/calls.log" && [ ! -e "$RP/opt/homebrew/opt/postgresql@19" ] \
@@ -1292,6 +1317,22 @@ ctl rcfinal restore "$FB" --replace-data
 unset PHD_TEST_PRIVATE
 [ "$RC" = 0 ] && [ "$(holds)" = "1|later" ] && [ "$(rows)" = "2 1 2" ] && clean && pass "the final backup of a removal is loaded into a new install, from a folder that only you may open" || { fail "final backup (exit $RC)"; cat "$WORK/out-rcfinal.txt"; }
 [ "$(/usr/bin/stat -f %Lp "$DBF")" = 600 ] && [ -z "$(find "$PR/data" \( -user root -o -type f -perm +077 \) 2>/dev/null)" ] && pass "and it is the service user's alone" || fail "owner of the restored data: $(ls -lR "$PR/data" | head -20)"
+
+# The guide's blocks for data that moves to an external disk (#card2005).
+mkdir -p "$RR/Volumes/T7"; chmod 755 "$RR/Volumes" "$RR/Volumes/T7"; DT="$RR/Volumes/T7/PhDEngineer"; : > "$ST/calls.log"
+guide_block rcdisk1 "$RR" "**The files:**"
+[ "$RC" = 0 ] && cmp -s "$PR/data/objects/drive/later.txt" "$DT/objects/drive/later.txt" && grep -qx "PHD_OBJECTS_DIR=$DT/objects" "$PR/etc/phd.env" && [ "$(meta "$DT/objects")" = "nobody:nobody:700" ] && clean \
+  && pass "the guide's block moves the files to the external disk, and the app runs with them" || { fail "move of the files (exit $RC)"; tail -20 "$WORK/out-rcdisk1.txt"; }
+[ "$(grep -n -m1 "^diskutil enableOwnership $RR/Volumes/T7" "$ST/calls.log" | cut -d: -f1)" = 1 ] && pass "the owners of the disk are turned on before anything is copied" || fail "order: $(head -3 "$ST/calls.log")"
+guide_block rcdisk2 "$RR" "**The database, with SQLite:**"
+[ "$RC" = 0 ] && [ "$(/usr/bin/sqlite3 "$DT/data/phd-store.sqlite" "SELECT count(*) FROM r_projects")" = 2 ] && grep -qx "PHD_SQLITE_FILE=$DT/data/phd-store.sqlite" "$PR/etc/phd.env" && [ "$(meta "$DT/data")" = "nobody:nobody:700" ] && clean \
+  && pass "and the database, which the app then uses there" || { fail "move of the database (exit $RC)"; tail -20 "$WORK/out-rcdisk2.txt"; }
+# What was copied before the owners were turned on belongs to somebody else, and the app could not open it.
+chown 99:99 "$DT/objects/drive"; restore_run rcowner ""
+FIX="$(sed -n 's/.*run:  \(sudo chown -R .*\)  and then this command again$/\1/p' "$WORK/out-rcowner.txt")"
+[ "$RC" != 0 ] && [ -n "$FIX" ] && grep -q "objects/drive does not belong to the dashboard's user" "$WORK/out-rcowner.txt" && clean && pass "files of somebody else on the disk stop the setup, and it names the command" || { fail "files of somebody else (exit $RC)"; tail -5 "$WORK/out-rcowner.txt"; }
+in_terminal "$RR" "$FIX" && restore_run rcowner2 ""
+[ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-rcowner2.txt" && pass "after that command the setup goes through" || { fail "after the command (exit $RC): $FIX"; tail -5 "$WORK/out-rcowner2.txt"; }
 no_secret_in "$WORK"/out-rc*.txt "$ST/calls.log" && pass "no secret in anything it said" || fail "a secret got out in phdctl restore"
 
 echo "== 17. in all of the above, root opened, made and changed nothing in a folder of another account (#card2006)"

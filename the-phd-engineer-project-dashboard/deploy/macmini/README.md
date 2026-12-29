@@ -219,7 +219,8 @@ On the disk everything goes in one folder, `PhDEngineer/` (`data/`, `objects/`, 
 - The disk must be formatted **APFS** or **Mac OS Extended**. exFAT and FAT keep no owners, so the
   data could not be kept private to the app; the setup stops and says so.
 - macOS mounts an external disk with owners ignored; the setup turns them on
-  (`diskutil enableOwnership`).
+  (`diskutil enableOwnership`). Data that was copied there before that belongs to somebody else, and the
+  dashboard could not open it. The setup then stops and shows the command that puts it right.
 - It writes a marker file, `PhDEngineer/.phd-engineer` (root-owned, so the app cannot make or
   remove it). **The dashboard starts only while it sees that file on a mounted disk.** Unplug the
   disk and the dashboard waits, one line a minute in `app.log`, instead of starting with an empty
@@ -237,13 +238,19 @@ disks when someone logs in, not at boot. If that is so on your Mac, the dashboar
 disk until someone logs in, the same as the Tailscale app. Automatic login avoids both waits
 (it is not possible with FileVault on). This was read, not tried.
 
-**The choice is fixed after the first install,** because a new place would start an empty database.
-To move later (here, the files from the Mac to the SSD), paste this into Terminal in the folder of the
-dashboard in your clone. It stops the app, makes a copy, copies the files with their owners, forgets the old
-choice, and lets the setup take the new one. A step runs only when the one before it went well:
+### Move the data to another disk
+
+The choice is fixed after the first install, because a new place would start an empty database. To move something
+from the Mac to the disk later, paste its block into Terminal in the folder of the dashboard in your clone. `T7`
+stands for the name of your disk. The block turns the owners of the disk on, stops the dashboard, makes a nightly
+copy, copies the data with its owners, forgets the old choice, and lets the setup take the new one. A step runs
+only when the one before it went well.
+
+**The files:**
 
 ```sh
-sudo /opt/phd/bin/phdctl stop &&
+sudo diskutil enableOwnership /Volumes/T7 &&
+  sudo /opt/phd/bin/phdctl stop &&
   sudo /opt/phd/bin/phdctl backup-now &&
   sudo mkdir -p /Volumes/T7/PhDEngineer &&
   sudo ditto /opt/phd/data/objects /Volumes/T7/PhDEngineer/objects &&
@@ -252,15 +259,47 @@ sudo /opt/phd/bin/phdctl stop &&
   sudo /opt/phd/bin/phdctl check
 ```
 
-If it breaks off, put right what it says and paste it again. `sudo /opt/phd/bin/phdctl start` starts the
-dashboard as it was. When everything opens from the new place, `sudo rm -rf /opt/phd/data/objects` deletes the old files.
+**The database, with SQLite:**
 
-For the database the copy is `sudo -u _phd /usr/bin/sqlite3 /opt/phd/data/phd-store.sqlite
-".backup '/Volumes/T7/PhDEngineer/data/phd-store.sqlite'"` (after `sudo mkdir -p` and
-`sudo chown _phd` of that `data` folder), and the line to forget is `DB_DISK=`. With PostgreSQL,
-stop it too (`sudo /opt/phd/bin/phdctl stop all`, after the copy) and copy the whole
-cluster folder while it is stopped: `sudo ditto /opt/phd/pgdata /Volumes/T7/PhDEngineer/pgdata`;
-the setup run then points the server at the new place and starts it.
+```sh
+sudo diskutil enableOwnership /Volumes/T7 &&
+  sudo /opt/phd/bin/phdctl stop &&
+  sudo /opt/phd/bin/phdctl backup-now &&
+  sudo install -d -o _phd -g _phd -m 700 /Volumes/T7/PhDEngineer/data &&
+  sudo -u _phd /usr/bin/sqlite3 /opt/phd/data/phd-store.sqlite ".backup '/Volumes/T7/PhDEngineer/data/phd-store.sqlite'" &&
+  sudo sed -i '' '/^DB_DISK=/d' /opt/phd/etc/install.env &&
+  bash deploy/macmini/setup.sh --db-disk /Volumes/T7 --no-pull &&
+  sudo /opt/phd/bin/phdctl check
+```
+
+**The database, with PostgreSQL:**
+
+```sh
+sudo diskutil enableOwnership /Volumes/T7 &&
+  sudo /opt/phd/bin/phdctl stop &&
+  sudo /opt/phd/bin/phdctl backup-now &&
+  sudo /opt/phd/bin/phdctl stop all &&
+  sudo mkdir -p /Volumes/T7/PhDEngineer &&
+  sudo ditto /opt/phd/pgdata /Volumes/T7/PhDEngineer/pgdata &&
+  sudo sed -i '' '/^DB_DISK=/d' /opt/phd/etc/install.env &&
+  bash deploy/macmini/setup.sh --db-disk /Volumes/T7 --no-pull &&
+  sudo /opt/phd/bin/phdctl check
+```
+
+- **It breaks off before the setup begins:** `sudo /opt/phd/bin/phdctl start` starts the dashboard as it was. Put
+  right what it says, and paste the block again.
+- **The setup itself breaks off:** put right what it says and run only that line again, not the whole block. The
+  dashboard may be using the new place already, and the block would copy the old data over it.
+- **The other way, from the disk to the Mac:** leave out the first line, exchange the two folders, and write `mac` in
+  place of `/Volumes/T7` in the line of the setup.
+
+When everything opens from the new place, delete the old data on the Mac:
+
+| What you moved | Command |
+|---|---|
+| The files | `sudo rm -rf /opt/phd/data/objects` |
+| The database, with SQLite | `sudo sh -c 'rm -f /opt/phd/data/phd-store.sqlite*'` |
+| The database, with PostgreSQL | `sudo rm -rf /opt/phd/pgdata` |
 
 ## File storage
 
@@ -391,8 +430,8 @@ OLD=/opt/homebrew/opt/postgresql@17/bin NEW=/opt/homebrew/opt/postgresql@19/bin 
 ```
 
 - **It makes the new cluster beside the old one**, and changes them over when all is copied. A step runs only
-  when the one before it went well. If it breaks off, the old cluster is where it was: put right what it says and
-  paste the block again, or start the dashboard as it was with `sudo /opt/phd/bin/phdctl start`.
+  when the one before it went well. If it breaks off before the setup begins, the old cluster is where it was: start
+  the dashboard as it was with `sudo /opt/phd/bin/phdctl start`, put right what it says, and paste the block again.
 - `--check` changes nothing; it names anything to fix first. pg_upgrade needs write permission in the
   folder it runs in, and puts its sockets there: hence `/opt/phd/run`, which only `_phd` may open.
 - `--no-data-checksums`: a cluster of 17 has none, version 19 makes them unless told otherwise, and pg_upgrade
@@ -418,7 +457,7 @@ SQLite. (`docs/designs/macmini.md` §1, critic's note.)
 **From a dashboard on Google Cloud, or from another computer:**
 [load a downloaded backup](#load-a-downloaded-backup).
 
-**To another disk:** the steps are at the end of [An external SSD](#an-external-ssd).
+**To another disk:** [Move the data to another disk](#move-the-data-to-another-disk).
 
 **To another database** (SQLite to PostgreSQL, or back): the setup refuses to change the database of
 an installed Mac, because the new one would start empty beside the old one. A downloaded backup fits
@@ -806,6 +845,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | Settings → Cloud: "Nightly backup of the files" | the app uses [a database elsewhere](#a-database-elsewhere), and the nightly copy cannot hold it. Make backups of it where it runs |
 | a backup says "the files folder … is not there" | connect the external disk with the files, then `sudo /opt/phd/bin/phdctl backup-now` |
 | `app.log` says "waiting for the disk" | connect the external disk; the app starts within a minute. If it is connected: is `PhDEngineer/.phd-engineer` still on it? |
+| "… does not belong to the dashboard's user" | that data came to the disk before its owners were turned on. If all of the folder is data of the dashboard, run the command that the message shows, then the setup again |
 | "is formatted as exfat" | that disk cannot hold the data privately; reformat it as APFS in Disk Utility (this erases it) or choose another |
 | `5: Input/output error` from launchctl | wait a few seconds and repeat; the setup retries this by itself |
 | the app does not start | `sudo /opt/phd/bin/phdctl logs app` |

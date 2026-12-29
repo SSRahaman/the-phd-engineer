@@ -8,7 +8,7 @@ set -eu
 # (as_user in lib/common.sh). Asking (test, stat, ls) and deleting (rm) are allowed.
 OWN='/(opt/phd|PhDEngineer)/(data|backups|objects|pgdata|run|build|proxy|logs/(postgres|tunnel|caddy))/.'
 if [ "${PHD_AS:-root}" = root ]; then
-  case "$0" in */stubs/id|*/stubs/sudo|*/stubs/stat) ;; */stubs/*)
+  case "$0" in */stubs/id|*/stubs/sudo|*/stubs/stat|*/stubs/find) ;; */stubs/*)
     for a in "$@"; do [[ ! $a =~ $OWN ]] || { line="${0##*/} $*"; printf '%s\n' "${line//$'\n'/ }" >> "${0%/*}/../state/root-in-folders.log"; }; done ;;
   esac
 fi
@@ -32,9 +32,23 @@ case "${0##*/}" in
     [ "$PHD_AS" != nobody ] || [ -z "${PHD_TEST_PRIVATE:-}" ] || [ "$last" != "$PHD_TEST_PRIVATE" ] || { echo "Permission denied" >&2; exit 1; }
     exec "$@" ;;
   chown)
-    [ "$1" != -R ] || shift
+    all=""; [ "$1" != -R ] || { all=1; shift; }
     owner="$1"; shift
-    for f in "$@"; do /usr/bin/xattr -w phd.test.owner "$owner" "$f"; done ;;
+    for f in "$@"; do
+      if [ -n "$all" ]; then /usr/bin/find "$f" -exec /usr/bin/xattr -w phd.test.owner "$owner" {} +
+      else /usr/bin/xattr -w phd.test.owner "$owner" "$f"; fi
+    done ;;
+  find)
+    # "! -user NAME" is answered here. What has no owner noted was written by the account whose folder it lies in.
+    args=(); want=""
+    while [ $# -gt 0 ]; do
+      if [ "$1" = '!' ] && [ "${2:-}" = -user ]; then want="$3"; shift 3; else args[${#args[@]}]="$1"; shift; fi
+    done
+    [ -n "$want" ] || exec /usr/bin/find "${args[@]}"
+    /usr/bin/find "${args[@]}" | while IFS= read -r f; do
+      owner="$(/usr/bin/xattr -p phd.test.owner "$f" 2>/dev/null || true)"
+      [ -z "$owner" ] || [ "${owner%%:*}" = "$want" ] || printf '%s\n' "$f"
+    done ;;
   stat)
     if [ "$2" = '%Su:%Sg:%Lp' ]; then
       owner="$(/usr/bin/xattr -p phd.test.owner "$3" 2>/dev/null || echo root:wheel)"
@@ -42,6 +56,9 @@ case "${0##*/}" in
       echo "$owner:$bits"
     else exec /usr/bin/stat "$@"; fi ;;
   install)
+    if [ "${1:-} ${2:-}" = "-d -o" ]; then   # -d -o OWNER -g GROUP -m MODE FOLDER, from a block of the guide
+      /usr/bin/install -d -m "$7" "$8" && exec /usr/bin/xattr -w phd.test.owner "$3:$5" "$8"
+    fi
     if [ "${3:-}" = -o ]; then
       [ "$4" = root ] && [ "$5" = -g ] && [ "$6" = wheel ] || exit 2
       exec /usr/bin/install "$1" "$2" "$7" "$8"

@@ -728,6 +728,18 @@ install_helpers() {
   # shellcheck disable=SC2094
   for f in "$HERE"/lib/*.sh; do install_content "$PHD_HOME/lib/$(basename "$f")" root "$ROOT_GROUP" 644 < "$f" || true; done
 }
+# Data on an external disk that is there already must belong to the service user. While macOS ignores the owners of a disk, it
+# writes a copy down under another name than its own. ensure_dir puts right the folder alone: the app then started, said that all
+# works, and could open none of the old files (#card2005).
+# >>> WHY it stops and only names the command: what lies there can be somebody's own.
+# >>> WHY two levels: on a slow disk a look at every file takes minutes, and a copy that came too early is wrong from the top.
+ours_already() { # folder
+  local first; [ -z "$DRY_RUN" ] || return 0   # a dry run has not turned the owners on
+  as_root test -d "$1" || return 0
+  first="$( { as_root find -x "$1" -mindepth 1 -maxdepth 2 ! -user "$SERVICE_USER" 2>/dev/null || true; } | sed -n 1p)"
+  [ -z "$first" ] || die "$first does not belong to the dashboard's user, so the dashboard could not open it. That is so for data that was copied before the owners of the disk were turned on. If all of $1 is data of the dashboard, run:  sudo chown -R $SERVICE_USER:$SERVICE_GROUP \"$1\"  and then this command again"
+}
+
 # >>> RULE: everything the app RUNS is root-owned and not writable by _phd (releases, runtime, bin,
 # lib, etc). _phd writes only data/, backups/ and run/. A bug or a hostile request in the app cannot
 # change the code that runs next time.
@@ -750,8 +762,8 @@ MARK
   done <<DISKLIST
 $(printf '%s\n%s\n%s\n' "$DB_DISK" "$FILES_DISK" "$BACKUPS_DISK" | sort -u)
 DISKLIST
-  [ "$DB_DISK" = mac ] || ensure_dir "$(db_dir)" "$SERVICE_USER" "$SERVICE_GROUP" 700
-  [ "$FILES_DISK" = mac ] || ensure_dir "$(files_dir)" "$SERVICE_USER" "$SERVICE_GROUP" 700
+  [ "$DB_DISK" = mac ] || { ours_already "$(db_dir)"; ours_already "$(pg_dir)"; ensure_dir "$(db_dir)" "$SERVICE_USER" "$SERVICE_GROUP" 700; }
+  [ "$FILES_DISK" = mac ] || { ours_already "$(files_dir)"; ensure_dir "$(files_dir)" "$SERVICE_USER" "$SERVICE_GROUP" 700; }
   [ "$BACKUPS_DISK" = mac ] || ensure_dir "$(backups_dir)" "$SERVICE_USER" "$SERVICE_GROUP" 700
   ensure_dir "$PHD_HOME/run" "$SERVICE_USER" "$SERVICE_GROUP" 700
   ensure_dir "$PHD_HOME/proxy" "$PROXY_USER" "$PROXY_GROUP" 700

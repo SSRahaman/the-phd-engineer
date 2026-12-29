@@ -21,7 +21,7 @@ import { spawnSync } from "node:child_process";
   - the setup wizard (wizard/): its answers become flags with no secret in them, the line setup.sh
     prints to ask for a secret is the one the server listens for, the page's fields are the ones
     flags.mjs reads, and the .command file Finder runs is executable and valid bash;
-  - the commands of the guide can be pasted into the Mac's own Terminal.
+  - the commands of the guide can be pasted into the Mac's own Terminal, and each part of it that a message names is there.
 */
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -411,6 +411,15 @@ test("Mac wizard routes file storage independently of PostgreSQL", async () => {
   assert.deepEqual(utho.secrets, { AWS_ACCESS_KEY_ID: "test-id", AWS_SECRET_ACCESS_KEY: "test-secret" });
   assert.ok(commandLine(utho.args).includes("--objects s3 --s3-bucket phd-files --s3-endpoint https://innoida.utho.io"));
   assert.doesNotMatch(commandLine(utho.args), /test-id|test-secret|ignored|--files-disk/);
+});
+
+test("each part of the guide that a message names is one of its headings", () => {
+  const headings = [...read("README.md").matchAll(/^#+ (.*)$/gm)].map((m) => m[1].toLowerCase());
+  const files = ["setup.sh", "update.sh", "Setup PhD Engineer.command", ...["bin", "lib"].flatMap((d) => fs.readdirSync(path.join(KIT, d)).map((f) => `${d}/${f}`))];
+  const named = new Set(files.flatMap((f) => [...read(f).matchAll(/README(?:\.md)? \\?"([^"\\$]+)/g)].map((m) => m[1])));
+  for (const m of read("wizard/flags.mjs").matchAll(/readme = "([^"]+)"|"(Move [^"]+)"\)/g)) named.add(m[1] ?? m[2]);
+  assert.ok(named.size > 6, [...named].join(", "));
+  for (const part of named) assert.ok(headings.some((h) => h.includes(part.toLowerCase())), `the guide has no part "${part}"`);
 });
 
 test("each block of commands in the guide is one that can be pasted into the Mac's own Terminal", () => {
