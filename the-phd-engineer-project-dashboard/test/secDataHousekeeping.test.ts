@@ -238,13 +238,18 @@ test("the same files with another database: the daily clean-up deletes none, and
   assert.equal((await (await getStore()).listProjects()).length, 0);
   assert.equal((await runHousekeeping()).attachments.deleted, 0, "no project: that is what the wrong database looks like");
   assert.equal(await left(), 2);
-  // Somebody believes that everything is gone, and starts again.
-  await (await getStore()).createProject({ name: "Shop", slug: "shop" });
-  assert.equal((await runHousekeeping()).attachments.deleted, 0, "found today, so there are thirty days to notice");
-  assert.equal(await left(), 2);
   const docs = await getDocStore(), found = await docs.get<{ createdAt: string; foundAt: string }>(ATTACHMENTS, ids[0]);
   assert.equal(found?.createdAt, OLD, "the page still says when the picture came");
   assert.ok(Date.now() - Date.parse(found.foundAt) < 60_000);
+  const foundDaysAgo = (days: number) => Promise.all(ids.map((id) => docs.patch(ATTACHMENTS, id, { foundAt: new Date(Date.now() - days * 86_400_000).toISOString() })));
+  await foundDaysAgo(31);
+  assert.equal((await runHousekeeping()).attachments.deleted, 0, "also when nobody looks for a month");
+  assert.equal(await left(), 2);
+  // Somebody believes that everything is gone, and starts again on the first day.
+  await foundDaysAgo(0);
+  await (await getStore()).createProject({ name: "Shop", slug: "shop" });
+  assert.equal((await runHousekeeping()).attachments.deleted, 0, "found today, so there are thirty days to notice");
+  assert.equal(await left(), 2);
   await docs.patch(ATTACHMENTS, ids[0], { foundAt: new Date(Date.now() - 31 * 86_400_000).toISOString() });
   assert.equal((await runHousekeeping()).attachments.deleted, 1);
   assert.equal(await left(), 1);

@@ -54,7 +54,7 @@ const { getDocStore, resetStores } = await import("../src/lib/store");
 const { SETTINGS } = await import("../src/lib/store/collections");
 const { resetConfigCache } = await import("../src/lib/config");
 const { forgetSignInSettings, setUpHint } = await import("../src/lib/auth/signInSettings");
-const { cloudStatus } = await import("../src/lib/cloudStatus");
+const { cleanupCheck, cloudStatus, noteScheduled } = await import("../src/lib/cloudStatus");
 type Line = Awaited<ReturnType<typeof cloudStatus>>["checks"][number];
 
 test.after(async () => { await gcs.close(); await s3.close(); resetStores(); rmSync(dir, { recursive: true, force: true }); });
@@ -204,7 +204,13 @@ for (const [name, kind] of Object.entries(KINDS)) {
     await ill({ claimed: 900, restored: 60, ran: 200 }, /^It has never run, although the first nights are over\. /, kind.start);
     await ill({ claimed: 900, ran: 75 }, "It has stopped. Last run: 3 days ago. Old unused files and expired Bin entries stay until it runs again.", kind.start);
     await ill({ claimed: 900, ran: 960 }, /^It has stopped\. Last run: \d{1,2} [A-Z][a-z]{2,3} \d{4}\. /, kind.start);
-    await ill({ claimed: 900, ran: 144, scheduled: 60 }, /^It has stopped\. Last run: 6 days ago\. /, kind.start);
+    // It was set up, and nothing came of it: to set it up again is no way out. Only deploy.sh writes this note.
+    if (kind.env.K_SERVICE) {
+      const job = /^Open Cloud Scheduler in the Google Cloud console and look at the job phd-engineer-housekeeping: .*, another computer can start it: deploy\/README\.md, "The daily clean-up without Cloud Scheduler"\.$/;
+      await ill({ claimed: 900, ran: 144, scheduled: 75 }, "It has stopped. Last run: 6 days ago. Its daily start was set up 3 days ago, and no run followed. Old unused files and expired Bin entries stay until it runs again.", job);
+      await ill({ claimed: 900, scheduled: 75 }, "It has never run, although the first nights are over. Its daily start was set up 3 days ago, and no run followed. Old unused files and expired Bin entries stay until it runs.", job);
+      await ill({ claimed: 900, ran: 75, scheduled: 800 }, "It has stopped. Last run: 3 days ago. Old unused files and expired Bin entries stay until it runs again.", kind.start);
+    }
     // A job that was set up again mends nothing in a part that fails.
     for (const o of [{}, { scheduled: 0 }]) await ill({ claimed: 900, ran: 5, since: 77, fault: "the storage did not answer\nat line 3", ...o }, "It runs, but a part of it has not worked for 3 days: the storage did not answer", kind.log);
     // The oldest workspaces have an owner and no claim.
@@ -213,6 +219,25 @@ for (const [name, kind] of Object.entries(KINDS)) {
     await docs.delete("users", "u1");
   });
 }
+
+test("Cloud Run: a deploy on every day does not hide that the clean-up never runs (#card1921)", async () => {
+  const docs = await begin(KINDS["Cloud Run"]), day = 24 * 3600_000, start = Date.now();
+  for (const id of ["housekeeping", "restored", "housekeeping-scheduled"]) await docs.delete(SETTINGS, id);
+  const deployed = async (at: number) => { await noteScheduled(at); return (await cleanupCheck(at + 1000)).state; };
+  const ran = (at: number) => docs.set(SETTINGS, "housekeeping", { attachments: { deleted: 0, bytes: 0 }, bin: { purged: 0, objects: 0 }, at: new Date(at).toISOString() });
+  const states: string[] = [];
+  for (let d = 0; d < 6; d++) states.push(await deployed(start + d * day));
+  assert.deepEqual(states, ["ok", "ok", "ok", "warn", "warn", "warn"], "two nights are given once, from the first deploy on");
+  // A run came, and then the runs stopped: the next deploy is a new beginning.
+  await ran(start + 6 * day);
+  assert.equal(await deployed(start + 7 * day), "ok");
+  assert.equal((await cleanupCheck(start + 10 * day)).state, "warn", "three days after that deploy, and no run");
+  // So is a backup that was loaded here: it may bring the note of the old server.
+  await docs.set(SETTINGS, "restored", { mark: "m", at: new Date(start + 11 * day).toISOString() });
+  assert.equal(await deployed(start + 12 * day), "ok");
+  assert.equal((await docs.get<{ at: string }>(SETTINGS, "housekeeping-scheduled"))!.at, new Date(start + 12 * day).toISOString());
+  await docs.delete(SETTINGS, "restored");
+});
 
 test("a Mac whose PostgreSQL does not answer: its own server and log, or the other server, whichever the dashboard uses", async () => {
   // Port 1 on this computer answers nobody.

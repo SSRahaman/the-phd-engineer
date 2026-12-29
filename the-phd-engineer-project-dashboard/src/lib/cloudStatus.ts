@@ -274,9 +274,14 @@ const later = (a: string, b: string) => (a > b ? a : b);
  * The daily call was set up a moment ago (the last step of deploy.sh), so the next run is in the coming night.
  * >>> WHY a note, and no first run at once: a deploy can point at the wrong database, or at files that were just moved. What the
  * clean-up finds unused there it deletes for good, and until the night somebody can still see it (#card1921).
+ * >>> RULE: a note without a run after it stays as it is. A new time with each deploy would say "in the coming night" for ever
+ * where somebody deploys every day and the job never gets through.
  */
-export async function noteScheduled(): Promise<void> {
-  await (await getDocStore()).set(SETTINGS, SCHEDULED, { at: new Date().toISOString() });
+export async function noteScheduled(now = Date.now()): Promise<void> {
+  const docs = await getDocStore(), at = async (name: string) => (await docs.get<{ at?: string }>(SETTINGS, name))?.at ?? "";
+  const [noted, restored, last] = await Promise.all([at(SCHEDULED), at(RESTORED), lastHousekeeping()]);
+  if (noted > later(restored, last?.at ?? "")) return;
+  await docs.set(SETTINGS, SCHEDULED, { at: new Date(now).toISOString() });
 }
 
 /**
@@ -299,10 +304,12 @@ export async function cleanupCheck(now = Date.now()): Promise<CloudCheck> {
     const run = last && last.at > restored ? last : null;
     // Since when should it have run? Without a restore or a deploy: since the workspace is there. The oldest ones have an owner and no claim.
     const since = later(restored, scheduled) || (run ? run.at : (await at("claim")) || (await listUsers())[0]?.createdAt);
-    return { run, restored, since };
+    // Set up, and nothing came of it. To set it up once more is no way out then.
+    const inVain = scheduled > later(restored, run?.at ?? "") ? scheduled : "";
+    return { run, restored, since, inVain };
   });
   if (!asked.value) return { id, label, state: "warn", detail: `Could not read when it last ran: ${asked.error}`, fix: ASK_AGAIN };
-  const { run, restored, since } = asked.value, recent = (at: string) => now - Date.parse(at) <= CLEANUP_STALE_MS;
+  const { run, restored, since, inVain } = asked.value, recent = (at: string) => now - Date.parse(at) <= CLEANUP_STALE_MS;
   const what = "Old unused files and expired Bin entries are removed once a day.", ran = run && `Last run: ${fmtRelative(run.at, now)}.`;
   const service = process.env.K_SERVICE, macmini = process.env.PHD_PLATFORM?.trim() === "macmini";
   if (run && recent(run.at)) {
@@ -314,9 +321,11 @@ export async function cleanupCheck(now = Date.now()): Promise<CloudCheck> {
     };
   }
   if (!since || recent(since)) return { id, label, state: "ok", detail: run ? `${what} ${ran} The next one is in the coming night.` : `${what} The first run is in the coming night.` };
+  const byAnother = `another computer can start it: deploy/README.md, "The daily clean-up without Cloud Scheduler".`;
   return {
-    id, label, state: "warn", detail: `${run ? `It has stopped. ${ran}` : "It has never run, although the first nights are over."} Old unused files and expired Bin entries stay until it runs${run ? " again" : ""}.`,
-    fix: service ? `${redeployHint()} It sets up the job ${service}-housekeeping in Cloud Scheduler, which starts it every night. If it says that it could not, another computer can start it: deploy/README.md, "The daily clean-up without Cloud Scheduler".`
+    id, label, state: "warn", detail: `${run ? `It has stopped. ${ran}` : "It has never run, although the first nights are over."}${inVain && ` Its daily start was set up ${fmtRelative(inVain, now)}, and no run followed.`} Old unused files and expired Bin entries stay until it runs${run ? " again" : ""}.`,
+    fix: service && inVain ? `Open Cloud Scheduler in the Google Cloud console and look at the job ${service}-housekeeping: it says what came of its last call. If it is not there or cannot reach this address, ${byAnother}`
+      : service ? `${redeployHint()} It sets up the job ${service}-housekeeping in Cloud Scheduler, which starts it every night. If it says that it could not, ${byAnother}`
       : macmini ? "Start it by hand on the Mac: sudo /opt/phd/bin/phd-cron.sh housekeeping. It says what is wrong. When it works, only its nightly start is missing: run bash deploy/macmini/setup.sh again from your clone."
       : "Start it by hand on the server, with the line that deploy/CLOUDS.md gives for the daily clean-up, then open this page again: this line says what failed. When nothing did, only its daily start is missing: add the line to the server's timetable (sudo crontab -e).",
   };
