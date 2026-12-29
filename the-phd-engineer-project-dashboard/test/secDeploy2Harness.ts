@@ -84,6 +84,12 @@ if (has("run services describe")) {
   if (!state.service) fail("(gcloud.run.services.describe) Cannot find service [" + rest[3] + "]");
   out(flag("format") === "value(status.url)" ? (state.reportedUrl ?? "") + "\\n" : JSON.stringify(state.service));
 }
+// One version of the service. Without a word about it in the state it is not there, as a version that was deleted.
+if (has("run revisions describe")) {
+  if (state.revisionError) fail("(gcloud.run.revisions.describe) " + state.revisionError);
+  const version = state.revisions?.[rest[3]];
+  version ? out(JSON.stringify(version)) : fail("(gcloud.run.revisions.describe) Cannot find revision [" + rest[3] + "]");
+}
 if (has("iam service-accounts add-iam-policy-binding")) {
   if (state.selfGrantFails) fail("(gcloud.iam.service-accounts.add-iam-policy-binding) PERMISSION_DENIED: Permission 'iam.serviceAccounts.setIamPolicy' denied on resource (or it may not exist).");
   out("");
@@ -307,6 +313,9 @@ export type State = {
   silentRegions?: readonly string[];
   // gcloud cannot describe the service: the text after "(gcloud.run.services.describe) ".
   serviceError?: string;
+  // The versions of the service by their names, as gcloud describes each, and that none can be described: the text after "(gcloud.run.revisions.describe) ".
+  revisions?: Record<string, unknown>;
+  revisionError?: string;
   // The address that Cloud Run says the service has.
   reportedUrl?: string;
   // Written by the stub: what each secret this run created was created with (gcloud's standard input).

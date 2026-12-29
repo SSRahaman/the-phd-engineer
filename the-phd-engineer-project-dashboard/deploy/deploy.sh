@@ -136,12 +136,14 @@ Options:
                            The bucket's access key is asked for on the terminal when Secret Manager
                            does not hold it yet — never as a flag.
   --files-copied           the files are now in the store this run names: point the running
-                           service at it. Without this flag the deploy refuses to move a service
+                           service at it. A Cloud Storage bucket that is not there stops the run.
+                           Without this flag the deploy refuses to move a service
                            to another bucket, where its files are not.
   --database ID            Firestore database id (default: (default), and for a second dashboard the
                            service's name)
   --data-copied            the data is now in the database this run names: point the running service at
-                           it. Without this flag the deploy refuses to move a service to another
+                           it. A database that is not there stops the run.
+                           Without this flag the deploy refuses to move a service to another
                            database, where its data is not.
   --firestore-location L   where the database lives, if not the region (e.g. nam5, eur3)
   --url https://…          the address people will use, if you map a custom domain
@@ -375,7 +377,7 @@ resolve_settings() {
   STABLE_URL="https://${SERVICE}-${PROJECT_NUMBER}.${REGION}.run.app"
   G=(gcloud --project "$PROJECT" --quiet)
   read_service
-  SECRET_MAIN="$(service_secret)"; SECRET_MAIN="${SECRET_MAIN:-${SERVICE}-secret}"
+  SECRET_KEPT="$(service_secret)"; SECRET_MAIN="${SECRET_KEPT:-${SERVICE}-secret:latest}"
   read_others
   guard_region
   resolve_place
@@ -410,22 +412,127 @@ read_service() {
     fi
   fi
   rm -f "$err"
+  use_version
 }
 
-# The secret in Secret Manager from which a service reads PHD_SECRET, the key of the stored Git credentials and of the sign-in
-# sessions. Empty: none, no service yet, or a secret of another project (gcloud keeps an alias for one).
-# >>> WHY it is read, and not always SERVICE-secret: an update that names another secret signs everybody out and makes the stored
-# credentials unreadable. A dashboard at a second address uses the first one's (guard_others).
-service_secret() {
+# gcloud describes a service with the settings of its newest version. This puts those of the version that people use in their place, in
+# SERVICE_JSON, and sets
+#   NEWEST_JSON  the service as gcloud describes it. An update puts its settings on top of these (service_settings)
+#   SHARE        the percent of the traffic that a new version gets
+#   OLDER        what a person has to know in the console when people use an older version. Empty when they use the newest one
+# >>> WHY: the newest version may be one that never started, or one that gets no traffic. After a move of the data whose version did not
+# start, the next plain update took the new place for the dashboard's and finished the move without a word. People found the data of days
+# ago, and the clean-up deleted the files that had come in since (#card2010).
+NEWEST_JSON="" SHARE="" UNDO="" RESTORE="" OLDER=""
+use_version() {
+  local used newest unused version all lost="" err why
+  NEWEST_JSON="$SERVICE_JSON"
+  { read -r SHARE; read -r used; read -r newest; read -r unused; } < <(service_versions || true) || true
+  SHARE="${SHARE:-100}"
+  [ -n "$used" ] || return 0
+  err="$(mktemp)"
+  if version="$("${G[@]}" run revisions describe "$used" --region "$REGION" --format=json 2>"$err")" && all="$(version_settings "$version" 2>"$err")"; then
+    rm -f "$err"
+    { IFS= read -r SERVICE_JSON; IFS= read -r UNDO; IFS= read -r RESTORE; read -r lost; } <<<"$all" || true
+    note "People use version $used of $SERVICE. The newest one, $newest, $unused. So this run starts from what $used has: its database, its files, its address and its size."
+    OLDER=" The console starts from the settings of the newest version, which people do not use. So give the other settings the values that $used has, too. This shows them: gcloud run revisions describe $used --region $REGION --project $PROJECT"
+    case "$STEP" in status|uploads) return 0 ;; esac      # they write nothing on the service
+    [ -z "$lost" ] || die "This script cannot write $lost into a new version of $SERVICE as $used has it. Nothing was changed. Open the service in the Cloud Run console, give $lost the value that $used has, then run this again.$OLDER"
+    return 0
+  fi
+  why="$(tr -s '[:space:]' ' ' <"$err" | sed 's/^ //; s/ $//' | cut -c1-300)"; rm -f "$err"; why="${why:-gcloud gave no reason}"
+  [ "$STEP" = status ] || die "Could not read version $used of $SERVICE, the one that people use ($why). The deploy does not go on without it, because it keeps the database, the files and the address that this version has. Nothing was changed. Check that you can see it: gcloud run revisions describe $used --region $REGION --project $PROJECT"
+  warn "Could not read version $used of $SERVICE, the one that people use ($why). The check asks the address that the newest one, $newest, has."
+}
+
+# What the service says about its versions, one per line: the percent of the traffic that goes to the newest one, whichever that is (so
+# also to the one that this run makes), the version that most people use, the newest one, and why people do not use that one. The last
+# three are empty when people use the newest one, and when none has started yet: then its settings are the only ones.
+service_versions() {
   SERVICE_JSON="$SERVICE_JSON" python3 - <<'PY'
 import json, os
+share, used, newest, unused = 100, "", "", ""
+try:
+    s = json.loads(os.environ["SERVICE_JSON"])
+    if s["spec"].get("traffic"):
+        share = sum(t.get("percent") or 0 for t in s["spec"]["traffic"] if t.get("latestRevision"))
+    now, gets = s.get("status") or {}, {}
+    ready, last = now.get("latestReadyRevisionName") or "", now.get("latestCreatedRevisionName") or ""
+    for t in now.get("traffic") or []:
+        name = t.get("revisionName") or ready
+        gets[name] = gets.get(name, 0) + (t.get("percent") or 0)
+    most = max(gets, key=lambda name: (gets[name], name == last)) if any(gets.values()) else ready
+    if most and last and most != last:
+        used, newest = most, last
+        unused = "has not started" if last != ready else f"gets {gets.get(last, 0)} percent of the traffic"
+except Exception:
+    pass
+print(share, used, newest, unused, sep="\n")
+PY
+}
+
+# The service with the settings of version $1 (gcloud's description of it) in place of the newest one's. Then, one per line:
+#   UNDO     what says where the files and the passwords are, and is different in the newest version: names to take off
+#   RESTORE  those of them that this script never writes, as the version that people use has them
+#   the name of a setting that an update would lose, because this script cannot write it as that version has it: one from a secret, or with
+#   a sign that splits the list, and the encryption key when it is a plain setting (it would stand on a command line)
+# >>> WHY: an update puts its settings on top of the newest version's. After a move to S3 whose version did not start, the service would
+# name two buckets, after a switch to Firebase the passwords would be looked for there, and with another key nobody's Git account opens.
+version_settings() {
+  SERVICE_JSON="$SERVICE_JSON" VERSION_JSON="$1" python3 - <<'PY'
+import json, os, sys
+by_hand = ["PHD_DB_BACKEND", "PHD_GCS_PREFIX", "PHD_S3_PREFIX"]
+places = by_hand + ["PHD_GCS_BUCKET", "PHD_S3_BUCKET", "PHD_S3_ENDPOINT", "PHD_S3_REGION", "PHD_S3_ADDRESSING", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+                    "PHD_IDENTITY", "PHD_FIREBASE_PROJECT", "PHD_FIREBASE_GOOGLE", "PHD_FIREBASE_API_KEY"]
+notes = lambda of: (of.get("metadata") or {}).get("annotations") or {}
+def settings(of):
+    return {e["name"]: e for c in of["spec"]["containers"] for e in c.get("env") or [] if e.get("value") or "valueFrom" in e}
+try:
+    s, version = json.loads(os.environ["SERVICE_JSON"]), json.loads(os.environ["VERSION_JSON"])
+    top = s["spec"]["template"]
+    newest, used, restore, lost = settings(top), settings(version), [], ""
+    undo = [name for name in places if name in newest and newest[name] != used.get(name)]
+    for name in by_hand:
+        if name in used and used[name] != newest.get(name):
+            value = used[name].get("value") or ""
+            if not value or "@@" in value or "\n" in value or "valueFrom" in newest.get(name, {}):
+                lost = name
+            else:
+                restore.append(f"{name}={value}")
+    key, now = used.get("PHD_SECRET", {}), newest.get("PHD_SECRET", {})
+    if key.get("value") and key != now and "valueFrom" not in now:
+        lost = "PHD_SECRET"
+    # gcloud refuses a plain setting in place of one that the newest version reads from a secret. The checks for that have to see it.
+    for name, e in used.items():
+        if "valueFrom" in newest.get(name, {}) and "valueFrom" not in e:
+            del e["value"]
+            e["valueFrom"] = newest[name]["valueFrom"]
+    aliases = ",".join(a for a in (notes(of).get("run.googleapis.com/secrets") for of in (top, version)) if a)
+    s["spec"]["template"] = {"metadata": {"annotations": {**notes(version), "run.googleapis.com/secrets": aliases}}, "spec": version["spec"]}
+except Exception:
+    sys.exit("gcloud's answer is not a description of it")
+print(json.dumps(s), ",".join(undo), "@@".join(restore), lost, sep="\n")
+PY
+}
+
+# From where a service reads PHD_SECRET, the key of the stored Git credentials and of the sign-in sessions, in the words of --update-secrets:
+# NAME:VERSION, or projects/NUMBER/secrets/NAME:VERSION for a secret of another project (gcloud keeps an alias for one). "?": the key
+# stands on the service itself, as a plain value. Empty: none, or no service yet.
+# >>> WHY it is read, and not always SERVICE-secret: an update that names another secret, or another version of it, signs everybody out
+# and makes the stored credentials unreadable. A dashboard at a second address uses the first one's (guard_others).
+service_secret() {
+  SERVICE_JSON="$SERVICE_JSON" python3 - "projects/$PROJECT_NUMBER/secrets/" <<'PY'
+import json, os, sys
 try:
     t = json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]
     aliases = ((t.get("metadata") or {}).get("annotations") or {}).get("run.googleapis.com/secrets", "")
-    names = [e["valueFrom"]["secretKeyRef"]["name"] for c in t["spec"].get("containers", []) for e in c.get("env", []) or []
-             if e.get("name") == "PHD_SECRET" and "valueFrom" in e]
-    if names and names[0] not in [a.split(":")[0].strip() for a in aliases.split(",")]:
-        print(names[0])
+    aliases = dict(a.strip().split(":", 1) for a in aliases.split(",") if ":" in a)
+    key = [e for c in t["spec"].get("containers", []) for e in c.get("env", []) or [] if e.get("name") == "PHD_SECRET"][0]
+    if "valueFrom" in key:
+        ref = key["valueFrom"]["secretKeyRef"]
+        print(aliases.get(ref["name"], ref["name"]).replace(sys.argv[1], "") + ":" + (ref.get("key") or "latest"))
+    elif str(key.get("value") or "").strip():
+        print("?")
 except Exception:
     pass
 PY
@@ -496,10 +603,12 @@ guard_region() {
 }
 
 # Where the running service keeps its data, at which address people open it and how big it is, one per line: database, prefix of the
-# collections, address, memory, CPUs, requests at a time, smallest and largest number of instances. Empty: not set, or no service yet.
-# "?": read from a secret, which this script cannot see.
-# >>> WHY PHD_MODE: each run of this script writes it. A service that the Cloud Run button has just made has none, and gets this
-# script's defaults in `finish`.
+# collections, address, memory, CPUs, requests at a time, smallest and largest number of instances, and the Google Cloud project of the
+# database. Empty: not set, or no service yet. "?": read from a secret, which this script cannot see. A setting that is there with no
+# value is not set: the app reads it so (src/lib/config.ts), and gcloud shows it with a name only.
+# >>> WHY these three names: a service that has one of them is a dashboard (read_others), and what it does not name is the app's default.
+# PHD_MODE alone is not enough: a service made by hand works without it, and an update moved its data to a new, empty database (#card2010).
+# A service that the Cloud Run button has just made has none of them, and gets this script's defaults in `finish`.
 service_place() {
   SERVICE_JSON="$SERVICE_JSON" python3 - <<'PY'
 import json, os, re
@@ -508,24 +617,31 @@ try:
     t = json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]
     for c in t["spec"].get("containers", []):
         for e in c.get("env", []) or []:
-            env[e.get("name")] = " ".join(str(e["value"]).split()) if "value" in e else "?"
-    if "PHD_MODE" in env:
-        env.setdefault("PHD_FIRESTORE_DATABASE", "(default)")
-        env.setdefault("PHD_FIRESTORE_PREFIX", "phd")
+            env[e.get("name")] = "?" if "valueFrom" in e else " ".join(str(e.get("value") or "").split())
+    if env.keys() & {"PHD_MODE", "PHD_GCS_BUCKET", "PHD_S3_BUCKET"}:
+        env["PHD_FIRESTORE_DATABASE"] = env.get("PHD_FIRESTORE_DATABASE") or "(default)"
         notes = (t.get("metadata") or {}).get("annotations") or {}
         limits = (t["spec"]["containers"][0].get("resources") or {}).get("limits") or {}
         cpu = re.sub(r"^(\d+)000m$", r"\1", str(limits.get("cpu", "")))      # "1000m" is Google's other way to write 1
         size = [limits.get("memory", ""), cpu, t["spec"].get("containerConcurrency", ""),
                 notes.get("autoscaling.knative.dev/minScale", 0), notes.get("autoscaling.knative.dev/maxScale", "")]
-    if env.get("PHD_FIRESTORE_DATABASE"):      # set by hand, without PHD_MODE: the app takes "phd" then, too
-        env.setdefault("PHD_FIRESTORE_PREFIX", "phd")
+    if env.get("PHD_FIRESTORE_DATABASE"):      # also one that stands alone, set by hand: the app takes "phd" then, too
+        env["PHD_FIRESTORE_PREFIX"] = env.get("PHD_FIRESTORE_PREFIX") or "phd"
 except Exception:
     pass
 for name in ("PHD_FIRESTORE_DATABASE", "PHD_FIRESTORE_PREFIX", "PHD_PUBLIC_URL"):
     print(env.get(name, ""))
 for value in size:
     print(value)
+print(env.get("PHD_GCP_PROJECT") or env.get("GOOGLE_CLOUD_PROJECT") or env.get("GCLOUD_PROJECT") or "")
 PY
+}
+
+# Stops the run when $2, what the running service has in the setting $1, is read from a secret ("?").
+# >>> RESTRICTION: for each setting that this run writes as a plain one. gcloud refuses to put one in place of a setting that is read from
+# a secret, and it says so only at the release, when the steps before it have run.
+guard_plain() {
+  [ "$2" != "?" ] || die "The running service reads $1 from a secret, which this script cannot see, and this run writes it as a plain setting. Nothing was changed. Open the service in the Cloud Run console, make $1 a plain variable with the same value, then run this again.$OLDER"
 }
 
 # Settles the database, the prefix of its collections, the address and the size of the instances. Left out: the running service's,
@@ -533,24 +649,21 @@ PY
 # >>> WHY: "run it again, it is safe to repeat" is what Settings → Cloud says. Without this, a run without --database moved the
 # dashboard to the empty (default) database, and the next clean-up found every picture in the bucket unused (#card1998).
 resolve_place() {
-  local memory="" cpu="" requests="" min="" max="" n v own="(default)"
-  CUR_DATABASE="" CUR_PREFIX="" CUR_URL=""
-  { read -r CUR_DATABASE; read -r CUR_PREFIX; read -r CUR_URL; read -r memory; read -r cpu; read -r requests; read -r min; read -r max; } \
+  local memory="" cpu="" requests="" min="" max="" own="(default)"
+  CUR_DATABASE="" CUR_PREFIX="" CUR_URL="" CUR_PROJECT=""
+  { read -r CUR_DATABASE; read -r CUR_PREFIX; read -r CUR_URL; read -r memory; read -r cpu; read -r requests; read -r min; read -r max; read -r CUR_PROJECT; } \
     < <(service_place || true) || true
+  case "$CUR_PROJECT" in "$PROJECT"|"$PROJECT_NUMBER") CUR_PROJECT="" ;; esac      # named only when it is another one (guard_data)
   CUR_URL="${CUR_URL%/}"
   case "$STEP" in
     # Asks the address, and says what stands there: it must answer for a service whose settings make no sense, too.
     status) [[ "$CUR_URL" =~ $URL_RE ]] || CUR_URL="" ;;
     # Touches only the bucket, which is told the address.
     uploads) [ "$CUR_URL" != "?" ] || [ -n "$PUBLIC_URL" ] || die "The running service reads its address (PHD_PUBLIC_URL) from a secret, which this script cannot see. Pass it: --url https://…" ;;
-    # >>> RESTRICTION: these three are written as plain settings, and gcloud refuses to put one in place of a setting that is read
-    # from a secret. "(default)" is the exception: then the setting is only taken off (service_settings).
+    # "(default)" is the exception: then the setting is only taken off (service_settings).
     *)
-      for n in PHD_FIRESTORE_DATABASE PHD_FIRESTORE_PREFIX PHD_PUBLIC_URL; do
-        case "$n" in PHD_FIRESTORE_DATABASE) v="$CUR_DATABASE" ;; PHD_FIRESTORE_PREFIX) v="$CUR_PREFIX" ;; *) v="$CUR_URL" ;; esac
-        if [ "$v" != "?" ] || { [ "$n" = PHD_FIRESTORE_DATABASE ] && [ "$DATABASE" = "(default)" ]; }; then continue; fi
-        die "The running service reads $n from a secret, which this script cannot see, and this run writes it as a plain setting. Nothing was changed. Open the service in the Cloud Run console, make $n a plain variable with the same value, then run this again."
-      done ;;
+      [ "$DATABASE" = "(default)" ] || guard_plain PHD_FIRESTORE_DATABASE "$CUR_DATABASE"
+      guard_plain PHD_FIRESTORE_PREFIX "$CUR_PREFIX"; guard_plain PHD_PUBLIC_URL "$CUR_URL"; guard_plain PHD_GCP_PROJECT "$CUR_PROJECT" ;;
   esac
   # Beside another dashboard of the project a new one gets a database of its own, named after the service, and a bucket (resolve_files).
   # Whoever names another prefix has a place of their own in "(default)" already.
@@ -571,33 +684,47 @@ database_name() { if [ "$1" = "?" ]; then printf 'a database whose name is read 
 # the data is there. This is the other half of guard_files_store. People would find an empty dashboard, and there would be no way back:
 # the files stay in the bucket, and the daily clean-up deletes the ones that the NEW database does not know, skill files from the first
 # night on (#card1998). `provision` does not ask: it makes the database that the data is then copied to.
+# >>> WHY a database of another project stops the run, and is not kept: every step here, the check of the security rules too, looks at the
+# project that this run deploys to. The run would vouch for a database that nobody uses, and say nothing about the one that is used.
 DATA_CHECKED=""
 guard_data() {
   [ -z "$DATA_CHECKED" ] || return 0
   DATA_CHECKED=1
   [ -n "$CUR_DATABASE" ] || return 0      # no service yet, or none that this script set up: nothing to leave behind
-  local now want files=""; now="$(data_place "$CUR_DATABASE" "$CUR_PREFIX")"; want="$(data_place "$DATABASE" "$PREFIX")"
+  local now want files="" keep="run again without the new database or prefix. An update keeps the service's own by itself."
+  now="$(data_place "$CUR_DATABASE" "$CUR_PREFIX")${CUR_PROJECT:+ of the project $CUR_PROJECT}"; want="$(data_place "$DATABASE" "$PREFIX")${CUR_PROJECT:+ of the project $PROJECT}"
   [ "$now" != "$want" ] || return 0
+  if [ -n "$CUR_PROJECT" ]; then
+    keep="this script cannot update the service then, because it sets up only the project that it deploys to."
+    # Not when people use an older version (use_version): the commands would bring the settings of the newest one into use.
+    [ -n "$OLDER" ] || keep="$keep These two commands bring the new version of the app and change no setting:
+    node \"$HERE/pack-agent.mjs\"
+    gcloud run deploy $SERVICE --source \"$APP_DIR\" --region $REGION --project $PROJECT"
+  fi
   # The files stay in the same place: then the clean-up is the danger.
   [ "$(store_name "$CUR_OBJECTS" "$CUR_GCS" "$CUR_S3_BUCKET" "$CUR_S3_ENDPOINT" "$CUR_S3_REGION")" != "$(store_name "$OBJECTS" "$BUCKET" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION")" ] || files=1
   if [ -z "$DATA_COPIED" ]; then
     die "The running service keeps its data in $now. This run would point it at $want, where that data is not: people would find an empty dashboard${files:+, and the daily clean-up would delete the files that belong to the old data, for good}. Nothing was changed.
-  To keep the data where it is: run again without the new database or prefix. An update keeps the service's own by itself.
+  To keep the data where it is: $keep
   To move it: copy the data first (deploy/README.md, \"Moving to another database\"), then run again with --data-copied.
   To start empty: make a second dashboard beside this one, with --service NAME."
   fi
+  # >>> WHY asked here: step 2 makes a database that is missing. With a slip in the name people would get an empty dashboard (#card2010).
+  db_kind "$DATABASE"
+  [ -n "$DB_KIND" ] || die "There is no database \"$DATABASE\" in $PROJECT${DATABASE_NOTE:+ ($DATABASE_NOTE)}, so the data cannot be in it. Nothing was changed. Look at the name: gcloud firestore databases list --project $PROJECT shows the ones that are there. How to make a new one and copy the data to it: deploy/README.md, \"Moving to another database\"."
   warn "the service moves from $now to $want (--data-copied): what was not copied there will show as missing${files:+, and the daily clean-up deletes its files}"
 }
 
 # The running service's allow-list and client ids, one per line (empty: not set, or no service yet).
+# >>> WHY of the newest version: what a run does not name stays as that one has it (service_settings), and the screen says how it ends.
 service_sign_in() {
-  SERVICE_JSON="$SERVICE_JSON" python3 - <<'PY'
+  SERVICE_JSON="$NEWEST_JSON" python3 - <<'PY'
 import json, os
 env = {}
 try:
     for c in json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]["spec"].get("containers", []):
         for e in c.get("env", []) or []:
-            env[e.get("name")] = " ".join(str(e.get("value", "set")).split())
+            env[e.get("name")] = "set" if "valueFrom" in e else " ".join(str(e.get("value") or "").split())
 except Exception:
     pass
 for name in ("PHD_ALLOWED_EMAILS", "GOOGLE_OAUTH_CLIENT_ID", "GITHUB_OAUTH_CLIENT_ID"):
@@ -617,7 +744,7 @@ env = {}
 try:
     for c in json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]["spec"].get("containers", []):
         for e in c.get("env", []) or []:
-            env[e.get("name")] = " ".join(str(e["value"]).split()) if "value" in e else "?"
+            env[e.get("name")] = "?" if "valueFrom" in e else " ".join(str(e.get("value") or "").split())
 except Exception:
     pass
 names = ("PHD_GCS_BUCKET", "PHD_S3_BUCKET", "PHD_S3_ENDPOINT", "PHD_S3_REGION", "PHD_S3_ADDRESSING", "PHD_GCS_PREFIX", "PHD_S3_PREFIX")
@@ -640,9 +767,10 @@ resolve_files() {
     { read -r CUR_OBJECTS; read -r CUR_GCS; read -r CUR_S3_BUCKET; read -r CUR_S3_ENDPOINT; read -r CUR_S3_REGION; read -r CUR_S3_ADDRESSING; \
       read -r CUR_GCS_FOLDER; read -r CUR_S3_FOLDER; } < <(service_files || true) || true
   fi
-  # Another store than the two this script manages (a folder on a disk), or one whose name is read
-  # from a secret ("?"): the person says where the files are to live, and the guard below then asks
-  # for --files-copied.
+  # Another store than the two this script manages (a folder on a disk): the person says where the files
+  # are to live, and the guard below then asks for --files-copied. `uploads` writes nothing on the service,
+  # so there the person can also say what is read from a secret ("?").
+  [ "$STEP" = uploads ] || guard_plain PHD_OBJECTS_BACKEND "$CUR_OBJECTS"
   case "$CUR_OBJECTS" in
     ""|gcs|s3) ;;
     "?") [ -n "$OBJECTS" ] || die "The running service reads the name of its file store (PHD_OBJECTS_BACKEND) from a secret, which this script cannot see. Say where the files are to live: --objects gcs or --objects s3." ;;
@@ -655,6 +783,10 @@ resolve_files() {
       S3_BUCKET="${S3_BUCKET:-$CUR_S3_BUCKET}"; S3_ENDPOINT="${S3_ENDPOINT:-$CUR_S3_ENDPOINT}"
       S3_REGION="${S3_REGION:-$CUR_S3_REGION}"; S3_ADDRESSING="${S3_ADDRESSING:-$CUR_S3_ADDRESSING}"
     fi
+    if [ "$STEP" != uploads ]; then
+      guard_plain PHD_S3_BUCKET "$CUR_S3_BUCKET"; guard_plain PHD_S3_ENDPOINT "$CUR_S3_ENDPOINT"
+      guard_plain PHD_S3_REGION "$CUR_S3_REGION"; guard_plain PHD_S3_ADDRESSING "$CUR_S3_ADDRESSING"
+    fi
     case "$S3_BUCKET$S3_ENDPOINT$S3_REGION$S3_ADDRESSING" in *"?"*)
       die "The running service reads its S3 settings from a secret, which this script cannot see. Pass them: --s3-bucket, and --s3-endpoint (Utho) or --s3-region (Amazon)." ;;
     esac
@@ -665,6 +797,7 @@ resolve_files() {
       [ "$CUR_OBJECTS" != gcs ] || die "--s3-bucket and the other S3 settings are for --objects s3, and the running service keeps its files in Cloud Storage. Add --objects s3 to move it (see --files-copied)."
       die "--s3-bucket and the other S3 settings (as flags, or as PHD_S3_… in this shell) need --objects s3 with them. Without it this run keeps the files in Cloud Storage."
     fi
+    [ "$STEP" = uploads ] || guard_plain PHD_GCS_BUCKET "$CUR_GCS"
     # The first dashboard of a project gets the short name, and one beside it a name with the service in it (63 characters at most).
     local own=phd; [ -z "$OWN_NAMES" ] || own="${SERVICE:0:26}"
     BUCKET="${BUCKET:-${CUR_GCS:-${PROJECT//[:.]/-}-$own-files}}"
@@ -682,7 +815,7 @@ env = {}
 try:
     for c in json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]["spec"].get("containers", []):
         for e in c.get("env", []) or []:
-            env[e.get("name")] = " ".join(str(e["value"]).split()) if "value" in e else "?"
+            env[e.get("name")] = "?" if "valueFrom" in e else " ".join(str(e.get("value") or "").split())
 except Exception:
     pass
 print(env.get("PHD_IDENTITY", "").lower())
@@ -713,12 +846,15 @@ resolve_identity() {
   local n v
   for n in PHD_IDENTITY PHD_FIREBASE_PROJECT PHD_FIREBASE_GOOGLE; do
     case "$n" in PHD_IDENTITY) v="$CUR_IDENTITY" ;; PHD_FIREBASE_PROJECT) v="$CUR_FIREBASE_PROJECT" ;; *) v="$CUR_FIREBASE_GOOGLE" ;; esac
+    # While people use an older version, the command below would bring the settings of the newest one into use (use_version).
+    [ -z "$OLDER" ] || guard_plain "$n" "$v"
     [ "$v" != "?" ] || die "The running service reads $n from a secret, and this run writes it as a plain setting. Nothing was changed. Take the secret setting off first, then run this again:
     gcloud run services update $SERVICE --region $REGION --project $PROJECT --remove-secrets $n"
   done
   # The same refusal as for the flag, for a service that already uses Firebase.
   if [ -n "$GOOGLE_CLIENT_ID" ]; then printf '%s\n' "$GOOGLE_VIA_FIREBASE" >&2; exit 2; fi
-  [ -n "$FIREBASE_PROJECT" ] || [ "$CUR_IDENTITY" != firebase ] || FIREBASE_PROJECT="$CUR_FIREBASE_PROJECT"
+  # Also when PHD_IDENTITY has a slip in it, or is missing: the accounts are where the service says.
+  [ -n "$FIREBASE_PROJECT" ] || FIREBASE_PROJECT="$CUR_FIREBASE_PROJECT"
   FIREBASE_PROJECT="${FIREBASE_PROJECT:-$PROJECT}"
   # >>> WHY checked again: the default is the deploy's project, and an older project id can have a
   # shape (a domain and a colon) the app does not accept as a Firebase project.
@@ -745,7 +881,8 @@ store_name() { # store gcs-bucket s3-bucket s3-endpoint s3-region
 FILES_CHECKED=""
 guard_files_store() {
   [ -z "$FILES_CHECKED" ] || return 0
-  [ -n "$CUR_OBJECTS" ] || { FILES_CHECKED=1; return 0; }   # no service yet, or it names no store: nothing to leave behind
+  # No service yet, or it names no store, or no bucket in it: nothing to leave behind.
+  case "$CUR_OBJECTS:$CUR_GCS:$CUR_S3_BUCKET" in :*|gcs::*|s3:*:) FILES_CHECKED=1; return 0 ;; esac
   local now want
   now="$(store_name "$CUR_OBJECTS" "$CUR_GCS" "$CUR_S3_BUCKET" "$CUR_S3_ENDPOINT" "$CUR_S3_REGION")"
   want="$(store_name "$OBJECTS" "$BUCKET" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION")"
@@ -754,7 +891,12 @@ guard_files_store() {
   To keep the files where they are: run again without the new store settings. An update keeps the service's store by itself.
   To move them: copy every file from $now to $want under the same names, then run again with --files-copied."
   fi
-  [ "$now" = "$want" ] || warn "the service moves from $now to $want (--files-copied): a file that was not copied there will show as missing"
+  if [ "$now" != "$want" ]; then
+    # Step 3 makes a bucket that is missing, as step 2 does with a database (guard_data). An S3 bucket cannot be asked for from here.
+    [ "$OBJECTS" = s3 ] || exists "${G[@]}" storage buckets describe "gs://$BUCKET" \
+      || die "There is no bucket gs://$BUCKET that your account can see, so the files cannot be in it. Nothing was changed. Look at the name: gcloud storage buckets list --project $PROJECT shows the ones that are there. To use a new one, make it and copy the files to it first."
+    warn "the service moves from $now to $want (--files-copied): a file that was not copied there will show as missing"
+  fi
   FILES_CHECKED=1
 }
 
@@ -769,8 +911,8 @@ data_place() { printf '%s (collections "%s_…")' "$(database_name "$1")" "$2"; 
 # OWN database does not know. With one bucket and two databases they delete each other's pictures and skill files, for good, and no run
 # reports an error. With one database and two buckets each misses what came in at the other. Sharing both is one dashboard with two
 # addresses. A service that is in such a pair already is updated with a warning: an update makes it no worse.
-# Sets SHARES to the dashboard that has both in common with this one. A new service then gets that one's encryption secret: with one of
-# its own it could not open the Git accounts that were saved at the first address, and saving them again there would lock out the first.
+# Sets SHARES to the dashboard that has both in common with this one. A service without a key then gets that one's encryption secret: with one
+# of its own it could not open the Git accounts that were saved at the first address, and saving them again there would lock out the first.
 OTHERS_CHECKED="" SHARES=""
 guard_others() {
   [ -z "$OTHERS_CHECKED" ] || return 0
@@ -793,7 +935,10 @@ guard_others() {
     d="$(data_place "$database" "$prefix")"
     if [ "$f|$d" = "$files|$data" ]; then
       SHARES="$name ($where)"
-      if [ -z "$SERVICE_JSON" ]; then what="$(SERVICE_JSON="$json" service_secret)"; SECRET_MAIN="${what:-$SECRET_MAIN}"; fi
+      if [ -z "$SECRET_KEPT" ]; then
+        what="$(SERVICE_JSON="$json" service_secret)"; SECRET_MAIN="${what:-$SECRET_MAIN}"
+        [ "$what" != "?" ] || die "$SERVICE is to be the same dashboard as $name ($where), so it needs the same encryption key. $name has its key as a plain setting (PHD_SECRET), and this script passes on only one that is in Secret Manager. Nothing was changed. Open $name in the Cloud Run console, put the value of PHD_SECRET in a secret and let the service read it from there. Then run this again."
+      fi
       continue
     fi
     if [ "$f" = "$files" ]; then
@@ -812,6 +957,13 @@ guard_others() {
   For a dashboard of its own, run this again with $own.
   For the same dashboard at a second address, run this again with its database and its files: $(place_flags "$json")."
   done <<<"$OTHERS"
+}
+
+# Says that a new version does not get all the traffic, and how to change that. $1: what that means at this place.
+# >>> WHY before the question, in place of "deployed" and in place of "Done": an update changes no traffic. Once somebody sent it to a
+# version by its name, people stay on that one. The check at the end asks that one too, and finds it fine (#card2010).
+part_of_traffic() {
+  warn "$1 The traffic of $SERVICE is fixed to versions that somebody chose, so a new one gets $SHARE percent of it. To give everybody the newest version, after this run: gcloud run services update-traffic $SERVICE --to-latest --region $REGION --project $PROJECT"
 }
 
 # Who can sign in once this run is done. Settings are merged into the service, so what is already
@@ -898,6 +1050,7 @@ EOF
   elif [ -n "$OTHER" ] && [ -z "$CUR_DATABASE" ]; then
     note "The project has a dashboard already, $OTHER. This one gets a database and files of its own: what is in the one is not in the other."
   fi
+  [ "$SHARE" = 100 ] || part_of_traffic "This run does not bring everybody the new version."
   [ -n "$ASSUME_YES" ] && return 0
   [ -t 0 ] || die "Not a terminal. Pass --yes to confirm."
   printf '\nCreate what is missing and deploy? [y/N] '; read -r answer
@@ -1219,13 +1372,14 @@ PY
 rules_stop() {
   local other="$SERVICE"; [ "$DATABASE" != "$SERVICE" ] || other="$SERVICE-data"
   local quota="" done_="This run has written nothing to database \"$DATABASE\"." more="" ways="Two"
-  local first="A separate database that only the app uses: run again with --database $other."
-  [ "$DATABASE" != "(default)" ] || quota=" Only the (default) database is covered by Firestore's free daily quota, so a named one is billed from its first read."
-  if [ "${2:-}" = open ] && [ "$CUR_DATABASE" = "$DATABASE" ]; then
-    # The dashboard's data is in this database, so another one is no way out (guard_data).
-    first="Close them: publish rules that let nobody in (allow read, write: if false;) in the Firebase console, under Firestore Database, Rules. When another app needs rules of its own, keep those, and let none of them match collections starting with \"${PREFIX}_\". Then run again."; quota=""
+  local first="A separate database that only the app uses: run again with --database $other." delete=""
+  [ "$DATABASE" != "(default)" ] || quota=" Firestore's free daily quota covers one database of a project, as a rule the first one made in it."
+  # The data of a running service is somewhere already, or was copied to this database, and a second address (SHARES) uses the first one's.
+  # Another database is no way out then: it would be empty.
+  if [ "${2:-}" = open ] && [ -n "$CUR_DATABASE$SHARES" ]; then
+    first="When no web or mobile app uses this database, publish rules that let nobody in (allow read, write: if false;) in the Firebase console, under Firestore Database, Rules, and run again."; quota=""
   fi
-  if [ -z "${2:-}" ] && [ "$CUR_DATABASE" = "$DATABASE" ]; then first="Run again once the rules can be read. The reason is above."; quota=""; fi
+  if [ -z "${2:-}" ] && [ -n "$CUR_DATABASE$SHARES" ]; then first="Run again once the rules can be read. The reason is above."; quota=""; fi
   if [ "${2:-}" = api ]; then
     # Every database's rules are read through that API, so another database would stop the same way.
     first="Turn the Firebase Rules API on (gcloud services enable firebaserules.googleapis.com --project $PROJECT), or ask someone who may, wait a minute, and run again."; quota=""
@@ -1238,10 +1392,10 @@ rules_stop() {
     # database, so it may not offer rules whose database is gone. Deleting the release (the Rules
     # API's name for published rules) leaves the id with no rules, which lets no web or mobile app
     # in. The token goes to curl on its standard input (-H @-), never on a command line.
-    ways="Three"
-    more="
-    3. If no web or mobile app uses them, delete them (the published rules named $RULES_RELEASE), then run again:
+    delete="If no web or mobile app uses them, delete them (the published rules named $RULES_RELEASE), then run again:
          gcloud auth print-access-token | sed 's/^/Authorization: Bearer /' | curl -sS -X DELETE -H @- -H 'x-goog-user-project: $PROJECT' $RULES_API_REAL/v1/projects/$PROJECT/releases/$RULES_RELEASE"
+    if [ -n "$CUR_DATABASE$SHARES" ]; then first="$delete"; else ways="Three"; more="
+    3. $delete"; fi
   fi
   die "$1
   The app keeps everything in collections starting with \"${PREFIX}_\". If a published rule matches them, anyone it lets in could read the workspace, or make themselves its owner, without the app's sign-in. $done_
@@ -1469,7 +1623,7 @@ provision_identity() {
   # >>> WHY two of them during a move: the service reads its old database until the new version runs, and after `provision` alone
   # until the data is copied. One from the time of the project-wide grant has no other grant for it, and that one goes below.
   local out db databases=("$DATABASE")
-  case "$CUR_DATABASE" in ""|"?"|"$DATABASE") ;; *) databases+=("$CUR_DATABASE") ;; esac
+  [ -n "$CUR_PROJECT" ] || case "$CUR_DATABASE" in ""|"?"|"$DATABASE") ;; *) databases+=("$CUR_DATABASE") ;; esac
   for db in "${databases[@]}"; do
     retry "${G[@]}" projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$SA" --role=roles/datastore.user \
       --condition="expression=resource.name==\"projects/$PROJECT/databases/$db\",title=phd: database $db only" >/dev/null \
@@ -1567,7 +1721,11 @@ provision_secrets() {
   say "5/7  Secrets (kept in Secret Manager, never in the service's settings)"
   # >>> The encryption secret is created ONCE. Replacing it would sign everyone out and make
   # the stored git credentials unreadable, so an existing one is never touched.
-  ensure_secret "$SECRET_MAIN" new_key
+  case "$SECRET_MAIN" in
+    "?") note "the encryption key stays as it is: PHD_SECRET is a plain setting on the service" ;;
+    projects/*) note "the encryption secret is one of another project, ${SECRET_MAIN%:*}. This script gives no access there: $SA needs the role Secret Manager Secret Accessor on it" ;;
+    *) ensure_secret "${SECRET_MAIN%:*}" new_key ;;
+  esac
   ensure_secret "$SECRET_SETUP" new_code
   ensure_secret "$SECRET_CRON" new_key
   if [ "$OBJECTS" = s3 ]; then
@@ -1593,6 +1751,19 @@ provision_secrets() {
 }
 
 # ── 6. the service ───────────────────────────────────────────────────────────────────────────
+# Those of the names in $1 ("NAME=secret:version,…") that are plain settings in the newest version, with commas between them.
+plain_settings() {
+  SERVICE_JSON="$NEWEST_JSON" python3 - "$1" <<'PY'
+import json, os, sys
+names = [s.split("=")[0] for s in sys.argv[1].split(",")]
+try:
+    print(",".join(e["name"] for c in json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]["spec"]["containers"]
+                   for e in c.get("env") or [] if e["name"] in names and "valueFrom" not in e))
+except Exception:
+    pass
+PY
+}
+
 # Settings are MERGED into the service (--update-…), so anything you set by hand in the console survives a re-deploy.
 # Removing one is explicit: --allowed-emails "" and --remove-sign-in (gcloud applies removals first).
 service_settings() {
@@ -1608,11 +1779,15 @@ service_settings() {
   # >>> RULE: moving to the other kind of store (guard_files_store let it through: --files-copied)
   # takes the old kind's settings off, so the service cannot be left naming two buckets.
   if [ "$OBJECTS" = s3 ] && [ "$CUR_OBJECTS" = gcs ]; then
-    remove_env="PHD_GCS_BUCKET"
+    remove_env="PHD_GCS_BUCKET"; [ "$CUR_GCS" != "?" ] || remove_secrets="PHD_GCS_BUCKET"
   elif [ "$OBJECTS" = gcs ] && [ "$CUR_OBJECTS" = s3 ]; then
     remove_env="PHD_S3_BUCKET,PHD_S3_ENDPOINT,PHD_S3_REGION,PHD_S3_ADDRESSING"
     remove_secrets="AWS_ACCESS_KEY_ID,AWS_SECRET_ACCESS_KEY"
+    case "$CUR_S3_BUCKET$CUR_S3_ENDPOINT$CUR_S3_REGION$CUR_S3_ADDRESSING" in *"?"*) remove_secrets="$remove_env,$remove_secrets" ;; esac
   fi
+  # What a version that nobody uses says about the places (use_version). gcloud takes off first, so what this run names itself stays.
+  if [ -n "$UNDO" ]; then remove_env="${remove_env:+$remove_env,}$UNDO"; remove_secrets="${remove_secrets:+$remove_secrets,}$UNDO"; fi
+  [ -z "$RESTORE" ] || env="$env@@$RESTORE"
   # >>> RULE: the database is never left to the merge. A PHD_FIRESTORE_DATABASE kept from an earlier
   # run would point the app at a database whose rules and access this run did not check. So the one the
   # service has is read first (resolve_place), checked, and written again. For (default) the setting is
@@ -1628,7 +1803,13 @@ service_settings() {
   elif [ -n "$ALLOWED_EMAILS_GIVEN" ]; then
     remove_env="${remove_env:+$remove_env,}PHD_ALLOWED_EMAILS"
   fi
-  local secrets="PHD_SECRET=$SECRET_MAIN:latest,PHD_SETUP_CODE=$SECRET_SETUP:latest,PHD_CRON_SECRET=$SECRET_CRON:latest"
+  local secrets="PHD_SETUP_CODE=$SECRET_SETUP:latest,PHD_CRON_SECRET=$SECRET_CRON:latest"
+  # A key that is no secret of this project is left alone, unless the newest version has another one (use_version).
+  case "$SECRET_MAIN" in
+    "?") ;;
+    projects/*) [ "$SECRET_MAIN" = "$(SERVICE_JSON="$NEWEST_JSON" service_secret)" ] || secrets="PHD_SECRET=$SECRET_MAIN,$secrets" ;;
+    *) secrets="PHD_SECRET=$SECRET_MAIN,$secrets" ;;
+  esac
   [ "$OBJECTS" != s3 ] || secrets="$secrets,AWS_ACCESS_KEY_ID=$SECRET_S3_ID:latest,AWS_SECRET_ACCESS_KEY=$SECRET_S3_KEY:latest"
   if [ -n "$GOOGLE_CLIENT_ID" ] && exists "${G[@]}" secrets describe "$SECRET_GOOGLE"; then
     env="$env@@GOOGLE_OAUTH_CLIENT_ID=$GOOGLE_CLIENT_ID"; secrets="$secrets,GOOGLE_OAUTH_CLIENT_SECRET=$SECRET_GOOGLE:latest"
@@ -1657,6 +1838,9 @@ service_settings() {
     remove_env="${remove_env:+$remove_env,}PHD_IDENTITY,PHD_FIREBASE_PROJECT,PHD_FIREBASE_GOOGLE"
     remove_secrets="${remove_secrets:+$remove_secrets,}PHD_FIREBASE_API_KEY,PHD_IDENTITY,PHD_FIREBASE_PROJECT,PHD_FIREBASE_GOOGLE"
   fi
+  # >>> WHY: gcloud refuses a setting from a secret where a plain one of that name is, an empty one too, unless the plain one goes in the
+  # same update. A service made by hand can have them, and Settings → Cloud sends people here when one of them is empty (#card2010).
+  local plain; plain="$(plain_settings "$secrets")"; [ -z "$plain" ] || remove_env="${remove_env:+$remove_env,}$plain"
   SETTINGS=(
     --region "$REGION" --service-account "$SA"
     --update-env-vars "^@@^$env" --update-secrets "$secrets"
@@ -1697,7 +1881,7 @@ release() {
   # CLI, the MCP endpoint and the scheduler, none of which hold a Google identity token.
   "${G[@]}" run deploy "$SERVICE" --source "$APP_DIR" "${SETTINGS[@]}" --allow-unauthenticated \
     || die "The deploy failed. The build log link is above."
-  ok "deployed"
+  if [ "$SHARE" = 100 ]; then ok "deployed"; else part_of_traffic "The new version is there, but not everybody gets it."; fi
 }
 
 configure() {
@@ -1705,7 +1889,7 @@ configure() {
   guard_targets
   service_settings
   "${G[@]}" run services update "$SERVICE" "${SETTINGS[@]}" >/dev/null || die "Could not update the service."
-  ok "service points at the database, the bucket and the secrets"
+  if [ "$SHARE" = 100 ]; then ok "service points at the database, the bucket and the secrets"; else part_of_traffic "The new settings are there, but not everybody gets them."; fi
 }
 
 # ── 7. the daily clean-up + the self-check ───────────────────────────────────────────────────
@@ -1715,15 +1899,14 @@ read_secret() { "${G[@]}" secrets versions access latest --secret="$1"; }
 # The key prefix the running service keeps its files under (PHD_GCS_PREFIX). Empty: none, or no
 # service yet. "?": it is set in a way this script cannot read (from a secret).
 service_object_prefix() {
-  local json; json="$("${G[@]}" run services describe "$SERVICE" --region "$REGION" --format=json 2>/dev/null || true)"
-  SERVICE_JSON="$json" FALLBACK="${PHD_GCS_PREFIX:-}" python3 - <<'PY'
+  SERVICE_JSON="$SERVICE_JSON" FALLBACK="${PHD_GCS_PREFIX:-}" python3 - <<'PY'
 import json, os
 value = os.environ.get("FALLBACK", "")
 try:
     for c in json.loads(os.environ["SERVICE_JSON"])["spec"]["template"]["spec"].get("containers", []):
         for e in c.get("env", []) or []:
             if e.get("name") == "PHD_GCS_PREFIX":
-                value = str(e["value"]) if "value" in e else "?"
+                value = "?" if "valueFrom" in e else str(e.get("value") or "")
 except Exception:
     pass
 print(value if value == "?" else value.strip("/"))
@@ -1976,7 +2159,7 @@ PY
 
 summary() {
   local code again=""; [ "$SERVICE" = phd-engineer ] || again=" --service $SERVICE"; code="$(read_secret "$SECRET_SETUP" 2>/dev/null || true)"
-  say "Done"
+  if [ "$SHARE" = 100 ]; then say "Done"; else say "Not everybody gets the new version yet"; part_of_traffic "The checks above asked the version that people get, which may be an older one."; fi
   cat <<EOF
   Open           $PUBLIC_URL
   Setup code     ${code:-"(read it with: gcloud secrets versions access latest --secret=$SECRET_SETUP --project $PROJECT)"}

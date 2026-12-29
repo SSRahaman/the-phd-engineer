@@ -28,7 +28,7 @@ test("an existing database whose published rules can let clients in stops the de
     assert.equal(r.code, 1, `${source}\n${r.out}\n${r.err}`);
     assert.match(r.err, /already has Firebase security rules that can let web and mobile apps read or write it directly \(line \d+: /);
     assert.match(r.err, /This run has written nothing to database "\(default\)"/);
-    assert.match(r.err, /run again with --database phd-engineer\. Only the \(default\) database is covered by Firestore's free daily quota, so a named one is billed from its first read\./);
+    assert.match(r.err, /run again with --database phd-engineer\. Firestore's free daily quota covers one database of a project, as a rule the first one made in it\./);
     assert.match(r.err, /run again with --accept-existing-rules/);
     nothingWritten(r);
     // Looked up for real: the release, then its ruleset, with the operator's token in a header only.

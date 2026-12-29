@@ -193,7 +193,7 @@ test("settings that do not fit together stop the run before anything is asked of
   assert.equal(both.code, 1);
   assert.match(both.err, /--bucket \(or PHD_GCS_BUCKET\) names a Cloud Storage bucket, and this run keeps the files in S3/);
   assert.equal(secretBucket.code, 1);
-  assert.match(secretBucket.err, /reads its S3 settings from a secret, which this script cannot see/);
+  assert.match(secretBucket.err, /reads PHD_S3_BUCKET from a secret, which this script cannot see, and this run writes it as a plain setting\. Nothing was changed\./);
   assert.equal(shape.code, 2);
   assert.match(shape.err, /--s3-endpoint takes the storage's address with https:\/\/ and no path/);
   for (const r of [incomplete, noStore, both, secretBucket, shape]) {
@@ -205,22 +205,26 @@ test("settings that do not fit together stop the run before anything is asked of
 test("a service whose store this script cannot name: the person says where the files are to live, and the move still needs --files-copied", async () => {
   const hidden = service({ PHD_GCS_BUCKET: "old-files" }, ["PHD_OBJECTS_BACKEND"]);
   const onDisk = service({ PHD_OBJECTS_BACKEND: "fs" });
-  const [secretStore, folder, said, onGcs] = await Promise.all([
+  const [secretStore, named, folder, said, onGcs] = await Promise.all([
     deploy(["configure"], { state: { ...EXISTING, service: hidden } }),
-    deploy(["configure"], { state: { ...EXISTING, service: onDisk } }),
     deploy(["configure", "--objects", "gcs"], { state: { ...EXISTING, service: hidden } }),
+    deploy(["configure"], { state: { ...EXISTING, service: onDisk } }),
+    deploy(["configure", "--objects", "gcs"], { state: { ...EXISTING, service: onDisk } }),
     deploy(["configure", "--s3-bucket", "acme-files", "--s3-endpoint", "https://innoida.utho.io"], { state: { ...EXISTING, service: ON_GCS } }),
   ]);
-  assert.equal(secretStore.code, 1);
-  assert.match(secretStore.err, /reads the name of its file store \(PHD_OBJECTS_BACKEND\) from a secret, which this script cannot see\. Say where the files are to live: --objects gcs or --objects s3\./);
+  // From a secret: gcloud puts no plain setting in its place, so naming the store would end at gcloud's refusal (#card2010).
+  for (const r of [secretStore, named]) {
+    assert.equal(r.code, 1);
+    assert.match(r.err, /reads PHD_OBJECTS_BACKEND from a secret, which this script cannot see, and this run writes it as a plain setting\. Nothing was changed\. Open the service in the Cloud Run console, make PHD_OBJECTS_BACKEND a plain variable with the same value, then run this again\./);
+  }
   assert.equal(folder.code, 1);
   assert.match(folder.err, /names "fs" as its file store \(PHD_OBJECTS_BACKEND\), which this script does not manage/);
   // Said where: still a move, so still refused without --files-copied.
   assert.equal(said.code, 1);
-  assert.match(said.err, /keeps its files in a store whose name is read from a secret\. This run would point it at gs:\/\/old-files/);
+  assert.match(said.err, /keeps its files in the store "fs"\. This run would point it at gs:\/\/acme-\d+-phd-files/);
   assert.equal(onGcs.code, 1);
   assert.match(onGcs.err, /--s3-bucket and the other S3 settings are for --objects s3, and the running service keeps its files in Cloud Storage\. Add --objects s3 to move it/);
-  for (const r of [secretStore, folder, said, onGcs]) assert.equal(called(r, "run services update").length, 0);
+  for (const r of [secretStore, named, folder, said, onGcs]) assert.equal(called(r, "run services update").length, 0);
 });
 
 test("the bucket's browser-upload rule is not this script's to set on Utho: the uploads step changes nothing and says where it is set", async () => {

@@ -141,17 +141,21 @@ test("the key of the stored Git credentials is the one that the service reads no
   assert.match(settingsOf(configure).secrets, /^PHD_SECRET=s-PHD_SECRET:latest,/);
   assert.equal(provision.code, 0, provision.err);
   assert.equal(called(provision, "secrets create").length, 0);
-  // gcloud keeps an alias for a secret of another project. There is no secret of that name here.
+  // gcloud keeps an alias for a secret of another project. The service goes on reading that one, and none is made here (#card2010).
   const alias = structuredClone(service) as { spec: { template: { metadata: { annotations: Record<string, string> } } } };
   alias.spec.template.metadata.annotations["run.googleapis.com/secrets"] = "s-PHD_SECRET:projects/1/secrets/key";
-  assert.match(settingsOf(await deploy(["configure"], { state: state(alias) })).secrets, /^PHD_SECRET=phd-engineer-secret:latest,/);
+  const [kept, made] = await Promise.all([deploy(["configure"], { state: state(alias) }), deploy(["provision"], { state: state(alias, { secrets: secrets.slice(1) }) })]);
+  assert.equal(kept.code, 0, kept.err);
+  assert.doesNotMatch(settingsOf(kept).secrets, /PHD_SECRET=/);
+  assert.equal(made.code, 0, made.err);
+  assert.equal(called(made, "secrets create").length, 0);
 });
 
 test("open rules under a running dashboard are to be closed: another database would leave its data behind", async () => {
   const open = published(wrap("allow read: if true;"), "cloud.firestore/team-db");
   const r = await deploy(["release"], { state: state(running({ ...SET, ...PLACE })), rules: open });
   assert.equal(r.code, 1);
-  assert.match(r.err, /Two ways forward:\n {4}1\. Close them: publish rules that let nobody in \(allow read, write: if false;\) in the Firebase console, .* starting with "acme_"\. Then run again\.\n {4}2\. Once you have checked .* --accept-existing-rules\./);
+  assert.match(r.err, /Two ways forward:\n {4}1\. When no web or mobile app uses this database, publish rules that let nobody in \(allow read, write: if false;\) in the Firebase console, under Firestore Database, Rules, and run again\.\n {4}2\. Once you have checked .* --accept-existing-rules\./);
   assert.doesNotMatch(r.err, /--database/);
   nothingWritten(r);
   const unread = await deploy(["release"], { state: state(running({ ...SET, ...PLACE }), { token: "" }) });
