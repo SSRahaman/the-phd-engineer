@@ -83,7 +83,10 @@ test("an owner changes everybody's name, and each person their own and nothing e
   assert.equal((await change(signedIn(asha), ravi.id, { name: "Ravi Nair" })).status, 200);
   assert.equal((await change(signedIn(kim), kim.id, { name: "Kim Larsen (kim@example.com)" })).status, 200);
   assert.deepEqual([await nameOf(ravi), await nameOf(kim)], ["Ravi Nair", "Kim Larsen"]);
-  const said = (await listAudit()).filter((e) => e.event === "user.update").map((e) => [e.actor, e.detail]);
+  // The answer does not wait for this list to be written (`audit`), so on a busy computer the second line can still be on its way.
+  const heard = async () => (await listAudit()).filter((e) => e.event === "user.update").map((e) => [e.actor, e.detail]);
+  let said = await heard();
+  for (const until = Date.now() + 5000; said.length < 2 && Date.now() < until;) { await new Promise((r) => setTimeout(r, 10)); said = await heard(); }
   assert.deepEqual(said.sort(), [["Asha", "ravi@example.com: called Ravi Nair now"], ["Kim", "kim@example.com: called Kim Larsen now"]]);
 
   for (const [who, id, body] of [[signedIn(kim), ravi.id, { name: "Kimmy" }], [signedIn(kim), "u_nobody", { name: "Kimmy" }], [signedIn(kim), kim.id, { role: "owner" }], [signedIn(kim), kim.id, { name: "Kimmy", role: "owner" }], [signedIn(kim), kim.id, { name: "Kimmy", disabled: false }], [signedIn(kim, "token"), kim.id, { name: "Kimmy" }]] as const)
