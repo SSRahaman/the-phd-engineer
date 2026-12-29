@@ -6,9 +6,11 @@ You make three choices, and each one is independent of the other two:
 2. **Where the app runs without a server to look after** (serverless): Google Cloud Run or Amazon ECS Express Mode.
 3. **Where the app runs on a server you rent**: a Compute Engine VM, an Amazon EC2 instance, or a Utho cloud server.
 
-You pick 1, and then either 2 or 3. One thing is not a choice: **the database is Firestore on
+You pick 1, and then either 2 or 3. The database is no choice in these guides: **they use Firestore on
 every host.** An app on AWS or Utho still talks to a Firestore database in a Google Cloud project,
-so it needs Google credentials there ([section 2](#2-firestore-credentials-on-each-host)).
+so it needs Google credentials there ([section 2](#2-firestore-credentials-on-each-host)). The app itself can keep
+its data in PostgreSQL or SQLite too (`PHD_DB_BACKEND`), and then needs none. Only the
+[Mac mini kit](macmini/README.md) sets that up for you.
 
 Checked on 2026-12-16. Every provider fact below comes from a page in [Sources](#sources), read
 on that day. What could not be run from the build machine is listed in

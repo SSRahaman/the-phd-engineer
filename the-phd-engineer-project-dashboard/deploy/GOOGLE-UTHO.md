@@ -273,8 +273,9 @@ The same guard works in the other direction, from Utho back to Cloud Storage.
 
 **Settings → Backup** downloads everything the workspace holds, the database and the files in Utho, as one
 checked file, and the credentials as a second one behind a passphrase. The setup on the Mac mini loads both:
-[Load a downloaded backup](macmini/README.md#load-a-downloaded-backup). A backup cannot be loaded into a dashboard
-on Google Cloud, so for the way back use Firestore's own copies ([README.md](README.md#backups)).
+[Load a downloaded backup](macmini/README.md#load-a-downloaded-backup). There is no way back with it: a backup cannot be
+loaded into a dashboard on Google Cloud. So keep the old dashboard until you are sure that you stay on the Mac. It has
+everything as it was on the day of the move.
 
 ## What was not run
 

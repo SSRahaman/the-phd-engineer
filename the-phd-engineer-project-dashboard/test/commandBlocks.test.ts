@@ -36,6 +36,8 @@ test("each command block in the documentation can be pasted into a Terminal", { 
       assert.doesNotMatch(script, /(^|\s)#(\s|$)/m, `a remark in ${at}`);
       assert.doesNotMatch(script, /(?<!<)<[a-z][^>\n]*>/i, `a gap that is not written in capitals in ${at}`);
       assert.doesNotMatch(script, /\[--/, `an option in brackets, which zsh takes for a pattern, in ${at}`);
+      // gcloud reads `*` as a date as soon as the first object has one, and ends with "Unknown string format: *". So it failed only for whom it was written.
+      assert.doesNotMatch(script, /--filter=\S*_time:\*/, `a filter that asks whether there is a time, which gcloud cannot do, in ${at}`);
       assert.equal(spawnSync("/bin/bash", ["-n"], { input: script }).status, 0, `no valid command in ${at}`);
     }
   }

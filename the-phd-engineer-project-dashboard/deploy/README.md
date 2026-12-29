@@ -79,13 +79,15 @@ offers ways forward:
   checks that database's rules in the same way. Only one database of a project has Firestore's free
   daily quota, the first one that was made. A later one is billed from its first read.
 - **Closed rules**, when no web or mobile app uses this database: publish rules that let nobody in
-  (`allow read, write: if false;`) in the Firebase console, under **Firestore Database**, **Rules**, and
-  run again. They would lock out an app that uses it.
+  (`allow read, write: if false;`) in the Firebase console, under **Databases & Storage**, **Firestore**, **Rules**,
+  and run again. They would lock out an app that uses it.
 - **Keep the database**, also when an app of yours uses it: once you have checked that none of your rules
   match collections that start with `phd_` (a rule on `/{document=**}` does), run again with
   `--accept-existing-rules`.
-- **A dashboard that runs already** has its data in this database, so `--database` alone would leave it
-  behind. [Moving to another database](#moving-to-another-database) takes the data along.
+- **A dashboard that runs already** has its data in this database, and everyone whom these rules let in can read
+  it now. So narrow them first: each rule names the collections of your own app, and none that starts with `phd_`.
+  Then run again with `--accept-existing-rules`. [Moving to another database](#moving-to-another-database) does not
+  close this by itself, because what the old one holds stays there.
 - **Rules left from a deleted database** (the stop message says so, and prints this command with
   your project filled in): if no web or mobile app uses them, delete them and run again. The
   Firebase console shows rules under a database, so it may not offer rules whose database is
@@ -328,7 +330,7 @@ at the end. A warning that names `noncurrent_time` means that there are none:
 ```bash
 gcloud storage objects list "gs://YOUR_PROJECT-phd-files/rich/**" \
   "gs://YOUR_PROJECT-phd-files/skills/blobs/**" "gs://YOUR_PROJECT-phd-files/skills/manifests/**" \
-  --filter="noncurrent_time:*" --format="value(noncurrent_time,storage_url)"
+  --filter="noncurrent_time>1970-01-01" --format="value(noncurrent_time,storage_url)"
 ```
 
 Copy each one back to the same address without `#` and the number. `--no-clobber` leaves a file alone that is there
