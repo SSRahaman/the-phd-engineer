@@ -843,6 +843,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 | Settings → Cloud: "Daily clean-up" has stopped, or has never run | `sudo /opt/phd/bin/phd-cron.sh housekeeping` starts it and says what is wrong. It starts by itself at 4:23 every night. When it works by hand, only that job is missing: run `bash deploy/macmini/setup.sh` again |
 | Settings → Cloud: "Nightly backup" is old, or none was ever finished | `sudo /opt/phd/bin/phdctl logs backup`, then `backup-now`. On the first day it says that the first one is made in the coming night, and nothing is wrong |
 | Settings → Cloud: "Nightly backup of the files" | the app uses [a database elsewhere](#a-database-elsewhere), and the nightly copy cannot hold it. Make backups of it where it runs |
+| Settings → Cloud: "The folder with the backups is not there", or "File storage" fails | an external disk is away. `sudo /opt/phd/bin/phdctl status` names it: connect it. If none is missing, run the setup again. It says what is wrong with the folders |
 | a backup says "the files folder … is not there" | connect the external disk with the files, then `sudo /opt/phd/bin/phdctl backup-now` |
 | `app.log` says "waiting for the disk" | connect the external disk; the app starts within a minute. If it is connected: is `PhDEngineer/.phd-engineer` still on it? |
 | "… does not belong to the dashboard's user" | that data came to the disk before its owners were turned on. If all of the folder is data of the dashboard, run the command that the message shows, then the setup again |

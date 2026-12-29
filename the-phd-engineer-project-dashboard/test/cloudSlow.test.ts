@@ -1,6 +1,9 @@
 import { afterEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
 import fs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { LIMIT_MS } from "../src/components/board/api";
 import { standInForFirestore } from "./firestoreStandIn";
@@ -23,6 +26,7 @@ const MORE = ["K_SERVICE", "PHD_PLATFORM", "PHD_IDENTITY", "PHD_FIREBASE_PROJECT
 const NEVER = Infinity;
 
 const { getDocStore, getObjectStore, getStore, resetStores } = await import("../src/lib/store");
+const { FsObjectStore } = await import("../src/lib/store/fsObjects");
 const { SETTINGS } = await import("../src/lib/store/collections");
 const { resetConfigCache } = await import("../src/lib/config");
 const { forgetSignInSettings } = await import("../src/lib/auth/signInSettings");
@@ -198,6 +202,30 @@ test("a Mac whose PostgreSQL falls silent when it is asked for its settings is w
   assert.deepEqual([found.line("db-durable")?.state, found.line("db-durable")?.detail], ["warn", "Could not read the server's settings: no answer within 15 seconds."]);
   assert.deepEqual([found.line("cron"), found.line("owner"), found.line("providers"), found.unasked], [undefined, undefined, undefined, []]);
   assert.ok(found.seconds < 16, `${found.seconds} seconds`);
+});
+
+test("a disk that stores a new file and hangs at an old one is named, and the page still gets its lines (#card2005)", async (t) => {
+  // The folder is there, because the server makes one when it starts. The store answers in here, as the storage above does.
+  const dir = mkdtempSync(path.join(tmpdir(), "phd-slow-")), env = { PHD_PLATFORM: "macmini", PHD_DISK_DURABLE: "1", PHD_OBJECTS_BACKEND: "fs", PHD_DATA_DIR: dir };
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const disk = async (first: number, old: number) => {
+    await begin(t, env);
+    const files = new Map<string, Buffer>(), its = FsObjectStore.prototype;
+    t.mock.method(its, "put", async (key: string, data: string) => { await comes(first); files.set(key, Buffer.from(data)); });
+    t.mock.method(its, "get", async (key: string) => files.get(key) ?? null);
+    t.mock.method(its, "delete", async (key: string) => { files.delete(key); });
+    t.mock.method(its, "listAfter", async () => { await comes(old); return []; });
+    const found = await onFastClock(t);
+    t.mock.reset();
+    return found;
+  };
+  const hangs = await disk(0, NEVER);
+  assert.equal(hangs.line("bucket")!.detail, "A new file was stored, but one that was there before could not be opened: no answer within 15 seconds.");
+  assert.ok(hangs.seconds < 16, `${hangs.seconds} seconds`);
+  // The first answer took so long that the time is over before the second one: a slow disk is not called a broken one.
+  const late = await disk(12, NEVER);
+  assert.deepEqual([late.line("bucket")!.state, late.unasked], ["ok", ["File storage (older files)", "Daily clean-up", "Owner", "Sign-in"]]);
+  assert.ok(late.seconds * 1000 <= CHECK_MS + 100, `${late.seconds} seconds`);
 });
 
 test("a backup folder on a disk that hangs is named, and holds nothing else up", async (t) => {

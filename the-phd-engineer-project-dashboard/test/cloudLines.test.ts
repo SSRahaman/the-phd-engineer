@@ -1,7 +1,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { startFakeGcs } from "./fakeGcs";
@@ -360,6 +360,36 @@ test("no line says in which folder the server keeps its files (#card1918, #card2
     ...whole.map((text) => [text, text]),
   ]) assert.equal(faultLine(new Error(said)), shown);
   assert.equal(faultLine(undefined), "undefined");
+});
+
+test("files on a disk: one that is away and files of another user are named, with a way out that fits the server (#card2005)", { skip: process.getuid?.() === 0 ? "root may read everything" : false }, async () => {
+  const mac = KINDS["a Mac"], backups = path.join(dir, "backups"), old = path.join(dir, "objects", "drive", "abc");
+  const toDisk = /^If it is on an external disk, connect the disk: sudo \/opt\/phd\/bin\/phdctl status names one .* bash deploy\/macmini\/setup\.sh again\./;
+  mkdirSync(old, { recursive: true });
+  writeFileSync(path.join(old, "1"), "a file from before");
+  await begin(mac);
+  assert.deepEqual(loud((await ask(mac)).checks), []);
+
+  // The setup copied them while macOS ignored the owners of the disk. A new file was stored well there, and the line said Working.
+  const closed = async (kind: Kind) => { chmodSync(old, 0); try { return loud((await ask(kind)).checks); } finally { chmodSync(old, 0o700); } };
+  const [files, ...more] = await closed(mac);
+  assert.deepEqual([files.id, files.state, more], ["bucket", "fail", []]);
+  assert.equal(files.detail, "A new file was stored, but one that was there before could not be opened: EACCES: permission denied, scandir 'abc'");
+  assert.match(files.fix!, toDisk);
+
+  renameSync(backups, `${backups}.away`);
+  try {
+    const [copies, ...others] = loud((await ask(mac)).checks);
+    assert.deepEqual([copies.id, copies.state, copies.detail, others], ["backup", "warn", "The folder with the backups is not there.", []]);
+    assert.match(copies.fix!, toDisk);
+  } finally { renameSync(`${backups}.away`, backups); }
+
+  const rented: Kind = { ...KINDS["a rented server"], env: { PHD_DB_BACKEND: "sqlite", PHD_OBJECTS_BACKEND: "fs", PHD_DISK_DURABLE: "1" } };
+  await begin(rented);
+  const [there] = await closed(rented);
+  assert.match(there.fix!, /^Check that the data folder \(PHD_DATA_DIR\) exists, that the user the dashboard runs as may read and write everything in it/);
+  assert.doesNotMatch(there.fix!, rented.elsewhere);
+  rmSync(path.join(dir, "objects", "drive"), { recursive: true });
 });
 
 test("a Mac whose PostgreSQL does not answer: its own server and log, or the other server, whichever the dashboard uses", async () => {

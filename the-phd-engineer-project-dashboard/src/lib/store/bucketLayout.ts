@@ -61,6 +61,18 @@ export async function foldersThere(store: ObjectStore): Promise<string[]> {
 }
 
 /**
+ * Open the first file of each folder. It throws when one cannot be opened.
+ * >>> WHY: files that somebody copied to a disk of this machine can belong to another user. A new file is stored well beside them, so
+ * the self-check said that all works, and not one of the old files opened (#card2005).
+ */
+export async function openOneOfEach(store: ObjectStore): Promise<void> {
+  for (const { prefix } of BUCKET_LAYOUT) {
+    const [first] = await store.listAfter(prefix, null, 1);
+    if (first) await store.getHead(first.key, 1);
+  }
+}
+
+/**
  * Make every prefix show up as a folder in the Cloud Console, by writing a zero-byte
  * `<prefix>.keep` for each that is not there. Idempotent — safe to run on every deploy.
  *

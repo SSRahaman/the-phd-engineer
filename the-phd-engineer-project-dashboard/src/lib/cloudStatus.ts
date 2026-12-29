@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import { authRequired, deployCommand, diskIsDurable, isHosted, publicOrigin, redeployHint } from "./runtime";
 import { getDocStore, getObjectStore, getStore, postgresFacts } from "./store";
 import { SETTINGS } from "./store/collections";
-import { BUCKET_LAYOUT, ensureBucketLayout, foldersThere, type BucketFolder } from "./store/bucketLayout";
+import { BUCKET_LAYOUT, ensureBucketLayout, foldersThere, openOneOfEach, type BucketFolder } from "./store/bucketLayout";
 import { SIGNED_PUT_PREFIX } from "./store/objectKey";
 import { DEFAULT_SQLITE_FILE } from "./store/sqlite/db";
 import type { ObjectStore } from "./store/types";
@@ -229,9 +229,15 @@ export async function pgDurableCheck(read: () => Promise<{ walSyncMethod: string
 const BACKUP_NAME = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/;
 /** After this long without a new copy the nightly backup has missed a night and a half. */
 export const BACKUP_STALE_MS = 36 * 3600_000;
-const BACKUP_FOLDER_FIX = "Check that PHD_BACKUP_DIR names a folder the dashboard's user can read.";
+/**
+ * On a Mac the data can lie on an external disk (setup.sh --db-disk, --files-disk, --backups-disk), and one that is away is the likely
+ * reason. The status names it, and the setup makes the folders and says what belongs to somebody else (#card2005).
+ */
+const MAC_DISK_FIX = "If it is on an external disk, connect the disk: sudo /opt/phd/bin/phdctl status names one that is missing. If none is missing, run bash deploy/macmini/setup.sh again. It puts the folders right, or says what is wrong with them.";
+const onMacKit = () => process.env.PHD_PLATFORM?.trim() === "macmini";
+const backupFolderFix = () => onMacKit() ? MAC_DISK_FIX : "Check that PHD_BACKUP_DIR names a folder the dashboard's user can read.";
 /** The Mac kit brings the job and its commands. Elsewhere the owner made a job of their own (docs/cloud-contract.md). */
-const backupFix = () => process.env.PHD_PLATFORM?.trim() === "macmini"
+const backupFix = () => onMacKit()
   ? "Read the backup log (sudo /opt/phd/bin/phdctl logs backup) and make one now (sudo /opt/phd/bin/phdctl backup-now)."
   : "Look at the job on this server that makes the copies in the folder of PHD_BACKUP_DIR, and start it once by hand.";
 
@@ -264,7 +270,8 @@ async function copiesCheck(dir: string, now: number, label: string): Promise<Clo
   try {
     names = (await fs.readdir(dir, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
   } catch (e) {
-    return { id: "backup", label, state: "warn", detail: `Could not read the backup folder: ${(e as NodeJS.ErrnoException).code ?? "error"}.`, fix: BACKUP_FOLDER_FIX };
+    const code = (e as NodeJS.ErrnoException).code ?? "error";
+    return { id: "backup", label, state: "warn", detail: code === "ENOENT" ? "The folder with the backups is not there." : `Could not read the backup folder: ${code}.`, fix: backupFolderFix() };
   }
   const copies = names.map((n) => BACKUP_NAME.exec(n)).filter((m): m is RegExpExecArray => Boolean(m));
   const times = copies.map((m) => Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])).filter((t) => Number.isFinite(t));
@@ -424,6 +431,7 @@ async function askStorage(objects: ObjectStore, bucket: string, ask: Ask, repair
     return back === "ok";
   });
   if (obj.error) return { obj };
+  const old = objects.backend === "fs" ? await ask("File storage (older files)", () => openOneOfEach(objects)) : null;
   const [layout, signing, privacy] = await Promise.all([
     // Making the folders is work, and whoever asks for it waits for longer (LONG_MS, the deploy script).
     objects.backend === "fs" ? null : ask("Bucket folders", async () => repair ? ensureBucketLayout(objects) : { created: [], present: await foldersThere(objects) }, repair ? 4 * LINE_MS : LINE_MS),
@@ -431,7 +439,7 @@ async function askStorage(objects: ObjectStore, bucket: string, ask: Ask, repair
     // Only where no setting guarantees it (see privacyCheck): one more small file, asked for with no key.
     objects.backend === "s3" && obj.value ? privacyCheck(objects, bucket, ask) : null,
   ]);
-  return { obj, layout, signing, privacy };
+  return { obj, old, layout, signing, privacy };
 }
 
 /** `scheduled`: a deploy has just set up the daily call of the clean-up (`noteScheduled`). */
@@ -442,12 +450,13 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   const sqlite = cfg.db.backend === "sqlite";
   const postgres = cfg.db.backend === "postgres";
   const pgSchema = postgres ? pgSchemaSetting() : null;
-  const macmini = process.env.PHD_PLATFORM?.trim() === "macmini";
+  const macmini = onMacKit();
   // The file's name only: where the data folder is on the server is not the browser's business.
   const sqliteName = sqlite ? (cfg.db.file === ":memory:" ? ":memory:" : path.basename(cfg.db.file || DEFAULT_SQLITE_FILE)) : null;
   const durable = diskIsDurable();
   const REDEPLOY = redeployHint();
-  const LOCAL_DISK_FIX = "Check that the data folder (PHD_DATA_DIR) exists, that the user the dashboard runs as may write to it, and that the disk is not full.";
+  const LOCAL_DISK_FIX = macmini ? `${MAC_DISK_FIX} Look also whether the disk is full.`
+    : "Check that the data folder (PHD_DATA_DIR) exists, that the user the dashboard runs as may read and write everything in it, and that the disk is not full.";
   // >>> No Google deploy hint for PostgreSQL: the server is the owner's, wherever it runs.
   const PG_FIX = "Check that the PostgreSQL server is running and that PHD_DATABASE_URL points at it."
     + (databaseElsewhere() ? " It is not on this Mac: look where it runs, and whether it lets this Mac in." : macmini ? " On the Mac mini: sudo /opt/phd/bin/phdctl status, then sudo /opt/phd/bin/phdctl logs postgres." : "");
@@ -545,7 +554,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   }
 
   /* ── bucket ───────────────────────────────────────────────────────────────────────── */
-  const { obj, layout, signing, privacy } = await storage;
+  const { obj, old, layout, signing, privacy } = await storage;
   const gcs = objects.backend === "gcs";
   // Google Cloud Storage or an S3 bucket: anything but the folder on this machine's own disk.
   const bucketed = objects.backend !== "fs";
@@ -553,6 +562,8 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   const STORAGE_FIX = gcs ? "Check that the bucket exists and the service account has the Storage Object Admin role on it. " + REDEPLOY : bucketed ? S3_FIX : LOCAL_DISK_FIX;
   add(obj.error || !obj.value
     ? { id: "bucket", label: "File storage", state: "fail", detail: obj.error ? `Could not write to ${bucketed ? `the bucket ${cfg.objects.bucket ?? ""}` : "the files folder"}: ${obj.error}` : "A file was written but did not read back.", fix: STORAGE_FIX }
+    : old?.error
+      ? { id: "bucket", label: "File storage", state: "fail", detail: `A new file was stored, but one that was there before could not be opened: ${old.error}`, fix: LOCAL_DISK_FIX }
     : gcs
       ? { id: "bucket", label: "File storage", state: "ok", detail: `Wrote, read and deleted a file in gs://${cfg.objects.bucket} in ${obj.ms} ms.` }
       : bucketed
@@ -606,7 +617,7 @@ export async function cloudStatus(opts: { repair?: boolean; req?: Request; sched
   if (backupDir) {
     // The folder can be on a disk of the network, which hangs when the other computer is gone.
     const copies = await ask("Nightly backup", () => backupCheck(backupDir, Date.now(), cfg.objects.backend === "fs"));
-    if (copies) add(copies.value ?? { id: "backup", label: "Nightly backup", state: "warn", detail: `Could not read the backup folder: ${copies.error}`, fix: BACKUP_FOLDER_FIX });
+    if (copies) add(copies.value ?? { id: "backup", label: "Nightly backup", state: "warn", detail: `Could not read the backup folder: ${copies.error}`, fix: backupFolderFix() });
   }
   const signIn = authRequired(), noWayIn = signIn && identityCheck();
   if (signIn && answers) {
