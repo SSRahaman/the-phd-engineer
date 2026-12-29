@@ -934,7 +934,8 @@ check "the ledger stays with the data" test -f "$PP/etc/programs.env"
 echo "== 14e. no downgrade: an existing PostgreSQL 17 cluster keeps working on postgresql@17"
 # A Mac whose cluster was made by PostgreSQL 17 (a kit from before 20 Dec 2026), with Homebrew and
 # postgresql@17 already there: the setup must use them, not refuse, not move the cluster, not install 19.
-R17="$WORK/root-pg17"; P17="$R17/opt/phd"; rm -rf "$R17" "$ST/pg"/*
+# It has a keychain of its own. In the one of 14 stands the address of that Mac's database, and here it names one elsewhere.
+R17="$WORK/root-pg17"; P17="$R17/opt/phd"; rm -rf "$R17" "$ST/pg"/*; mv "$ST/keychain" "$ST/keychain-of-14"
 mkdir -p "$R17/opt/homebrew/bin" "$P17/pgdata"; chmod 755 "$R17"
 cp "$WORK/stubs/homebrew/brew" "$R17/opt/homebrew/bin/brew"; chmod 755 "$R17/opt/homebrew/bin/brew"
 "$R17/opt/homebrew/bin/brew" install postgresql@17 > /dev/null
@@ -976,7 +977,7 @@ grep -q "^brew uninstall" "$ST/calls.log" && fail "brew uninstall ran for a foun
 grep -q "postgresql@17 stays: it was on this Mac before the kit" "$WORK/out-pg17purge.txt" && grep -q "Homebrew stays: it was on this Mac before the kit" "$WORK/out-pg17purge.txt" \
   && pass "it says why the formula and Homebrew stay" || fail "no 'found' note"
 check "Homebrew itself is never removed" test -x "$R17/opt/homebrew/bin/brew"
-rm -rf "$R17" "$WORK/home/pg17-backups"
+rm -rf "$R17" "$WORK/home/pg17-backups" "$ST/keychain"; mv "$ST/keychain-of-14" "$ST/keychain"
 # The Mac of 14 (the kit installed Homebrew and postgresql@19). Its server must run again for pg_dump:
 # the plain uninstall in 14d stopped it, so the setup is run once more first (as the README says).
 PHD_MACMINI_ROOT="$RP" run_setup pgagain --db postgres --db-disk "$RP/Volumes/T7" --proxy tunnel --domain pg.example.test --yes --no-pull
