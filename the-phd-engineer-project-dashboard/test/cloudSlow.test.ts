@@ -16,6 +16,7 @@ import { standInForFirestore } from "./firestoreStandIn";
   >>> RESTRICTION: nothing may leave this process. An answer from the disk or the network would take hours on this clock. So the database
   is the stand-in of firestoreStandIn.ts, and the S3 storage answers in here, in place of `fetch`. The limits are those of production.
 */
+delete process.env.PHD_TEST_DB_BACKEND; // this file chooses its own stores (see test/backend-override.mjs)
 const ENV: Record<string, string> = {
   PHD_MODE: "hosted", PHD_PUBLIC_URL: "https://phd.example.com", PHD_SECRET: randomBytes(24).toString("hex"), PHD_CRON_SECRET: randomBytes(24).toString("hex"),
   PHD_DB_BACKEND: "firestore", PHD_S3_BUCKET: "phd-slow", PHD_S3_ENDPOINT: "https://storage.example.com",
