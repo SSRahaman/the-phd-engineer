@@ -466,6 +466,10 @@ pg_dir()      { if [ "${DB_DISK:-mac}" = mac ]; then printf '%s/pgdata' "$PHD_HO
 # Does the app use a PostgreSQL that is not on this Mac? bin/phd-start.sh writes it down at each start. No copy made here holds
 # such a database, so no sentence may promise it (#card1919).
 database_elsewhere() { [ "$(read_kv "$PHD_HOME/etc/database.env" PHD_DATABASE_ELSEWHERE)" = 1 ]; }
+# An app that an older kit started left no such note. Then the stored address answers. This clone's phdctl reads it, because the
+# installed one may be the older kit's.
+# >>> WHY: the first update from such a kit promised a copy of the database and named this Mac's unused one as the way back.
+stored_elsewhere() { [ ! -e "$PHD_HOME/etc/database.env" ] && as_root /bin/bash "$HERE/bin/phdctl" database-elsewhere 2>/dev/null; }
 # The live database, for the summary and Time Machine: the SQLite file, or the cluster folder.
 db_place()    { if [ "$DB" = postgres ]; then pg_dir; else printf '%s/phd-store.sqlite' "$(db_dir)"; fi; }
 ask_disk() { # ROLE — sets it from the person's answer; Enter (or --yes, or no terminal) keeps this Mac
@@ -760,6 +764,8 @@ DISKLIST
     as_root test -f "$PHD_HOME/logs/$d" || act "create logs/$d" as_root sh -c ': >> "$1" && chown "$2" "$1" && chmod 640 "$1"' _ "$PHD_HOME/logs/$d" "$SERVICE_USER:$SERVICE_GROUP"
   done
   install_helpers
+  # Now, because the copy before the switch is made by it. The app's next start uses the stored address in any case.
+  if stored_elsewhere; then printf 'PHD_DATABASE_ELSEWHERE=1\n' | install_content "$PHD_HOME/etc/database.env" root "$ROOT_GROUP" 644 || true; fi
   # The ledger of programs (step 5 fills it with --db postgres; with SQLite the kit takes nothing from Homebrew).
   ledger_init
 }
@@ -944,7 +950,7 @@ step_build() {
   fi
   [ -z "$(git -C "$APP" status --porcelain -- .)" ] || warn "uncommitted changes in $APP are NOT built (the release is the committed HEAD)"
   # Said before the minutes of the build, while there is time to stop. step_switch says what its copy holds.
-  if [ -n "$cur" ] && database_elsewhere; then warn "the database is not on this Mac, so this update makes no copy of it. Have a backup from where it runs before you go on (Ctrl-C stops here)"; fi
+  if [ -n "$cur" ] && { database_elsewhere || stored_elsewhere; }; then warn "the database is not on this Mac, so this update makes no copy of it. Have a backup from where it runs before you go on (Ctrl-C stops here)"; fi
   name="$STAMP-$short"
   if [ -n "$DRY_RUN" ]; then note "[dry-run] would build commit $short into $PHD_HOME/releases/$name"; NEW_RELEASE="$name"; return 0; fi
   local B="$PHD_HOME/build/$name" NODEBIN="$PHD_HOME/runtime/node/bin"
@@ -1813,6 +1819,11 @@ cmd_uninstall() {
       [ "$(read_kv "$INSTALL_ENV" OBJECTS)" = fs ] || die "the database and the files are elsewhere, so there is nothing here for a final backup. To delete what is left on this Mac, its unused database and all older copies too, run it again with --no-backup. Nothing was changed"
       note "first, a final backup of the files to $BACKUP_PARENT/$STAMP-macmini (yours, 700)"
       warn "NO database is in it, because the dashboard uses one elsewhere. The unused database of this Mac is deleted, and so are its older copies"
+    # No note is written here: the address may be stored and not in use yet, and then the data is in the Mac's own database. So it
+    # is copied, whatever the address says.
+    elif stored_elsewhere; then
+      note "first, a final backup of what is on this Mac, its own database among it, to $BACKUP_PARENT/$STAMP-macmini (yours, 700)"
+      warn "the stored address names a database elsewhere. That one is NOT in the backup. Make one where it runs"
     else note "first, a final backup of the database and the files to $BACKUP_PARENT/$STAMP-macmini (yours, 700)"; fi
   else note "keeps $PHD_HOME/data, $PHD_HOME/backups, the secrets and the service users (add --purge-data to delete them)"; fi
   confirm "continue?" || die "nothing changed"

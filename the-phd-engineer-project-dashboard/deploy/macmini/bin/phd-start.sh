@@ -100,8 +100,8 @@ v=""
 # >>> WHY a note of its own: the nightly copy (phd-store-backup.sh) runs as the service user and never sees the address,
 #     which may hold a password. While the app used a database elsewhere, it went on copying the Mac's own, unused one, and
 #     Settings → Cloud called that a working backup (#card1919). So both are told, without the address.
-# >>> RULE: written here and nowhere else. It speaks of the app that starts now, not of an address that was stored and is
-#     not in use yet. And a note that cannot be written never keeps the app from starting. Its draft lies beside it, in the
+# >>> RULE: written here. It speaks of the app that starts now, not of an address that was stored and is not in use yet. Only
+#     where an older kit started the app, and left no note, does setup.sh write the first one (stored_elsewhere). And a note that cannot be written never keeps the app from starting. Its draft lies beside it, in the
 #     folder that only root writes, and not in /tmp.
 if [ "${PHD_DB_BACKEND:-}" = postgres ] && [ -z "$RESTORE" ]; then
   own_database "$PHD_DATABASE_URL" || export PHD_DATABASE_ELSEWHERE=1

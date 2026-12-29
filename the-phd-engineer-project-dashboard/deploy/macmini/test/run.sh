@@ -862,9 +862,16 @@ app_starts && grep -q "a database elsewhere" "$PP/logs/app.log" && [ "$(meta "$P
   && pass "after a restart the app and the nightly copy know it (root-owned, one line, no address)" || fail "database.env: $(meta "$PP/etc/database.env") $(cat "$PP/etc/database.env" 2>&1)"
 before="$(pgb)"; nightly && [ "$(pgb)" = "$before" ] && grep -q "nothing to back up here" "$WORK/out-far.txt" \
   && pass "with the files in a bucket nothing is on this Mac: it says so and makes no folder" || fail "nothing here: $(cat "$WORK/out-far.txt")"
-# An update to a release that does not start, while the database is elsewhere: what was copied, and what to go back to.
-echo broken > "$APPD/BROKEN"; commit "broken, with the database elsewhere"
+# An app that an older kit started left no note. A purge then goes by the stored address, and copies the Mac's own database all the same.
+rm -f "$PP/etc/database.env"
+PHD_MACMINI_ROOT="$RP" run_setup faroldpurge uninstall --purge-data --dry-run --yes
+[ "$RC" = 0 ] && grep -q "a final backup of what is on this Mac, its own database among it, to " "$WORK/out-faroldpurge.txt" && grep -q "names a database elsewhere. That one is NOT in the backup" "$WORK/out-faroldpurge.txt" \
+  && [ ! -e "$PP/etc/database.env" ] && pass "no note yet (an older kit): a purge says that the database elsewhere is not in the final backup" || fail "purge without a note (exit $RC): $(grep -n 'backup' "$WORK/out-faroldpurge.txt")"
+# The first update from that kit, to a release that does not start: what was copied, and what to go back to.
+echo broken > "$APPD/BROKEN"; commit "broken, with the database elsewhere"; : > "$ST/calls.log"
 PHD_MACMINI_ROOT="$RP" run_setup farbad update --yes --no-pull
+grep -q "wrote $PP/etc/database.env" "$WORK/out-farbad.txt" && [ "$(meta "$PP/etc/database.env")" = "root:$ROOT_GROUP:644" ] && ! grep -q "^pg_dump" "$ST/calls.log" \
+  && pass "the first update from an older kit leaves the note itself, and copies no unused database" || fail "no note before the copy: $(grep -n "database.env" "$WORK/out-farbad.txt") $(grep "^pg_dump" "$ST/calls.log")"
 [ "$RC" != 0 ] && grep -q "this update makes no copy of it" "$WORK/out-farbad.txt" && grep -q "no copy of the database was made, because it is not on this Mac$" "$WORK/out-farbad.txt" \
   && grep -q "changed the store, restore the database from a backup that was made where it runs" "$WORK/out-farbad.txt" && ! grep -q "pre-update backup" "$WORK/out-farbad.txt" \
   && pass "an update promises no copy of a database elsewhere: not before the build, not at the switch, not after the roll-back" || { fail "update with a database elsewhere (exit $RC)"; tail -15 "$WORK/out-farbad.txt"; }

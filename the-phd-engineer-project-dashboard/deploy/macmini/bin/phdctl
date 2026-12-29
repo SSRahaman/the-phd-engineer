@@ -109,5 +109,8 @@ case "$cmd" in
     ;;
   secret-has) [ -n "${1:-}" ] || die "secret-has NAME"; secret_exists "$1" ;;
   secret-delete) [ -n "${1:-}" ] || die "secret-delete NAME"; secret_delete "$1" ;;
+  # For setup.sh, which may not see the address: exit 0 when the stored one is not the Mac's own database (prints nothing).
+  database-elsewhere)
+    [ "$(read_kv "$PHD_HOME/etc/phd.env" PHD_DB_BACKEND)" = postgres ] && v="$(secret_get PHD_DATABASE_URL 2>/dev/null)" && [ -n "$v" ] && ! own_database "$v" ;;
   *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
