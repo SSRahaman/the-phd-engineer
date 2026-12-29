@@ -55,6 +55,8 @@ export interface SignIn {
   noToken: string[];
   /** More people than one, or guests, have access. It is that of the day of the backup. */
   others: boolean;
+  /** Something lies in the Bin. What is past its days there goes for good in the first night. Absent in what an older restore wrote. */
+  inBin?: boolean;
 }
 
 export interface NewDatabase {

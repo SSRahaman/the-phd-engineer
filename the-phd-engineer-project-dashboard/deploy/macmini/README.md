@@ -477,10 +477,12 @@ the git sign-ins again under **Settings → Git credentials**.
 1. Open the address and sign in.
 2. Open **Access**. Everybody who had access on the day of the backup has it again, also people and guests
    you removed since. Remove them once more.
-3. On each computer that uses `phd`, run `phd login --url https://<address>`. Then run `phd link` in the
+3. Open the **Bin** today if you want something back from it. In the coming night the dashboard deletes for
+   good what has been in there longer than the days under **Settings → Files**.
+4. On each computer that uses `phd`, run `phd login --url https://<address>`. Then run `phd link` in the
    folder of each project: its file `.phd.json` still names the old dashboard.
-4. Open **Settings → Cloud**. It shows whether everything works.
-5. The old dashboard still runs with its own data. Stop using it, or the two will differ.
+5. Open **Settings → Cloud**. It shows whether everything works.
+6. The old dashboard still runs with its own data. Stop using it, or the two will differ.
 
 **Back to what was here before.** This lists what the restore put aside, by its time:
 

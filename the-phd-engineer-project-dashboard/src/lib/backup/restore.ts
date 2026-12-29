@@ -141,15 +141,15 @@ function finder(credentials: Credentials | null) {
  */
 export function signInAfter({ contents, people, gitSignIns, signIn }: Inspected, credentials: Credentials | null): SignIn {
   const find = finder(credentials), { on } = activeMethods(normalizeSettings(signIn));
-  const noToken = gitSignIns.filter((g) => !find.git(g.id)).map((g) => g.label);
-  if (!authRequired()) return { noOwner: false, setupCodeFor: null, noWayIn: [], noToken, others: false };
+  const noToken = gitSignIns.filter((g) => !find.git(g.id)).map((g) => g.label), inBin = Boolean(contents.rows.trash);
+  if (!authRequired()) return { noOwner: false, setupCodeFor: null, noWayIn: [], noToken, others: false, inBin };
   const works = (u: Person) => SIGN_IN_METHODS.some((m) => on[m] && usableBy({ ...u, passwordHash: find.password(u) ?? null }, m));
   const active = people.filter((u) => !u.disabled), owners = active.filter((u) => u.role === "owner");
   const last = [...owners].sort((a, b) => (b.lastLoginAt ?? "").localeCompare(a.lastLoginAt ?? ""))[0];
   const setupCodeFor = last && !owners.some(works) ? { id: last.id, email: last.email, name: last.name } : null;
   return {
     noOwner: !owners.length, setupCodeFor, noWayIn: active.filter((u) => !works(u) && u.id !== setupCodeFor?.id).map((u) => u.email), noToken,
-    others: active.length > 1 || Boolean(contents.docs[SHARES]),
+    others: active.length > 1 || Boolean(contents.docs[SHARES]), inBin,
   };
 }
 /** Why nobody could sign in with the setup code, or null. */

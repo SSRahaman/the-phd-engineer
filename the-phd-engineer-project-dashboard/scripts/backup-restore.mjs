@@ -95,7 +95,7 @@ function table(counts) {
 /** Did deploy/macmini start this? Its commands have other names. */
 const onKit = process.env.PHD_PLATFORM?.trim() === "macmini";
 
-function next({ noOwner, setupCodeFor, noWayIn, noToken, others }, settings) {
+function next({ noOwner, setupCodeFor, noWayIn, noToken, others, inBin }, settings) {
   const at = process.env.PHD_PUBLIC_URL?.trim() || "THE-ADDRESS-OF-THIS-DASHBOARD";
   const some = (list) => `${list.slice(0, 10).join(", ")}${list.length > 10 ? ` and ${list.length - 10} more` : ""}`;
   // >>> deploy/macmini/setup.sh looks for the name of this command, to know whether it has to show the code.
@@ -107,6 +107,7 @@ function next({ noOwner, setupCodeFor, noWayIn, noToken, others }, settings) {
     ...(onKit ? [] : ["Start the dashboard."]),
     authRequired() ? signIn : `Open ${at}.`,
     ...(others ? ["Open Access. Everybody who had access on the day of the backup has it again, also people and guests you removed since. Remove them once more."] : []),
+    ...(inBin ? ["Open the Bin today if you want something back from it. In the coming night the dashboard deletes for good what has been in there longer than the days under Settings, Files."] : []),
     ...(noWayIn.length ? [`These people cannot sign in yet: ${some(noWayIn)}. Remove and invite them again under Access. Their work stays. Or set up Google or GitHub if they used it.`] : []),
     ...(noToken.length ? [`Add these git sign-ins again under Settings, Git credentials: ${some(noToken)}.`] : []),
     `On each computer that uses phd, run: phd login --url ${at}\n     Then run phd link in the folder of each project. Its file .phd.json still names the old dashboard.`,

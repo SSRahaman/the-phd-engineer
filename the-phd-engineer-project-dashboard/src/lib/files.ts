@@ -712,20 +712,30 @@ export async function runHousekeeping(): Promise<HousekeepingReport> {
   return report;
 }
 
+const HOUR = 3600_000;
+
 /**
  * Run housekeeping at most once a day WITHOUT a scheduler — called from a request, never awaited.
  * >>> WHY both this and the cron route: Cloud Scheduler is the reliable path the deploy sets up;
  * this covers a local install, an emulator, or a deployment whose scheduler was never created.
+ * Where a scheduler ran in the night, a visit starts nothing: one run reads the whole workspace.
+ * >>> RULE: never within a day after a backup was loaded (`restored`, lib/backup/target.ts) or a deploy was made
+ * (`housekeeping-scheduled`, `noteScheduled` in lib/cloudStatus.ts). People open Files exactly then, to see whether everything
+ * came along, and what is past its days in the Bin or unknown to a wrong database is deleted for good (#card2088).
  * The `create` of a per-day marker makes it once per day across every instance.
  */
 export function housekeepingIfDue(): void {
-  const day = new Date().toISOString().slice(0, 10);
+  const now = Date.now(), day = new Date(now).toISOString().slice(0, 10);
   const mem = globalThis as unknown as { __phdHousekeptDay?: string };
   if (mem.__phdHousekeptDay === day) return;
   mem.__phdHousekeptDay = day;
   void (async () => {
     try {
       const docs = await getDocStore();
+      const [last, ...holds] = await Promise.all(["housekeeping", "restored", "housekeeping-scheduled"].map((name) => docs.get<{ at?: string }>(SETTINGS, name)));
+      const within = (doc: { at?: string } | null, hours: number) => now - Date.parse(doc?.at ?? "") < hours * HOUR;   // never: NaN, and that is false
+      // Less than a day after the last one: somebody who comes at nine each day comes a few minutes early on every other day.
+      if (within(last, 20) || holds.some((doc) => within(doc, 24))) { delete mem.__phdHousekeptDay; return; }   // a later visit today may be the one
       const won = await docs.create(RATE_LIMITS, `housekeeping-${day}`, { at: new Date().toISOString(), expireAt: new Date(Date.now() + 3 * 86_400_000).toISOString() });
       if (won) await runHousekeeping();
     } catch (e) {
