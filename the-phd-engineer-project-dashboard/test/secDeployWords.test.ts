@@ -481,8 +481,10 @@ test("the costs fit the number of instances, also when it is set for the service
     [{}, ["--min-instances", "2"], "2 to 3 instances", "", bills("2 instances")],
     [{ service: wide("minScale", "1") }, [], "1 to 3 instances", WHOLE, bills("1 instance")],
     [{ service: wide("maxScale", "2") }, [], "0 to 2 instances", WHOLE, FREE],
-    // A larger limit on the service changes nothing: the smaller one counts.
-    [{ service: wide("maxScale", "20") }, [], "0 to 3 instances", "", FREE],
+    // A larger limit on the service is kept when its version has none. When both have one, the smaller one counts.
+    [{ service: wide("maxScale", "20") }, [], "0 to 20 instances", "", FREE],
+    [{ service: wide("maxScale", "20"), version: { "autoscaling.knative.dev/maxScale": "4" } }, [], "0 to 4 instances", "", FREE],
+    [{ service: wide("maxScale", "20") }, ["--max-instances", "5"], "0 to 5 instances", "", FREE],
     [{ service: { ...wide("scalingMode", "manual"), ...wide("manualInstanceCount", "2") } }, [], "2 instances", WHOLE, bills("2 instances")],
     [{ service: { ...wide("scalingMode", "automatic"), ...wide("manualInstanceCount", "2") } }, [], "0 to 3 instances", "", FREE],
   ] as const) {

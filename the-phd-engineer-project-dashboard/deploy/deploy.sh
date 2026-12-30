@@ -764,11 +764,13 @@ resolve_place() {
   [ -z "$OWN_NAMES" ] || [ -n "$PREFIX" ] || own="$SERVICE"
   DATABASE="${DATABASE:-${CUR_DATABASE:-$own}}"; PREFIX="${PREFIX:-${CUR_PREFIX:-phd}}"
   MEMORY="${MEMORY:-${memory:-1Gi}}"; CPU="${cpu:-1}"; CONCURRENCY="${CONCURRENCY:-${requests:-40}}"
+  local urls="" wide=""
+  { read -r _; read -r wide; read -r _; read -r urls; } < <(service_wide || true) || true
+  # A larger limit that only the service as a whole has: with the usual 3 on the new version it would not count any more.
+  if [ -z "$max" ] && [ "${wide:-0}" -gt 3 ] 2>/dev/null; then max="$wide"; fi
   MIN_INSTANCES="${MIN_INSTANCES:-${min:-0}}"; MAX_INSTANCES="${MAX_INSTANCES:-${max:-3}}"
   # >>> WHY: a project from before 2024 may not have the stable address, and only the service itself says so. The first run writes that
   # address all the same. When it broke off while it waited for an answer, each later run kept an address that nobody has (#card2010).
-  local urls=""
-  { read -r _; read -r _; read -r _; read -r urls; } < <(service_wide || true) || true
   case " $urls " in
     "  "|*" $STABLE_URL "*) ;;
     *) if [ "$CUR_URL" = "$STABLE_URL" ] && [ "$STEP" != status ]; then CUR_URL=""; fi
