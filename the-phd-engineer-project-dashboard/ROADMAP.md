@@ -175,6 +175,8 @@ end to end; anything only written is listed under **Not verified**.
   places of use follow.
 - An upload under a taken name asks: Replace, Keep both or Cancel. A replaced file goes to the Bin.
 - Unused pasted files expire after a retention period; the Bin restores almost anything else.
+- The clean-up runs once a night. A visit to Files starts it only when the night was missed, and never on the
+  day of a new version or of a loaded backup.
 
 **Backup**
 - Settings → Backup: the owner downloads the whole workspace as one file, checked entry by entry,
@@ -182,6 +184,8 @@ end to end; anything only written is listed under **Not verified**.
   a file is complete. The format is in ADR-021.
 - The setup of the Mac mini loads such a backup into a new dashboard, or in the place of the one
   that is there. It replaces and never merges, and keeps what was there (ADR-022).
+- On the Mac mini `sudo /opt/phd/bin/phdctl restore` lists the nightly copies and loads one. It is built beside
+  the data and changed over in one step, and what was there can be brought back.
 
 **Interface**
 - What a person types stays in their browser until the server has it, for up to 30 days. A text
