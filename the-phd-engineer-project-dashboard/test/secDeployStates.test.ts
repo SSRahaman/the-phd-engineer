@@ -96,7 +96,7 @@ const stopped = (r: Run, sentence: string) => {
 let server: Server;
 const url = () => { const a = server.address(); return `http://127.0.0.1:${typeof a === "object" && a ? a.port : 0}`; };
 before(async () => {
-  server = createServer((req, res) => { res.end(req.url?.startsWith("/api/cron/setup") ? JSON.stringify({ ok: true, checks: [{ state: "ok", label: "Database", detail: "answers" }] }) : "{}"); });
+  server = createServer((req, res) => { res.end(req.url?.startsWith("/api/cron/setup") ? JSON.stringify({ ok: true, checks: [{ state: "ok", label: "Database", detail: "answers" }] }) : '{"ok":true}'); });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
 });
 after(() => { server?.close(); });

@@ -14,7 +14,7 @@ const url = () => { const a = service.address(); return `http://127.0.0.1:${type
 before(async () => {
   service = createServer((req, res) => {
     asked.push(`${req.method} ${req.url}`);
-    const now = req.url?.startsWith("/api/cron/setup") ? answer : { status: 200, body: "{}" };
+    const now = req.url?.startsWith("/api/cron/setup") ? answer : { status: 200, body: '{"ok":true}' };
     if (!now) return req.socket.destroy();
     res.writeHead(now.status); res.end(now.body);
   });
@@ -40,7 +40,7 @@ test("a check that failed is marked above, and the last sentence points at it", 
 test("an answer without a list of checks is shown, and nothing points at marks that are not there", async () => {
   for (const [status, body, shown] of [
     [502, "<html>\n  <title>Bad gateway</title>\n</html>", "it answered 502: <html> <title>Bad gateway</title> </html>"],
-    [401, { error: "unauthorized" }, 'it answered 401: {"error":"unauthorized"}'],
+    [403, { error: "forbidden" }, 'it answered 403: {"error":"forbidden"}'],
     [200, { ok: true }, 'it answered 200: {"ok":true}'],
     [503, { ok: false, checks: [] }, 'it answered 503: {"ok":false,"checks":[]}'],
     [200, "[]", "it answered 200: []"],
@@ -71,7 +71,7 @@ test("the daily clean-up is set up and never started by a deploy, and the page h
   const none = await finish({ schedulerOff: true });
   assert.equal(none.code, 0, none.err);
   assert.deepEqual(verbs(none), ["describe", "create"]);
-  assert.match(none.err, /Could not make the job phd-engineer-housekeeping in Cloud Scheduler \(us-central1\)\. .* deploy\/README\.md, "The daily clean-up without Cloud Scheduler"\./);
+  assert.match(none.err, /Could not make the job phd-engineer-housekeeping in Cloud Scheduler \(us-central1\), or see whether it is there\. .* deploy\/README\.md, "The daily clean-up without Cloud Scheduler"\./);
   assert.deepEqual(posts(), ["POST /api/cron/setup"]);
   const refused = await finish({ jobs: [job], schedulerOff: true });
   assert.equal(refused.code, 0, refused.err);

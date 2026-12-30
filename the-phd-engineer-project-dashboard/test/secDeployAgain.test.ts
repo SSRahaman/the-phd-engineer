@@ -225,7 +225,7 @@ test("a setting that is read from a secret is not guessed, and half an address i
 let server: Server;
 const url = () => { const a = server.address(); return `http://127.0.0.1:${typeof a === "object" && a ? a.port : 0}`; };
 before(async () => {
-  server = createServer((req, res) => { res.end(req.url?.startsWith("/api/cron/setup") ? JSON.stringify({ ok: true, checks: [{ state: "ok", label: "Database", detail: "answers" }] }) : "{}"); });
+  server = createServer((req, res) => { res.end(req.url?.startsWith("/api/cron/setup") ? JSON.stringify({ ok: true, checks: [{ state: "ok", label: "Database", detail: "answers" }] }) : '{"ok":true}'); });
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
 });
 after(() => { server?.close(); });
@@ -249,7 +249,7 @@ test("a new address that does not answer yet is not used: the dashboard keeps th
   const had = running({ ...SET, ...PLACE, PHD_PUBLIC_URL: url() });
   const r = await deploy(["finish", "--url", SILENT], { state: state(had, { reportedUrl: "http://127.0.0.1:10" }) });
   assert.equal(r.code, 0, r.err);
-  assert.ok(r.err.includes(`${SILENT} does not answer, so the address of the dashboard is ${url()} for now.`), r.err);
+  assert.ok(r.err.includes(`The dashboard does not answer at ${SILENT}, so its address is ${url()} for now.`), r.err);
   // It was written first and taken back later. A run that broke off in between left people with it (#card2010).
   assert.deepEqual(called(r, "run services update").map((c) => has(c[c.indexOf("--update-env-vars") + 1], "PHD_PUBLIC_URL")), [url()]);
   // Half an address is no way back, although curl would find something there.

@@ -229,11 +229,12 @@ would leave it behind stops and changes nothing.
 Do all steps at a quiet time and in one go: what people and `phd` save after step 4 began is not copied. Write
 these names in place of the words in capitals:
 
+- `SERVICE_NAME`: `phd-engineer`, or the name that you gave with `--service`. If you gave one, add
+  `--service SERVICE_NAME` to every deploy command of this section, also to the one for `OLD_NAME`. Without it the
+  command is about the dashboard called `phd-engineer`, and you would copy the wrong data.
 - `OLD_NAME`: the database that the dashboard uses now. The deploy names it in its line **Database**: run it without
   `--database`, read that line, and answer `n`. It is `(default)` unless the line says something else.
 - `NEW_NAME`: a name of your own for the new one, with small letters, digits and hyphens.
-- `SERVICE_NAME`: `phd-engineer`, or the name that you gave with `--service`. If you gave one, add
-  `--service SERVICE_NAME` to the commands of steps 2 and 5.
 
 **Is this dashboard at [two addresses](#a-second-dashboard-in-the-same-project)?** Step 5 moves only the address that
 its command is for. The output then shows the command for the other one. Run it right after that. What people save at
@@ -422,6 +423,29 @@ gcloud storage cp --no-clobber "gs://YOUR_PROJECT-phd-files/rich/NAME#NUMBER" "g
 Each bucket then holds files of the other dashboard too. The clean-up takes away its pictures and skill files. The
 rest stays: nobody sees it, and Google bills the space.
 
+### Two with the same data and different buckets
+
+They are one dashboard at two addresses, and only one of them was moved to another bucket. Each misses the pictures
+and files that came in at the other. The script says so at each update, and names both buckets. Give the second one
+the bucket of the first. Write the names in place of `FIRST_BUCKET` and `SECOND_BUCKET`:
+
+1. Copy the files of the second one. What is newer in the bucket of the first stays as it is:
+
+   ```bash
+   gcloud storage rsync --recursive --skip-if-dest-has-newer-mtime gs://SECOND_BUCKET gs://FIRST_BUCKET
+   ```
+
+2. Point the second one at that bucket:
+
+   ```bash
+   ./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --service second \
+     --bucket FIRST_BUCKET --files-copied
+   ```
+
+3. Run the command of step 1 once more. It brings what came in at the second address while you did step 2.
+
+4. Open a project at each of the two addresses and look at its pictures.
+
 ## The daily clean-up without Cloud Scheduler
 
 Some regions of Cloud Run have no Cloud Scheduler. The script then puts the job in a region nearby and says so.
@@ -576,13 +600,16 @@ back, because the app never sees them. Plan the switch before you make it:
 
 ## Your own domain
 
-Map the domain to the service in the Cloud Run console. When `https://your.domain/api/health`
-answers in your browser, run the deploy once more with `--url https://your.domain`, so that sign-in
+Map the domain to the service in the Cloud Run console. When `https://your.domain/api/health` shows
+`"ok":true` in your browser, run the deploy once more with `--url https://your.domain`, so that sign-in
 links and the scheduler use it. The same run tells the bucket that pages on the new address may send
 it files (see the next section). Later runs keep the address without being told.
 
-- **The new address does not answer yet:** the script says so and leaves the dashboard at the address
-  it had. Run it again later.
+- **The dashboard does not answer at the new address yet**, or another website does: the script says so and
+  leaves the dashboard at the address it had. Run it again later.
+- **Another dashboard answers there**, for example on a server that you are leaving: lead the domain to the new
+  service first. If you ran the deploy before that, it stops at its check and shows the command that gives the
+  dashboard its own address back.
 - **An address that the dashboard already uses does not answer:** the script says so and changes
   nothing about it. Look at the domain, because people sign in there.
 

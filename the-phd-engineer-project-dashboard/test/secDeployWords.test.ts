@@ -15,12 +15,12 @@ import { NUMBER, OWN_BUCKET, called, deploy, nothingWritten, root, settingsOf, t
   and follows it.
 */
 
-type Env = Record<string, string | null>;
+type Env = Record<string, string | null | { secret: string }>;
 type Notes = { service?: Record<string, string>; version?: Record<string, string> };
-/** A dashboard as gcloud shows it. A value of null is read from a secret. `notes`: its annotations, on the service and on its version. */
+/** A dashboard as gcloud shows it. A value of null is read from the secret "s". `notes`: its annotations, on the service and on its version. */
 const dashboard = (name: string, region: string, env: Env, notes: Notes = {}) => ({
   metadata: { name, labels: { "cloud.googleapis.com/location": region }, annotations: notes.service ?? {} },
-  spec: { template: { metadata: { annotations: notes.version ?? {} }, spec: { containers: [{ env: Object.entries({ PHD_MODE: "hosted", ...env }).map(([n, value]) => (value === null ? { name: n, valueFrom: { secretKeyRef: { name: "s", key: "latest" } } } : { name: n, value })) }] } } },
+  spec: { template: { metadata: { annotations: notes.version ?? {} }, spec: { containers: [{ env: Object.entries({ PHD_MODE: "hosted", ...env }).map(([n, value]) => (typeof value === "string" ? { name: n, value } : { name: n, valueFrom: { secretKeyRef: { name: value?.secret ?? "s", key: "latest" } } })) }] } } },
 });
 const STABLE = `https://phd-engineer-${NUMBER}.us-central1.run.app`;
 /** The dashboard that runs, as this script set it up. */
@@ -49,14 +49,18 @@ const commands = (text: string) => text.split("\n").filter((l) => /^ {6}\S/.test
 // ── dashboards on this computer, each at an address of its own ───────────────────────────────
 
 const servers: Server[] = [];
+/** What a site answers to a path: the status, the text and what else is in the head. */
+type Site = (path: string) => readonly [status: number, body: string, head?: Record<string, string>];
+const OK = '{"ok":true}', isCheck = (p: string) => p.startsWith("/api/cron/setup");
+const HEALTHY: Site = (p) => [200, isCheck(p) ? JSON.stringify({ ok: true, checks: [{ state: "ok", label: "Database", detail: "answers" }] }) : OK];
 /** `up` says whether question number n to /api/health gets an answer. */
-const serve = async (up: (n: number) => boolean = () => true) => {
+const serve = async (up: (n: number) => boolean = () => true, site = HEALTHY) => {
   let n = 0;
   const asked: string[] = [];
   const server = createServer((req, res) => {
     asked.push(`${req.method} ${req.url}`);
-    if (req.url === "/api/health" && !up(++n)) res.writeHead(503);
-    res.end(req.url?.startsWith("/api/cron/setup") ? JSON.stringify({ ok: true, checks: [{ state: "ok", label: "Database", detail: "answers" }] }) : "{}");
+    const [status, body, head] = site(req.url ?? "");
+    res.writeHead(req.url === "/api/health" && !up(++n) ? 503 : status, head); res.end(body);
   });
   servers.push(server);
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
@@ -76,9 +80,9 @@ test("no run writes an address that has not answered, so one that breaks off lea
     const r = await run((p) => ({ args: [step, "--url", SILENT], state: { service: at(home.url)(p) } }));
     assert.equal(r.code, 0, r.err);
     assert.deepEqual(addresses(r), [home.url], step);
-    assert.ok(r.err.includes(`! ${SILENT} does not answer, so the address of the dashboard is ${home.url} for now. This run asks once more at the end.\n`), r.err);
+    assert.ok(r.err.includes(`! The dashboard does not answer at ${SILENT}, so its address is ${home.url} for now. This run asks once more at the end.\n`), r.err);
     // The last words on the screen: where the dashboard is, and how to go on.
-    assert.ok(r.err.endsWith(`! The dashboard is at ${home.url}, not at ${SILENT} yet. When ${SILENT}/api/health opens in your browser, run this:\n      ./deploy/deploy.sh --project ${r.project} --region us-central1 --url ${SILENT}\n`), r.err);
+    assert.ok(r.err.endsWith(`! The dashboard is at ${home.url}, not at ${SILENT} yet. When ${SILENT}/api/health shows "ok":true in your browser, run this:\n      ./deploy/deploy.sh --project ${r.project} --region us-central1 --url ${SILENT}\n`), r.err);
   }
   // A new dashboard has no address that could be asked before. It starts at the one that Cloud Run gives it.
   const fresh = await run(() => ({ args: ["release", "--service", "second", "--url", SILENT] }));
@@ -170,6 +174,26 @@ test("what `status` says about a silent address can be done, and it does not tak
   assert.deepEqual(addresses(done), [home.url]);
 });
 
+test("another website is no answer and never gets the secret, and another dashboard is named, with the command that leads back", async () => {
+  const parked = await serve(undefined, () => [200, "<html><title>This domain is parked</title></html>"]);
+  const elsewhere = await serve(undefined, () => [302, "", { location: `${home.url}/` }]);
+  for (const site of [parked, elsewhere]) for (const step of ["finish", "--yes"]) {
+    const r = await run((p) => ({ args: [step, "--url", site.url], state: { service: at(home.url)(p) } }));
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(addresses(r), [home.url], step);
+    assert.ok(r.err.includes(`! The dashboard does not answer at ${site.url}, so its address is ${home.url} for now.`), r.err);
+    assert.deepEqual([...new Set(site.asked)], ["GET /api/health"], "only the question that carries no secret");
+  }
+  // For example the one on the server that somebody is leaving. It says "ok" too, so the check at the end finds it out.
+  const other = await serve(undefined, (p) => (isCheck(p) ? [401, '{"error":"unauthorized"}'] : [200, OK]));
+  for (const [args, name] of [[[], "phd-engineer"], [["--service", "second"], "second"]] as const) {
+    const r = await run((p) => ({ args: ["--yes", ...args, "--url", other.url], state: { service: at(home.url)(p), secrets: ["phd-engineer-secret", "phd-engineer-setup-code", "phd-engineer-cron-secret", "second-secret", "second-setup-code", "second-cron-secret"] } }));
+    assert.equal(r.code, 1, r.out);
+    const back = `./deploy/deploy.sh --project ${r.project} --region us-central1${args.map((a) => ` ${a}`).join("")} --url ${STABLE.replace("phd-engineer", name)}`;
+    assert.ok(r.err.endsWith(`Stopped: ${other.url} answers, but it refused the secret of ${name}, so it looks like another dashboard. People who are not signed in are sent to that address. To give ${name} its own one back, run this: ${back}\n`), r.err);
+  }
+});
+
 // ── the other dashboards of the project ──────────────────────────────────────────────────────
 
 const STEPS = [[], ["provision"], ["release"], ["configure"], ["finish"]];
@@ -250,6 +274,29 @@ test("the flags for a second address lead there, or the run says why there are n
   assert.match(readFileSync(path.join(root, "deploy/README.md"), "utf8"), /^#+ Your own domain$/m);
 });
 
+test("a neighbour whose data is in another project is another dashboard, also when the names are the same", async () => {
+  const far = (region = "us-central1") => dashboard("phd-engineer", region, { PHD_GCP_PROJECT: "acme-data", PHD_GCS_BUCKET: "team-files", PHD_FIRESTORE_DATABASE: "team" });
+  const reason = "  This script cannot open the same dashboard at a second address: its data is in the project acme-data, and this script uses only databases of the project that it deploys to.\n";
+  // By the names alone this was a second address. It got an empty database of this project, and its clean-up the files of the first.
+  for (const step of [["provision"], ["configure"], []]) {
+    const r = await run(() => ({ args: [...step, "--yes", "--service", "second", "--database", "team", "--bucket", "team-files"], state: { others: [far()] } }));
+    assert.equal(r.code, 1, step[0]);
+    assert.ok(r.err.includes('Stopped: The dashboard phd-engineer (us-central1) keeps its files in gs://team-files too, but its data in database "team" (collections "phd_…") of the project acme-data. '), r.err);
+    assert.ok(r.err.endsWith(reason), r.err);
+    nothingWritten(r);
+  }
+  const region = await run(() => ({ args: ["configure"], state: { others: [far("asia-south1")] } }));
+  assert.ok(region.err.endsWith(`run this again with --region asia-south1.\n${reason}`), region.err);
+  // An update beside one that only has the same names there says nothing.
+  const update = await run((p) => ({ args: ["configure"], state: { service: mine(p), others: [TEAM({ PHD_FIRESTORE_DATABASE: "(default)", PHD_GCP_PROJECT: "acme-data" })] } }));
+  assert.deepEqual([update.code, update.err], [0, ""]);
+  // This project, by its id or by its number, is no other one.
+  for (const named of ["id", "number"]) {
+    const same = await run((p) => ({ args: ["--service", "second", "--database", "(default)", "--bucket", `${p}-phd-files`], state: { others: [mine(p, { PHD_GCP_PROJECT: named === "id" ? p : NUMBER })] } }));
+    assert.match(same.out, /This is the same dashboard as phd-engineer \(us-central1\), at a second address/, same.err);
+  }
+});
+
 // ── a dashboard with two addresses moves ─────────────────────────────────────────────────────
 
 /** The other address of the dashboard `mine`: the same database and the same files. */
@@ -278,6 +325,46 @@ test("a dashboard with two addresses moves to another database, one address afte
   }
 });
 
+test("a move that breaks off, one that is run again, and an update in between all say that the other address is behind", async () => {
+  // The new version runs, and the check at the end finds something. What was said before the question is far above by then.
+  const sick = await serve(undefined, (p) => (isCheck(p) ? [503, JSON.stringify({ ok: false, checks: [{ state: "fail", label: "Bucket", detail: "does not answer" }] })] : [200, OK]));
+  const broke = await run((p) => ({ args: ["--yes", "--database", "other", "--data-copied"], state: { service: at(sick.url)(p), others: [twin(p)] } }));
+  assert.equal(broke.code, 1);
+  const last = broke.err.slice(broke.err.lastIndexOf("! Move second (us-central1) as well before the next night (03:17 UTC):\n"));
+  assert.match(last, / --service second --database "other" --data-copied\n[^]*\nStopped: The service is running but not fully wired up/);
+
+  // The same command once more: this dashboard has the new places already, and the other one the old ones. The key says that they are one.
+  const secrets = ["s", "phd-engineer-setup-code", "phd-engineer-cron-secret"];
+  const moved = (p: string, env: Env = {}) => mine(p, { PHD_PUBLIC_URL: home.url, PHD_SECRET: null, PHD_FIRESTORE_DATABASE: "other", ...env });
+  for (const [env, args, files, by] of [
+    [{}, [], "", " before the next night (03:17 UTC)"],
+    [{ PHD_GCS_BUCKET: "new-files" }, ["--bucket", "new-files", "--files-copied"], " --bucket new-files --files-copied", ""],
+  ] as const) {
+    const again = await run((p) => ({ args: ["--yes", "--database", "other", "--data-copied", ...args], state: { service: moved(p, env), others: [twin(p)], secrets } }));
+    assert.equal(again.code, 0, again.err);
+    const command = `./deploy/deploy.sh --project ${again.project} --region us-central1 --service second --database "other" --data-copied${files}`;
+    assert.match(again.err, /! second \(us-central1\) is another address of this same dashboard, and it still uses database "\(default\)" \(collections "phd_…"\)/);
+    assert.ok(again.err.endsWith(`! Move second (us-central1) as well${by}:\n      ${command}\n`), again.err);
+    assert.doesNotMatch(again.err, /how to part them/);
+  }
+
+  // An update between the two moves, at either address. With a key of its own the other one is a dashboard of its own.
+  const both = "Both have the same encryption key, so they are one dashboard at two addresses, and only one of them has moved. Move the other one as well: deploy/README.md, \"Moving to another database\".\n";
+  const apart = 'deploy/README.md says how to part them: "A second dashboard in the same project".\n';
+  for (const [args, pair, words] of [
+    [[], (p: string) => [moved(p), twin(p)], both],
+    [["--service", "second"], (p: string) => [twin(p), moved(p)], both],
+    [[], (p: string) => [moved(p), twin(p, { PHD_SECRET: { secret: "second-secret" } })], apart],
+    // Two plain keys cannot be compared.
+    [[], (p: string) => [moved(p, { PHD_SECRET: "x" }), twin(p, { PHD_SECRET: "x" })], apart],
+  ] as const) {
+    const update = await run((p) => { const [service, other] = pair(p); return { args: ["configure", ...args], state: { service, others: [other] } }; });
+    assert.equal(update.code, 0, update.err);
+    assert.match(update.err, /^ {2}! The dashboard [^]* delete each other's pictures and skill files, every day and for good\. /);
+    assert.ok(update.err.endsWith(words), update.err);
+  }
+});
+
 test("the command for the other address names the files and the prefix when they move too", async () => {
   const both = await run((p) => ({ args: ["configure", "--database", "other", "--data-copied", "--bucket", "new-files", "--files-copied"], state: { service: mine(p), others: [twin(p)] } }));
   assert.equal(both.code, 0, both.err);
@@ -295,6 +382,10 @@ test("the command for the other address names the files and the prefix when they
   const prefix = await run((p) => ({ args: ["configure", "--data-copied"], env: { PHD_FIRESTORE_PREFIX: "beta" }, state: { service: mine(p), others: [twin(p)] } }));
   assert.equal(prefix.code, 0, prefix.err);
   assert.ok(commands(prefix.err).includes(`PHD_FIRESTORE_PREFIX=beta ./deploy/deploy.sh --project ${prefix.project} --region us-central1 --service second --database "(default)" --data-copied`), prefix.err);
+  // Also when the move is run again, and the other address has another prefix than this one.
+  const again = await run((p) => ({ args: ["configure", "--data-copied"], env: { PHD_FIRESTORE_PREFIX: "beta" }, state: { service: mine(p, { PHD_SECRET: null, PHD_FIRESTORE_PREFIX: "beta" }), others: [twin(p)] } }));
+  assert.equal(again.code, 0, again.err);
+  assert.ok(commands(again.err).includes(`PHD_FIRESTORE_PREFIX=beta ./deploy/deploy.sh --project ${again.project} --region us-central1 --service second --database "(default)" --data-copied`), again.err);
 });
 
 test("to make the database of a move is no way to somebody else's, and a pair that shares the bucket is told where the data is now", async () => {
@@ -338,9 +429,18 @@ test("`uploads` stops where no dashboard is found, and guesses neither an addres
   const named = await run(() => ({ args: ["uploads", "--url", "https://phd.example.com", "--bucket", "team-files"] }));
   assert.equal(named.code, 0, named.err);
   assert.deepEqual((named.state.bucket as { cors: { origin: string[] }[] }).cors[0].origin, ["https://phd.example.com"]);
-  // The command for a second try is about this dashboard.
-  const later = await run((p) => ({ args: ["uploads", "--service", "second"], state: { service: dashboard("second", "us-central1", { PHD_GCS_BUCKET: `${p}-second-files` }), bucketUpdateFails: true } }));
-  assert.ok(later.err.includes(`Run this step again later: ./deploy/deploy.sh uploads --project ${later.project} --region us-central1 --service second\n`), later.err);
+  // The command for a second try is about this dashboard. It repeats what this step was given, because nothing of that is on the service.
+  const second = (p: string) => dashboard("second", "us-central1", { PHD_GCS_BUCKET: `${p}-second-files` });
+  for (const [args, service] of [
+    [["--service", "second"], second], [["--service", "second", "--url", "https://phd.example.com"], second],
+    [["--url", "https://phd.example.com", "--bucket", "team-files"], undefined],
+  ] as const) {
+    const later = await run((p) => ({ args: ["uploads", ...args], state: { service: service?.(p), bucketUpdateFails: true } }));
+    assert.ok(later.err.includes(`Run this step again later: ./deploy/deploy.sh uploads --project ${later.project} --region us-central1 ${args.join(" ")}\n`), later.err);
+  }
+  // At the end of a deploy the service has all of it.
+  const whole = await run((p) => ({ args: ["finish", "--url", home.url], state: { service: at(home.url)(p), bucketUpdateFails: true } }));
+  assert.equal(whole.code, 0, whole.err);
 });
 
 // ── the daily job ────────────────────────────────────────────────────────────────────────────
@@ -352,6 +452,8 @@ test("a job that is there gets the address and the secret also when the question
     [{ jobs: [job], jobDescribeFails: 1, jobState: "PAUSED" }, ALL, `! The job ${job} is paused, so the clean-up runs only on days when someone opens Files.`, false],
     [{ jobs: [job], jobDescribeFails: 2, jobState: "PAUSED" }, ALL, `! Could not read whether the job ${job} is paused. If it is, the clean-up runs only on days when someone opens Files. Look at it: gcloud scheduler jobs describe ${job} --location us-central1 --project PROJECT\n`, false],
     [{ jobDescribeFails: 1 }, ["describe", "create"], `✓ job ${job} runs every day at 03:17 UTC\n`, true],
+    // The job is there and runs every night, and nobody may ask about it.
+    [{ jobs: [job], jobDescribeFails: 1, schedulerOff: true }, ["describe", "create"], `! Could not make the job ${job} in Cloud Scheduler (us-central1), or see whether it is there. If there is none, the clean-up runs only on days when someone opens Files, or when another computer starts it: `, false],
   ] as const) {
     home.asked.length = 0;
     const r = await run((p) => ({ args: ["finish"], state: { service: at(home.url)(p), ...state, jobs: "jobs" in state ? [...state.jobs] : [] } }));
@@ -359,7 +461,7 @@ test("a job that is there gets the address and the secret also when the question
     const calls = called(r, "scheduler jobs");
     assert.deepEqual(calls.map((c) => c[c.indexOf("jobs") + 1]), verbs);
     assert.ok((r.out + r.err).includes(said.replace("PROJECT", r.project)), r.out + r.err);
-    assert.equal(r.out.includes("runs every day"), verbs.length === 2, r.out);
+    assert.equal(r.out.includes("runs every day"), said.includes("runs every day"), r.out);
     for (const c of calls.filter((x) => x.includes("update"))) assert.deepEqual([c[c.indexOf("--uri") + 1], c[c.indexOf("--update-headers") + 1]], [`${home.url}/api/cron/housekeeping`, "Authorization=Bearer stub-secret-value"]);
     // Settings, Cloud hears of a daily job only when there is one that runs.
     assert.deepEqual(home.asked.filter((a) => a.startsWith("POST ")), [`POST /api/cron/setup${runsDaily ? "?scheduled=1" : ""}`]);

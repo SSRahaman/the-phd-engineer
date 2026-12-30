@@ -538,6 +538,15 @@ except Exception:
 PY
 }
 
+# Whether the dashboard in $1 (gcloud's description of it) reads the encryption secret that this one reads. Then the two are one dashboard
+# at two addresses, because a dashboard of its own has a secret of its own (guard_others). The version makes no difference. A key that
+# stands on the service as a plain value ("?") is not compared.
+same_key() { # json
+  case "$SECRET_KEPT" in ""|"?") return 1 ;; esac
+  local key; key="$(SERVICE_JSON="$1" service_secret)"
+  [ "${key%:*}" = "${SECRET_KEPT%:*}" ]
+}
+
 # Sets OTHERS to the other dashboards of this project, in every region: the name of each, its region and gcloud's description of it (JSON),
 # one per line. A service is a dashboard when it has PHD_MODE, which each run of this script writes, or a bucket. OTHERS_WHY is the reason
 # when gcloud did not say, or not for every region (guard_others decides what that means). Then
@@ -607,15 +616,25 @@ make_plain() { # service names
   printf 'Open the service %s in the Cloud Run console, make %s %s, then run this again.' "$1" "$2" "$as"
 }
 
+# For guard_others and second_address, whose variables it sets: where the dashboard in $1 (gcloud's description of it) keeps its data.
+# `project` is empty for this run's own, as CUR_PROJECT is.
+# >>> WHY the project counts: a dashboard that somebody made by hand can have its data in another one. By the names alone it was the same
+# dashboard, and a new one with an empty database was put on its files, which the clean-up of the new one then deletes (#card2010).
+data_of() { # json
+  local skipped
+  { read -r database; read -r prefix; for skipped in address memory cpu requests min max; do read -r skipped; done; read -r project; } < <(SERVICE_JSON="$1" service_place || true) || true
+  case "$project" in "$PROJECT"|"$PROJECT_NUMBER") project="" ;; esac
+}
+
 # How the dashboard in $1 (gcloud's description of it) is opened at a second address: $3 with the flags that name its places, or why
 # this script cannot do it.
-# >>> WHY not the flags in every case: the next run compares the places again (guard_others). No option names a folder inside the bucket,
-# and "?" is no name, so the flags led to the same refusal with the same flags (#card2010).
+# >>> WHY not the flags in every case: the next run compares the places again (guard_others). No option names a folder inside the bucket
+# or another project, and "?" is no name, so the flags led to the same refusal with the same flags (#card2010).
 second_address() { # json "NAME (REGION)" "… run this again with "
-  local store gcs s3 endpoint region addressing folder s3folder database prefix names bucket cannot="This script cannot open the same dashboard at a second address"
+  local store gcs s3 endpoint region addressing folder s3folder database prefix project names bucket cannot="This script cannot open the same dashboard at a second address"
   { read -r store; read -r gcs; read -r s3; read -r endpoint; read -r region; read -r addressing; read -r folder; read -r s3folder; } < <(SERVICE_JSON="$1" service_files || true) || true
-  { read -r database; read -r prefix; } < <(SERVICE_JSON="$1" service_place || true) || true
-  local settings=(PHD_OBJECTS_BACKEND "$store" PHD_FIRESTORE_DATABASE "$database" PHD_FIRESTORE_PREFIX "$prefix")
+  data_of "$1"
+  local settings=(PHD_OBJECTS_BACKEND "$store" PHD_FIRESTORE_DATABASE "$database" PHD_FIRESTORE_PREFIX "$prefix" PHD_GCP_PROJECT "$project")
   if [ "$store" = s3 ]; then
     bucket="$s3"; folder="$s3folder"
     settings+=(PHD_S3_BUCKET "$s3" PHD_S3_ENDPOINT "$endpoint" PHD_S3_REGION "$region" PHD_S3_ADDRESSING "$addressing")
@@ -624,7 +643,9 @@ second_address() { # json "NAME (REGION)" "… run this again with "
     settings+=(PHD_GCS_BUCKET "$gcs")
   fi
   names="$(from_secret "${settings[@]}")"
-  if [ -n "$folder" ]; then
+  if [ -n "$project" ] && [ "$project" != "?" ]; then
+    printf '%s: its data is in the project %s, and this script uses only databases of the project that it deploys to.' "$cannot" "$project"
+  elif [ -n "$folder" ]; then
     printf '%s: its files are in a folder inside the bucket, and no option names a folder. The service that runs can get another address without a second one: deploy/README.md, "Your own domain".' "$cannot"
   elif [ -n "$names" ]; then
     printf '%s yet, because it reads %s from a secret. %s' "$cannot" "$names" "$(make_plain "$2" "$names")"
@@ -1055,22 +1076,22 @@ guard_unseen() {
   For a dashboard of its own, run this again with $own.}"
 }
 
-# For guard_others, whose variables it uses: the dashboard in hand is another address of this one, and it has the places that this run
-# leaves. Says so before the question, and leaves the command for it to the end of the run (left_to_do).
+# For guard_others, whose variables it uses: the dashboard in hand is another address of this one, and it still has the places that this
+# one leaves, now or in an earlier run. Says so before the question, and leaves the command for it to the end of the run (left_to_do).
 # >>> WHY "before the next night": its clean-up goes by the old database on the same bucket. It deletes every skill file that this
 # database does not name and that is a day old (lib/skills/gc.ts), so also what came in at the address that has moved.
 stays_behind() {
   local why cmd by=""
-  why="$name ($where) is another address of this same dashboard, and it still uses $now_data"
+  why="$name ($where) is another address of this same dashboard, and it still uses $d"
   cmd="./deploy/deploy.sh $(flags_for "$name" "$where") --database \"$DATABASE\" --data-copied"
-  [ "$PREFIX" = "$CUR_PREFIX" ] || cmd="PHD_FIRESTORE_PREFIX=$PREFIX $cmd"
-  if [ "$files" = "$now_files" ]; then
+  [ "$PREFIX" = "$prefix" ] || cmd="PHD_FIRESTORE_PREFIX=$PREFIX $cmd"
+  if [ "$files" = "$f" ]; then
     why="$why. What people save there does not come here. Its clean-up goes by the old data too: at 03:17 UTC it deletes the skill files that came in here, as soon as they are a day old."
     by=" before the next night (03:17 UTC)"
   else
-    [ "$OBJECTS" = s3 ] || [ "$CUR_OBJECTS" = gcs ] || cmd="$cmd --objects gcs"
+    [ "$OBJECTS" = s3 ] || [ "$store" = gcs ] || cmd="$cmd --objects gcs"
     cmd="$cmd$(files_flags "$OBJECTS" "$BUCKET" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION" "$S3_ADDRESSING") --files-copied"
-    why="$why and $now_files. What people save there does not come here."
+    why="$why and $f. What people save there does not come here."
   fi
   LEFT+=("Move $name ($where) as well$by:
       $cmd")
@@ -1094,7 +1115,7 @@ OTHERS_CHECKED="" SHARES=""
 guard_others() {
   [ -z "$OTHERS_CHECKED" ] || return 0
   OTHERS_CHECKED=1
-  local files data now_files now_data stays="" old mine name where json store gcs s3 endpoint region folder s3folder database prefix f d mf md what own _
+  local files data now_files now_data stays="" old mine name where json store gcs s3 endpoint region folder s3folder database prefix project f d mf md what own _
   files="$(files_place "$OBJECTS" "$BUCKET" "$S3_BUCKET" "$S3_ENDPOINT" "$S3_REGION" "$CUR_GCS_FOLDER" "$CUR_S3_FOLDER")"
   data="$(data_place "$DATABASE" "$PREFIX")"
   now_files="$(files_place "$CUR_OBJECTS" "$CUR_GCS" "$CUR_S3_BUCKET" "$CUR_S3_ENDPOINT" "$CUR_S3_REGION" "$CUR_GCS_FOLDER" "$CUR_S3_FOLDER")"
@@ -1106,12 +1127,12 @@ guard_others() {
   fi
   while read -r name && read -r where && IFS= read -r json; do
     { read -r store; read -r gcs; read -r s3; read -r endpoint; read -r region; read -r _; read -r folder; read -r s3folder; } < <(SERVICE_JSON="$json" service_files || true) || true
-    { read -r database; read -r prefix; } < <(SERVICE_JSON="$json" service_place || true) || true
-    database="${database:-(default)}"; prefix="${prefix:-phd}"
+    data_of "$json"
+    database="${database:-(default)}"; prefix="${prefix:-phd}"; project="${project:+ of the project $project}"
     # A service of this name in another region has the same account (SA), so that one keeps its way to what this service leaves.
     if [ "$name" = "$SERVICE" ]; then case "$database" in "$CUR_DATABASE"|"?") OLD_USED=1 ;; esac; fi
     f="$(files_place "$store" "$gcs" "$s3" "$endpoint" "$region" "$folder" "$s3folder")"
-    d="$(data_place "$database" "$prefix")"
+    d="$(data_place "$database" "$prefix")$project"
     if [ "$f|$d" = "$files|$data" ]; then
       SHARES="$name ($where)"
       if [ -z "$SECRET_KEPT" ]; then
@@ -1122,13 +1143,18 @@ guard_others() {
     fi
     # The names that this one reads from a secret, taken for those of this run.
     mf="$(files_place "${store/[?]/$OBJECTS}" "${gcs/[?]/$BUCKET}" "${s3/[?]/$S3_BUCKET}" "${endpoint/[?]/$S3_ENDPOINT}" "${region/[?]/$S3_REGION}" "${folder/[?]/$CUR_GCS_FOLDER}" "${s3folder/[?]/$CUR_S3_FOLDER}")"
-    md="$(data_place "${database/[?]/$DATABASE}" "${prefix/[?]/$PREFIX}")"
+    md="$(data_place "${database/[?]/$DATABASE}" "${prefix/[?]/$PREFIX}")$project"
     if [ "$mf|$md" != "$f|$d" ]; then
       if guard_unseen; then continue; fi
     elif [ -z "$stays" ] && [ "$data" != "$now_data" ] && [ "$f|$d" = "$now_files|$now_data" ]; then
       # It has the very places that this run leaves. >>> RULE: a dashboard with two addresses moves one address after the other, and
       # nothing here stops that (#card2010). The first one names the other. For the other one the first has both of its new places then.
       [ "$STEP" = provision ] || stays_behind
+      continue
+    elif [ -n "$stays" ] && [ -n "$DATA_COPIED" ] && [ "$d" != "$data" ] && same_key "$json"; then
+      # The command of a move once more, because the run before this one broke off when its version ran already. That one had named the
+      # other address, far above its build, and this one called the two "two dashboards" and said how to part them (#card2010).
+      stays_behind
       continue
     fi
     old="$stays" mine="$data"
@@ -1143,13 +1169,18 @@ guard_others() {
       # Both are being moved, one after the other. The person says that the files are there.
       [ -z "$FILES_COPIED" ] || { warn "$what Move $name as well: run this for it with --files-copied too."; continue; }
     else
-      case "$database" in
+      case "$database$project" in
         "$DATABASE") OWN_PLACES="collections and files of its own in the database of $name" ;;
         "?") [ "$DATABASE" = "$SERVICE" ] || OWN_PLACES="collections and files of its own" ;;
       esac
       continue
     fi
-    [ -z "$old" ] || { warn "$what deploy/README.md says how to part them: \"A second dashboard in the same project\"."; continue; }
+    if [ -n "$old" ]; then
+      if [ "$f" != "$files" ]; then own="deploy/README.md says how to give both the same files: \"Two with the same data and different buckets\"."
+      elif same_key "$json"; then own="Both have the same encryption key, so they are one dashboard at two addresses, and only one of them has moved. Move the other one as well: deploy/README.md, \"Moving to another database\"."
+      else own="deploy/README.md says how to part them: \"A second dashboard in the same project\"."; fi
+      warn "$what $own"; continue
+    fi
     die "$what Nothing was changed.
   For a dashboard of its own, run this again with $own.
   $(second_address "$json" "$name ($where)" "For the same dashboard at a second address, run this again with its database and its files: ")"
@@ -2226,7 +2257,7 @@ bucket_upload_settings() {
   fi
   guard_bucket
   local still="Everything works without it: big skill files pass through the app in parts."
-  local json dir plan prefix staging life cors origin rule life2 cors2 rest did_life="" did_cors=""
+  local json dir plan prefix staging life cors origin rule life2 cors2 rest did_life="" did_cors="" again
   json="$("${G[@]}" storage buckets describe "gs://$BUCKET" --raw --format=json 2>/dev/null)" \
     || { warn "Could not read the settings of gs://$BUCKET, so they were left as they are. $still"; return 0; }
   prefix="$(service_object_prefix)"
@@ -2269,7 +2300,12 @@ bucket_upload_settings() {
       if [ -n "$did_cors" ]; then
         ok "uploads from the browser: a page on $origin may send a file straight to the bucket, to an address the app signed for it (the bucket stays private)"
       else
-        warn "Could not let browsers on $origin send files straight to gs://$BUCKET. $still Run this step again later: ./deploy/deploy.sh uploads $(flags_for "$SERVICE" "$REGION")"
+        # This step alone writes nothing on the service, so a second try has to hear again what this one was given.
+        again="$(flags_for "$SERVICE" "$REGION")"
+        if [ "$STEP" = uploads ]; then
+          again="$again${URL_GIVEN:+ --url $URL_GIVEN}"; [ "$BUCKET" = "$CUR_GCS" ] || again="$again --bucket $BUCKET"
+        fi
+        warn "Could not let browsers on $origin send files straight to gs://$BUCKET. $still Run this step again later: ./deploy/deploy.sh uploads $again"
       fi ;;
     *)       note "$PUBLIC_URL is not an https address, so browsers send files through the app" ;;
   esac
@@ -2278,7 +2314,10 @@ bucket_upload_settings() {
 # ANSWER_URL: where this run reaches the service, for the self-check and for the job of the clean-up. It is the address people use,
 # unless that one is silent and another one answers.
 ANSWER_URL=""
-answers() { curl -fsS -m 10 "$1/api/health" >/dev/null 2>&1; }
+# >>> WHY the words are looked at: a parked page and a domain that sends people elsewhere answer as well. Such an address was written on the
+# service, everybody who was not signed in was sent there, and it got the secret of the clean-up (#card2010).
+# (Not grep -q: it stops reading, curl then fails, and with pipefail a dashboard that answers would be a silent one.)
+answers() { curl -fsS -m 10 "$1/api/health" 2>/dev/null | grep '"ok":true' >/dev/null; }
 # Three tries: a service that sleeps needs some seconds to wake. (retry waits longer, for Google to spread a change.)
 answers_soon() {
   local n
@@ -2309,7 +2348,7 @@ guard_address() {
   if [ -n "$SERVICE_JSON" ]; then
     note "Asking whether the dashboard answers at $URL_GIVEN."
     if answers_soon "$URL_GIVEN"; then ok "$URL_GIVEN answers"; return 0; fi
-    warn "$URL_GIVEN does not answer, so the address of the dashboard is $has for now. This run asks once more at the end."
+    warn "The dashboard does not answer at $URL_GIVEN, so its address is $has for now. This run asks once more at the end."
   else
     note "A new dashboard starts at $has. When it runs, this script asks $URL_GIVEN and makes that its address if it answers."
   fi
@@ -2318,7 +2357,7 @@ guard_address() {
 use_next_url() {
   [ -n "$NEXT_URL" ] || return 0
   note "Asking whether the dashboard answers at $NEXT_URL."
-  answers_soon "$NEXT_URL" || { note "$NEXT_URL does not answer yet."; return 0; }
+  answers_soon "$NEXT_URL" || { note "The dashboard does not answer at $NEXT_URL yet."; return 0; }
   if ! set_address "$NEXT_URL"; then
     warn "$NEXT_URL answers, but it could not be written on the service (gcloud's reason is above). The service has $PUBLIC_URL as its address."
     return 0
@@ -2395,7 +2434,7 @@ schedule_cleanup() {
     # src/lib/files.ts), or that person counts on nothing being deleted.
     [ "$state" != PAUSED ] || { warn "The job $JOB is paused, so the clean-up runs only on days when someone opens Files. To keep what is in the Bin, and pasted files that nothing uses, enter 0 for both under Settings, Files. To let the job run again: gcloud scheduler jobs resume $JOB --location $where --project $PROJECT"; return 0; }
   else
-    warn "Could not make the job $JOB in Cloud Scheduler ($where). The clean-up runs only on days when someone opens Files, or when another computer starts it: deploy/README.md, \"The daily clean-up without Cloud Scheduler\"."; return 0
+    warn "Could not make the job $JOB in Cloud Scheduler ($where), or see whether it is there. If there is none, the clean-up runs only on days when someone opens Files, or when another computer starts it: deploy/README.md, \"The daily clean-up without Cloud Scheduler\"."; return 0
   fi
   # >>> RESTRICTION: the job is not started here. A run that points at the wrong database, or at files that were just moved, would
   #     delete for good what it finds unused there, before anybody can look (#card1921). The self-check tells the app that the job is set up.
@@ -2440,8 +2479,13 @@ if folders:
 sys.exit(0 if d.get("ok") else 1)
 PY
   rm -f "$body"
+  [ "$heard" != 0 ] || return 0
+  [ "$STEP" = status ] || left_to_do      # the new version runs, so what it leaves to a person holds, also when this run ends here
+  # Another dashboard says "ok" to `answers` as well. Only this one knows the secret.
+  if [ "$code" = 401 ] && [ "$ANSWER_URL" != "$STABLE_URL" ]; then
+    die "$ANSWER_URL answers, but it refused the secret of $SERVICE, so it looks like another dashboard. People who are not signed in are sent to that address. To give $SERVICE its own one back, run this: ./deploy/deploy.sh $(flags_for "$SERVICE" "$REGION") --url $STABLE_URL"
+  fi
   case "$heard" in
-    0) ;;
     1) die "The service is running but not fully wired up (see above). Fix what is marked and run this script again." ;;
     *) die "The service is running, but it did not say whether everything is wired up. The logs may say why: gcloud run services logs read $SERVICE --region $REGION --project $PROJECT. Then run this script again." ;;
   esac
@@ -2473,7 +2517,7 @@ EOF
 # What this run leaves to a person, as the last lines on the screen. What was said before the build is far above by then.
 left_to_do() {
   local what
-  [ -z "$NEXT_URL" ] || LEFT+=("The dashboard is at $PUBLIC_URL, not at $NEXT_URL yet. When $NEXT_URL/api/health opens in your browser, run this:
+  [ -z "$NEXT_URL" ] || LEFT+=("The dashboard is at $PUBLIC_URL, not at $NEXT_URL yet. When $NEXT_URL/api/health shows \"ok\":true in your browser, run this:
       ./deploy/deploy.sh $(flags_for "$SERVICE" "$REGION") --url $NEXT_URL")
   # >>> WHY the script does not do this itself: people use the old version, and with it the old database, until the new one has taken over.
   [ -n "$CUR_PROJECT" ] || case "$CUR_DATABASE" in

@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NUMBER, OWN_BUCKET, called, deploy, nothingWritten, settingsOf, type Run, type State } from "./secDeploy2Harness";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { NUMBER, OWN_BUCKET, called, deploy, nothingWritten, root, settingsOf, type Run, type State } from "./secDeploy2Harness";
 
 /*
   A second dashboard in the same Google Cloud project (#card1999).
@@ -112,6 +114,17 @@ test("sharing only the database is refused as well, and each way out works", asy
   const moved = await run([...args, "--bucket", "new-files", "--files-copied"], (p) => ({ state: state([FIRST(p)], { service: dashboard("second", "us-central1", { PHD_GCS_BUCKET: `${p}-phd-files` }) }) }));
   assert.equal(place(moved).bucket, "new-files");
   assert.match(moved.err, /Move phd-engineer as well: run this for it with --files-copied too\./);
+  // While only one of them has moved, each update names the steps that end it.
+  const between = await run(["configure"], (p) => ({ state: state([dashboard("second", "us-central1", { PHD_GCS_BUCKET: "new-files" })], { service: FIRST(p) }) }));
+  assert.equal(between.code, 0, between.err);
+  assert.ok(between.err.endsWith('miss each other\'s pictures and uploads. deploy/README.md says how to give both the same files: "Two with the same data and different buckets".\n'), between.err);
+});
+
+test("the guide has each section that the script names", () => {
+  const guide = readFileSync(path.join(root, "deploy/README.md"), "utf8"), script = readFileSync(path.join(root, "deploy/deploy.sh"), "utf8");
+  const named = [...script.matchAll(/deploy\/README\.md[^"\\\n]*\\?"([^"\\]+)\\?"/g)].map((m) => m[1]);
+  assert.ok(named.length > 8, String(named));
+  for (const n of new Set(named)) assert.ok(guide.split("\n").some((l) => /^#+ /.test(l) && l.replace(/^#+ /, "") === n), n);
 });
 
 test("another region than the one where the dashboard runs stops, also beside a second one, and says how to go on", async () => {
