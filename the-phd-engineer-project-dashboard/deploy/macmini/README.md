@@ -899,7 +899,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 ## Checked on a Mac
 
 On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **423 checks** with
-simulated service accounts (29 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
+simulated service accounts (30 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
 checksums and Git, and substitutes commands that would change this Mac. Both modes require the
 macOS sandbox, Python 3 from the developer tools and a Node executable.
 

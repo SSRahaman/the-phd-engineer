@@ -83,7 +83,8 @@ offers ways forward:
   and run again. They would lock out an app that uses it.
 - **Keep the database**, also when an app of yours uses it: once you have checked that none of your rules
   match collections that start with `phd_` (a rule on `/{document=**}` does), run again with
-  `--accept-existing-rules`.
+  `--accept-existing-rules`. With this flag the script does not check the rules. So look at them again before
+  each later update.
 - **A dashboard that runs already** has its data in this database, and everyone whom these rules let in can read
   it now. So narrow them first: each rule names the collections of your own app, and none that starts with `phd_`.
   Then run again with `--accept-existing-rules`. [Moving to another database](#moving-to-another-database) does not
@@ -211,7 +212,8 @@ To change one of the settings, name it. To go back to the start:
 | Command | What it does |
 |---|---|
 | `./deploy/deploy.sh --allowed-emails ""` | Empties the allow-list: only invited people can join |
-| `./deploy/deploy.sh --remove-sign-in google` | Takes the sign-in with Google away. `github` works the same way |
+| `./deploy/deploy.sh --remove-sign-in github` | Takes the sign-in with GitHub away |
+| `./deploy/deploy.sh --remove-sign-in google` | Takes the sign-in with Google away. With [Firebase](#sign-in-with-firebase-authentication) you turn Google off in the Firebase console instead |
 
 The database and the place of the files are the two that do not change that easily, because what is in them
 would stay behind: [Moving to another database](#moving-to-another-database), and for the files
@@ -467,7 +469,7 @@ To enable **Log in with GitHub** and **Connect GitHub** on a Firebase dashboard,
 
 Set `PHD_FIREBASE_GITHUB_WEB_KEY` on the running service to a separate Web SDK key for the same project. Restrict the key to the dashboard and Firebase auth handler origins and the Identity Toolkit and Secure Token APIs. The browser receives this key. The server's `PHD_FIREBASE_API_KEY` remains private. The dashboard rejects a duplicate key. Leave the direct GitHub client variables unset for the Firebase popup. The direct OAuth flow below takes precedence when configured.
 
-The key stays on the service when you run the script again. `./deploy/deploy.sh --remove-sign-in github` takes it off, and then nobody signs in with GitHub.
+The key stays on the service when you run the script again. `./deploy/deploy.sh --remove-sign-in github` takes it off, and then nobody signs in with GitHub. `--identity app` takes it off as well, because it works only with Firebase. Set it again if you go back to Firebase later.
 
 **Access → Sign-in** controls new workspace sign-ins. Signing in does not save an account for pull requests. An administrator can connect an account from the project editor or **Code → Git** and confirm the repository. Review [GitHub OAuth permissions](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) before authorizing. Use a fine-grained token for a single repository.
 
@@ -593,8 +595,8 @@ read -rs V && printf '%s' "$V" | gcloud secrets versions add phd-engineer-fireba
 ./deploy/deploy.sh --project YOUR_PROJECT --region YOUR_REGION --identity app
 ```
 
-This takes `PHD_IDENTITY`, `PHD_FIREBASE_PROJECT`, `PHD_FIREBASE_GOOGLE` and the `PHD_FIREBASE_API_KEY`
-secret setting off the service. **No secret is deleted.** Passwords Firebase kept are not copied
+This takes `PHD_IDENTITY`, `PHD_FIREBASE_PROJECT`, `PHD_FIREBASE_GOOGLE`, `PHD_FIREBASE_GITHUB_WEB_KEY` and the
+`PHD_FIREBASE_API_KEY` secret setting off the service. **No secret is deleted.** Passwords Firebase kept are not copied
 back, because the app never sees them. Plan the switch before you make it:
 [GOOGLE-UTHO.md](GOOGLE-UTHO.md) says how people sign in afterwards.
 

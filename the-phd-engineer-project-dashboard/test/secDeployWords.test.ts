@@ -20,7 +20,7 @@ type Notes = { service?: Record<string, string>; version?: Record<string, string
 /** A dashboard as gcloud shows it. A value of null is read from the secret "s". `notes`: its annotations, on the service and on its version. */
 const dashboard = (name: string, region: string, env: Env, notes: Notes = {}) => ({
   metadata: { name, labels: { "cloud.googleapis.com/location": region }, annotations: notes.service ?? {} },
-  spec: { template: { metadata: { annotations: notes.version ?? {} }, spec: { containers: [{ env: Object.entries({ PHD_MODE: "hosted", ...env }).map(([n, value]) => (typeof value === "string" ? { name: n, value } : { name: n, valueFrom: { secretKeyRef: { name: value?.secret ?? "s", key: "latest" } } })) }] } } },
+  spec: { template: { metadata: { annotations: notes.version ?? {} }, spec: { containers: [{ env: Object.entries<Env[string]>({ PHD_MODE: "hosted", ...env }).map(([n, value]) => (typeof value === "string" ? { name: n, value } : { name: n, valueFrom: { secretKeyRef: { name: value?.secret ?? "s", key: "latest" } } })) }] } } },
 });
 const STABLE = `https://phd-engineer-${NUMBER}.us-central1.run.app`;
 /** The dashboard that runs, as this script set it up. */

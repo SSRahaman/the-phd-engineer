@@ -202,7 +202,9 @@ test("--allowed-emails \"\" removes the allow-list; left out, the service keeps 
     deploy(["configure"], { state: EXISTING }),
   ]);
   for (const r of [cleared, set, omitted]) assert.equal(r.code, 0, r.err);
+  // A plain setting, or one that somebody put in Secret Manager.
   assert.equal(updateOf(cleared).removeEnv, `${DB},PHD_ALLOWED_EMAILS`);
+  assert.equal(updateOf(cleared).removeSecrets, `${DB},PHD_ALLOWED_EMAILS`);
   assert.doesNotMatch(updateOf(cleared).env, /PHD_ALLOWED_EMAILS/);
   assert.match(updateOf(set).env, /@@PHD_ALLOWED_EMAILS=@acme\.com(@@|$)/);
   assert.equal(updateOf(set).removeEnv, DB);
@@ -216,12 +218,13 @@ test("--remove-sign-in turns a provider off on the service", async () => {
     deploy(["configure", "--remove-sign-in", "github", "--allowed-emails", "", "--remove-sign-in", "google"], { state: EXISTING }),
   ]);
   assert.equal(google.code, 0, google.err);
-  assert.equal(updateOf(google).removeEnv, `${DB},GOOGLE_OAUTH_CLIENT_ID`);
+  // Each name in both forms: on a service made by hand the id can be in Secret Manager, and the secret a plain setting.
+  const GOOGLE = "GOOGLE_OAUTH_CLIENT_ID,GOOGLE_OAUTH_CLIENT_SECRET", GITHUB = "GITHUB_OAUTH_CLIENT_ID,GITHUB_OAUTH_CLIENT_SECRET,PHD_FIREBASE_GITHUB_WEB_KEY";
+  assert.equal(updateOf(google).removeEnv, `${DB},${GOOGLE}`);
   // >>> Changed in round three: PHD_FIRESTORE_DATABASE is also removed as a Secret Manager setting.
-  assert.equal(updateOf(google).removeSecrets, `${DB},GOOGLE_OAUTH_CLIENT_SECRET`);
+  assert.equal(updateOf(google).removeSecrets, `${DB},${GOOGLE}`);
   assert.equal(both.code, 0, both.err);
-  assert.equal(updateOf(both).removeEnv, `${DB},PHD_ALLOWED_EMAILS,GOOGLE_OAUTH_CLIENT_ID,GITHUB_OAUTH_CLIENT_ID,PHD_FIREBASE_GITHUB_WEB_KEY`);
-  assert.equal(updateOf(both).removeSecrets, `${DB},GOOGLE_OAUTH_CLIENT_SECRET,GITHUB_OAUTH_CLIENT_SECRET,PHD_FIREBASE_GITHUB_WEB_KEY`);
+  for (const names of [updateOf(both).removeEnv, updateOf(both).removeSecrets]) assert.equal(names, `${DB},PHD_ALLOWED_EMAILS,${GOOGLE},${GITHUB}`);
 
   const [contradiction, unknown] = await Promise.all([
     deploy(["configure", "--remove-sign-in", "google"], { env: { GOOGLE_OAUTH_CLIENT_ID: "1234-abc.apps.googleusercontent.com" } }),
@@ -242,12 +245,13 @@ test("the confirmation shows the allow-list and the providers that stay on, befo
     { name: "GOOGLE_OAUTH_CLIENT_SECRET", valueFrom: { secretKeyRef: { key: "latest", name: "phd-engineer-google-oauth-secret" } } },
   ] }] } } } };
   // Not a terminal and no --yes: the plan is printed, then the script stops without changing anything.
-  const [kept, removed, fresh] = await Promise.all([
+  const [named, kept, removed, fresh] = await Promise.all([
+    deploy([], { state: { service }, env: { GOOGLE_OAUTH_CLIENT_ID: "5678-new.apps.googleusercontent.com" } }),
     deploy([], { state: { service } }),
     deploy(["--allowed-emails", "", "--remove-sign-in", "google"], { state: { service } }),
     deploy(["--allowed-emails", "a@x.com,@acme.com"], { env: { GITHUB_OAUTH_CLIENT_ID: "Iv1.abc" } }),
   ]);
-  for (const r of [kept, removed, fresh]) {
+  for (const r of [named, kept, removed, fresh]) {
     assert.equal(r.code, 1);
     assert.match(r.err, /Not a terminal\. Pass --yes to confirm\./);
     assert.equal(called(r, "services enable").length, 0);
@@ -255,6 +259,8 @@ test("the confirmation shows the allow-list and the providers that stay on, befo
   assert.match(kept.out, /Allow-list {3}@acme\.com — kept from the running service \(--allowed-emails "" removes it\)/);
   assert.match(kept.out, /Google {7}stays on, as set on the running service \(--remove-sign-in google turns it off\)/);
   assert.match(kept.out, /GitHub {7}off\n/);
+  // Its secret is not stored yet, so this run leaves the client that is there. "off" was not true (#card2010).
+  assert.match(named.out, /Google {7}stays on, as set on the running service \(--remove-sign-in google turns it off\)\. The client that you named is not used, because there is no secret phd-engineer-google-oauth-secret in Secret Manager yet \(deploy\/README\.md\)\n/);
   assert.match(removed.out, /Allow-list {3}removed \(was @acme\.com\) — only people you invite can join/);
   assert.match(removed.out, /Google {7}turned off by this run/);
   assert.match(fresh.out, /Allow-list {3}a@x\.com,@acme\.com — may join by signing in with Google or GitHub, without an invitation/);

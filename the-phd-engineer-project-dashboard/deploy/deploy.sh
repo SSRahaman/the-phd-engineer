@@ -425,7 +425,7 @@ read_service() {
 # ago, and the clean-up deleted the files that had come in since (#card2010).
 NEWEST_JSON="" SHARE="" UNDO="" RESTORE="" OLDER=""
 use_version() {
-  local used newest unused version all lost="" err why
+  local used newest unused version all lost="" moved="" err why
   NEWEST_JSON="$SERVICE_JSON"
   { read -r SHARE; read -r used; read -r newest; read -r unused; } < <(service_versions || true) || true
   SHARE="${SHARE:-100}"
@@ -433,11 +433,12 @@ use_version() {
   err="$(mktemp)"
   if version="$("${G[@]}" run revisions describe "$used" --region "$REGION" --format=json 2>"$err")" && all="$(version_settings "$version" 2>"$err")"; then
     rm -f "$err"
-    { IFS= read -r SERVICE_JSON; IFS= read -r UNDO; IFS= read -r RESTORE; read -r lost; } <<<"$all" || true
+    { IFS= read -r SERVICE_JSON; IFS= read -r UNDO; IFS= read -r RESTORE; read -r lost; read -r moved; } <<<"$all" || true
     note "People use version $used of $SERVICE. The newest one, $newest, $unused. So this run starts from what $used has: its database, its files, its address and its size."
     OLDER=" The console starts from the settings of the newest version, which people do not use. So give the other settings the values that $used has, too. This shows them: gcloud run revisions describe $used --region $REGION --project $PROJECT"
     case "$STEP" in status|uploads) return 0 ;; esac      # they write nothing on the service
     [ -z "$lost" ] || die "This script cannot write $lost into a new version of $SERVICE as $used has it. Nothing was changed. Open the service in the Cloud Run console, give $lost the value that $used has, then run this again.$OLDER"
+    [ -z "$moved" ] || warn "$used has the encryption key as a plain setting (PHD_SECRET), and $newest reads it from a secret. A new version reads it from there too. Make sure first that the secret holds the same key. With another one everybody is signed out, and the saved Git accounts do not open."
     return 0
   fi
   why="$(tr -s '[:space:]' ' ' <"$err" | sed 's/^ //; s/ $//' | cut -c1-300)"; rm -f "$err"; why="${why:-gcloud gave no reason}"
@@ -476,10 +477,11 @@ PY
 #   RESTORE  those of them that this script never writes, as the version that people use has them
 #   the name of a setting that an update would lose, because this script cannot write it as that version has it: one from a secret, or with
 #   a sign that splits the list, and the encryption key when it is a plain setting (it would stand on a command line)
+#   "1" when the encryption key is a plain setting there, and the newest version reads it from a secret, which an update then does too
 # >>> WHY: an update puts its settings on top of the newest version's. After a move to S3 whose version did not start, the service would
 # name two buckets, after a switch to Firebase the passwords would be looked for there, and with another key nobody's Git account opens.
 version_settings() {
-  SERVICE_JSON="$SERVICE_JSON" VERSION_JSON="$1" python3 - <<'PY'
+  SERVICE_JSON="$SERVICE_JSON" VERSION_JSON="$1" GITHUB_OFF="$REMOVE_GITHUB${IDENTITY%firebase}" python3 - <<'PY'
 import json, os, sys
 by_hand = ["PHD_DB_BACKEND", "PHD_GCS_PREFIX", "PHD_S3_PREFIX"]
 places = by_hand + ["PHD_GCS_BUCKET", "PHD_S3_BUCKET", "PHD_S3_ENDPOINT", "PHD_S3_REGION", "PHD_S3_ADDRESSING", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
@@ -492,6 +494,12 @@ try:
     top = s["spec"]["template"]
     newest, used, restore, lost = settings(top), settings(version), [], ""
     undo = [name for name in places if name in newest and newest[name] != used.get(name)]
+    # GitHub through Firebase works only while Firebase keeps the passwords. `--identity app` takes its key off together with Firebase, so
+    # when Firebase goes back, the key goes back with it. A key that only --remove-sign-in took off stays off. It may stand on gcloud's
+    # command line, because every browser that opens the sign-in page gets it (deploy/README.md).
+    keeps = lambda of: str(of.get("PHD_IDENTITY", {}).get("value") or "").strip().lower() == "firebase"
+    if keeps(used) and not keeps(newest) and not os.environ["GITHUB_OFF"]:
+        by_hand.append("PHD_FIREBASE_GITHUB_WEB_KEY")
     for name in by_hand:
         if name in used and used[name] != newest.get(name):
             value = used[name].get("value") or ""
@@ -500,6 +508,7 @@ try:
             else:
                 restore.append(f"{name}={value}")
     key, now = used.get("PHD_SECRET", {}), newest.get("PHD_SECRET", {})
+    moved = "1" if key.get("value") and "valueFrom" in now else ""
     if key.get("value") and key != now and "valueFrom" not in now:
         lost = "PHD_SECRET"
     # gcloud refuses a plain setting in place of one that the newest version reads from a secret. The checks for that have to see it.
@@ -511,7 +520,7 @@ try:
     s["spec"]["template"] = {"metadata": {"annotations": {**notes(version), "run.googleapis.com/secrets": aliases}}, "spec": version["spec"]}
 except Exception:
     sys.exit("gcloud's answer is not a description of it")
-print(json.dumps(s), ",".join(undo), "@@".join(restore), lost, sep="\n")
+print(json.dumps(s), ",".join(undo), "@@".join(restore), lost, moved, sep="\n")
 PY
 }
 
@@ -594,6 +603,8 @@ PY
 # The flags that say for which dashboard a command is. Without --service it is for the one called phd-engineer.
 flags_for() { # service region
   printf -- '--project %s --region %s' "$PROJECT" "$2"; [ "$1" = phd-engineer ] || printf -- ' --service %s' "$1"
+  # Somebody looked at the rules of this database by hand. Without this flag each later run stops there again.
+  [ "$ACCEPT_EXISTING_RULES" != 1 ] || printf -- ' --accept-existing-rules'
 }
 # The flags that name a place for the files.
 files_flags() { # store gcs-bucket s3-bucket s3-endpoint s3-region s3-addressing
@@ -741,7 +752,12 @@ resolve_place() {
     # "(default)" is the exception: then the setting is only taken off (service_settings).
     *)
       [ "$DATABASE" = "(default)" ] || guard_plain PHD_FIRESTORE_DATABASE "$CUR_DATABASE"
-      guard_plain PHD_FIRESTORE_PREFIX "$CUR_PREFIX"; guard_plain PHD_PUBLIC_URL "$CUR_URL"; guard_plain PHD_GCP_PROJECT "$CUR_PROJECT" ;;
+      guard_plain PHD_FIRESTORE_PREFIX "$CUR_PREFIX"; guard_plain PHD_PUBLIC_URL "$CUR_URL"; guard_plain PHD_GCP_PROJECT "$CUR_PROJECT"
+      local listed="" google="" github=""
+      { read -r listed; read -r google; read -r github; } < <(service_sign_in || true) || true
+      [ -z "$ALLOWED_EMAILS" ] || [ "$listed" != set ] || guard_plain PHD_ALLOWED_EMAILS "?"
+      [ -z "$GOOGLE_CLIENT_ID" ] || [ "$google" != set ] || guard_plain GOOGLE_OAUTH_CLIENT_ID "?"
+      [ -z "$GITHUB_CLIENT_ID" ] || [ "$github" != set ] || guard_plain GITHUB_OAUTH_CLIENT_ID "?" ;;
   esac
   # Beside another dashboard of the project a new one gets a database of its own, named after the service, and a bucket (resolve_files).
   # Whoever names another prefix has a place of their own in "(default)" already.
@@ -1199,6 +1215,7 @@ part_of_traffic() {
 sign_in_plan() {
   local cur_allowed="" cur_google="" cur_github="" cur_github_key=""
   { read -r cur_allowed; read -r cur_google; read -r cur_github; read -r cur_github_key; } < <(service_sign_in || true) || true
+  case "$RESTORE" in *PHD_FIREBASE_GITHUB_WEB_KEY=*) cur_github_key=set ;; esac      # it goes back with this run (use_version)
 
   if [ -n "$ALLOWED_EMAILS" ]; then
     printf '  Allow-list   %s — may join by signing in with Google or GitHub, without an invitation\n' "$ALLOWED_EMAILS"
@@ -1219,6 +1236,7 @@ sign_in_plan() {
   if [ "$IDENTITY" = firebase ]; then
     printf '  Sign-in      Firebase Authentication (project %s): email and password; Google %s\n' "$FIREBASE_PROJECT" "$google"
     printf '               Its Web API key: Secret Manager, %s. The deploy changes nothing in Firebase\n' "$SECRET_FIREBASE_KEY"
+    [ -z "$REMOVE_GOOGLE" ] || printf '               --remove-sign-in google does not turn Google off here, because people sign in with it through Firebase. Turn it off in the Firebase console (Authentication → Sign-in method → Google), then run this again\n'
     [ -z "$cur_google" ] || [ -n "$REMOVE_GOOGLE" ] \
       || printf '               The app'"'"'s own Google client (GOOGLE_OAUTH_CLIENT_ID) stays on the service and is not used while Firebase keeps the passwords (--remove-sign-in google takes it off)\n'
   elif [ "$CUR_IDENTITY" = firebase ]; then
@@ -1227,22 +1245,23 @@ sign_in_plan() {
     printf '  Sign-in      the app'"'"'s own: email and password\n'
   fi
 
-  local p label id remove current_id secret
+  local p label id remove current_id secret missing
   for p in google github; do
     # With Firebase, Google sign-in is Firebase's: the line above says so.
     if [ "$p" = google ] && [ "$IDENTITY" = firebase ]; then continue; fi
     if [ "$p" = google ]; then label=Google; id="$GOOGLE_CLIENT_ID"; remove="$REMOVE_GOOGLE"; current_id="$cur_google"; secret="$SECRET_GOOGLE"
     else label=GitHub; id="$GITHUB_CLIENT_ID"; remove="$REMOVE_GITHUB"; current_id="$cur_github"; secret="$SECRET_GITHUB"; fi
+    missing="${id:+. The client that you named is not used, because there is no secret $secret in Secret Manager yet (deploy/README.md)}"
     if [ -n "$remove" ]; then
       printf '  %-12s turned off by this run\n' "$label"
     elif [ -n "$id" ] && exists "${G[@]}" secrets describe "$secret"; then
       printf '  %-12s on\n' "$label"
+    elif [ -n "$current_id" ]; then
+      printf '  %-12s stays on, as set on the running service (--remove-sign-in %s turns it off)%s\n' "$label" "$p" "$missing"
+    elif [ "$p" = github ] && [ "$IDENTITY" = firebase ] && [ -n "$cur_github_key" ]; then
+      printf '  %-12s stays on through Firebase, as set on the running service (--remove-sign-in github turns it off)%s\n' "$label" "$missing"
     elif [ -n "$id" ]; then
       printf '  %-12s off — there is no secret %s in Secret Manager yet (deploy/README.md)\n' "$label" "$secret"
-    elif [ -n "$current_id" ]; then
-      printf '  %-12s stays on, as set on the running service (--remove-sign-in %s turns it off)\n' "$label" "$p"
-    elif [ "$p" = github ] && [ "$IDENTITY" = firebase ] && [ -n "$cur_github_key" ]; then
-      printf '  %-12s stays on through Firebase, as set on the running service (--remove-sign-in github turns it off)\n' "$label"
     else
       printf '  %-12s off\n' "$label"
     fi
@@ -2055,7 +2074,8 @@ service_settings() {
   if [ -n "$ALLOWED_EMAILS" ]; then
     env="$env@@PHD_ALLOWED_EMAILS=$ALLOWED_EMAILS"
   elif [ -n "$ALLOWED_EMAILS_GIVEN" ]; then
-    remove_env="${remove_env:+$remove_env,}PHD_ALLOWED_EMAILS"
+    # In both forms, as with the database above: whoever was on a list from a secret could still join, and the screen said "removed".
+    remove_env="${remove_env:+$remove_env,}PHD_ALLOWED_EMAILS"; remove_secrets="${remove_secrets:+$remove_secrets,}PHD_ALLOWED_EMAILS"
   fi
   local secrets="PHD_SETUP_CODE=$SECRET_SETUP:latest,PHD_CRON_SECRET=$SECRET_CRON:latest"
   # A key that is no secret of this project is left alone, unless the newest version has another one (use_version).
@@ -2072,12 +2092,13 @@ service_settings() {
     env="$env@@GITHUB_OAUTH_CLIENT_ID=$GITHUB_CLIENT_ID"; secrets="$secrets,GITHUB_OAUTH_CLIENT_SECRET=$SECRET_GITHUB:latest"
   fi
   if [ -n "$REMOVE_GOOGLE" ]; then
-    remove_env="${remove_env:+$remove_env,}GOOGLE_OAUTH_CLIENT_ID"; remove_secrets="${remove_secrets:+$remove_secrets,}GOOGLE_OAUTH_CLIENT_SECRET"
+    local gone="GOOGLE_OAUTH_CLIENT_ID,GOOGLE_OAUTH_CLIENT_SECRET"
+    remove_env="${remove_env:+$remove_env,}$gone"; remove_secrets="${remove_secrets:+$remove_secrets,}$gone"
   fi
   if [ -n "$REMOVE_GITHUB" ]; then
     # GitHub has two ways in, its own client and Firebase (deploy/README.md). Both go, or people could still sign in with it.
-    remove_env="${remove_env:+$remove_env,}GITHUB_OAUTH_CLIENT_ID,PHD_FIREBASE_GITHUB_WEB_KEY"
-    remove_secrets="${remove_secrets:+$remove_secrets,}GITHUB_OAUTH_CLIENT_SECRET,PHD_FIREBASE_GITHUB_WEB_KEY"
+    local gone="GITHUB_OAUTH_CLIENT_ID,GITHUB_OAUTH_CLIENT_SECRET,PHD_FIREBASE_GITHUB_WEB_KEY"
+    remove_env="${remove_env:+$remove_env,}$gone"; remove_secrets="${remove_secrets:+$remove_secrets,}$gone"
   fi
   # Who keeps the passwords. >>> RULE: PHD_FIREBASE_GOOGLE says only what this run read from Firebase
   # (check_firebase): set when Google is on there, removed when it is not, never kept from before.
@@ -2492,7 +2513,9 @@ PY
 }
 
 summary() {
-  local code again=""; [ "$SERVICE" = phd-engineer ] || again=" --service $SERVICE"; code="$(read_secret "$SECRET_SETUP" 2>/dev/null || true)"
+  local code look=""; code="$(read_secret "$SECRET_SETUP" 2>/dev/null || true)"
+  [ "$ACCEPT_EXISTING_RULES" != 1 ] || look="
+                 This command does not check the Firebase security rules. So look at them first: none may match collections starting with \"${PREFIX}_\"."
   if [ "$SHARE" = 100 ]; then say "Done"; else say "Not everybody gets the new version yet"; part_of_traffic "The checks above asked the version that people get, which may be an older one."; fi
   cat <<EOF
   Open           $PUBLIC_URL
@@ -2508,7 +2531,7 @@ summary() {
   Only the tools, nothing installed (any MCP client):
       claude mcp add --transport http phd $PUBLIC_URL/api/mcp
 
-  Update later:  git pull && ./deploy/deploy.sh --project $PROJECT --region $REGION$again --yes
+  Update later:  git pull && ./deploy/deploy.sh $(flags_for "$SERVICE" "$REGION") --yes$look
   Logs:          gcloud run services logs read $SERVICE --region $REGION --project $PROJECT
 EOF
   left_to_do

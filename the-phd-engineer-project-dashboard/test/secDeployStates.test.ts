@@ -407,6 +407,28 @@ test("the key of the version that people use wins over the one of a version that
   const far = await deploy(["provision"], { state: state({ ...behind(typed, version({ ...people, PHD_SECRET: from("secret-1f:3") }, { aliases: `secret-1f:${elsewhere}` })), secrets: SECRETS.slice(1) }) });
   assert.equal(called(far, "secrets create").length, 0);
   assert.ok(far.out.includes(`the encryption secret is one of another project, ${elsewhere}.`), far.out);
+  // Nobody has compared the two. With another key in the secret everybody would be signed out.
+  const said = `! ${OLD} has the encryption key as a plain setting (PHD_SECRET), and ${NEWEST} reads it from a secret. A new version reads it from there too. Make sure first that the secret holds the same key.`;
+  const update = await deploy(["configure"], { state: state({ ...local, secrets }) });
+  assert.equal(update.code, 0, update.err);
+  assert.equal(update.err.split(said).length, 2, update.err);
+  const same = await deploy(["configure"], { state: state(behind(version(people), version({ ...people, PHD_SECRET: from("other-key:latest") }))) });
+  assert.doesNotMatch(same.err, /encryption key/);
+});
+
+test("an allow-list or a client that is read from a secret: it is taken off as well, and another one in its place stops before anything changes", async () => {
+  const env: Env = { ...SET, PHD_ALLOWED_EMAILS: from("team-list:latest") }, at = { state: state({ service: service(env) }) };
+  const [off, kept, other] = await Promise.all([deploy(["configure", "--allowed-emails", ""], at), deploy(["configure"], at), deploy(["--yes", "--allowed-emails", "@acme.com"], at)]);
+  assert.equal(outcome(off, env).PHD_ALLOWED_EMAILS, undefined);
+  assert.deepEqual(outcome(kept, env).PHD_ALLOWED_EMAILS, from("team-list:latest"));
+  const said = (name: string) => `Stopped: The running service reads ${name} from a secret, which this script cannot see, and this run writes it as a plain setting. Nothing was changed.`;
+  stopped(other, said("PHD_ALLOWED_EMAILS"));
+  await each(["GOOGLE", "GITHUB"], async (provider) => {
+    const id = `${provider}_OAUTH_CLIENT_ID`, client: Env = { ...SET, [id]: from("team-client:latest") };
+    const secrets = [...SECRETS, `phd-engineer-${provider.toLowerCase()}-oauth-secret`], there = state({ service: service(client), secrets });
+    stopped(await deploy(["--yes"], { state: there, env: { [id]: "1234-abc.apps.googleusercontent.com" } }), said(id));
+    assert.equal(outcome(await deploy(["configure", "--remove-sign-in", provider.toLowerCase()], { state: there }), client)[id], undefined);
+  });
 });
 
 test("a second address gets the first one's key, also when its service is there already", async () => {

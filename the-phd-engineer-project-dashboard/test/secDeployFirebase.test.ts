@@ -329,6 +329,28 @@ test("GitHub through Firebase: the plan says that it stays on, an update keeps i
   for (const r of [plan, off, away, kept, removed]) assert.ok(!text(r).includes(key) && !r.py.includes(key) && !r.calls.some((c) => c.join(" ").includes(key)), "the key was printed, or is on a command line");
 });
 
+test("GitHub through Firebase goes back together with Firebase, and stays off when somebody turned it off (#card2010)", async () => {
+  const key = "AIzaSyD-made-up-browser-key_44", id = firebase({}, "on", "fire-gh");
+  const FIRE = { PHD_GCS_BUCKET: "b", PHD_IDENTITY: "firebase", PHD_FIREBASE_PROJECT: "fire-gh", PHD_FIREBASE_GOOGLE: "1" };
+  const people = service({ ...FIRE, PHD_FIREBASE_GITHUB_WEB_KEY: key }, ["PHD_FIREBASE_API_KEY"]);
+  /** People use `people`. The newest version, with `newest`, never started. */
+  const behind = (newest: ReturnType<typeof service>) => ({ ...READY, revisions: { "phd-engineer-00001-abc": { metadata: {}, spec: people.spec.template.spec } }, service: {
+    ...newest, status: { latestCreatedRevisionName: "phd-engineer-00002-xyz", latestReadyRevisionName: "phd-engineer-00001-abc", traffic: [{ revisionName: "phd-engineer-00001-abc", percent: 100 }] },
+  } });
+  const own = behind(service({ PHD_GCS_BUCKET: "b" })), keyless = behind(service(FIRE, ["PHD_FIREBASE_API_KEY"]));
+  const has = (r: Run) => settingsOf(r).env.split("@@").includes(`PHD_FIREBASE_GITHUB_WEB_KEY=${key}`);
+  const [plan, back, off, away, removed] = await Promise.all([
+    deploy([], { state: own }), deploy(["configure"], { state: own, identity: id }),
+    deploy(["configure", "--remove-sign-in", "github"], { state: own, identity: id }), deploy(["configure", "--identity", "app"], { state: own }),
+    // The version that never started has Firebase, and somebody took GitHub off.
+    deploy(["configure"], { state: keyless, identity: id }),
+  ]);
+  assert.match(plan.out, /Sign-in {6}Firebase Authentication \(project fire-gh\)[^]*\n {2}GitHub {7}stays on through Firebase/);
+  for (const r of [back, off, away, removed]) assert.equal(r.code, 0, r.err);
+  assert.deepEqual([back, off, away, removed].map(has), [true, false, false, false]);
+  for (const r of [plan, back, off, away, removed]) assert.ok(!text(r).includes(key), "the key was printed");
+});
+
 test("the confirmation says who keeps the passwords, before anything changes", async () => {
   // Not a terminal and no --yes: the plan is printed, then the script stops without changing anything.
   const [fb, other, back, own] = await Promise.all([
@@ -351,6 +373,10 @@ test("the confirmation says who keeps the passwords, before anything changes", a
   assert.match(back.out, /Sign-in {6}the app's own: email and password \(was Firebase Authentication of fire-was\)\. Passwords Firebase kept are not copied back/);
   assert.match(own.out, /Sign-in {6}the app's own: email and password\n/);
   assert.match(own.out, /Google {7}off\n/);
+  // Google is turned off in Firebase, not here (#card2010).
+  const google = await deploy(["--remove-sign-in", "google"], { state: { service: onFirebase("fire-was") } });
+  assert.match(google.out, /\n {15}--remove-sign-in google does not turn Google off here, because people sign in with it through Firebase\. Turn it off in the Firebase console \(Authentication → Sign-in method → Google\), then run this again\n/);
+  assert.doesNotMatch(fb.out + back.out + own.out, /does not turn Google off/);
 });
 
 // ── flags checked before anything runs ───────────────────────────────────────────────────────

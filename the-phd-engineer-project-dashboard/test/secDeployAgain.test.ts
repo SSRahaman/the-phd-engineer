@@ -264,10 +264,16 @@ test("a new address that does not answer yet is not used: the dashboard keeps th
 });
 
 test("the line that a run ends with updates this dashboard, and not the one with the usual name (#card1999)", async () => {
-  for (const [args, line] of [[[], "us-central1 --yes"], [["--service", "second"], "us-central1 --service second --yes"]] as const) {
+  // Somebody looked at the rules by hand. Without the flag the next update stops there again (#card2010).
+  for (const [args, line] of [
+    [[], "us-central1 --yes"], [["--service", "second"], "us-central1 --service second --yes"], [["--accept-existing-rules"], "us-central1 --accept-existing-rules --yes"],
+  ] as const) {
     const r = await deploy(["finish", "--url", url(), ...args], { state: state(null, { secrets: ["second-secret", "second-setup-code", "second-cron-secret", "phd-engineer-secret", "phd-engineer-setup-code", "phd-engineer-cron-secret"] }) });
     assert.equal(r.code, 0, r.err);
     assert.ok(r.out.includes(`Update later:  git pull && ./deploy/deploy.sh --project ${r.project} --region ${line}\n`), r.out);
+    // Nobody reads the rules for them any more.
+    const look = 'So look at them first: none may match collections starting with "phd_".';
+    assert.equal(r.out.includes(`This command does not check the Firebase security rules. ${look}\n`), line.includes("--accept"), r.out);
   }
 });
 

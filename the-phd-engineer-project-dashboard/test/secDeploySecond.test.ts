@@ -122,7 +122,7 @@ test("sharing only the database is refused as well, and each way out works", asy
 
 test("the guide has each section that the script names", () => {
   const guide = readFileSync(path.join(root, "deploy/README.md"), "utf8"), script = readFileSync(path.join(root, "deploy/deploy.sh"), "utf8");
-  const named = [...script.matchAll(/deploy\/README\.md[^"\\\n]*\\?"([^"\\]+)\\?"/g)].map((m) => m[1]);
+  const named = [...script.matchAll(/deploy\/README\.md[^"\\\n]*\\?"([^"\\\n]+)\\?"/g)].map((m) => m[1]);
   assert.ok(named.length > 8, String(named));
   for (const n of new Set(named)) assert.ok(guide.split("\n").some((l) => /^#+ /.test(l) && l.replace(/^#+ /, "") === n), n);
 });
