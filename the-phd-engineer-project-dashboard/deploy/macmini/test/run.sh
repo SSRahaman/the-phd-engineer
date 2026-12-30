@@ -171,14 +171,18 @@ mkdir "$WORK/terminal"; printf '#!/bin/bash\n[ "$1" = -u ] && exec "%s/user-tool
 in_terminal() { # root of the Mac, command → its exit code
   ( cd "$APPD" && PHD_MACMINI_ROOT="$1" PATH="$WORK/terminal:$WORK/stubs:$PATH" /bin/zsh -f -c "$2" ) < /dev/null
 }
-guide_block() { # label, root of the Mac, the words above the block → as run_setup
+guide_block() { # label, root of the Mac, the words above the block, the disk's name [T7], "back" for the other way → as run_setup
   local label="$1" root="$2" text; RC=0
   text="$(python3 -I -c '
 import re, sys
-guide, root, words = sys.argv[1:]
+guide, root, words, disk, way = sys.argv[1:]
 block = re.search(re.escape(words) + r"\n\n```sh\n(.*?)```", open(guide).read(), re.S).group(1)
-print(block.replace("/opt/phd", root + "/opt/phd").replace("/Volumes/T7", root + "/Volumes/T7").replace("_phd", "nobody").replace("setup.sh ", "setup.sh --yes "))
-' "$APPD/deploy/macmini/README.md" "$root" "$3")"
+if way == "back":   # as the guide says it: without the first line, the two folders exchanged where it copies, mac for the disk
+    lines = block.splitlines()[1:]
+    lines = [re.sub(r"(/opt/phd/[^\"\x27]*)(.*?)(/Volumes/T7/[^\"\x27]*)", r"\3\2\1", l) if "ditto " in l or "sqlite3 " in l else l for l in lines]
+    block = "\n".join(l.replace("\"/Volumes/T7\"", "mac") if "setup.sh" in l else l for l in lines)
+print(block.replace("/opt/phd", root + "/opt/phd").replace("/Volumes/T7", root + "/Volumes/" + disk).replace("_phd", "nobody").replace("setup.sh ", "setup.sh --yes "))
+' "$APPD/deploy/macmini/README.md" "$root" "$3" "${4:-T7}" "${5:-}")"
   in_terminal "$root" "$text" > "$WORK/out-$label.txt" 2>&1 || RC=$?
   sleep 0.3
 }
@@ -1118,6 +1122,15 @@ echo kept > "$RP/opt/phd/pgdata/base/kept"; chown nobody:nobody "$RP/opt/phd/pgd
 guide_block pgmove "$RP" "**The database, with PostgreSQL:**"
 [ "$RC" = 0 ] && [ -f "$PG_T7/pgdata/base/kept" ] && [ "$(meta "$PG_T7/pgdata")" = "nobody:nobody:700" ] && grep -qx "PHD_PG_DATA=$PG_T7/pgdata" "$RP/opt/phd/etc/phd.env" && ! grep -q "^initdb" "$ST/calls.log" \
   && pass "the guide's block moves the cluster to the external disk, and the server runs with it" || { fail "move of the cluster (exit $RC)"; tail -20 "$WORK/out-pgmove.txt"; }
+# The way back breaks off in the setup, and the server runs again before the next try: from then on the copy may be old (#card2089).
+pgctl() { PHD_MACMINI_ROOT="$RP" /bin/bash "$RP/opt/phd/bin/phdctl" "$@" > "$WORK/out-pgctl.txt" 2>&1 < /dev/null || true; }
+touch "$ST/no-tools"; guide_block pgback1 "$RP" "**The database, with PostgreSQL:**" T7 back; rm -f "$ST/no-tools"
+pgctl start; pgctl stop; echo later > "$PG_T7/pgdata/base/later"; chown nobody:nobody "$PG_T7/pgdata/base/later"
+PHD_MACMINI_ROOT="$RP" run_setup pgback2 --db-disk mac --yes --no-pull
+[ "$RC" != 0 ] && grep -q "the dashboard ran after the database went to this Mac, so that copy is old" "$WORK/out-pgback2.txt" && grep -qx "PHD_PG_DATA=$PG_T7/pgdata" "$RP/opt/phd/etc/phd.env" \
+  && pass "a cluster whose server ran after the copying is not left for the older copy" || { fail "the setup alone after the server ran (exit $RC)"; tail -5 "$WORK/out-pgback2.txt"; }
+guide_block pgback3 "$RP" "**The database, with PostgreSQL:**" T7 back
+[ "$RC" = 0 ] && [ -f "$RP/opt/phd/pgdata/base/later" ] && grep -qx "PHD_PG_DATA=$RP/opt/phd/pgdata" "$RP/opt/phd/etc/phd.env" && pass "and the whole block again brings the newest cluster back to the Mac" || { fail "the cluster back on the Mac (exit $RC)"; tail -5 "$WORK/out-pgback3.txt"; }
 : > "$ST/calls.log"
 PHD_MACMINI_ROOT="$RP" run_setup pgpurge2 uninstall --purge-data --save-backup-to "$WORK/home/pg-backups" --yes
 [ "$RC" = 0 ] && grep -q "^brew uninstall postgresql@19$" "$ST/calls.log" && [ ! -e "$RP/opt/homebrew/opt/postgresql@19" ] \
@@ -1394,12 +1407,54 @@ guide_block rcdisk1 "$RR" "**The files:**"
 guide_block rcdisk2 "$RR" "**The database, with SQLite:**"
 [ "$RC" = 0 ] && [ "$(/usr/bin/sqlite3 "$DT/data/phd-store.sqlite" "SELECT count(*) FROM r_projects")" = 2 ] && grep -qx "PHD_SQLITE_FILE=$DT/data/phd-store.sqlite" "$PR/etc/phd.env" && [ "$(meta "$DT/data")" = "nobody:nobody:700" ] && clean \
   && pass "and the database, which the app then uses there" || { fail "move of the database (exit $RC)"; tail -20 "$WORK/out-rcdisk2.txt"; }
+ctl rcwhere status
+[ "$(grep -cE "^  (db|files) disk +T7 connected$" "$WORK/out-rcwhere.txt")" = 2 ] && ! grep -q "backups disk" "$WORK/out-rcwhere.txt" && pass "phdctl status names the disk in the words of the guide, and nothing for what is on the Mac" || fail "status after the moves: $(cat "$WORK/out-rcwhere.txt")"
 # What was copied before the owners were turned on belongs to somebody else, and the app could not open it.
 chown 99:99 "$DT/objects/drive"; restore_run rcowner ""
 FIX="$(sed -n 's/.*run:  \(sudo chown -R .*\)  and then this command again$/\1/p' "$WORK/out-rcowner.txt")"
 [ "$RC" != 0 ] && [ -n "$FIX" ] && grep -q "objects/drive does not belong to the dashboard's user" "$WORK/out-rcowner.txt" && clean && pass "files of somebody else on the disk stop the setup, and it names the command" || { fail "files of somebody else (exit $RC)"; tail -5 "$WORK/out-rcowner.txt"; }
 in_terminal "$RR" "$FIX" && restore_run rcowner2 ""
 [ "$RC" = 0 ] && grep -q "Done: 0 change(s)" "$WORK/out-rcowner2.txt" && pass "after that command the setup goes through" || { fail "after the command (exit $RC): $FIX"; tail -5 "$WORK/out-rcowner2.txt"; }
+
+# A move whose setup breaks off (#card2089). What the dashboard saves after that is not in the copy.
+place() { sed -n "s|^PHD_DISK_$1=$RR/Volumes/||p; s|^PHD_DISK_$1=\$|mac|p" "$PR/etc/phd.env"; }   # role → the disk that the app uses
+app_ran() { # label : `phdctl start`, then the app's own start, which writes its line into app.log; the setup goes by that
+  local log="$PR/logs/app.log" n p; n="$(grep -c 'phd-start: release' "$log" 2>/dev/null || true)"; sleep 1; ctl "$1" start
+  PHD_MACMINI_ROOT="$RR" /bin/bash "$PR/bin/phd-start.sh" > "$WORK/out-$1-app.txt" 2>&1 & p=$!
+  for _ in $(seq 1 100); do [ "$(grep -c 'phd-start: release' "$log" 2>/dev/null || true)" = "$n" ] || break; sleep 0.1; done
+  sleep 0.3; kill -TERM "$p" 2>/dev/null || true; wait "$p" || true
+}
+touch "$ST/no-tools"; guide_block rcbreak1 "$RR" "**The files:**" T7 back; rm -f "$ST/no-tools"
+[ "$RC" != 0 ] && grep -q "Command Line Tools are missing" "$WORK/out-rcbreak1.txt" && [ -f "$PR/data/objects/drive/later.txt" ] && [ "$(place FILES)" = T7 ] && [ ! -f "$APPJOB" ] || { fail "a move that breaks off in the setup (exit $RC)"; tail -5 "$WORK/out-rcbreak1.txt"; }
+app_ran rcran1; echo newer > "$DT/objects/drive/newer.txt"; chown nobody:nobody "$DT/objects/drive/newer.txt"
+restore_run rcbreak2 "" --files-disk mac --no-pull
+[ "$RC" != 0 ] && grep -q "the dashboard ran after the uploaded and created files went to this Mac, so that copy is old. Paste the whole block" "$WORK/out-rcbreak2.txt" && [ "$(place FILES)" = T7 ] && clean \
+  && pass "a copy that is older than the last work is not taken: the setup stops, and the app goes on with the newer data" || { fail "the setup alone after the app ran (exit $RC, $(place FILES))"; tail -5 "$WORK/out-rcbreak2.txt"; }
+guide_block rcbreak3 "$RR" "**The files:**" T7 back
+[ "$RC" = 0 ] && [ -f "$PR/data/objects/drive/newer.txt" ] && [ "$(place FILES)" = mac ] && clean && pass "the whole block again takes the newer data along, from the disk to the Mac too" || { fail "the whole block again (exit $RC, $(place FILES))"; tail -5 "$WORK/out-rcbreak3.txt"; }
+touch "$ST/no-tools"; guide_block rcgiven1 "$RR" "**The database, with SQLite:**" T7 back; rm -f "$ST/no-tools"; app_ran rcran2
+PHD_MACMINI_ROOT="$RR" run_setup rcfacts facts
+grep -qx "previous	DB_DISK	$RR/Volumes/T7" "$WORK/out-rcfacts.txt" && ! grep -q "^DB_DISK=" "$PR/etc/install.env" && pass "a move that was given up: the wizard still knows the disk that the app uses" || fail "facts after a move that was given up: $(grep previous "$WORK/out-rcfacts.txt")"
+PHD_MACMINI_ROOT="$RR" run_setup rcgone uninstall --purge-data --dry-run --yes
+[ "$RC" = 0 ] && [ "$(grep -c "would delete $DT$" "$WORK/out-rcgone.txt")" = 1 ] && pass "a removal with --purge-data finds the data there too" || { fail "the plan of a removal (exit $RC)"; grep "would delete" "$WORK/out-rcgone.txt"; }
+restore_run rcgiven2 ""
+[ "$RC" = 0 ] && [ "$(place DB)" = T7 ] && grep -qx "DB_DISK=$RR/Volumes/T7" "$PR/etc/install.env" && clean && pass "and the next run of the setup keeps it, with --yes too" || { fail "a run after a move that was given up (exit $RC, $(place DB))"; tail -5 "$WORK/out-rcgiven2.txt"; }
+touch "$ST/no-tools"; guide_block rcalone1 "$RR" "**The database, with SQLite:**" T7 back; rm -f "$ST/no-tools"
+restore_run rcalone2 "" --db-disk mac --no-pull
+[ "$RC" = 0 ] && [ "$(place DB)" = mac ] && [ "$(holds)" = "1|later" ] && clean && pass "when the app did not run in between, the line of the setup alone is enough" || { fail "the setup alone (exit $RC, $(place DB), $(holds))"; tail -5 "$WORK/out-rcalone2.txt"; }
+# Another disk, with a space in its name, that is erased after the copying. And a Mac that is almost full.
+MD="$RR/Volumes/My Disk"; mkdir "$MD"; chmod 755 "$MD"
+touch "$ST/no-tools"; guide_block rcempty1 "$RR" "**The database, with SQLite:**" "My Disk"; rm -f "$ST/no-tools"; rm -rf "$MD/PhDEngineer"
+restore_run rcempty2 "" --db-disk "$MD" --no-pull
+[ "$RC" != 0 ] && grep -q "My Disk holds no copy of the database yet. Paste the whole block" "$WORK/out-rcempty2.txt" && [ "$(place DB)" = mac ] && [ ! -e "$MD/PhDEngineer/data" ] && pass "a disk without a copy is not taken, and no empty database is made there" || { fail "a disk without a copy (exit $RC, $(place DB))"; tail -5 "$WORK/out-rcempty2.txt"; }
+touch "$ST/low-space"; guide_block rcfull1 "$RR" "**The database, with SQLite:**" "My Disk"
+[ "$RC" = 0 ] && grep -q "! less than 10 GB free on the system disk. An update needs that much" "$WORK/out-rcfull1.txt" && [ "$(place DB)" = "My Disk" ] && [ "$(/usr/bin/sqlite3 "$MD/PhDEngineer/data/phd-store.sqlite" "SELECT count(*) FROM r_projects")" = 2 ] && clean \
+  && pass "a Mac that is almost full can still move its database, also to a disk with a space in its name" || { fail "a move on a full Mac (exit $RC, $(place DB))"; tail -5 "$WORK/out-rcfull1.txt"; }
+PHD_MACMINI_ROOT="$RR" run_setup rcfull2 update --no-pull --yes; rm -f "$ST/low-space"
+[ "$RC" != 0 ] && grep -q "Stopped: less than 10 GB free on the system disk$" "$WORK/out-rcfull2.txt" && clean && pass "an update stops there, because it builds" || { fail "an update on a full Mac (exit $RC)"; tail -5 "$WORK/out-rcfull2.txt"; }
+n="$(ls "$PR/backups" | wc -l)"; guide_block rccopies "$RR" "**The nightly copies:**" "My Disk"
+[ "$RC" = 0 ] && [ "$(place BACKUPS)" = "My Disk" ] && [ "$(ls "$MD/PhDEngineer/backups" | wc -l)" -gt "$n" ] && grep -q "^backup ok: $MD/PhDEngineer/backups/" "$WORK/out-rccopies.txt" && clean \
+  && pass "the nightly copies move to a disk as well, and the next one is made there" || { fail "move of the nightly copies (exit $RC, $(place BACKUPS))"; tail -5 "$WORK/out-rccopies.txt"; }
 no_secret_in "$WORK"/out-rc*.txt "$ST/calls.log" && pass "no secret in anything it said" || fail "a secret got out in phdctl restore"
 
 echo "== 17. in all of the above, root opened, made and changed nothing in a folder of another account (#card2006)"

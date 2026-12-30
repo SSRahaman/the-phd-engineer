@@ -1,0 +1,6 @@
+#!/bin/bash
+# df: the real one, or a Mac whose own disk is almost full, while the file low-space is there
+. "$(dirname "$0")/_log.sh"
+case "$*" in */Volumes/*) exec /bin/df "$@";; esac
+[ -f "$S/low-space" ] || exec /bin/df "$@"
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s1 239362496 232000000 7362496 97%% /\n'

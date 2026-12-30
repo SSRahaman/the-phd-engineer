@@ -223,13 +223,26 @@ fi
 load_previous() {
   local k v
   for k in DOMAIN PROXY DB OBJECTS PORT SECRETS ALLOWED_EMAILS GOOGLE_CLIENT_ID GITHUB_CLIENT_ID ACME_EMAIL \
-           GCS_BUCKET S3_ENDPOINT S3_BUCKET S3_REGION TAILSCALE_CLI DB_DISK FILES_DISK BACKUPS_DISK NO_POWER NO_FIREWALL NO_UPDATES NO_SSH; do
+           GCS_BUCKET S3_ENDPOINT S3_BUCKET S3_REGION TAILSCALE_CLI NO_POWER NO_FIREWALL NO_UPDATES NO_SSH; do
     eval "v=\${$k-}"
     [ -n "$v" ] && continue
     v="$(read_kv "$INSTALL_ENV" "$k")"
     [ -n "$v" ] && eval "$k=\$v"
   done
-  return 0
+  [ -f "$INSTALL_ENV" ] || return 0
+  for k in DB_DISK FILES_DISK BACKUPS_DISK; do
+    eval "v=\${$k-}"; [ -n "$v" ] && continue
+    v="$(used_disk "$k")"; eval "$k=\$v"
+  done
+}
+# Where the installed dashboard keeps a kind of data now: mac, or the disk.
+# >>> WHY not install.env alone: a move (README "Move the data to another disk") takes the line of the old place out of it. When the
+#     move is given up after that, only phd.env says which place the app uses. A later update took this Mac instead, or asked as if
+#     nothing was there, and the dashboard opened an old or an empty database (#card2089).
+used_disk() { # DB_DISK|FILES_DISK|BACKUPS_DISK
+  local v; v="$(read_kv "$INSTALL_ENV" "$1")"
+  [ -n "$v" ] || v="$(read_kv "$PHD_HOME/etc/phd.env" "PHD_DISK_${1%_DISK}")"
+  printf '%s' "${v:-mac}"
 }
 TUNNEL_NAME=""
 DOMAIN_ARG="$DOMAIN"                            # what THIS run was told; with tailscale an old --domain is not reused
@@ -449,7 +462,11 @@ preflight() {
   git -C "$REPO" rev-parse --verify HEAD >/dev/null 2>&1 || die "$REPO is not a git checkout"
   xcode-select -p >/dev/null 2>&1 || die "the Command Line Tools are missing: run  xcode-select --install  then this again"
   local free_kb; free_kb="$(df -Pk "$ROOT/" | awk 'NR==2{print $4}')"
-  [ "${free_kb:-0}" -ge 10485760 ] || die "less than 10 GB free on the system disk"
+  # The room is for a build. A run that builds nothing (step_build) goes on: the data may be on its way to a disk because this one is full.
+  if [ "${free_kb:-0}" -lt 10485760 ]; then
+    [ -L "$PHD_HOME/current" ] && [ -z "$UPDATE_RELEASE$REBUILD" ] || die "less than 10 GB free on the system disk"
+    warn "less than 10 GB free on the system disk. An update needs that much"
+  fi
   ok "$(( free_kb / 1048576 )) GB free; repository at $(git -C "$REPO" rev-parse --short HEAD)"
 }
 
@@ -511,6 +528,26 @@ step_disks() {
     # belongs to whoever looks, and the app's 700 folders would mean nothing.
     out_has 'Owners:[[:space:]]*Enabled' diskutil info "$d" || act "keep file owners on $(basename "$d") (diskutil enableOwnership)" as_root diskutil enableOwnership "$d"
     ok "$(disk_what "$role"): $(disk_label "$d")"
+  done
+  check_move
+}
+# Another place than the one that the app uses: somebody moves data (README "Move the data to another disk").
+# >>> RULE: it is taken only with a copy in it, and only while the app has not run since that copy was made. Or the dashboard opens an
+#     empty or an old database, and the guide's next step deletes the good one (#card2089).
+# >>> WHY install.env has the time of the copy: the block in the guide takes the line of the old place out right after the copying, when
+#     that went well. As long as the line is there, validate_settings refuses another place.
+check_move() {
+  local env="$PHD_HOME/etc/phd.env" role d copy what paste='Paste the whole block of README "Move the data to another disk"'
+  [ -z "$DRY_RUN" ] && [ -f "$INSTALL_ENV" ] && [ -f "$env" ] || return 0
+  for role in DB FILES; do
+    eval "d=\$${role}_DISK"; what="$(disk_what "${role}_DISK")"
+    [ "$(read_kv "$env" "PHD_DISK_$role")" != "${d#mac}" ] || continue
+    case "$role:$DB" in DB:postgres) copy="$(pg_dir)/PG_VERSION";; DB:*) copy="$(db_dir)/phd-store.sqlite";; *) copy="$(files_dir)";; esac
+    as_root test -e "$copy" || die "$(disk_name "$d") holds no copy of the $what yet. $paste"
+    if label_loaded "$LABEL_PREFIX.app" || [ "$PHD_HOME/logs/app.log" -nt "$INSTALL_ENV" ] \
+      || { [ "$role:$DB" = DB:postgres ] && label_loaded "$LABEL_PREFIX.postgres"; }; then
+      die "the dashboard ran after the $what went to $(disk_name "$d"), so that copy is old. $paste again"
+    fi
   done
 }
 
@@ -1687,7 +1724,9 @@ DISKLIST
   if screen_sharing_on; then printf 'screen-sharing\ton\n'; else printf 'screen-sharing\toff\n'; fi
   for k in PROXY DOMAIN DB OBJECTS GCS_BUCKET S3_BUCKET S3_REGION S3_ENDPOINT DB_DISK FILES_DISK BACKUPS_DISK GOOGLE_CLIENT_ID \
            GITHUB_CLIENT_ID ALLOWED_EMAILS ACME_EMAIL PORT SECRETS; do
-    v="$(read_kv "$INSTALL_ENV" "$k")"; [ -z "$v" ] || printf 'previous\t%s\t%s\n' "$k" "$v"
+    v="$(read_kv "$INSTALL_ENV" "$k")"
+    case "$k" in *_DISK) [ ! -f "$INSTALL_ENV" ] || v="$(used_disk "$k")";; esac
+    [ -z "$v" ] || printf 'previous\t%s\t%s\n' "$k" "$v"
   done
 }
 
@@ -1742,7 +1781,7 @@ check_backup_dir() {
   # /opt/phd, and each disk folder the purge deletes (<disk>/PhDEngineer), by their real paths too.
   for k in HOME DB_DISK FILES_DISK BACKUPS_DISK; do
     if [ "$k" = HOME ]; then bad="$PHD_HOME"
-    else v="$(read_kv "$INSTALL_ENV" "$k")"; [ -n "$v" ] && [ "$v" != mac ] || continue; bad="$(disk_root "$v")"; fi
+    else v="$(used_disk "$k")"; [ "$v" != mac ] || continue; bad="$(disk_root "$v")"; fi
     cb="$(canon_path "$bad")" || cb="$bad"
     case "$c/" in "$cb/"*|"$bad/"*) die "the final backup cannot go to $d: it is inside $bad, which --purge-data deletes. Choose another folder with --save-backup-to; nothing was deleted";; esac
     case "$d/" in "$bad/"*) die "the final backup cannot go to $d: it is inside $bad, which --purge-data deletes; nothing was deleted";; esac
@@ -1877,8 +1916,8 @@ cmd_uninstall() {
   local l d pg_formula pg_state brew_state
   # The ledger goes with /opt/phd; read it first.
   pg_formula="$(ledger_get POSTGRES_FORMULA)"; pg_state="$(ledger_get POSTGRES_FORMULA_STATE)"; brew_state="$(ledger_get HOMEBREW)"
-  # install.env goes with /opt/phd; keep its disk choices for the purge below.
-  if [ -n "$PURGE" ] && [ -z "$DRY_RUN" ]; then PURGED_ENV="$(mktemp "${TMPDIR:-/tmp}/phd-config.XXXXXX")"; as_root cat "$INSTALL_ENV" > "$PURGED_ENV" 2>/dev/null || true; fi
+  # The settings go with /opt/phd too; look up the disks for the purge below.
+  local db_disk files_disk backups_disk; db_disk="$(used_disk DB_DISK)"; files_disk="$(used_disk FILES_DISK)"; backups_disk="$(used_disk BACKUPS_DISK)"
   for l in app tunnel caddy housekeeping drive-backup store-backup postgres; do launchd_remove "$LABEL_PREFIX.$l"; done
   TAILSCALE_CLI="${TAILSCALE_CLI:-$(read_kv "$INSTALL_ENV" TAILSCALE_CLI)}"
   if [ "$(read_kv "$INSTALL_ENV" PROXY)" = tailscale ] && tailscale_cli >/dev/null; then
@@ -1908,11 +1947,9 @@ cmd_uninstall() {
       if has_secret "$l"; then act "delete secret $l" as_root /bin/bash "$(phdctl_bin)" secret-delete "$l"; fi
     done
     act "delete $PHD_HOME" as_root rm -rf "$PHD_HOME"
-    for l in DB_DISK FILES_DISK BACKUPS_DISK; do
-      d="$(read_kv "${PURGED_ENV:-/dev/null}" "$l")"
-      if [ -n "$d" ] && [ "$d" != mac ] && as_root test -d "$(disk_root "$d")"; then act "delete $(disk_root "$d")" as_root rm -rf "$(disk_root "$d")"; fi
+    for d in "$db_disk" "$files_disk" "$backups_disk"; do
+      if [ "$d" != mac ] && as_root test -d "$(disk_root "$d")"; then act "delete $(disk_root "$d")" as_root rm -rf "$(disk_root "$d")"; fi
     done
-    rm -f "${PURGED_ENV:-}"
     for l in "$SERVICE_USER" "$PROXY_USER" "$BUILD_USER"; do
       if dscl . -read "/Users/$l" >/dev/null 2>&1; then act "delete user $l" as_root sh -c 'dscl . -delete "/Users/$1"; dscl . -delete "/Groups/$1"' _ "$l"; fi
     done

@@ -1,3 +1,5 @@
 #!/bin/bash
 . "$(dirname "$0")/_log.sh"
+# While the file no-tools is there, this Mac has none, and the setup breaks off before it changes anything.
+[ ! -f "$S/no-tools" ] || exit 2
 echo /Library/Developer/CommandLineTools

@@ -209,9 +209,9 @@ Enter to keep the Mac). Or say it with flags, which also work with `--yes`. They
 
 | On the SSD | Command |
 |---|---|
-| The files | `bash deploy/macmini/setup.sh --files-disk /Volumes/T7` |
-| The database, and the files on the Mac | `bash deploy/macmini/setup.sh --db-disk /Volumes/T7 --files-disk mac` |
-| The nightly copies | `bash deploy/macmini/setup.sh --backups-disk /Volumes/T7` |
+| The files | `bash deploy/macmini/setup.sh --files-disk "/Volumes/T7"` |
+| The database, and the files on the Mac | `bash deploy/macmini/setup.sh --db-disk "/Volumes/T7" --files-disk mac` |
+| The nightly copies | `bash deploy/macmini/setup.sh --backups-disk "/Volumes/T7"` |
 
 On the disk everything goes in one folder, `PhDEngineer/` (`data/`, `objects/`, `backups/`, and
 `pgdata/` with PostgreSQL), owned by the app's own user, mode 700. What the setup checks and does:
@@ -231,7 +231,7 @@ On the disk everything goes in one folder, `PhDEngineer/` (`data/`, `objects/`, 
 
 **Choose where the nightly copies go.** They hold the database and a `.tar.gz` of every file. With
 the files on a large SSD, keep the copies on the disk the database is NOT on, and check that it has
-room for 14 of them (`du -sh /Volumes/T7/PhDEngineer/objects` gives one copy's size before packing).
+room for 14 of them (`sudo du -sh "/Volumes/T7/PhDEngineer/objects"` gives one copy's size before packing).
 
 **After a restart.** Posts on Apple's forums (read 19 Dec 2026) report that macOS mounts external
 disks when someone logs in, not at boot. If that is so on your Mac, the dashboard waits for the
@@ -241,65 +241,82 @@ disk until someone logs in, the same as the Tailscale app. Automatic login avoid
 ### Move the data to another disk
 
 The choice is fixed after the first install, because a new place would start an empty database. To move something
-from the Mac to the disk later, paste its block into Terminal in the folder of the dashboard in your clone. `T7`
-stands for the name of your disk. The block turns the owners of the disk on, stops the dashboard, makes a nightly
-copy, copies the data with its owners, forgets the old choice, and lets the setup take the new one. A step runs
-only when the one before it went well.
+from the Mac to the disk later, paste its block into Terminal in the folder of the dashboard in your clone. Write the
+name of your disk in place of `T7`, between the same quotation marks. The block turns the owners of the disk on, stops
+the dashboard, makes a nightly copy, copies the data with its owners, forgets the old choice, and lets the setup take
+the new one. A step runs only when the one before it went well.
 
 **The files:**
 
 ```sh
-sudo diskutil enableOwnership /Volumes/T7 &&
+sudo diskutil enableOwnership "/Volumes/T7" &&
   sudo /opt/phd/bin/phdctl stop &&
   sudo /opt/phd/bin/phdctl backup-now &&
-  sudo mkdir -p /Volumes/T7/PhDEngineer &&
-  sudo ditto /opt/phd/data/objects /Volumes/T7/PhDEngineer/objects &&
+  sudo mkdir -p "/Volumes/T7/PhDEngineer" &&
+  sudo ditto "/opt/phd/data/objects" "/Volumes/T7/PhDEngineer/objects" &&
   sudo sed -i '' '/^FILES_DISK=/d' /opt/phd/etc/install.env &&
-  bash deploy/macmini/setup.sh --files-disk /Volumes/T7 --no-pull &&
+  bash deploy/macmini/setup.sh --files-disk "/Volumes/T7" --no-pull &&
   sudo /opt/phd/bin/phdctl check
 ```
 
 **The database, with SQLite:**
 
 ```sh
-sudo diskutil enableOwnership /Volumes/T7 &&
+sudo diskutil enableOwnership "/Volumes/T7" &&
   sudo /opt/phd/bin/phdctl stop &&
   sudo /opt/phd/bin/phdctl backup-now &&
-  sudo install -d -o _phd -g _phd -m 700 /Volumes/T7/PhDEngineer/data &&
-  sudo -u _phd /usr/bin/sqlite3 /opt/phd/data/phd-store.sqlite ".backup '/Volumes/T7/PhDEngineer/data/phd-store.sqlite'" &&
+  sudo install -d -o _phd -g _phd -m 700 "/Volumes/T7/PhDEngineer/data" &&
+  sudo -u _phd /usr/bin/sqlite3 "/opt/phd/data/phd-store.sqlite" ".backup '/Volumes/T7/PhDEngineer/data/phd-store.sqlite'" &&
   sudo sed -i '' '/^DB_DISK=/d' /opt/phd/etc/install.env &&
-  bash deploy/macmini/setup.sh --db-disk /Volumes/T7 --no-pull &&
+  bash deploy/macmini/setup.sh --db-disk "/Volumes/T7" --no-pull &&
   sudo /opt/phd/bin/phdctl check
 ```
 
 **The database, with PostgreSQL:**
 
 ```sh
-sudo diskutil enableOwnership /Volumes/T7 &&
+sudo diskutil enableOwnership "/Volumes/T7" &&
   sudo /opt/phd/bin/phdctl stop &&
   sudo /opt/phd/bin/phdctl backup-now &&
   sudo /opt/phd/bin/phdctl stop all &&
-  sudo mkdir -p /Volumes/T7/PhDEngineer &&
-  sudo ditto /opt/phd/pgdata /Volumes/T7/PhDEngineer/pgdata &&
+  sudo mkdir -p "/Volumes/T7/PhDEngineer" &&
+  sudo ditto "/opt/phd/pgdata" "/Volumes/T7/PhDEngineer/pgdata" &&
   sudo sed -i '' '/^DB_DISK=/d' /opt/phd/etc/install.env &&
-  bash deploy/macmini/setup.sh --db-disk /Volumes/T7 --no-pull &&
+  bash deploy/macmini/setup.sh --db-disk "/Volumes/T7" --no-pull &&
   sudo /opt/phd/bin/phdctl check
+```
+
+**The nightly copies:**
+
+```sh
+sudo diskutil enableOwnership "/Volumes/T7" &&
+  sudo mkdir -p "/Volumes/T7/PhDEngineer" &&
+  sudo ditto "/opt/phd/backups" "/Volumes/T7/PhDEngineer/backups" &&
+  sudo sed -i '' '/^BACKUPS_DISK=/d' /opt/phd/etc/install.env &&
+  bash deploy/macmini/setup.sh --backups-disk "/Volumes/T7" --no-pull &&
+  sudo /opt/phd/bin/phdctl backup-now
 ```
 
 - **It breaks off before the setup begins:** `sudo /opt/phd/bin/phdctl start` starts the dashboard as it was. Put
   right what it says, and paste the block again.
-- **The setup itself breaks off:** put right what it says and run only that line again, not the whole block. The
-  dashboard may be using the new place already, and the block would copy the old data over it.
-- **The other way, from the disk to the Mac:** leave out the first line, exchange the two folders, and write `mac` in
-  place of `/Volumes/T7` in the line of the setup.
+- **The setup itself breaks off:** put right what it says and run only that line again. When it says that there is no
+  copy, or that the copy is old, paste the whole block again. Do that only then: once the dashboard uses the new
+  place, the block would copy the old data over it.
+- **You give the move up:** `sudo /opt/phd/bin/phdctl start` starts the dashboard. How far the setup came decides which
+  data it uses, so look before you delete anything (below).
+- **The other way, from the disk to the Mac:** leave out the first line, exchange the two folders in the line that
+  copies, and write `mac` in place of `"/Volumes/T7"` in the line of the setup.
 
-When everything opens from the new place, delete the old data on the Mac:
+When everything opens, delete the data that is no longer in use. **First see which data the dashboard uses:**
+`sudo /opt/phd/bin/phdctl status` names the disk in the line `db disk`, `files disk` or `backups disk`. Without that line
+it is the Mac. The wrong column deletes what the dashboard uses:
 
-| What you moved | Command |
-|---|---|
-| The files | `sudo rm -rf /opt/phd/data/objects` |
-| The database, with SQLite | `sudo sh -c 'rm -f /opt/phd/data/phd-store.sqlite*'` |
-| The database, with PostgreSQL | `sudo rm -rf /opt/phd/pgdata` |
+| What you moved | It uses the disk, so delete on the Mac | It uses the Mac, so delete on the disk |
+|---|---|---|
+| The files | `sudo rm -rf /opt/phd/data/objects` | `sudo rm -rf "/Volumes/T7/PhDEngineer/objects"` |
+| The database, with SQLite | `sudo sh -c 'rm -f /opt/phd/data/phd-store.sqlite*'` | `sudo rm -rf "/Volumes/T7/PhDEngineer/data"` |
+| The database, with PostgreSQL | `sudo rm -rf /opt/phd/pgdata` | `sudo rm -rf "/Volumes/T7/PhDEngineer/pgdata"` |
+| The nightly copies | `sudo sh -c 'rm -rf /opt/phd/backups/2*'` | `sudo rm -rf "/Volumes/T7/PhDEngineer/backups"` |
 
 ## File storage
 
@@ -425,7 +442,7 @@ the folder of the dashboard in your clone. The disk needs room for the database 
 an external disk, `D` is that disk's `PhDEngineer` folder:
 
 ```sh
-OLD=/opt/homebrew/opt/postgresql@17/bin NEW=/opt/homebrew/opt/postgresql@19/bin D=/opt/phd &&
+OLD=/opt/homebrew/opt/postgresql@17/bin NEW=/opt/homebrew/opt/postgresql@19/bin D="/opt/phd" &&
   brew install postgresql@19 &&
   sudo /opt/phd/bin/phdctl stop &&
   sudo /opt/phd/bin/phdctl backup-now &&
@@ -444,14 +461,17 @@ OLD=/opt/homebrew/opt/postgresql@17/bin NEW=/opt/homebrew/opt/postgresql@19/bin 
 - **It makes the new cluster beside the old one**, and changes them over when all is copied. A step runs only
   when the one before it went well. If it breaks off before the setup begins, the old cluster is where it was: start
   the dashboard as it was with `sudo /opt/phd/bin/phdctl start`, put right what it says, and paste the block again.
+- **If the setup itself breaks off**, the new cluster is in its place, and the dashboard may not start before the setup
+  has gone through. Put right what it says and run `bash deploy/macmini/setup.sh --no-pull` again, not the whole block.
+  Then run the last two lines of the block, with `/opt/homebrew/opt/postgresql@19/bin` in place of `$NEW`.
 - `--check` changes nothing; it names anything to fix first. pg_upgrade needs write permission in the
   folder it runs in, and puts its sockets there: hence `/opt/phd/run`, which only `_phd` may open.
 - `--no-data-checksums`: a cluster of 17 has none, version 19 makes them unless told otherwise, and pg_upgrade
   takes only two clusters that are alike.
 - pg_upgrade ends with the offer of a script that deletes the old cluster. The block takes that script away:
   it would delete `pgdata`, which is the name of the new one by then.
-- When everything opens, `sudo rm -rf /opt/phd/pgdata17-old` deletes the old cluster, and
-  `brew uninstall postgresql@17` its programs, if nothing else uses them.
+- When everything opens, `sudo rm -rf /opt/phd/pgdata17-old` deletes the old cluster (on an external disk it is in
+  that disk's `PhDEngineer` folder), and `brew uninstall postgresql@17` its programs, if nothing else uses them.
 
 > **Run on 29 Dec 2026** with PostgreSQL 17.12 and 19.0 in a Linux container: this block, pasted into zsh, with a
 > cluster made as the older kit made it and the data of a dashboard, which the app then read from version 19. The
@@ -878,7 +898,7 @@ yet; `docs/designs/macmini.md` designs it). For Firestore, keep the dashboard on
 
 ## Checked on a Mac
 
-On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **403 checks** with
+On an Apple M1 Max MacBook Pro with macOS 27.0.1, the Mac harness passed **423 checks** with
 simulated service accounts (29 December 2026). It runs under `/bin/bash` 3.2, uses real file modes, `plutil`, `sqlite3`,
 checksums and Git, and substitutes commands that would change this Mac. Both modes require the
 macOS sandbox, Python 3 from the developer tools and a Node executable.

@@ -541,7 +541,7 @@ Caddy's binary. SSH: off is safest; if on, keys only (setup writes the drop-in o
 `sshd -t`).
 
 ### 8.5 Disk space
-Setup requires 10 GB free. Releases are pruned to three. Backups keep 14. `phdctl status` shows free space;
+Setup requires 10 GB free when it builds (the first install, an update). Releases are pruned to three. Backups keep 14. `phdctl status` shows free space;
 G4's self-check warns on an old backup. A full disk makes SQLite writes fail with `SQLITE_FULL`; the app answers
 500 and nothing is lost.
 
