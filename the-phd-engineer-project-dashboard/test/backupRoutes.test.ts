@@ -2,7 +2,7 @@ import "./quarterHour";
 import { after, afterEach, before, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { register } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -21,7 +21,8 @@ register(
 /*
   Who may download the backup and the credentials file, and what is said about it (#card1351, #card1352).
   Every request goes through the proxy first and on to the route with the headers that the proxy left, as in
-  the app. The file store is a folder that does not exist, so nothing is written to the disk.
+  the app. The file store is a folder that does not exist, so no file is written to the disk. The app makes the
+  empty folder when it opens the store, and it is taken away at the end.
 */
 process.env.PHD_DB_BACKEND = "memory";
 process.env.PHD_OBJECTS_BACKEND = "fs";
@@ -117,7 +118,7 @@ async function forget() {
   for (const { id } of await docs.query(AUDIT, { limit: 100 })) await docs.delete(AUDIT, id);
 }
 afterEach(forget);
-after(() => { Object.assign(console, real); resetStores(); });
+after(() => { Object.assign(console, real); resetStores(); rmSync(process.env.PHD_DATA_DIR!, { recursive: true, force: true }); });
 
 test("an owner downloads the whole workspace, and the audit log says so", async (t) => {
   assert.equal((await send("GET", BACKUP, { headers: owner })).status, 200, "the page asks first whether it may");
