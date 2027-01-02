@@ -231,7 +231,10 @@ async function start(s, { fork, here: inThisFolder }, { env, cwd }, forClaude) {
       fix: `go to the folder in which Claude should work now, then: phd sessions open ${s.id.slice(0, 8)} --here\n       From then on it belongs to that folder, and to its project`,
     });
   }
-  const args = ["--resume", s.id, ...(fork ? ["--fork-session"] : s.name && s.name !== s.given ? ["--name", s.name] : []), ...forClaude];
+  // >>> RULE: the name is one word with its option. It can come from the dashboard, where somebody else may have written it, and one that begins
+  // with `--` must never be an option of Claude. No signs that steer a terminal either, because Claude shows it in the window.
+  const name = printable(s.name ?? "");
+  const args = ["--resume", s.id, ...(fork ? ["--fork-session"] : name && name !== s.given ? [`--name=${name}`] : []), ...forClaude];
   const claude = findOnPath("claude", env);
   // >>> RESTRICTION: never through a shell, because a name can hold anything. On Windows a `.cmd` needs one, so there the person gets the command.
   const startable = claude && !/\.(cmd|bat)$/i.test(claude) && (headless(forClaude) || interactive());

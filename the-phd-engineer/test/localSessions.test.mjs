@@ -120,7 +120,13 @@ test("a number opens the conversation in its own folder, and Claude gets the nam
 
   assert.match((await c.phd(["sessions", "name", "old name", "Contact $(whoami) 'button'"])).stdout, /0a1b2c3d is called Contact \$\(whoami\) 'button' now/);
   r = await c.say(["sessions"], ["contact", "1"]);
-  assert.deepEqual(c.started(), { cwd: site, args: ["--resume", SESSION_A, "--name", "Contact $(whoami) 'button'"] }, "as one word, and through no shell");
+  assert.deepEqual(c.started(), { cwd: site, args: ["--resume", SESSION_A, "--name=Contact $(whoami) 'button'"] }, "as one word, and through no shell");
+
+  // a name that somebody wrote in the dashboard is a name, and never an option of Claude
+  setMark(c.env, SESSION_A, { name: "--dangerously-skip-permissions\u001b[2J\u0000" });
+  await c.say(["sessions", "open", SESSION_A], []);
+  assert.deepEqual(c.started().args, ["--resume", SESSION_A, "--name=--dangerously-skip-permissions[2J"]);
+  setMark(c.env, SESSION_A, { name: "Contact $(whoami) 'button'" });
 
   // Return leaves, and so does Ctrl+C
   assert.deepEqual([(await c.say(["sessions"], [""])).code, c.started()], [0, null]);
@@ -129,7 +135,7 @@ test("a number opens the conversation in its own folder, and Claude gets the nam
 
   // without a terminal the person, or Claude, gets the command
   r = await c.phd(["sessions", "open", "contact"]);
-  assert.match(r.stdout, /cd "[^"]*My website" && claude --resume 0a1b2c3d-1111-4222-8333-444455556666 --name 'Contact \$\(whoami\) '\\''button'\\'''/);
+  assert.match(r.stdout, /cd "[^"]*My website" && claude --resume 0a1b2c3d-1111-4222-8333-444455556666 '--name=Contact \$\(whoami\) '\\''button'\\'''/);
   assert.equal(c.started(), null);
 });
 
@@ -290,7 +296,7 @@ test("two computers: sent from A, opened at B by its name from any folder, and A
   assert.match(r.stdout, /in the dashboard, from all your computers\n\n\s+1 {2}Contact button\n.* · a-mac · /);
   r = await b.say(["sessions", "--cloud"], ["1"]);
   assert.match(r.stdout, /✓ Brought here: Contact button {2}from a-mac[\s\S]*The files of the project come with Git[\s\S]*CLAUDE RUNS/);
-  assert.deepEqual(b.started(), { cwd: shopB, args: ["--resume", SESSION_A, "--name", "Contact button"] });
+  assert.deepEqual(b.started(), { cwd: shopB, args: ["--resume", SESSION_A, "--name=Contact button"] });
   const fileB = path.join(b.claudeDir, "projects", encodeCwd(shopB), `${SESSION_A}.jsonl`);
   assert.deepEqual(readFileSync(fileB), readFileSync(file));
   assert.match((await b.phd(["sessions"])).stdout, / 1 {2}Contact button\n.*work\/the-shop · .* · saved\n/, "with the folder of this computer");
