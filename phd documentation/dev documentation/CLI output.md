@@ -8,7 +8,7 @@ Agent 0.3.2 handles `EPIPE` on stdout in `bin/cli.mjs` for human commands. A dow
 | --- | --- | --- |
 | stdout | The result, for a person, a script or Claude | The copy that `phd context show` prints, the list of files a sync did not finish |
 | stderr | Progress (only in a terminal), warnings and errors | `This is the copy on this computer, from 3 h ago.` |
-| stderr | With `phd sessions open … -- -p`, everything that `phd` itself says. stdout then holds only Claude's answer, for the script that asked | `Opening Contact button in …` |
+| stderr | With `phd sessions open … -- -p`, everything that `phd` itself says. stdout then holds only Claude's answer, for the script that asked | `✓ It went on at Home Mac, and the newest part is here now` |
 
 Some results have two forms. A person at a terminal gets one they can read, and a script or Claude gets everything:
 
