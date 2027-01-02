@@ -332,7 +332,7 @@ Both appear here too, and in Claude Code when you open the conversation.
 
 ![An open conversation, with the box that shows the session ID, the folder and the command to copy](/guide/session-continue.webp)
 
-**It says "unknown command"?** This computer has an older \`phd\`. Update it in [Devices](/devices), then try again.
+**It says "unknown command"?** \`phd\` on this computer is an older one. Open [Connect](/connect) and update it, then try again.
 
 Claude Code deletes its own files after 30 days. A conversation that is saved here stays, and \`phd sessions open "NAME"\` brings it back.
 
