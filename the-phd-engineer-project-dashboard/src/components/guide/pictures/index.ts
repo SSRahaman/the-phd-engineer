@@ -106,8 +106,6 @@ import mobileOauth from "./mobile-oauth.webp";
 import mobileOauthDark from "./mobile-oauth.dark.webp";
 import newProject from "./new-project.webp";
 import newProjectDark from "./new-project.dark.webp";
-import phdPull from "./phd-pull.webp";
-import phdPullDark from "./phd-pull.dark.webp";
 import projectAccount from "./project-account.webp";
 import projectAccountDark from "./project-account.dark.webp";
 import searchBox from "./search-box.webp";
@@ -124,12 +122,18 @@ import serviceLaterTable from "./service-later-table.webp";
 import serviceLaterTableDark from "./service-later-table.dark.webp";
 import servicesShare from "./services-share.webp";
 import servicesShareDark from "./services-share.dark.webp";
+import sessionContinue from "./session-continue.webp";
+import sessionContinueDark from "./session-continue.dark.webp";
 import sessionNotSaved from "./session-not-saved.webp";
 import sessionNotSavedDark from "./session-not-saved.dark.webp";
 import sessionRename from "./session-rename.webp";
 import sessionRenameDark from "./session-rename.dark.webp";
+import sessionsCloud from "./sessions-cloud.webp";
+import sessionsCloudDark from "./sessions-cloud.dark.webp";
 import sessionsFind from "./sessions-find.webp";
 import sessionsFindDark from "./sessions-find.dark.webp";
+import sessionsList from "./sessions-list.webp";
+import sessionsListDark from "./sessions-list.dark.webp";
 import shareDocs from "./share-docs.webp";
 import shareDocsDark from "./share-docs.dark.webp";
 import skillAdd from "./skill-add.webp";
@@ -205,7 +209,6 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/mobile-news.webp": { light: mobileNews, dark: mobileNewsDark },
   "/guide/mobile-oauth.webp": { light: mobileOauth, dark: mobileOauthDark },
   "/guide/new-project.webp": { light: newProject, dark: newProjectDark },
-  "/guide/phd-pull.webp": { light: phdPull, dark: phdPullDark },
   "/guide/project-account.webp": { light: projectAccount, dark: projectAccountDark },
   "/guide/search-box.webp": { light: searchBox, dark: searchBoxDark },
   "/guide/service-account.webp": { light: serviceAccount, dark: serviceAccountDark },
@@ -214,9 +217,12 @@ export const PICTURES: Readonly<Record<string, ShippedPicture>> = {
   "/guide/service-later-plan.webp": { light: serviceLaterPlan, dark: serviceLaterPlanDark },
   "/guide/service-later-table.webp": { light: serviceLaterTable, dark: serviceLaterTableDark },
   "/guide/services-share.webp": { light: servicesShare, dark: servicesShareDark },
+  "/guide/session-continue.webp": { light: sessionContinue, dark: sessionContinueDark },
   "/guide/session-not-saved.webp": { light: sessionNotSaved, dark: sessionNotSavedDark },
   "/guide/session-rename.webp": { light: sessionRename, dark: sessionRenameDark },
+  "/guide/sessions-cloud.webp": { light: sessionsCloud, dark: sessionsCloudDark },
   "/guide/sessions-find.webp": { light: sessionsFind, dark: sessionsFindDark },
+  "/guide/sessions-list.webp": { light: sessionsList, dark: sessionsListDark },
   "/guide/share-docs.webp": { light: shareDocs, dark: shareDocsDark },
   "/guide/skill-add.webp": { light: skillAdd, dark: skillAddDark },
   "/guide/skill-publish.webp": { light: skillPublish, dark: skillPublishDark },

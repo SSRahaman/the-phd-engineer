@@ -287,10 +287,10 @@ You can close or clear a conversation at any time. The next one, on any computer
 ### Find a conversation
 
 1. Choose **Sessions** in the menu on the left. On a phone, the three lines at the top open the menu.
-2. Type a word into **Search sessions**. The search looks at the name, the first question, the folder and the computer.
+2. Type a word into **Search sessions**. The search looks at the name, the first question, the folder and the computer. **Starred only** shows the ones you gave a star.
 3. Choose the conversation.
 
-![The Sessions page, with the search box above the list of conversations](/guide/sessions-find.webp)
+![The Sessions page, with the search box and Starred only above the list of conversations](/guide/sessions-find.webp)
 
 **You should see** what you wrote and what Claude answered. What you wrote while Claude was still working stands there too, and so do your answers to its questions. A conversation from 28 December 2026 or earlier can lack them. In a long conversation, **Go to the latest turn** takes you to its end. Pictures that you pasted into Claude Code are there too, and in **Files**.
 
@@ -303,19 +303,52 @@ You can close or clear a conversation at any time. The next one, on any computer
 
 ![An open conversation, with Rename in the menu behind the three dots](/guide/session-rename.webp)
 
-**You should see** the new name here, in the list and on **Home**. The star at the top marks a conversation that you need often. **Delete session** removes the copy here, and the conversation on your computer stays.
+**You should see** the new name here, in the list and on **Home**. The star at the top marks a conversation that you need often. If you give no name, you see the one from Claude Code, such as after \`/rename\`. **Delete session** removes the copy here, and the conversation on your computer stays.
+
+### Open an earlier conversation again
+
+Claude Code keeps your conversations on the computer, in many folders. \`phd sessions\` shows all of them in one list, also those that are not in the dashboard. It works without the internet.
+
+1. Open Terminal. Any folder will do.
+2. Run \`phd sessions\`. Each conversation has its name, its folder and its ID.
+3. Type the number of the conversation and press Return. To search, type a word of its name instead.
+
+![Terminal after phd sessions, with three conversations, their folders and IDs, and the question for a number](/guide/sessions-list.webp)
+
+**You should see** Claude Code open with that conversation, in the folder where it began. Run \`phd sessions open\` to go straight to the latest one.
+
+**Another Claude account?** Sign in to Claude Code with it as usual. The conversations belong to the computer, so the list stays the same and you can continue each of them.
+
+**Give it a name or a star in Terminal.** Type the old name and the new one, each in quotes:
+
+\`\`\`
+phd sessions name "OLD NAME" "NEW NAME"
+phd sessions star "NEW NAME"
+\`\`\`
+
+Both appear here too, and in Claude Code when you open the conversation.
+
+**From this site.** Open the conversation here. The box below the title shows its ID, its folder and the command that continues it. Choose **Copy command**, paste it into Terminal and press Return.
+
+![An open conversation, with the box that shows the session ID, the folder and the command to copy](/guide/session-continue.webp)
+
+**It says "unknown command"?** This computer has an older \`phd\`. Update it in [Devices](/devices), then try again.
+
+Claude Code deletes its own files after 30 days. A conversation that is saved here stays, and \`phd sessions open "NAME"\` brings it back.
 
 ### Continue on another computer
 
 First [connect the other computer](/guide?section=connect) and link the folder of the same project there.
 
-1. On that computer, open Terminal in the folder. On a Mac, type \`cd\` and a space, drag the folder from Finder into Terminal and press Return.
-2. Run \`phd pull\`.
-3. Find the line that starts with \`claude --resume\`. Copy that line, paste it into the same window and press Return.
+1. On the first computer, run \`phd sessions\`. Look for **saved** below the conversation. If it says **not saved yet**, run \`phd sessions send "NAME"\`, with the name of the conversation in place of NAME.
+2. On the other computer, open Terminal and run \`phd sessions --cloud\`. It lists your conversations from all your computers.
+3. Type the number of the conversation and press Return.
 
-![Terminal after phd pull, with the line to copy that starts with claude --resume](/guide/phd-pull.webp)
+![Terminal after phd sessions --cloud, with a conversation from the Office Mac that is brought here and opened](/guide/sessions-cloud.webp)
 
-**You should see** Claude Code open with the earlier conversation. You can continue only your own conversations. Nothing on this computer is overwritten. If there is newer work here, \`phd\` stops and tells you what to do.
+**You should see** Claude Code open with the earlier conversation, in the folder of the same project on this computer. You can continue only your own conversations. Nothing on this computer is overwritten. The files of the project do not come along: bring them with Git.
+
+**Back on the first computer,** open the conversation with \`phd sessions\` again. The part from the other computer comes first. Do not work in the same conversation on two computers at once.
 
 ### If you worked without a connection
 
@@ -641,7 +674,7 @@ If Terminal says **command not found**, install that program first. Node.js come
 
 Open [Connect](/connect) on that computer. Each command there is in a grey box, and the button at its right end copies it. Paste it into Terminal and press Return. Any folder will do.
 
-1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.9 is installed**. The two commands in that line are steps 3 and 4. The command is private and works for 15 minutes. Reload the page for a new one.
+1. Run the command under **Download and install on macOS or Linux**. It ends with a line such as **phd 0.3.10 is installed**. The two commands in that line are steps 3 and 4. The command is private and works for 15 minutes. Reload the page for a new one.
 2. Run the command under **Keep phd available in every new Terminal window**. It says nothing, and that is right. On Linux, write \`~/.bashrc\` in place of \`~/.zshrc\`.
 3. Run the command under **Sign in to this dashboard**. The page **Approve a device** opens in your browser. Check that it shows the same code as Terminal, then choose **Approve**.
 4. Run the command under **Set up Claude Code**. It adds the rules, the dashboard tools and the PhD Engineer skill to Claude Code.
@@ -681,7 +714,7 @@ The helper is updated by you.
 
 ![Devices, where Office Mac has a link that begins with Update to](/guide/devices-update.webp)
 
-**You should see** a line such as \`skill: 0.3.8 → 0.3.9\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
+**You should see** a line such as \`skill: 0.3.9 → 0.3.10\`. The PhD Engineer skill in Claude Code is updated too. Your sign-in and linked projects stay as they are, and background sync if you switched it on yourself.
 
 **Do you want another name for a computer?** In [Devices](/devices), choose **Rename** beside it. Type a name, then choose **Save**. The name stays, also after an update.
 
@@ -1776,7 +1809,9 @@ Until you resume it, \`phd\` on that computer says **Device is offline. Resume i
 | \`phd index\` | Project folder | Describes the code for the **Code** tab |
 | \`phd git\` | Project folder | Sends the state of Git. Add \`--fetch\` to compare with GitHub first |
 | \`phd sync\` | Project folder | Sends conversations that are not here yet |
-| \`phd pull\` | Project folder | Brings a conversation from another computer |
+| \`phd sessions\` | Any folder | Lists your conversations with Claude Code and opens one |
+| \`phd sessions --cloud\` | Any folder | The same for the conversations of all your computers |
+| \`phd pull\` | Project folder | Brings a conversation from another computer, without opening it |
 | \`phd context sync\` | Project folder | Gets the rules and syncs the documents once |
 | \`phd context show\` | Project folder | Shows the last copy of the project's rules, cards and notes and how old it is, also without internet |
 | \`phd context start\`, \`phd context stop\` | Any folder | Switches background sync on or off. It is off unless you switch it on |

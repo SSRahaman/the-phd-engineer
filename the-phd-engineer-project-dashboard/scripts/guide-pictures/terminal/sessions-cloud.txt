@@ -1,0 +1,15 @@
+[2] $ phd sessions --cloud
+
+  Claude conversations in the dashboard, from all your computers
+
+    1  ★ Contact button review
+       /Users/alex/Projects/website · Office Mac · 59 min ago · 821 B
+       8c2e51d7-4a96-4f03-b1de-7390c5f6a248
+    2  Opening hours
+       /Users/alex/Projects/website · Office Mac · 3 h ago · 896 B
+       5d1f7b20-6c3e-4a18-9f42-0b7e8d95c613
+
+[3]   A number to open, a word to search, or Return to leave: 1
+  ✓ Brought here: Contact button review  from Office Mac, 821 B
+    Only the conversation. The files of the project come with Git, and the folders that Claude names in it are those of the other computer.
+  Opening Contact button review in ~/Work/website

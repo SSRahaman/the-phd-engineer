@@ -209,7 +209,7 @@ If you still see the brackets on the saved page, the file was not found. Check t
 
 `phd context sync` refreshes the local context and syncs documentation. `phd context show` lets you read the last downloaded copy even when you are offline. It includes the SOP, prompt, cards, decisions, notes, plans, related projects, code reports, recent activity, and file and session listings. Edit those records in the dashboard or with Claude’s dashboard tools. Treat the private snapshot as a copy for reading.
 
-Use `phd pull` to continue a full conversation. Use Git to move source code between computers. Files attached to the project are available from **Files**.
+Use `phd sessions` to [continue a full conversation](07-sessions.md#open-an-earlier-conversation-again). Use Git to move source code between computers. Files attached to the project are available from **Files**.
 
 ## Handle a conflict or deletion safely
 

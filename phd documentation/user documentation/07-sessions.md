@@ -7,10 +7,10 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 ## Find the right conversation
 
 1. Open [Sessions](https://phd-engineer-322707862847.asia-south1.run.app/sessions). It is in the menu on the left. On a phone, the three lines at the top open the menu.
-2. Type a word into **Search sessions**. The search looks at the name, the first question, the folder and the computer.
+2. Type a word into **Search sessions**. The search looks at the name, the first question, the folder and the computer. **Starred only** shows the ones you gave a star.
 3. Choose the conversation.
 
-![The Sessions page, with the search box above the list of conversations](screen%20shots/sessions-find.webp)
+![The Sessions page, with the search box and Starred only above the list of conversations](screen%20shots/sessions-find.webp)
 
 **You should see** what you wrote and what Claude answered. What you wrote while Claude was still working stands there too, and so do your answers to its questions. A conversation from 28 December 2026 or earlier can lack them. In a long conversation, **Go to the latest turn** takes you to its end. For the conversations of one project only, open **Projects → My website → Sessions**.
 
@@ -23,7 +23,48 @@ A session is a Claude Code conversation. The dashboard can keep a copy of the me
 
 ![An open conversation, with Rename in the menu behind the three dots](screen%20shots/session-rename.webp)
 
-**You should see** the new name here, in the list and on **Home**. The star at the top marks a conversation that you return to often.
+**You should see** the new name here, in the list and on **Home**. The star at the top marks a conversation that you return to often. If you give no name, you see the one from Claude Code, such as after `/rename`.
+
+## Open an earlier conversation again
+
+Claude Code keeps your conversations on the Mac, in many folders. `phd sessions` shows all of them in one list, also those that are not in the dashboard. It works without the internet.
+
+1. Open Terminal. Any folder will do.
+2. Run `phd sessions`. Each conversation has its name, its folder and its ID.
+3. Type the number of the conversation and press **Return**. To search, type a word of its name instead. To leave, press **Return** without a number.
+
+![Terminal after phd sessions, with three conversations, their folders and IDs, and the question for a number](screen%20shots/sessions-list.webp)
+
+**You should see** Claude Code open with that conversation, in the folder where it began. Run `phd sessions open` to go straight to the latest one.
+
+**Another Claude account.** Sign in to Claude Code with it as usual. The conversations belong to the Mac, so the list stays the same and you can continue each of them.
+
+**From the dashboard.** Open the conversation in [Sessions](https://phd-engineer-322707862847.asia-south1.run.app/sessions). The box below the title shows its ID, its folder and the command that continues it. Choose **Copy command**, paste it into Terminal and press **Return**.
+
+![An open conversation, with the box that shows the session ID, the folder and the command to copy](screen%20shots/session-continue.webp)
+
+More that you can do in Terminal. Type the name of your conversation in place of NAME, or the first 8 signs of its ID:
+
+| You want to | Type |
+| --- | --- |
+| Give it a name | `phd sessions name "NAME" "NEW NAME"` |
+| Give it a star, or take the star away | `phd sessions star "NAME"` or `phd sessions unstar "NAME"` |
+| See only those with a star | `phd sessions --starred` |
+| Try something in a copy, and keep the conversation as it is | `phd sessions open "NAME" --fork` |
+| Ask one question without opening a window | `phd sessions open "NAME" -- -p "YOUR QUESTION"` |
+| Save it in the dashboard now | `phd sessions send "NAME"` |
+
+A name and a star appear in the dashboard too, and Claude Code shows the name when you open the conversation.
+
+**It says "unknown command".** This Mac has an older `phd`. [Update it](05-connect-mac.md), then try again.
+
+**It is open in another window.** Go on in that window. Two windows with the same conversation do not see each other’s work.
+
+**Its folder is not there any more.** You moved or renamed it. In Terminal, go to the folder in which Claude should work now. Then run the command that `phd` shows, with `--here` at its end.
+
+**One question says that the conversation was started with another account.** This can happen with `-p`. Add `--allow-account-switch` at the end of the command.
+
+Claude Code deletes its own files after 30 days. A conversation that is saved in the dashboard stays, and `phd sessions open "NAME"` brings it back.
 
 ## If a conversation is missing
 
@@ -85,18 +126,18 @@ This sends only the conversation. Bring the project files to the second Mac sepa
 
 [Connect the second Mac](05-connect-mac.md) first. If its copy of the project is not linked yet, run `phd link` in that folder and choose the **same existing project**.
 
-1. On the second Mac, open Terminal in the folder of the project. To get there, type `cd` and a space, drag the folder from Finder into Terminal and press **Return**.
-2. Run `phd pull`.
-3. Find the line that starts with `claude --resume`. Copy the **complete line**, paste it into the same window and press **Return**.
+1. On the second Mac, open Terminal. Any folder will do.
+2. Run `phd sessions --cloud`. It lists your conversations from all your computers.
+3. Type the number of the conversation and press **Return**.
 4. Check that the last message is where you left off. Ask Claude to summarize the next step before making changes.
 
-![Terminal after phd pull, with the line to copy that starts with claude --resume](screen%20shots/phd-pull.webp)
+![Terminal after phd sessions --cloud, with a conversation from the Office Mac that is brought here and opened](screen%20shots/sessions-cloud.webp)
 
-**You should see** Claude Code open with the earlier conversation.
+**You should see** Claude Code open with the earlier conversation, in the folder of the same project on this Mac.
 
-**To continue another conversation**, run `phd pull --list` to see them. Then type `phd pull`, add a space, paste the session ID from the list and press **Return**. Do this in the folder of the project that the conversation belongs to. In another folder, `phd` names the right project and changes nothing.
+**It says that no folder on this computer is linked to that project.** Bring the files of the project to this Mac, for example with Git. Open Terminal in that folder, run `phd link` and choose the same project. Then start again with step 2.
 
-**If the Mac has newer messages**, run `phd sync` there first. Avoid editing the same conversation on two Macs at once. If the sessions list is empty, check the sign-in, device and folder before creating a second project.
+**Back on the first Mac**, open the conversation with `phd sessions` again. The messages from the second Mac come first. Avoid editing the same conversation on two Macs at once. If both have messages that the other lacks, `phd` opens the one on this Mac and says so. If the list is empty, check the sign-in and the device before creating a second project.
 
 Removing a synced conversation from the dashboard does not erase the original on your Mac. Check both locations if you are cleaning up sensitive information.
 

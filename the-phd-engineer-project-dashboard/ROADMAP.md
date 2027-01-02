@@ -51,6 +51,9 @@ end to end; anything only written is listed under **Not verified**.
   `deploy/GOOGLE-UTHO.md` is the guide for Cloud Run + Firestore + Firebase + Utho.
 
 **Claude**
+- `phd sessions`: every Claude Code conversation of a computer in one list, with its folder and id, also without a sign-in. A number opens one in its
+  own folder, whichever Claude account is signed in. Names and stars are the same on the computer, in the dashboard and in Claude Code. With `--cloud`
+  a conversation of another computer is brought here and opened in one step.
 - `/api/mcp`: the dashboard's own MCP endpoint (35 read + 31 write tools); read-only tokens see
   only read tools.
 - An adding call that arrives again within 10 minutes counts once. A move names the lane it saw the

@@ -123,7 +123,7 @@ const claude = {
       name: "sessions-find", open: "/sessions", size: [1040, 700],
       // The title of a row reaches to its end. The words below it are short, so the number stands beside them and the picture stays narrow.
       marks: [{ target: "Sessions", number: 1, side: "right" }, { target: { field: "Search sessions" }, number: 2, side: "right" }, { target: { css: ".row .row-meta span" }, number: 3, side: "before", ring: false }],
-      crop: { of: ["Home", { css: "h1" }, { field: "Search sessions" }, { css: ".row:nth-child(4) .row-meta span" }], by: 22 },
+      crop: { of: ["Home", { css: "h1" }, { field: "Search sessions" }, { css: ".check-label" }, { css: ".row:nth-child(4) .row-meta span" }], by: 22 },
     },
     {
       name: "session-rename", open: `/sessions/${HOURS}`, size: [1040, 700],
@@ -133,7 +133,13 @@ const claude = {
     },
     // The conversation goes from the Office Mac to the Home Mac.
     { name: "phd-sync", terminal: "phd-sync", rewrite: [["alex@home-mac", "alex@office-mac"]] },
-    { name: "phd-pull", terminal: "phd-pull" },
+    { name: "sessions-list", terminal: "sessions-list", folder: "~", rewrite: [["alex@home-mac", "alex@office-mac"]] },
+    { name: "sessions-cloud", terminal: "sessions-cloud", folder: "~" },
+    {
+      name: "session-continue", open: `/sessions/${BUTTON}`, size: [1040, 700],
+      marks: [{ target: "Copy command", number: 1, side: "right" }],
+      crop: { of: [{ css: "h1" }, "More options", { css: ".command" }, { css: ".turn:first-child" }], by: 16 },
+    },
     { name: "session-not-saved", terminal: "session-not-saved", folder: "My product" },
     {
       name: "claude-log", open: (w) => `/projects/${w.site.id}?tab=activity`, size: [1040, 800],

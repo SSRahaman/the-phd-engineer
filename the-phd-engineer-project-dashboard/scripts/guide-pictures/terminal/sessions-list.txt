@@ -1,0 +1,16 @@
+[2] $ phd sessions
+
+  Claude conversations on this computer
+
+    1  ★ Contact button review
+       ~/Projects/website · 1 h ago · 1.5 KB · saved
+       8c2e51d7-4a96-4f03-b1de-7390c5f6a248
+    2  Opening hours
+       ~/Projects/website · 3 h ago · 896 B · not saved yet
+       5d1f7b20-6c3e-4a18-9f42-0b7e8d95c613
+    3  Write a list for the garden.
+       ~/Documents/Notes · 1 d ago · 780 B · not saved: its folder has no project
+       b94e60c2-17d8-4f5a-8e03-62ac7f1d3b59
+
+[3]   A number to open, a word to search, or Return to leave: 2
+  Opening Opening hours in ~/Projects/website

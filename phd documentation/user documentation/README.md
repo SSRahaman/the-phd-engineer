@@ -36,7 +36,8 @@ The examples use a practice workspace. Your dashboard has your own data, and som
 | Sync one project now, or switch regular checks on | [Control background sync](05-connect-mac.md#control-background-sync) | Terminal, Guide → Control background sync |
 | Set working rules and prepare a request | [06 · Working with Claude](06-work-with-claude.md) | SOP, Prompt, Code, Activity |
 | Check language percentages or compare my computer with GitHub | [06 · Project reports](06-work-with-claude.md) | Code → Languages, Code → Git |
-| Resume work on a second computer | [07 · Conversations](07-sessions.md) | Sessions |
+| Open an earlier conversation with Claude again | [07 · Conversations](07-sessions.md#open-an-earlier-conversation-again) | Sessions |
+| Resume work on a second computer | [07 · Conversations](07-sessions.md#on-the-second-mac) | Sessions |
 | Save facts, instructions, notes and future plans | [08 · Project knowledge](08-knowledge.md) | Knowledge |
 | Find a document or restore something | [09 · Files and recovery](09-files.md) | Drive, Files, Bin |
 | Upload files by dragging them into the window | [Upload by dragging a file](Drag%20and%20drop.md) | Drive, Files → Assets, Knowledge → Notes |

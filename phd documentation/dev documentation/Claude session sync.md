@@ -97,8 +97,27 @@ The raw transcript is stored whole. `parseChunk` in `src/lib/claude/transcript.t
 
 - **Left out:** the report of a helper (`origin.kind` = `peer`), the end of a background task, reminders, the output of tools, and the summary that Claude Code writes itself when a conversation gets too long (`isCompactSummary`). When a person stops Claude, its line `[Request interrupted by user]` stays: it says why an answer ends there.
 - **Pasted text** is shown without the two lines around it.
-- **The title** is the first message that says what the conversation is about. `/compact`, `! ls`, a skill without words behind it, a reply and a whole prompt without a request name none.
+- **The title** is the name of the conversation in Claude Code (`custom-title`, from `/rename` and `--name`), else the title that Claude made (`ai-title`), else the first message that says what the conversation is about (#card2197). `titleRank` on the row says which, so a later piece with only Claude’s title does not take the place of the name (`titled` in `sync.ts`). The name that a person gives in the dashboard is a mark and goes before all three. As a first message, `/compact`, `! ls`, a skill without words behind it, a reply and a whole prompt without a request name none.
 - **A conversation is read once, when it arrives.** What arrived before the release of 28 December 2026 lacks such messages in the readable view, and still shows the lines around a paste and the summaries of Claude Code. Nothing is lost: the raw copy is whole, and `phd pull` brings it back.
+
+## The conversations of one computer: `phd sessions`
+
+Since agent 0.3.10 (#card2193 to #card2195). The list comes from the disk and needs neither a sign-in nor a connection.
+
+| Part | File |
+| --- | --- |
+| The list: name, folder, size, age, open now | `lib/localSessions.mjs` |
+| Names and stars, and their way to the dashboard and back | `lib/marks.mjs`, stored in `~/.config/phd/sessions.json` |
+| The command | `lib/commands/sessions.mjs` |
+
+- **`~/.claude/sessions` is not the list.** Claude Code keeps one file there for each window that is open now. `phd` reads only `<number>.json`, to say **open now**. The `.key` files beside them are secrets and are never opened. The conversations are in `~/.claude/projects`.
+- **Only the two ends of a file are read**, 256 KB each. Claude Code writes the name again and again, so the last one is near the end. Ten conversations of up to 394 MB take 20 ms.
+- **The form of these files is internal to Claude Code** and can change. What is not understood is left out, and nothing is ever written into them. A name reaches Claude Code through `claude --resume ID --name NAME`.
+- **Why opened in its own folder:** `claude --resume ID` finds a conversation from any folder, but then works in that one. From there on the conversation belongs to that folder's project (#card1797). `--here` does it on purpose.
+- **Why names are not in `state.json`:** that file is a cache and may be deleted. Without a sign-in nothing else has the names.
+- **Which name counts:** each side keeps when it changed. The name and the star are compared one by one with what both sides last agreed on (`seen`). When both changed, the later one counts. A `/rename` in Claude Code after that counts as newer.
+- **Another sign-in of Claude Code** changes nothing in this list, because the files belong to the computer.
+- **From another computer** a conversation goes only into a folder that is linked to its project. `phd` never makes that folder.
 
 ## Diagnose a gap
 
@@ -115,4 +134,4 @@ A piece that is being stored in that very moment is thrown away and gets the sam
 
 ## Verification
 
-From `the-phd-engineer` run `node --test test/hooks.test.mjs test/bad-line.test.mjs test/sync.test.mjs test/pull.test.mjs test/sync-skills.test.mjs`. For integration checks, use a temporary home, signed-in test dashboard, Git checkout and synthetic transcript. Trigger `SessionEnd` through the installed hook. Verify the turn count and device in the project session list and remove the fixture.
+From `the-phd-engineer` run `node --test test/hooks.test.mjs test/bad-line.test.mjs test/sync.test.mjs test/pull.test.mjs test/localSessions.test.mjs test/sync-skills.test.mjs`. For integration checks, use a temporary home, signed-in test dashboard, Git checkout and synthetic transcript. Trigger `SessionEnd` through the installed hook. Verify the turn count and device in the project session list and remove the fixture.
