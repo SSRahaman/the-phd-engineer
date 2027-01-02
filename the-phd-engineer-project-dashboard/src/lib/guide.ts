@@ -326,7 +326,7 @@ phd sessions name "OLD NAME" "NEW NAME"
 phd sessions star "NEW NAME"
 \`\`\`
 
-Both appear here too, and in Claude Code when you open the conversation.
+A conversation that is saved here shows both here too. Claude Code shows the name when you open the conversation.
 
 **From this site.** Open the conversation here. The box below the title shows its ID, its folder and the command that continues it. Choose **Copy command**, paste it into Terminal and press Return.
 
@@ -334,7 +334,7 @@ Both appear here too, and in Claude Code when you open the conversation.
 
 **It says "unknown command"?** \`phd\` on this computer is an older one. Open [Connect](/connect) and update it, then try again.
 
-Claude Code deletes its own files after 30 days. A conversation that is saved here stays, and \`phd sessions open "NAME"\` brings it back.
+Claude Code deletes a conversation that you did not use for 30 days. One that is saved here stays, and \`phd sessions open "NAME"\` brings it back.
 
 ### Continue on another computer
 

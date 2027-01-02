@@ -176,7 +176,7 @@ without a connection. Claude Code keeps these files for the computer and not for
   gets the name through its own `--name` when you open it. A later `/rename` in Claude Code counts as the newer name.
 - **One that is open in another window** is not opened a second time, because the two do not see each other's work. `--fork` makes a copy.
 - **A folder without a project** keeps its conversations to itself. `send` refuses it and says what to do.
-- **Claude Code deletes its files after 30 days** (`cleanupPeriodDays` in its settings). One that is saved in the dashboard can be brought back with `open`.
+- **Claude Code deletes a conversation that nobody used for 30 days** (`cleanupPeriodDays` in its settings). One that is saved in the dashboard can be brought back with `open`.
 - With `claude -p` under another sign-in Claude Code can ask for `--allow-account-switch`. Put it behind `--`.
 
 ## Skills from the dashboard's library — `phd skills`

@@ -54,7 +54,7 @@ More that you can do in Terminal. Type the name of your conversation in place of
 | Ask one question without opening a window | `phd sessions open "NAME" -- -p "YOUR QUESTION"` |
 | Save it in the dashboard now | `phd sessions send "NAME"` |
 
-A name and a star appear in the dashboard too, and Claude Code shows the name when you open the conversation.
+A conversation that is saved in the dashboard shows both there too. Claude Code shows the name when you open the conversation.
 
 **It says "unknown command".** This Mac has an older `phd`. [Update it](05-connect-mac.md), then try again.
 
@@ -64,7 +64,7 @@ A name and a star appear in the dashboard too, and Claude Code shows the name wh
 
 **One question says that the conversation was started with another account.** This can happen with `-p`. Add `--allow-account-switch` at the end of the command.
 
-Claude Code deletes its own files after 30 days. A conversation that is saved in the dashboard stays, and `phd sessions open "NAME"` brings it back.
+Claude Code deletes a conversation that you did not use for 30 days. One that is saved in the dashboard stays, and `phd sessions open "NAME"` brings it back.
 
 ## If a conversation is missing
 
