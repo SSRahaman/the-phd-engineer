@@ -3,6 +3,36 @@
 This folder is the project's build memory. A new session that has nothing but this repository can
 pick the work up from here. Keep it true: update it in the same push as any change of state.
 
+## 2 Jan 2027 — after the seventh release: `phd sessions`, every Claude conversation of a computer in one list (live since 09:03 on 2 January)
+
+**Live:** commit `9f01d215`, revision `phd-engineer-00078-kuh`, agent 0.3.10. To go back: `phd-engineer-00073-val`, and reload open tabs. No data changed its form: a conversation may have one more field (`titleRank`), and an older version does not read it.
+
+The owner asked to manage Claude's conversations from the files on the computer: see the id and the folder of each, give a name and a star, continue any of them at any time whichever Claude account is signed in, and go on with one on another Mac.
+
+| Card | What changed | Where the reasons are |
+|---|---|---|
+| #card2193 | `phd sessions` lists every conversation of this computer, also without a sign-in and of folders without a project. `phd sessions open` starts Claude Code in the folder of the conversation, by number, name or id. Without one it takes the newest, `--fork` makes a copy, and what stands after `--` goes to Claude | `lib/localSessions.mjs`, `lib/commands/sessions.mjs`, `Claude session sync.md` ("The conversations of one computer") |
+| #card2194 | `phd sessions name`, `star` and `unstar`. The name is the same on the computer, in the dashboard and in Claude Code | `lib/marks.mjs` |
+| #card2195 | `phd sessions --cloud` lists those of the other computers, and `open` brings one here first. `phd sessions send` uploads one now | `lib/commands/sessions.mjs` |
+| #card2196 | The page of a session shows its id, its folder and the command that continues it. The list shows the folder and has **Starred only** | `SessionView.tsx`, `SessionList.tsx`, `docs/cloud-contract.md` |
+| #card2197 | A name from `/rename` or `claude --name` is the title in the dashboard, before the one that Claude Code makes up and before the first prompt | `titleRank` in `src/lib/claude/transcript.ts` |
+
+**Rules that hold from now on**
+
+- `phd` writes nothing into Claude Code's folder except a whole conversation that `phd pull` or `phd sessions open` brings. A name reaches Claude Code through its own `--name`.
+- In `~/.claude/sessions` only `<pid>.json` is read. The `.key` beside it is a secret of Claude Code and is never opened.
+- Names and stars live in `sessions.json` beside the config, never in `state.json`, which is a cache.
+- A name can come from somebody else through the dashboard. It goes to Claude as `--name=…` in one word, so it can never be an option.
+- With `-- -p` stdout holds only Claude's answer.
+- Conversations of a folder without a project stay on the computer, as decided with #card1797.
+
+**Checked before the release:** dashboard 2,985 pass, 0 fail, 77 skipped in memory (one deploy test hit the time limit of the runner while all of it ran at once, and its file passes alone, 24 of 24), and the 17 tests of the conversations also on SQLite and on PostgreSQL 19; agent 1,141 pass, 0 fail, 6 skipped; `tsc` 0; `eslint` 0 errors (13 known warnings); the build is clean. The real Claude Code 2.1.358 was opened by `phd` in a real terminal window, with an account that does not exist, so nothing was sent anywhere. Two separate folders played two Macs against the production build: sent from one, opened on the other, continued there, and the newer part came back. The candidate: every release check, and the new ones for the list by ids, the beginning of an id and **Starred only**, which fail on the version before.
+
+**Found on the way.** The stand-in for Firestore in the tests kept only the last of several sort fields; it keeps all now (`test/firestoreStandIn.ts`).
+
+**Known.** Claude Code deletes a conversation that nobody used for 30 days (`cleanupPeriodDays`); what was saved in the dashboard before can be opened again from there. The form of its files is its own and can change without notice: the list then says less, and the ids stay right.
+Not tried: a second real Mac (two separate folders on one computer played the two), Windows, Linux, Claude Code older than 2.1.358.
+
 ## 30 Dec 2026 — after the sixth release: the Mac mini kit keeps the data in every step of its guide, and the 45 findings of the review are repaired (live since 08:42 on 30 December)
 
 **Live:** commit `88bc0744`, revision `phd-engineer-00073-val`, agent 0.3.9 as before (its README files changed, its program did not). To go back: `phd-engineer-00070-zof`, and reload open tabs. No data changed its form.
