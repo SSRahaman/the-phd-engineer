@@ -77,6 +77,7 @@ import { pushAppApis, pushGit } from "./push.mjs";
 import { encodeCwd, expectUpload, goesOn, hadOwnProject, SESSION_ID, syncSession, WAITING_AT_ONCE, waitingSessions } from "./sessions.mjs";
 import { liveClaim, liveForget } from "./liveTick.mjs";
 import { applySop, otherSop, SOP_REL } from "./sop.mjs";
+import { sendMarks } from "./marks.mjs";
 import { holds, wholeHome } from "./services.mjs";
 import { claimSlot, readState, updateState } from "./state.mjs";
 import { laterServices, linkNew, lookedAfter, openPoints, upkeep } from "./upkeep.mjs";
@@ -410,6 +411,8 @@ export async function runWorker(env = process.env) {
         r = await upload();
       }
       done.did.push(`sync:${r.status}:${r.sent}`);
+      // a name or a star that was given before the dashboard had this conversation. Without one there is no request
+      if (r.status === "ok") await sendMarks({ api, env, ids: [job.sessionId] }).catch((e) => log("marks", e.message));
       log("sync", job.sessionId, r.status, r.sent, r.reason ?? "");
     }
 

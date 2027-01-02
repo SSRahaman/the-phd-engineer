@@ -127,6 +127,18 @@ async function main() {
                                       continue a session from another machine here (then: claude --resume <id>);
                                       the paths inside the transcript stay that machine's   (alias: phd resume)
 
+  ${b("Claude conversations")}  ${dim("(every one on this computer, whichever Claude account is signed in)")}
+    phd sessions [<words>] [--starred] [--here] [--all]
+                                      the list: name, folder and id of each. A number opens one in its own folder
+                                      (--here: only of this folder; --all: also the older ones and those of claude -p)
+    phd sessions --cloud              those of all your computers, from the dashboard
+    phd sessions open [<name or id>] [--fork] [--here] [-- <for claude>]
+                                      continue one, the latest without a name. One from another computer is brought here first
+                                      (--fork: as a copy; --here: in this folder; -- -p "…": ask one question)
+    phd sessions name <name or id> "<new name>"
+    phd sessions star | unstar <name or id>
+    phd sessions send <name or id>    send one to the dashboard now
+
   ${b("Skills library")}  ${dim("(skills kept in the dashboard's storage)")}
     phd skills [list]                 the library, and what is installed on this machine
     phd skills install <name>… | --all [--project] [--lite | --full]
@@ -168,6 +180,7 @@ async function main() {
         if (rest[0] === "account") return await (await import("../lib/commands/gitAccount.mjs")).gitAccount(rest.slice(1), ctx);
         return await (await import("../lib/commands/push.mjs")).git(rest, ctx);
       case "sync": return await (await import("../lib/commands/push.mjs")).sync(rest, ctx);
+      case "sessions": return await (await import("../lib/commands/sessions.mjs")).sessions(rest, ctx);
       case "pull": case "resume": return await (await import("../lib/commands/pull.mjs")).pull(rest, ctx);
       case "skills": return await (await import("../lib/commands/skills.mjs")).skills(rest, ctx);
       case "setup": return await (await import("../lib/commands/setup.mjs")).setup(rest, ctx);

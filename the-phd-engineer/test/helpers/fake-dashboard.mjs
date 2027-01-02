@@ -81,6 +81,7 @@ export async function startFakeDashboard(opts = {}) {
     groups: [],              // { id, ref, name, description }; who is in one stands on the project, as on the server
     holds: new Map(),        // project id → what `GET /api/projects/<id>/contents` counts there (the dashboard's src/lib/projectContents.ts), such as `{ cards: 3 }`; `null` instead of the map is a dashboard from before that route
     bin: [],                 // the projects that were deleted, in that order
+    before: new Set(),       // what this dashboard does not know yet: "ids", the question for some conversations only
     binDays: 30,             // how long the Bin keeps them. 0: for ever. `null`: the question for it is refused
     readOnly: false,         // the token may only read
     knowsFolders: false,     // what the server always does: a computer that names itself hears of the pages only when it has linked the project. Off for the tests that write `.phd.json` by hand
@@ -486,6 +487,7 @@ export async function startFakeDashboard(opts = {}) {
         lineCount: (s?.lineCount ?? 0) + lines.length, lastActivityAt: new Date().toISOString(), title: s?.title ?? null,
         userId: s ? s.userId ?? null : TEST_USER_ID,   // the server: the owner of the device that first sent it
       };
+      if (s) Object.assign(next, { name: s.name, starred: s.starred, markedAt: s.markedAt });      // a table of its own on the server
       fake.sessions.set(b.sessionId, next);
       return send(res, 200, { ok: true, byteCount: next.byteCount, turnCount: next.turnCount, projectId, added: turns });
     }
@@ -498,9 +500,12 @@ export async function startFakeDashboard(opts = {}) {
     if (path === "/api/claude/sessions" && req.method === "GET") {
       const project = url.searchParams.get("project");
       const limit = Number(url.searchParams.get("limit")) || 100;
+      // a dashboard from before `phd sessions` knows neither `ids` nor the id in `q` (`fake.before` names what it lacks)
+      const ids = fake.before.has("ids") ? null : url.searchParams.get("ids")?.split(","), needle = (url.searchParams.get("q") ?? "").trim().toLowerCase();
       const sessions = [...fake.sessions.entries()]
         .filter(([, v]) => !project || v.projectId === project)
-        .map(([id, v]) => ({ id, projectId: v.projectId ?? null, userId: v.userId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, gitBranch: v.gitBranch ?? null, title: v.title ?? null, name: v.name ?? null, lastActivityAt: v.lastActivityAt ?? "2026-01-01T00:00:00.000Z", byteCount: v.byteCount, lineCount: v.lineCount ?? 0, turnCount: v.turnCount ?? 0, status: v.status ?? "active", devices: [v.deviceId].filter(Boolean) }))
+        .filter(([id, v]) => (!ids || ids.includes(id)) && (!needle || [v.title, v.name, v.cwd, v.gitBranch].some((t) => t?.toLowerCase().includes(needle))))
+        .map(([id, v]) => ({ id, projectId: v.projectId ?? null, userId: v.userId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, gitBranch: v.gitBranch ?? null, title: v.title ?? null, name: v.name ?? null, starred: v.starred ?? false, ...(v.markedAt && { markedAt: v.markedAt }), lastActivityAt: v.lastActivityAt ?? "2026-01-01T00:00:00.000Z", byteCount: v.byteCount, lineCount: v.lineCount ?? 0, turnCount: v.turnCount ?? 0, status: v.status ?? "active", devices: [v.deviceId].filter(Boolean) }))
         .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt)).slice(0, limit);
       return send(res, 200, { sessions });
     }
@@ -512,10 +517,17 @@ export async function startFakeDashboard(opts = {}) {
     }
     const sess = /^\/api\/claude\/sessions\/([^/]+)$/.exec(path);
     if (sess && req.method === "DELETE") return fail(res, 403, "only a person at the dashboard can delete a synced session");
+    if (sess && req.method === "PATCH") {
+      const v = fake.sessions.get(sess[1]);
+      if (!v) return fail(res, 404, "no such session");
+      for (const k of Object.keys(body)) if (k !== "name" && k !== "starred") return fail(res, 400, `There is no field "${k}" here.`);
+      Object.assign(v, "name" in body && { name: body.name?.trim() || null }, "starred" in body && { starred: body.starred }, { markedAt: new Date().toISOString() });
+      return send(res, 200, { ok: true });
+    }
     if (sess && req.method === "GET") {
       const v = fake.sessions.get(sess[1]);
       if (!v) return fail(res, 404, "no such session");
-      return send(res, 200, { session: { id: sess[1], projectId: v.projectId ?? null, userId: v.userId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, title: v.title ?? null, byteCount: v.byteCount, status: v.status ?? "active" }, project: fake.projects.find((p) => p.id === v.projectId) ?? null, turns: [] });
+      return send(res, 200, { session: { id: sess[1], projectId: v.projectId ?? null, userId: v.userId ?? null, deviceId: v.deviceId ?? null, deviceName: fake.devices.get(v.deviceId)?.name ?? v.deviceName ?? null, cwd: v.cwd ?? null, title: v.title ?? null, name: v.name ?? null, starred: v.starred ?? false, ...(v.markedAt && { markedAt: v.markedAt }), byteCount: v.byteCount, status: v.status ?? "active" }, project: fake.projects.find((p) => p.id === v.projectId) ?? null, turns: [] });
     }
 
     /* ── MCP: JSON-RPC 2.0, single message or batch, JSON answers, 202 for notifications ── */

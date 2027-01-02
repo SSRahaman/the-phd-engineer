@@ -4,9 +4,11 @@ import { requireGit } from "./context.mjs";
  * — compute on this machine, send to the dashboard (lib/push.mjs, lib/sessions.mjs).
  */
 import { REMINDER } from "../documentation.mjs";
+import { explain } from "../api.mjs";
 import { parseArgs } from "../args.mjs";
 import { reportClaudeFiles } from "../claudeFiles.mjs";
 import { b, bad, bytes, dim, Fail, ok, printable, say, warn } from "../log.mjs";
+import { sendMarks } from "../marks.mjs";
 import { activeLink, knownLinks, rememberLink } from "../project.mjs";
 import { liveLine, plural } from "../progress.mjs";
 import { pushGit, pushIndex } from "../push.mjs";
@@ -113,6 +115,8 @@ export async function sync(argv, ctx) {
       }
     }
   }
+  try { await sendMarks({ api, env, ids: jobs.map((t) => t.sessionId) }); }
+  catch (e) { say(warn(`  A name or a star was not sent: ${printable(explain(e))}`)); }
   say(`  ${jobs.length} session${jobs.length === 1 ? "" : "s"} checked · ${bytes(sent)} uploaded${problems ? ` · ${problems} not synced` : ""}`);
 
   if (!args.noFiles) {

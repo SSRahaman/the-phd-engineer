@@ -30,6 +30,8 @@ export function home(env = process.env) {
 
 export const configFile = (env) => path.join(configDir(env), "config.json");
 export const stateFile = (env) => path.join(configDir(env), "state.json");
+/** The names and stars of conversations (lib/marks.mjs). Not a cache: a person typed them. */
+export const marksFile = (env) => path.join(configDir(env), "sessions.json");
 export const lockDir = (env) => path.join(configDir(env), "locks");
 export const cacheDir = (env) => path.join(configDir(env), "cache");
 /** Only written when PHD_DEBUG=1 — the detached hook worker has no terminal to print to. */

@@ -42,6 +42,7 @@ Then just work in Claude Code. Useful by hand:
 | `phd git account` · `<login name> [--name "…"] [--email "…"]` · `--all` | which GitHub or GitLab account Git uses in this folder and which one the project uses; with a login name, use that one in this folder and nowhere else; every service or app at once — see below |
 | `phd sync [--all] [--session <id>] [--no-files]` | upload Claude Code transcripts incrementally: those of this folder, or of every linked folder with `--all`. A service in a master folder has its own. `--session` sends one, from any folder, to the project of the folder it ran in, and refuses it when that folder is not linked to this dashboard. Use `phd sync --no-files` in a linked folder to catch up older sessions without the separate memory and skills report. |
 | `phd pull [<session id>] [--list [--all]] [--force]` (alias `phd resume`) | bring a session synced from **another machine** here, so `claude --resume <id>` works — see below |
+| `phd sessions [<words>] [--starred] [--here] [--all] [--cloud]` · `open` · `name` · `star` · `unstar` · `send` | every Claude Code conversation on this computer, with its folder and id. Open one, give it a name or a star, send it to the dashboard — see below |
 | `phd skills [list]` · `install <name>… \| --all` · `update [<name>…] [--check]` · `remove <name>…` · `status` | skills kept in the dashboard's storage, on this machine — see below |
 | `phd link --project <ref>` / `--create "<name>"` / `--unlink` | choose, create or drop the link. It is for the whole repository: a folder inside one never moves a link that is there |
 | `phd link --all [--check] [--yes]` | a folder with several services, or a Frappe bench, in one go. It shows the plan and asks first — see below |
@@ -150,6 +151,33 @@ bytes must stay identical to the dashboard's copy for incremental upload to keep
 Claude to refer to folders that do not exist here until it has looked around. Sub-agent
 transcripts and anything else Claude Code keeps beside the `.jsonl` are not synced, so they do
 not come along.
+
+## All conversations of this computer — `phd sessions`
+
+`phd sessions` lists the Claude Code conversations in `~/.claude/projects`, from every folder, and opens one in the folder in which it began. It works without a sign-in and
+without a connection. Claude Code keeps these files for the computer and not for an account, so a conversation goes on under another Claude sign-in too.
+
+| command | does |
+|---|---|
+| `phd sessions` | name, folder, age, size and whole id of each, those with a star first, then the newest 20. In a terminal a number opens one and a word searches |
+| `phd sessions contact button` | only those with these words in the name, the folder or the id |
+| `--starred` · `--here` · `--all` | only those with a star · only those of this folder · also the older ones, and those of `claude -p` |
+| `phd sessions open` | continues the latest. With a name, a part of it or the beginning of an id, that one |
+| `phd sessions open NAME --fork` | goes on in a copy. The conversation stays as it is |
+| `phd sessions open NAME --here` | opens it in this folder, when its own is gone. From then on it belongs to this folder and its project |
+| `phd sessions open NAME -- -p "QUESTION"` | asks one question without opening a window. What stands behind `--` goes to `claude` as it is |
+| `phd sessions name NAME "NEW NAME"` · `star NAME` · `unstar NAME` | a name of up to 120 characters, and a star |
+| `phd sessions send NAME` | sends one to the dashboard now, to the project of its folder |
+| `phd sessions --cloud` | yours in the dashboard, from all your computers |
+
+- **From another computer.** `phd sessions open NAME` also finds a conversation of yours that is only in the dashboard. It brings it into the folder that is linked to
+  the same project here, then opens it. When a conversation went on elsewhere, the newer part comes first. It never overwrites lines that only this computer has.
+- **Names and stars** are kept in `~/.config/phd/sessions.json` and in the dashboard. Each side takes the newer one. `phd` writes nothing into a conversation: Claude Code
+  gets the name through its own `--name` when you open it. A later `/rename` in Claude Code counts as the newer name.
+- **One that is open in another window** is not opened a second time, because the two do not see each other's work. `--fork` makes a copy.
+- **A folder without a project** keeps its conversations to itself. `send` refuses it and says what to do.
+- **Claude Code deletes its files after 30 days** (`cleanupPeriodDays` in its settings). One that is saved in the dashboard can be brought back with `open`.
+- With `claude -p` under another sign-in Claude Code can ask for `--allow-account-switch`. Put it behind `--`.
 
 ## Skills from the dashboard's library — `phd skills`
 
