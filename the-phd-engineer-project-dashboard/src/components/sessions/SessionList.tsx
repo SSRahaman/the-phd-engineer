@@ -29,6 +29,7 @@ export function SessionList({ projectId }: { projectId?: string }) {
   const { live } = useRuntime();
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
+  const [starred, setStarred] = useState(false);
   /** The names, and "" for a project that was deleted. Undefined until they are here: nothing is said about a row's project before that. */
   const [projects, setProjects] = useState<ReadonlyMap<string, string>>();
 
@@ -37,7 +38,7 @@ export function SessionList({ projectId }: { projectId?: string }) {
     return () => clearTimeout(t);
   }, [text]);
 
-  const query = new URLSearchParams({ ...(projectId ? { project: projectId } : {}), ...(q ? { q } : {}) }).toString();
+  const query = new URLSearchParams({ ...(projectId ? { project: projectId } : {}), ...(q ? { q } : {}), ...(starred ? { starred: "1" } : {}) }).toString();
   // Read again whenever the search changes, the reader comes back, on a live event and in the once-a-minute check.
   const { data, failed, reload: load } = useFetched<{ sessions: SessionRow[] }>(`/api/claude/sessions?${query}`);
   useLive({ areas: ["claude", "devices"], projectId }, load);
@@ -73,6 +74,10 @@ export function SessionList({ projectId }: { projectId?: string }) {
             onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && text) { e.stopPropagation(); setText(""); } }} />
           {text && <button type="button" className="icon-btn icon-btn-sm" aria-label="Clear search" onClick={() => setText("")}><X size={14} /></button>}
         </div>
+        <label className="check-label">
+          <input type="checkbox" className="check" checked={starred} onChange={(e) => setStarred(e.target.checked)} />
+          Starred only
+        </label>
         {loading && sessions && <Spinner label="Updating the list" />}
       </div>
 
@@ -86,7 +91,10 @@ export function SessionList({ projectId }: { projectId?: string }) {
       ) : sessions.length === 0 ? (
         <div className="panel">
           {q
-            ? <EmptyState title={`No sessions match “${q}”.`} action={<button type="button" className="btn" onClick={() => setText("")}>Clear search</button>} />
+            ? <EmptyState title={starred ? `No starred sessions match “${q}”.` : `No sessions match “${q}”.`} action={<button type="button" className="btn" onClick={() => setText("")}>Clear search</button>} />
+            : starred
+            ? <EmptyState title="No session has a star yet." body="Open a session and click the star at the top. It is then quick to find here."
+                action={<button type="button" className="btn" onClick={() => setStarred(false)}>Show all sessions</button>} />
             : <EmptyState title="No sessions yet." body="Claude Code sessions are listed here once a device syncs them."
                 action={<Link className="btn" href="/connect">Connect a device</Link>} />}
         </div>
@@ -99,6 +107,7 @@ export function SessionList({ projectId }: { projectId?: string }) {
                 <span className="row-meta">
                   {!projectId && (projects || !s.projectId) && <span>{(s.projectId && projects?.get(s.projectId)) || NO_PROJECT}</span>}
                   {s.deviceName && <span>{s.deviceName}</span>}
+                  {s.cwd && <span className="mono truncate">{s.cwd}</span>}
                   {s.gitBranch && <span className="mono truncate">{s.gitBranch}</span>}
                 </span>
               </span>

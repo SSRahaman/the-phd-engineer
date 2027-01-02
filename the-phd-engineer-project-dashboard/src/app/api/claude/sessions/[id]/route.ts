@@ -1,7 +1,7 @@
 import { caller, fail, json, readJson, withBody, notSwitch, notText, tooLong } from "@/lib/api";
 import { getStore } from "@/lib/store";
 import { publish } from "@/lib/live";
-import { getSession } from "@/lib/claude/sessions";
+import { getSession, marked } from "@/lib/claude/sessions";
 import { lastTurns, removeSession } from "@/lib/claude/sync";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -18,7 +18,7 @@ export async function GET(req: Request, ctx: Ctx) {
   const project = session.projectId ? await store.getProjectInfo(session.projectId) : null;
   const n = Number(new URL(req.url).searchParams.get("turns")) || 30;
   return json({
-    session: { ...session, name: mark?.name ?? null, starred: mark?.starred ?? false },
+    session: { ...session, ...marked(mark) },
     project: project ? { id: project.id, ref: project.ref, name: project.name } : null,
     turns: await lastTurns(id, n),
   });

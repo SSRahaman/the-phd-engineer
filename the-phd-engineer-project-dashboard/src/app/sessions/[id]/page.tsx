@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { currentPrincipal } from "@/lib/auth/current";
 import { getStore } from "@/lib/store";
-import { getSession } from "@/lib/claude/sessions";
+import { getSession, marked } from "@/lib/claude/sessions";
 import { lastTurns } from "@/lib/claude/sync";
 import { SessionView } from "@/components/sessions/SessionView";
 
@@ -23,7 +24,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const session = await getSession(id);
   if (!session) notFound();
   const store = await getStore();
-  const [[mark], project, turns] = await Promise.all([
+  const [me, [mark], project, turns] = await Promise.all([
+    currentPrincipal(),
     store.listClaudeSessionMarks([id]),
     session.projectId ? store.getProjectInfo(session.projectId) : null,
     lastTurns(id, FIRST_TURNS),
@@ -31,7 +33,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   return (
     <div className="page">
       <SessionView
-        session={{ ...session, name: mark?.name ?? null, starred: mark?.starred ?? false }}
+        session={{ ...session, ...marked(mark) }}
+        mine={!session.userId || session.userId === me?.userId}
         project={project ? { id: project.id, name: project.name, brandColor: project.brandColor } : null}
         initialTurns={turns}
       />

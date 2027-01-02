@@ -75,6 +75,8 @@ export type SyncResult =
 
 export type SessionDoc = Omit<ClaudeSession, "id"> & {
   lastUploadAt: string;
+  /** Where the title comes from (`titled`). Absent on a row synced before it existed: then it is the first prompt. */
+  titleRank?: number;
   /**
    * Every attachment this session's turns show, and up to which turn that list is complete. Kept
    * so housekeeping can tell an image a session still shows without reading every turn of every
@@ -438,7 +440,7 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
     deviceSince: Object.fromEntries(devices.filter((id) => since.has(id)).map((id) => [id, since.get(id)!])),
     cwd: cwd ?? parsed.cwd,
     gitBranch: str(input.gitBranch, 200) ?? parsed.gitBranch ?? existing?.gitBranch ?? null,
-    title: existing?.title ?? parsed.title,
+    ...titled(existing, parsed),
     model: str(input.model, 80) ?? parsed.model ?? existing?.model ?? null,
     startedAt: (existing ? notAfter(existing.startedAt, nowMs) : notAfter(parsed.firstTs, nowMs)) ?? now,
     lastActivityAt: lastTs && (!prevTs || lastTs > prevTs) ? lastTs : prevTs ?? now,
@@ -466,6 +468,16 @@ export async function applySync(input: SyncInput, who: Principal): Promise<SyncR
   publish({ area: "claude", action: event ? "end" : "sync", projectId, entityId: sessionId, by: device.name });
   if (rows.some((r) => (r.data.attachments as string[]).length)) publish({ area: "attachments", action: "create", projectId, entityId: null, by: device.name });
   return { ok: true, byteCount: doc.byteCount, turnCount: doc.turnCount, projectId, added: rows.length };
+}
+
+/**
+ * The title after this piece. The name that a person gave in Claude Code goes before Claude's own title, and both before the first prompt.
+ * >>> WHY the rank is stored: a conversation comes in pieces, and a later one can hold only Claude's title. It must not take the place of the
+ * name. Of two with the same rank the newer one counts, but the first prompt stays the first.
+ */
+function titled(had: Pick<SessionDoc, "title" | "titleRank"> | null | undefined, now: { title: string | null; titleRank: number }): Pick<SessionDoc, "title" | "titleRank"> {
+  const newer = now.title && (!had?.title || (now.titleRank > 0 && now.titleRank >= (had.titleRank ?? 0)));
+  return newer ? { title: now.title, titleRank: now.titleRank } : { title: had?.title ?? null, titleRank: had?.titleRank ?? 0 };
 }
 
 export interface StoredTurn { seq: number; role: "user" | "assistant"; text: string; tools: string[]; ts: string | null; uuid: string | null; attachments: string[] }

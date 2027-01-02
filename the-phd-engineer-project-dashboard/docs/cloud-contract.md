@@ -375,11 +375,16 @@ Routes (all need a principal; POST/PUT/DELETE need `write`):
   `busy` = that very piece is being stored by another request — stop, do not loop).
   → `{ ok: true, byteCount, turnCount, projectId, added }`
 - `GET /api/claude/sessions?project=&device=&q=&limit=` · `GET /api/claude/sessions/{id}`
+  Each row has `name`, `starred` and, when somebody set one of them, `markedAt`. `q` also finds the beginning of an id.
+  `ids=` (up to 200, with commas) gives only these, `starred=1` only those with a star, however old they are.
 - `GET /api/claude/sessions/{id}/turns?after=<seq>&limit=` · `GET /api/claude/sessions/{id}/raw` (full JSONL)
 - `PATCH /api/claude/sessions/{id}` `{ name?, starred? }` (existing marks) · `DELETE` (drop the synced copy)
 - `PUT /api/claude/files` `{ deviceId, files: [{ kind: "memory"|"skill", project, name, rel, description?, content? }] }`
   (replaces that device's report; a row's id is a digest of project + path)
-- Continuing on another computer (`phd pull`): the agent lists `GET /api/claude/sessions?project=`,
+- Names and stars (`phd sessions name`, `star`): the computer keeps its own in `sessions.json` and compares it with `markedAt`. The
+  name and the star are merged each by itself, and where both sides changed the later one counts. A dashboard without `markedAt` is
+  asked as before, and then the name of the computer that changed it is sent.
+- Continuing on another computer (`phd pull`, `phd sessions open`): the agent lists `GET /api/claude/sessions?project=`,
   downloads `…/raw`, writes it into Claude Code's project folder for the LOCAL path and sets its
   sync offset to the file size — the two copies are then byte-identical, so the next upload from
   that computer starts exactly where the stored copy ends.

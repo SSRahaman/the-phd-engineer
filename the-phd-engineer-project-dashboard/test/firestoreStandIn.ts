@@ -173,7 +173,7 @@ class Ref {
 interface Moment { docs: ReadonlyMap<string, Version>; at: number }
 interface Count { get(moment?: Moment): Promise<{ readTime: Timestamp; data(): { count: number } }> }
 
-interface Shape { where?: Where[]; fields?: string[]; order?: [string, "asc" | "desc"]; limit?: number; offset?: number; after?: unknown }
+interface Shape { where?: Where[]; fields?: string[]; order?: [string, "asc" | "desc"][]; limit?: number; offset?: number; after?: unknown }
 
 class Coll {
   readonly db: FirestoreStandIn;
@@ -187,7 +187,7 @@ class Coll {
     return this.with({ where: [...(this.q.where ?? []), [field, op, value]] });
   }
   select(...fields: string[]) { return this.with({ fields }); }
-  orderBy(field: string | FieldPath, dir: "asc" | "desc" = "asc") { return this.with({ order: [nameOf(field), dir] }); }
+  orderBy(field: string | FieldPath, dir: "asc" | "desc" = "asc") { return this.with({ order: [...(this.q.order ?? []), [nameOf(field), dir]] }); }
   limit(limit: number) { return this.with({ limit }); }
   offset(offset: number) { return this.with({ offset }); }
   startAfter(after: unknown) { return this.with({ after }); }
@@ -211,9 +211,12 @@ class Coll {
         if (op === "in") return (v as unknown[]).includes(have);
         return rank(have) === rank(v) && compare(have, v) > 0;
       }));
-    const [by, dir] = order ?? [where.find((w) => w[1] === ">")?.[0] ?? "__name__", "asc"];
-    found = found.filter((d) => at(d, by) !== undefined).sort((a, b) => (compare(at(a, by), at(b, by)) || compare(a.ref.id, b.ref.id)) * (dir === "desc" ? -1 : 1));
-    if (after !== undefined) found = found.filter((d) => compare(at(d, by), after) > 0);
+    const by = order ?? [[where.find((w) => w[1] === ">")?.[0] ?? "__name__", "asc"] as const], first = by[0][0];
+    // The id decides last, in the direction of the last order, as on the real one.
+    const steps = [...by, ["__name__", by[by.length - 1][1]] as const];
+    found = found.filter((d) => by.every(([f]) => at(d, f) !== undefined))
+      .sort((a, b) => steps.reduce((was, [f, dir]) => was || compare(at(a, f), at(b, f)) * (dir === "desc" ? -1 : 1), 0));
+    if (after !== undefined) found = found.filter((d) => compare(at(d, first), after) > 0);
     return found;
   }
   async get(moment?: Moment) {

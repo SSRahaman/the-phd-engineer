@@ -2,6 +2,7 @@ import "server-only";
 import { getDocStore } from "../store";
 import { CLAUDE_SESSIONS } from "../store/collections";
 import { isSafeDocKey } from "../store/docs";
+import type { ClaudeSessionMark } from "../store/types";
 
 /**
  * Claude Code sessions, as synced from the user's devices.
@@ -28,7 +29,7 @@ export interface ClaudeSession {
   devices: string[];
   cwd: string | null;
   gitBranch: string | null;
-  /** The first thing the person asked — what the list shows when the session has no name. */
+  /** Its name in Claude Code, else Claude's own title, else the first thing the person asked — what the list shows when it has no name here. */
   title: string | null;
   model: string | null;
   startedAt: string;
@@ -59,6 +60,15 @@ export async function listSessions(filter: SessionFilter = {}): Promise<ClaudeSe
   return rows.sort((a, b) => ahead(a) - ahead(b)).map((r) => withStatus(r as ClaudeSession));
 }
 
+/** The most that is read by id in one question. `phd sessions` asks for as many (the agent's lib/commands/sessions.mjs). */
+export const MOST_BY_ID = 200;
+
+/** Exactly these, most recently active first. What is not there is left out. */
+export async function sessionsById(ids: string[]): Promise<ClaudeSession[]> {
+  const rows = await Promise.all([...new Set(ids)].slice(0, MOST_BY_ID).map(getSession));
+  return rows.filter((s) => s !== null).sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+}
+
 export async function getSession(id: string): Promise<ClaudeSession | null> {
   if (!isSafeDocKey(id)) return null;
   const row = await (await getDocStore()).get<Omit<ClaudeSession, "id">>(CLAUDE_SESSIONS, id);
@@ -71,6 +81,9 @@ export async function recentSessions(hours = 24, limit = 12): Promise<ClaudeSess
   return (await listSessions({ limit: 60 })).filter((s) => s.lastActivityAt >= since).slice(0, limit);
 }
 
+/** What a person put on a session, as both session routes send it. `markedAt` tells `phd` whether its own name or this one is newer. */
+export const marked = (m?: ClaudeSessionMark) => ({ name: m?.name ?? null, starred: m?.starred ?? false, ...(m && { markedAt: m.updatedAt }) });
+
 const ACTIVE_MS = 3 * 60_000;
 /*
   >>> "active" is DERIVED from the last upload, not stored: a session whose machine went to sleep
@@ -80,12 +93,13 @@ const ACTIVE_MS = 3 * 60_000;
 function withStatus(row: ClaudeSession): ClaudeSession {
   // The images a session shows, its skills, and when each device first sent it are bookkeeping
   // (sync.ts), not part of the session a reader is sent.
-  const s = { ...row } as ClaudeSession & { attachmentIds?: unknown; attachmentIdsAt?: unknown; deviceSince?: unknown; skillNames?: unknown; skillsWaiting?: unknown };
+  const s = { ...row } as ClaudeSession & { attachmentIds?: unknown; attachmentIdsAt?: unknown; deviceSince?: unknown; skillNames?: unknown; skillsWaiting?: unknown; titleRank?: unknown };
   delete s.attachmentIds;
   delete s.attachmentIdsAt;
   delete s.deviceSince;
   delete s.skillNames;
   delete s.skillsWaiting;
+  delete s.titleRank;
   if (s.status === "ended") return s;
   const age = Date.now() - Date.parse(s.lastActivityAt);
   const fresh = age >= -60_000 && age < ACTIVE_MS;

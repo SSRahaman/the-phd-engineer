@@ -48,8 +48,10 @@ export interface ParsedChunk {
   cwd: string | null;
   gitBranch: string | null;
   model: string | null;
-  /** Claude's own summary line when present, else the first thing the person asked */
+  /** the name that the conversation has in Claude Code, else Claude's own title or summary, else the first thing the person asked */
   title: string | null;
+  /** where the title comes from: 2 a person's name for it (`/rename`), 1 Claude's own title, 0 the rest. See `titled` in sync.ts */
+  titleRank: number;
   firstTs: string | null;
   lastTs: string | null;
   /** library-style names of the skills Claude loaded in this piece, in first-use order */
@@ -67,6 +69,7 @@ const MAX_IMAGE_B64 = 14_000_000;
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const oneLine = (v: unknown): string | null => storable(str(v).trim().replace(/\s+/g, " "), MAX_TITLE) || null;
 const iso = (v: unknown): string | null => {
   const s = str(v);
   return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null;
@@ -197,8 +200,8 @@ const failedCalls = (content: unknown): string[] =>
  * the conversation under its own plumbing.
  */
 export function parseChunk(chunk: string): ParsedChunk {
-  const out: ParsedChunk = { turns: [], lines: 0, badLines: 0, cwd: null, gitBranch: null, model: null, title: null, firstTs: null, lastTs: null, skills: [] };
-  let summary: string | null = null;
+  const out: ParsedChunk = { turns: [], lines: 0, badLines: 0, cwd: null, gitBranch: null, model: null, title: null, titleRank: 0, firstTs: null, lastTs: null, skills: [] };
+  let named: string | null = null, called: string | null = null, summary: string | null = null;
   let firstPrompt: string | null = null;
   const asked: { call: string; name: string }[] = [], failed = new Set<string>();
 
@@ -213,6 +216,9 @@ export function parseChunk(chunk: string): ParsedChunk {
     if (ts) { out.firstTs ??= ts; out.lastTs = ts; }
     if (str(e.cwd)) out.cwd = storable(str(e.cwd), 1000);
     if (str(e.gitBranch)) out.gitBranch = storable(str(e.gitBranch), 200);
+    // Claude Code writes both again and again, so the last one counts.
+    if (e.type === "custom-title") { named = oneLine(e.customTitle) ?? named; continue; }
+    if (e.type === "ai-title") { called = oneLine(e.aiTitle) ?? called; continue; }
     if (e.type === "summary" && str(e.summary)) { summary = storable(str(e.summary), MAX_TITLE); continue; }
     const message = e.message as { role?: unknown; content?: unknown; model?: unknown } | undefined;
     // Before the side-chain check: a skill a sub-agent loaded was used in this project all the same.
@@ -248,7 +254,8 @@ export function parseChunk(chunk: string): ParsedChunk {
   // >>> WHY a call without an answer counts: a session is sent in pieces, and the answer can come with the next one. Most
   // calls work. A wrong name that is counted this way is not in the library, so no prompt names it.
   out.skills = [...new Set(asked.filter((a) => !failed.has(a.call)).map((a) => a.name))].slice(0, MAX_SESSION_SKILLS);
-  out.title = summary ?? firstPrompt;
+  out.title = named ?? called ?? summary ?? firstPrompt;
+  out.titleRank = named ? 2 : called ? 1 : 0;
   return out;
 }
 

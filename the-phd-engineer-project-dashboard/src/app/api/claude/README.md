@@ -8,7 +8,7 @@ be read on any device.
 |---|---|
 | `POST sync` | the agent — the next piece of a transcript (`offset` + whole lines) |
 | `PUT files` | the agent — the machine's `.claude` memory files and skill list |
-| `GET sessions` | the Sessions page, `phd_list_sessions` |
+| `GET sessions` | the Sessions page, `phd_list_sessions`, and `phd sessions` with `ids=` (only these, for their names and stars). `starred=1` reads the starred ones by their ids, so an old one is found too |
 | `GET sessions/{id}` | one session + its latest turns |
 | `GET sessions/{id}/turns?after=` | a live reader, paging forward |
 | `GET sessions/{id}/raw` | the transcript as sent (download) |

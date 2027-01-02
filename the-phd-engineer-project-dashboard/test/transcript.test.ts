@@ -141,6 +141,16 @@ test("long text is clamped, and the turn says so", () => {
 });
 
 // Both are refused by PostgreSQL, and with them the whole conversation was, at each try (#card1797).
+test("a conversation is called what it is called in Claude Code: the name a person gave, then Claude's own title, then the first prompt", () => {
+  const first = { type: "user", message: { role: "user", content: "Fix the login" } }, ai = { type: "ai-title", aiTitle: "Login\n repair" }, named = (customTitle: unknown) => ({ type: "custom-title", customTitle });
+  const read = (...lines: unknown[]) => { const p = parseChunk(lines.map((l) => JSON.stringify(l) + "\n").join("")); return [p.title, p.titleRank, p.turns.length, p.badLines]; };
+  assert.deepEqual(read(first), ["Fix the login", 0, 1, 0]);
+  assert.deepEqual(read(first, ai), ["Login repair", 1, 1, 0], "on one line");
+  assert.deepEqual(read(named("Old"), first, named("Login page"), ai), ["Login page", 2, 1, 0], "the last name, also in front of a later title of Claude");
+  assert.deepEqual(read(first, named(" "), named(7), named(undefined)), ["Fix the login", 0, 1, 0], "a name that is none changes nothing");
+  assert.equal((read(named("x".repeat(500)))[0] as string).length, 200);
+});
+
 test("no turn, title or branch ends on half an emoji or holds a zero byte", () => {
   const long = "x".repeat(MAX_TURN_TEXT - 1);
   const p = parseChunk(

@@ -10,6 +10,7 @@ import { usePageShown } from "@/lib/useRefresh";
 import { failure, refusal, send } from "@/components/board/api";
 import { toast } from "@/components/Toaster";
 import { Tooltip } from "@/components/Tooltip";
+import { CopyButton } from "@/components/ui/CopyButton";
 import { Dialog } from "@/components/ui/Dialog";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Field } from "@/components/ui/Field";
@@ -59,8 +60,10 @@ function PastedImage({ url, onOpen }: { url: string; onOpen: (url: string) => vo
   );
 }
 
-export function SessionView({ session: initial, project, initialTurns }: {
+export function SessionView({ session: initial, mine, project, initialTurns }: {
   session: SessionRow;
+  /** The reader's devices may continue it. Another person's session is for reading. */
+  mine: boolean;
   project: { id: string; name: string; brandColor: string | null } | null;
   initialTurns: StoredTurn[];
 }) {
@@ -171,6 +174,7 @@ export function SessionView({ session: initial, project, initialTurns }: {
   const title = sessionTitle(session);
   const state = STATE[session.status] ?? STATE.idle;
   const earlier = turns[0]?.seq ?? 0;
+  const command = `phd sessions open ${id}`;
 
   return (
     <>
@@ -185,7 +189,6 @@ export function SessionView({ session: initial, project, initialTurns }: {
               : <span>{NO_PROJECT}</span>}
             {session.deviceName && <span>{session.deviceName}</span>}
             {session.gitBranch && <span className="mono">{session.gitBranch}</span>}
-            {session.cwd && <span className="mono truncate">{session.cwd}</span>}
             <span>{plural(session.turnCount, "turn")}</span>
             <span>Last activity <RelativeTime iso={session.lastActivityAt} /></span>
           </span>
@@ -204,39 +207,58 @@ export function SessionView({ session: initial, project, initialTurns }: {
         </>}
       />
 
-      {unread && <LoadFailed what="The session" stale {...unread} onRetry={() => void pull()} />}
-      {turns.length === 0 ? (
-        <div className="panel"><EmptyState title="No turns have been synced yet." /></div>
-      ) : (
-        <div className="stack">
-          {(earlier > 0 || turns.length > 6) && (
-            <div className="cluster">
-              {earlier > 0 && <button type="button" className="btn" disabled={loadingEarlier} onClick={() => void showEarlier()}>Show earlier</button>}
-              {earlier > 0 && (loadingEarlier ? <Spinner label="Loading earlier turns" /> : <span className="meta">{plural(earlier, "earlier turn")}</span>)}
-              <a className="btn btn-ghost" href="#latest-turn">Go to the latest turn</a>
-            </div>
-          )}
-          <ol className="turns" aria-label="Conversation">
-            {turns.map((t, i) => (
-              <li key={t.seq} id={i === turns.length - 1 ? "latest-turn" : undefined} className={`turn turn-${t.role}`}>
-                <div className="turn-head">
-                  <span className="turn-who">{t.role === "user" ? "Prompt" : "Claude"}</span>
-                  {t.ts && <RelativeTime iso={t.ts} />}
-                </div>
-                {t.attachments.length > 0 && (
-                  <div className="cluster">{t.attachments.map((url) => <PastedImage key={url} url={url} onOpen={setImage} />)}</div>
-                )}
-                {t.text && <div className="turn-text">{t.text}</div>}
-                {t.tools.length > 0 && (
-                  <ul className="turn-tools" aria-label="Tools called">
-                    {t.tools.map((name) => <li key={name}><span>Tool</span><span className="mono truncate">{name}</span></li>)}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
+      <div className="stack">
+        <section className="panel" aria-label="Where it is and how to continue it">
+          <dl className="facts">
+            <dt>Session ID</dt>
+            <dd className="row"><span className="mono">{id}</span><CopyButton text={id} name="Copy session ID" /></dd>
+            {session.cwd && <><dt>Folder</dt><dd className="mono">{session.cwd}</dd></>}
+            {mine && <>
+              <dt>Continue it</dt>
+              <dd>
+                <div className="command"><code>{command}</code><CopyButton text={command} name="Copy command" /></div>
+                <p className="meta">{project
+                  ? "Run this in a terminal on any of your computers. On another computer, a folder has to be linked to the project first."
+                  : "Run this in a terminal on the computer where the conversation began."} It needs <code>phd</code> 0.3.10 or newer.</p>
+              </dd>
+            </>}
+          </dl>
+        </section>
+
+        {unread && <LoadFailed what="The session" stale {...unread} onRetry={() => void pull()} />}
+        {turns.length === 0 ? (
+          <div className="panel"><EmptyState title="No turns have been synced yet." /></div>
+        ) : (
+          <div className="stack">
+            {(earlier > 0 || turns.length > 6) && (
+              <div className="cluster">
+                {earlier > 0 && <button type="button" className="btn" disabled={loadingEarlier} onClick={() => void showEarlier()}>Show earlier</button>}
+                {earlier > 0 && (loadingEarlier ? <Spinner label="Loading earlier turns" /> : <span className="meta">{plural(earlier, "earlier turn")}</span>)}
+                <a className="btn btn-ghost" href="#latest-turn">Go to the latest turn</a>
+              </div>
+            )}
+            <ol className="turns" aria-label="Conversation">
+              {turns.map((t, i) => (
+                <li key={t.seq} id={i === turns.length - 1 ? "latest-turn" : undefined} className={`turn turn-${t.role}`}>
+                  <div className="turn-head">
+                    <span className="turn-who">{t.role === "user" ? "Prompt" : "Claude"}</span>
+                    {t.ts && <RelativeTime iso={t.ts} />}
+                  </div>
+                  {t.attachments.length > 0 && (
+                    <div className="cluster">{t.attachments.map((url) => <PastedImage key={url} url={url} onOpen={setImage} />)}</div>
+                  )}
+                  {t.text && <div className="turn-text">{t.text}</div>}
+                  {t.tools.length > 0 && (
+                    <ul className="turn-tools" aria-label="Tools called">
+                      {t.tools.map((name) => <li key={name}><span>Tool</span><span className="mono truncate">{name}</span></li>)}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+      </div>
 
       <Dialog open={image !== null} onClose={() => setImage(null)} title="Pasted image" wide
         footer={image && <a className="btn" href={image} target="_blank" rel="noreferrer">Open original</a>}>
@@ -250,7 +272,7 @@ export function SessionView({ session: initial, project, initialTurns }: {
           <button type="button" className="btn" onClick={() => setRenaming(false)}>Cancel</button>
         </>}>
         <form id="rename-session" onSubmit={(e) => { e.preventDefault(); void rename(); }}>
-          <Field label="Name" hint="Leave it empty to show the first prompt as the title.">
+          <Field label="Name" hint="Leave it empty to show its name from Claude Code, or the first prompt.">
             <input className="input" data-autofocus maxLength={120} value={draft} onChange={(e) => setDraft(e.target.value)} />
           </Field>
         </form>
